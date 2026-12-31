@@ -69,12 +69,12 @@ test('performance-only: the beats play in order about 0.6–1.2 s apart, on time
   const w = world('voice');
   w.view.begin('r1');
   w.view.receive(w.beats('r1', [{ word: 'shy', at: 0 }, { word: 'hand-cheek', at: 0 }]));
-  w.view.receive(w.final('r1', { performanceOnly: true, line: '（害羞地笑了，手放到脸边）', history: '⟦shy⟧⟦hand-cheek⟧' }));
+  w.view.receive(w.final('r1', { performanceOnly: true, line: '（害羞地笑了，想把手放到脸边）', history: '⟦shy⟧⟦hand-cheek⟧' }));
   w.view.done('r1', 0);
   assert.deepEqual(w.words(), ['shy']);
   w.advance(SPEECH_BEAT_TIMING.performanceGapMs);
   assert.deepEqual(w.played, [{ word: 'shy', at: 0 }, { word: 'hand-cheek', at: SPEECH_BEAT_TIMING.performanceGapMs }]);
-  assert.equal(w.view.performed('r1'), '（害羞地笑了，手放到脸边）');
+  assert.equal(w.view.performed('r1'), '（害羞地笑了，想把手放到脸边）');
   assert.equal(w.view.historyText('r1', ''), '⟦shy⟧⟦hand-cheek⟧');
 });
 

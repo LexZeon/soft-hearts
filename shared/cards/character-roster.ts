@@ -46,7 +46,8 @@ export function characterTagline(card: { personality?: string; description?: str
   for (const source of [card.personality ?? '', card.description ?? '']) {
     const text = source.replace(/\s+/gu, ' ').trim();
     if (!text) continue;
-    const first = text.split(/(?<=[。！？!?；;])\s*|\n/u)[0]?.trim() || text;
+    // A semicolon ends the line too, but is not left hanging at its end.
+    const first = text.split(/(?<=[。！？!?；;])\s*|\n/u)[0]?.replace(/[；;]$/u, '').trim() || text;
     const chars = [...first];
     return chars.length > 40 ? `${chars.slice(0, 39).join('')}…` : first;
   }

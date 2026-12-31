@@ -18,6 +18,8 @@
 |---|---|
 | `plan.ts` | 纯逻辑：标记的读写和校验、`planStartup`（启动 / 交给正在运行的 / 等）、`runStartupLock`、`waitForOldExit`、`tasklist` 输出解析。不引用 Electron |
 | `knobs.ts` | 旋钮（等多久、多久看一次、标记多久算旧）和提示文字 |
+| `flush.ts` | 退出前那几步写盘最多等多久（一步 6 秒、全部 15 秒），卡住的不挡别的（`docs/claude/2026-12-25-audit-c642-643-quit.md`）。Windows 关机、注销不走这里：`../at-once.ts` 把写盘当场做完，由 `electron/wiring/quit-wiring.ts` 的 `wireSessionEnd` 开始。新的存储用 `../atomic-file.ts` 写（图片也行）、`removeWhole` 删、`makeFolder` 建文件夹，就自动算在里面；自己写盘的要登记在 `tests/session-end-rest.test.ts` 的单子上 |
+| `apart.ts` | 一步里写几家时各写各的：一家抛错或卡住不挡别家，失败当场记下 |
 | `electron/wiring/startup-wait-wiring.ts` | Electron 这边：`takeStartupLock`（main.ts 的单实例锁）、等待的进程（临时文件夹、小提示、重新启动）、写标记、`second-instance` |
 
 ## 守的规矩和测试

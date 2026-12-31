@@ -1,4 +1,5 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { makeFolder } from '../../foundation/at-once';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 
@@ -73,7 +74,7 @@ export class MoodJudgeStore {
     const file = this.options.file();
     if (!file || this.loaded !== 'ready') return;
     const text = JSON.stringify(this.data);
-    this.queue = this.queue.then(async () => { await mkdir(path.dirname(file), { recursive: true }); await (this.options.write ?? atomicWriteFile)(file, text); }).catch(() => {});
+    this.queue = this.queue.then(async () => { await makeFolder(path.dirname(file)); await (this.options.write ?? atomicWriteFile)(file, text); }).catch(() => {});
   }
   flush(): Promise<void> { return this.queue; }
 }

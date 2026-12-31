@@ -12,9 +12,9 @@
  * - micro head tilt: noise plus occasional curious tilt moments, through the
  *   stage's automatic-head path (head claims, deferral);
  * - weight-shift sway: slow upper-body roll/twist;
- * - blink rhythm: varied intervals and durations and occasional double blinks.
- *   It only shapes the natural-blink pulse the stage feeds to the eyelid
- *   compositor; it never writes a morph.
+ * - blink tempo: how often and how long she blinks, from her mood (I-301: the formula and the label table
+ *   are shared/behaviors/blink-rhythm/, the one rhythm both stages draw); eased here with the other
+ *   parameters and read by the stage (`blinkTempo`). It never writes a morph.
  * - R36 continuous expression (continuous-expression.ts): smile eyes, mouth
  *   smile, troubled brows, jitome when drowsy, blush, a tiny head pitch. Lid
  *   shapes are requests to the eyelid compositor; the mouth smile follows the
@@ -54,6 +54,8 @@ import { SHOW_CLIP, SHOW_KEYS, emptyShow, showRecipeOfClip, showSample } from '.
 import { SHOW_BONE_KEYS, ShowCarry, StrengthEase, clampStrength } from './show-blend';
 import type { ExpressionRecipe } from '../../shared/stage/expression-preview';
 import { TalkCalm } from '../../shared/behaviors/talk-calm/talk-calm';
+import { blinkTempoOf, type BlinkTempo } from '../../shared/behaviors/blink-rhythm/blink-rhythm';
+import { missingYou } from '../../shared/foundation/missing-you';
 
 // ---------------------------------------------------------------- inputs
 
@@ -62,6 +64,9 @@ export interface LifeMood {
   companion?: string | null;
   values?: Partial<Record<'D' | 'O' | 'E' | 'N' | 'C', number>>;
   intensity?: { expression?: number; gaze?: number; posture?: number; playful?: number };
+  /** The label under 想念 / 难过, and what she is hurt about (shared/mood/reading.ts missingYou). */
+  under?: string;
+  hurt?: { kind?: string } | null;
   /** I-073: longing (0..100) and the latest mood event, read by the face (mood-face/reading.ts). */
   longing?: number;
   event?: { id: string; delta: Partial<Record<'D' | 'O' | 'E' | 'N' | 'C', number>> } | null;
@@ -237,8 +242,10 @@ export interface LifeParameters {
   gaze: number;
   /** Face scale for continuous expression (intensity.expression / 50). */
   expression: number;
-  /** Tempo multiplier for noise, saccades and moments. */
+  /** Tempo multiplier for noise and saccades. */
   speed: number;
+  /** The same for the moments (a look at you, a look away): not slowed by 想念 or 难过, or she would look at you less often. */
+  momentTempo: number;
   /** 0..1: higher = fewer saccades, slower noise, longer holds. */
   smoothness: number;
   /** -1..1 side preference of tilts (sign from the seed, size from playfulness). */
@@ -257,26 +264,29 @@ export interface LifeParameters {
   drowsy: number;
 }
 
-interface Temper { amp: number; gaze: number; speed: number; smooth: number; look: number; away: number; down: number; breath: number; blink: number; double: number }
-const T = (amp: number, gaze: number, speed: number, smooth: number, look: number, away: number, down: number, breath: number, blink: number, double = 0): Temper =>
-  ({ amp, gaze, speed, smooth, look, away, down, breath, blink, double });
-/** One table for every model and card: how each mood label tempers the motion. */
+interface Temper { amp: number; gaze: number; speed: number; smooth: number; look: number; away: number; down: number; breath: number }
+const T = (amp: number, gaze: number, speed: number, smooth: number, look: number, away: number, down: number, breath: number): Temper =>
+  ({ amp, gaze, speed, smooth, look, away, down, breath });
+/** One table for every model and card: how each mood label tempers the motion (its blinks: BLINK_MOOD, shared/behaviors/blink-rhythm/). */
 const TEMPER: Readonly<Record<string, Temper>> = Object.freeze({
-  calm: T(0.9, 0.9, 0.9, 0.1, 0, 0, 0, 0.95, 1.1),
-  close: T(1, 1, 0.95, 0.1, 0.25, 0.05, 0, 1, 1),
-  content: T(0.9, 0.85, 0.85, 0.15, 0.1, 0, 0, 0.9, 1.15),
-  happy: T(1.15, 1.1, 1.1, 0, 0.2, 0, 0.01, 1.05, 0.95),
-  excited: T(1.35, 1.25, 1.3, -0.15, 0.15, 0, 0.01, 1.25, 0.8, 0.06),
-  concerned: T(0.85, 1.1, 1.05, -0.1, 0.2, 0.1, -0.02, 1.1, 0.9, 0.03),
-  disappointed: T(0.7, 0.8, 0.8, 0.05, -0.1, 0.25, -0.07, 0.9, 1.1),
-  upset: T(0.9, 1, 1.1, -0.2, -0.15, 0.3, -0.03, 1.15, 0.85, 0.03),
-  longing: T(0.75, 0.85, 0.8, 0.1, 0.1, 0.15, -0.04, 0.9, 1.1),
-  sad: T(0.65, 0.7, 0.75, 0.1, -0.1, 0.3, -0.08, 0.85, 1.15),
-  relieved: T(0.9, 0.9, 0.85, 0.15, 0.2, 0, 0, 0.9, 1.05),
-  'tense-expectation': T(1.05, 1.2, 1.2, -0.2, 0.25, 0.05, 0, 1.2, 0.8, 0.05),
+  calm: T(0.9, 0.9, 0.9, 0.1, 0, 0, 0, 0.95),
+  close: T(1, 1, 0.95, 0.1, 0.25, 0.05, 0, 1),
+  content: T(0.9, 0.85, 0.85, 0.15, 0.1, 0, 0, 0.9),
+  happy: T(1.15, 1.1, 1.1, 0, 0.2, 0, 0.01, 1.05),
+  excited: T(1.35, 1.25, 1.3, -0.15, 0.15, 0, 0.01, 1.25),
+  concerned: T(0.85, 1.1, 1.05, -0.1, 0.2, 0.1, -0.02, 1.1),
+  disappointed: T(0.7, 0.8, 0.8, 0.05, -0.1, 0.25, -0.07, 0.9),
+  upset: T(0.9, 1, 1.1, -0.2, -0.15, 0.3, -0.03, 1.15),
+  // Both only ever mean she misses you: quieter, slower, eyes lower. Looking at you or away is the label's underneath plus MISSING_LOOK.
+  longing: T(0.75, 0.85, 0.8, 0.1, 0, 0, -0.04, 0.9),
+  sad: T(0.65, 0.7, 0.75, 0.1, 0, 0, -0.08, 0.85),
+  relieved: T(0.9, 0.9, 0.85, 0.15, 0.2, 0, 0, 0.9),
+  'tense-expectation': T(1.05, 1.2, 1.2, -0.2, 0.25, 0.05, 0, 1.2),
   // I-076 害怕 (心情第二批): smaller and quicker, watchful (looks at you and away), the chin a touch up, quicker breath, fewer blinks.
-  afraid: T(0.8, 1.15, 1.15, -0.2, 0.2, 0.15, 0.01, 1.2, 0.85, 0.03),
+  afraid: T(0.8, 1.15, 1.15, -0.2, 0.2, 0.15, 0.01, 1.2),
 });
+/** The most that missing you adds to looking at you (grows with M; hurt: nothing). */
+const MISSING_LOOK = 0.2;
 const clamp = (value: number, low: number, high: number) => Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : low;
 const clamp01 = (value: number) => clamp(value, 0, 1);
 const smoothstep = (value: number) => { const t = clamp01(value); return t * t * (3 - 2 * t); };
@@ -287,9 +297,10 @@ const channel = (values: LifeMood['values'], key: 'D' | 'O' | 'E' | 'N' | 'C') =
 const level = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? clamp(value / 50, 0, 2) : 1;
 
 export function emptyLifeParameters(): LifeParameters {
-  return { amplitude: 1, gaze: 1, expression: 1, speed: 1, smoothness: 0.6, asymmetry: 0, lookAtUser: 0.35, lookAway: 0.05, gazeDown: 0,
-    breathRate: 0.23, blinkInterval: 4.2, blinkDuration: 0.16, doubleBlink: 0.07, drowsy: 0 };
+  return { amplitude: 1, gaze: 1, expression: 1, speed: 1, momentTempo: 1, smoothness: 0.6, asymmetry: 0, lookAtUser: 0.35, lookAway: 0.05, gazeDown: 0,
+    breathRate: 0.23, blinkInterval: 4.1, blinkDuration: 0.24, doubleBlink: 0.06, drowsy: 0 };
 }
+const BLINK_SCRATCH: BlinkTempo = { intervalS: 0, lengthS: 0, double: 0 };
 
 /**
  * Mood and personality to motion parameters. `side` (+1/-1) is the seeded side
@@ -297,7 +308,7 @@ export function emptyLifeParameters(): LifeParameters {
  */
 export function lifeParameters(mood: LifeMood | null | undefined, fatigue: LifeFatigue | null | undefined, side = 1,
   out: LifeParameters = emptyLifeParameters()): LifeParameters {
-  const temper = TEMPER[mood?.primary ?? ''] ?? TEMPER.calm;
+  const temper = TEMPER[mood?.primary ?? ''] ?? TEMPER.calm, missing = missingYou(mood), near = TEMPER[missing.label ?? ''] ?? TEMPER.calm;
   const arousal = channel(mood?.values, 'N'), comfort = channel(mood?.values, 'E'), warmth = channel(mood?.values, 'O');
   const tension = Math.max(0, channel(mood?.values, 'C'));
   const phase = fatigue?.phase ?? 'awake';
@@ -308,16 +319,16 @@ export function lifeParameters(mood: LifeMood | null | undefined, fatigue: LifeF
   out.amplitude = clamp(posture * temper.amp * (1 + 0.2 * arousal) * (1 - 0.45 * drowsy), 0, 2);
   out.gaze = clamp(gaze * temper.gaze * (1 + 0.15 * arousal) * (1 - 0.55 * drowsy), 0, 2);
   out.expression = level(mood?.intensity?.expression);
-  out.speed = clamp(temper.speed * (1 + 0.25 * arousal + 0.1 * tension) * (1 - 0.35 * drowsy), 0.45, 1.6);
+  const tempo = (1 + 0.25 * arousal + 0.1 * tension) * (1 - 0.35 * drowsy);
+  out.speed = clamp(temper.speed * tempo, 0.45, 1.6); out.momentTempo = clamp(near.speed * tempo, 0.45, 1.6);
   out.smoothness = clamp01(0.55 + temper.smooth + 0.2 * comfort - 0.3 * tension + 0.2 * drowsy);
   out.asymmetry = clamp((Math.sign(side) || 1) * (0.25 + 0.45 * playful + 0.2 * Math.max(0, arousal)) * (1 - 0.5 * cautious), -1, 1);
-  out.lookAtUser = clamp(0.35 + temper.look + 0.25 * warmth - 0.2 * cautious, 0.05, 0.9);
-  out.lookAway = clamp(0.05 + temper.away + 0.25 * cautious + 0.1 * tension, 0, 0.6);
+  out.lookAtUser = clamp(0.35 + near.look + MISSING_LOOK * missing.pull + 0.25 * warmth - 0.2 * cautious, 0.05, 0.9);
+  out.lookAway = clamp(0.05 + near.away + 0.25 * cautious + 0.1 * tension, 0, 0.6);
   out.gazeDown = clamp(temper.down - 0.03 * drowsy, -0.12, 0.03);
   out.breathRate = clamp(0.23 * temper.breath * (1 + 0.18 * arousal + 0.12 * tension) * (1 - 0.22 * drowsy), 0.12, 0.42);
-  out.blinkInterval = clamp(4.2 * temper.blink * (1 - 0.22 * arousal - 0.18 * tension) * (1 + 0.35 * drowsy), 2, 7.5);
-  out.blinkDuration = clamp(0.155 * (1 + 0.7 * drowsy) * (comfort > 0.3 ? 1.05 : 1), 0.12, 0.3);
-  out.doubleBlink = clamp(0.06 + temper.double + 0.06 * Math.max(0, arousal) + 0.05 * tension - 0.04 * drowsy, 0, 0.3);
+  const blink = blinkTempoOf({ label: mood?.primary, arousal, tension, comfort, drowsy }, undefined, BLINK_SCRATCH); // I-301: the shared rhythm's tempo
+  out.blinkInterval = blink.intervalS; out.blinkDuration = blink.lengthS; out.doubleBlink = blink.double;
   out.drowsy = drowsy;
   return out;
 }
@@ -346,12 +357,6 @@ export const LIFE_LIMITS = Object.freeze({
   gaze: Object.freeze({ x: 0.3, y: 0.2 }),
 });
 
-/** The stage's blink shape (procedural.ts blinkWeight): closed at the midpoint. */
-function pulse(t: number, duration: number): number {
-  if (t < 0 || t > duration) return 0;
-  const s = Math.sin((t / duration) * Math.PI);
-  return s * s;
-}
 function ramp(value: number, target: number, dt: number): number {
   if (target > value) return Math.min(target, value + dt / LIFE_FADE_IN);
   return Math.max(target, value - dt / LIFE_FADE_OUT);
@@ -373,7 +378,8 @@ export interface LifeState {
     gaze: { weight: number; moment: 'none' | 'user' | 'away'; saccades: number; yielding: LifeYield[] };
     tilt: { weight: number; moment: boolean; yielding: LifeYield[] };
     sway: { weight: number; yielding: LifeYield[] };
-    blink: { intervalS: number; durationS: number; double: boolean; blinks: number; doubles: number };
+    /** The tempo the stage's rhythm reads now (I-301): mean interval and length (s), the chance of a double blink. */
+    blink: { intervalS: number; durationS: number; double: number };
     expression: { weight: number; smileEyes: number; mouthSmile: number; sad: number; angry: number; jitome: number; blush: number; headX: number;
       speechOwner: number; skipped: string[]; yielding: LifeYield[] };
     preview: { clip: string; elapsedMs: number; fade: number; headX: number; headY: number; eyePitch: number; eyeYaw: number; lidSoft: number; blush: number;
@@ -421,9 +427,9 @@ export class ProceduralLife<B = unknown> {
   private lastPointerX = NaN; private lastPointerY = NaN; private activity = 0;
   // tilt
   private tiltStart = 0; private tiltEnd = -1; private tiltPeak = 0; private nextTilt = 0;
-  // blink
-  private blinkDur = 0.16; private blinkDouble = false; private blinkGap = 0.08; private blinkSecond = 0.14;
-  private blinkIntervalS = 4.2; private blinks = 0; private doubles = 0; private speaking = false;
+  private speaking = false;
+  /** I-301: the tempo handed to the stage's blink rhythm (reused). */
+  private readonly blinkOut: BlinkTempo = { intervalS: 0, lengthS: 0, double: 0 };
   // R36 expression
   private readonly expression = new ContinuousExpression();
   /** Twitch round 3: the mood labels the face drifts between (mood-face/label-blend.ts). */
@@ -482,7 +488,6 @@ export class ProceduralLife<B = unknown> {
     this.userWeight = this.awayWeight = this.awayX = this.awayY = 0;
     this.lastPointerX = this.lastPointerY = NaN; this.activity = 0;
     this.tiltStart = 0; this.tiltEnd = -1; this.tiltPeak = 0; this.nextTilt = this.random.range(4, 10);
-    this.blinkDur = 0.16; this.blinkDouble = false; this.blinks = this.doubles = 0;
     this.yExpr = this.speechOwner = 0;
     this.talkCalm.reset(); this.headCalm = 1;
     this.zero();
@@ -524,25 +529,14 @@ export class ProceduralLife<B = unknown> {
   }
 
   /**
-   * Called by the stage when a natural blink starts: picks this blink's shape
-   * (duration, single/double) and returns the seconds until the next one.
+   * I-301: her blink tempo now, for the stage's one rhythm (shared/behaviors/blink-rhythm/): the mood's mean interval (eased with the other
+   * parameters) times her own activity's (a focused one blinks less: reading, drawing), its length and the chance of a double blink. Speech
+   * quickens it in the rhythm itself. The same object each call.
    */
-  beginBlink(): number {
-    const p = this.params, r = this.random;
-    this.blinkDur = clamp(p.blinkDuration * r.range(0.88, 1.12), 0.1, 0.32);
-    this.blinkDouble = r.next() < p.doubleBlink;
-    this.blinkGap = r.range(0.05, 0.09); this.blinkSecond = this.blinkDur * r.range(0.8, 0.95);
-    this.blinks++; if (this.blinkDouble) this.doubles++;
-    // Irregular, bell-shaped intervals around the mood's mean; speech blinks a little more often.
-    const mean = p.blinkInterval * (this.speaking ? 0.85 : 1) * (this.act ? clamp(this.act.blinkInterval, 0.5, 2) : 1);
-    this.blinkIntervalS = Math.max(1.1, mean * (0.42 + r.next() * 0.8 + r.next() * 0.4)) + (this.blinkDouble ? this.blinkGap + this.blinkSecond : 0);
-    return this.blinkIntervalS;
-  }
-
-  /** The current natural-blink pulse (0 open .. 1 closed), `elapsed` seconds after the blink began. */
-  blinkWeight(elapsed: number): number {
-    const first = pulse(elapsed, this.blinkDur);
-    return this.blinkDouble ? Math.max(first, pulse(elapsed - this.blinkDur - this.blinkGap, this.blinkSecond)) : first;
+  blinkTempo(): Readonly<BlinkTempo> {
+    const p = this.params, o = this.blinkOut;
+    o.intervalS = p.blinkInterval * (this.act ? clamp(this.act.blinkInterval, 0.5, 2) : 1); o.lengthS = p.blinkDuration; o.double = p.doubleBlink;
+    return o;
   }
 
   /** Shoulders, upper-body sway and head tilt through the stage's writers (skips missing bones). */
@@ -612,7 +606,7 @@ export class ProceduralLife<B = unknown> {
           yielding: decodeYields(this.yGaze | (this.enabled ? 0 : Y.disabled)) },
         tilt: { weight: round(m * smoothstep(this.wTilt)), moment: this.time < this.tiltEnd, yielding: decodeYields(this.yTilt | (this.enabled ? 0 : Y.disabled)) },
         sway: { weight: round(m * smoothstep(this.wSway)), yielding: decodeYields(this.ySway | (this.enabled ? 0 : Y.disabled)) },
-        blink: { intervalS: round(this.blinkIntervalS), durationS: round(this.blinkDur), double: this.blinkDouble, blinks: this.blinks, doubles: this.doubles },
+        blink: { intervalS: round(this.blinkTempo().intervalS), durationS: round(this.params.blinkDuration), double: round(this.params.doubleBlink) },
         expression: { weight: round(m * smoothstep(this.wExpr)), smileEyes: round(o.smileEyes), mouthSmile: round(o.mouthSmile), sad: round(o.sad), angry: round(o.angry),
           jitome: round(o.jitome), blush: round(o.blush), headX: round(this.exprHeadX * m), speechOwner: round(this.speechOwner),
           skipped: (['smileEyes', 'mouthSmile', 'sad', 'angry', 'jitome'] as const).filter(slot => !this.rig || this.rig.slots[slot] < 0),
@@ -659,7 +653,7 @@ export class ProceduralLife<B = unknown> {
   private temper(dt: number): void {
     const p = this.params, t = this.target, k = this.paramsReady ? 1 - Math.exp(-dt / 1.5) : 1;
     p.amplitude += (t.amplitude - p.amplitude) * k; p.gaze += (t.gaze - p.gaze) * k; p.expression += (t.expression - p.expression) * k;
-    p.speed += (t.speed - p.speed) * k; p.smoothness += (t.smoothness - p.smoothness) * k; p.asymmetry += (t.asymmetry - p.asymmetry) * k;
+    p.speed += (t.speed - p.speed) * k; p.momentTempo += (t.momentTempo - p.momentTempo) * k; p.smoothness += (t.smoothness - p.smoothness) * k; p.asymmetry += (t.asymmetry - p.asymmetry) * k;
     p.lookAtUser += (t.lookAtUser - p.lookAtUser) * k; p.lookAway += (t.lookAway - p.lookAway) * k; p.gazeDown += (t.gazeDown - p.gazeDown) * k;
     p.breathRate += (t.breathRate - p.breathRate) * k; p.blinkInterval += (t.blinkInterval - p.blinkInterval) * k;
     p.blinkDuration += (t.blinkDuration - p.blinkDuration) * k; p.doubleBlink += (t.doubleBlink - p.doubleBlink) * k; p.drowsy += (t.drowsy - p.drowsy) * k;
@@ -712,7 +706,8 @@ export class ProceduralLife<B = unknown> {
       this.nextSaccade = t + (0.9 + 2.4 * p.smoothness) * r.range(0.6, 1.4) / tempo / Math.max(0.5, sacc);
       this.saccades++;
     }
-    if (this.moment !== 0 && t >= this.momentEnd) { this.moment = 0; this.nextMoment = t + r.range(5, 12) / tempo; }
+    const between = Math.max(0.3, p.momentTempo);
+    if (this.moment !== 0 && t >= this.momentEnd) { this.moment = 0; this.nextMoment = t + r.range(5, 12) / between; }
     if (this.moment === 0 && t >= this.nextMoment) {
       const lookAtUser = p.lookAtUser * (act ? clamp(act.lookAtUser, 0, 3) : 1);
       const roll = r.next() * (1 + lookAtUser + p.lookAway), user = lookAtUser + (this.speaking ? 0.3 : 0);
@@ -720,7 +715,7 @@ export class ProceduralLife<B = unknown> {
       else if (roll < user + p.lookAway) {
         this.moment = 2; this.momentEnd = t + r.range(0.8, 1.8);
         this.awayX = (r.next() < 0.5 ? -1 : 1) * r.range(0.12, 0.22) * p.gaze; this.awayY = r.range(-0.12, -0.05) * p.gaze + p.gazeDown;
-      } else this.nextMoment = t + r.range(5, 12) / tempo;
+      } else this.nextMoment = t + r.range(5, 12) / between;
     }
     this.userWeight = ease(this.userWeight, this.moment === 1 ? 1 : 0, 0.22, dt);
     this.awayWeight = ease(this.awayWeight, this.moment === 2 ? 1 : 0, 0.3, dt);

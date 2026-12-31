@@ -21,11 +21,15 @@ export interface ChatRequest {
    * line is still open: one the box already gave up on is refused, so a line goes out at most once and never after "没发出去".
    */
   line?: number;
+  /** Host reserved the addressee for this request id before capture. */
+  reserved?: boolean;
   /**
    * F7 停停说说 (switch on only): the user spoke while her previous reply (`id`) had shown only `shown` characters in its bubbles.
    * A number, never text: the host takes the rest from its own copy of that reply.
    */
   pauseCut?: import('../brain').PauseTalkCut;
+  /** I-316: the parts of the last message that were pasted or dropped into the box (places, never words): not the user's own words for a setting's card. */
+  pasted?: import('../foundation/pasted-marks').PastedMarks;
 }
 export interface ChatStarted { id: string; messages: ChatMessage[]; owner: 'controls' | 'pet';
   /** I-209 step 4: the name of the one answering when she is someone else on the full-screen stage (not the desktop companion). */
@@ -47,6 +51,8 @@ export interface BrainDesktopAPI {
   onReplyRhythm(callback: (pacing: import('../brain').ReplyRhythmPacing) => void): () => void;
   /** F7 停停说说: haiku's plan for one reply (its id, pauses after which sentences, where she waits for the user). Presentation only. */
   onPauseTalk(callback: (cue: import('../brain').PauseTalkCue) => void): () => void;
+  /** The user clicked her bubble while there was more of the reply to show (the companion window only). */
+  onReplyReveal(callback: () => void): () => void;
   /** "Chat is not available" panel (electron/brain/chat-availability-host.ts). None of these takes an argument. */
   getChatAvailability(): Promise<import('../brain').ChatAvailabilityView>;
   onChatAvailability(callback: (view: import('../brain').ChatAvailabilityView) => void): () => void;

@@ -26,15 +26,16 @@ export { LookingAtHer } from '../behaviors/gaze-attention/looking';
 export { GAZE_ATTENTION_KNOBS } from '../behaviors/gaze-attention/knobs';
 export type { GazeAttentionKnobs } from '../behaviors/gaze-attention/knobs';
 export type { HeldIntent, HeldKind } from '../behaviors/user-activity/held';
-export { SCREEN_LOOKS } from '../behaviors/user-activity/interface';
-export type { PresenceView, ScreenLook, UserActivitySwitchView, UserActivityView } from '../behaviors/user-activity/interface';
+export { onlyStill, SCREEN_LOOKS } from '../behaviors/user-activity/interface';
+export type { AwayStretch, PresenceView, ScreenLook, UserActivitySwitchView, UserActivityView } from '../behaviors/user-activity/interface';
+export { backSentence } from '../behaviors/user-activity/presence';
 export type { ScreenRect } from '../behaviors/watch-along/direction';
 export { WATCH_ALONG_KNOBS } from '../behaviors/watch-along/knobs';
 // Ambient audio: the runtime view, transcripts, comments and their limits.
 export type { AmbientAudioView, AmbientRuntimeState, AmbientRuntimeSubmission, AmbientSubmissionResult } from './ambient-audio-runtime';
 export type { AmbientComment, AmbientCommentInput, AmbientContextItem, AmbientContextQuery, AmbientDeleteResult, AmbientLanguage, AmbientLongTermCandidate, AmbientMode, AmbientScope, AmbientTranscript, AmbientTranscriptInput, AmbientTranscriptPage, AmbientTranscriptQuery, AmbientUserResponse } from './ambient-audio';
 // Audio capture and reading PCM.
-export { parseAudioReadingPcm } from './audio-capture';
+export { MIC_DEFAULT_CHANGED, parseAudioReadingPcm } from './audio-capture';
 export type { AudioCaptureAck, AudioCaptureDescriptor, AudioCaptureState, AudioReadingPcm, AudioReadingPcmAck } from './audio-capture';
 // The camera: glance limits, the look journal's words.
 export { GLANCE_MAX_AGE_MS, GLANCE_MAX_CHARS } from './camera-glance';
@@ -49,13 +50,17 @@ export { morphDictionary, resolveFaceMorphs, resolveNamedFaceShapes } from '../f
 export type { FaceApproximation, FaceMorphLookup, FaceWrite } from '../foundation/face-morphs';
 // Feed recognition: categories, likings, image limits, the line message.
 export { FEED_CATEGORIES, FEED_JOURNAL_OUTCOMES, FEED_LIKINGS, FEED_MOOD_REASONS, FEED_PRESHRINK_EDGE, FEED_SOURCE_MAX_BYTES, FEED_SOURCE_MAX_PIXELS, imageHeaderSize, readFeedLineMessage, sniffImageFormat } from './feed-recognition';
-export type { FeedCategory, FeedJournalOutcome, FeedLiking, FeedLineDone, FeedLineMessage, FeedRecognitionView, FeedSnackInput } from './feed-recognition';
+export type { FeedCategory, FeedJournalOutcome, FeedLiking, FeedLineDone, FeedLineMessage, FeedRecognitionView, FeedSnackInput, FeedVerdict } from './feed-recognition';
 // Listening together and the local recognizer: switches and views.
-export { listenMusicSwitchOn, listenSwitchOn, listenWordsOn } from './listen-together';
-export type { ListenTogetherView } from './listen-together';
-export { WATCH_TOGETHER_TOOLTIPS, watchTogetherLook, watchTogetherPlan } from './watch-together-state'; // I-187: 一起看 = the screen + the dialogue, one switch
+export { LISTEN_BUTTON_TOOLTIPS, listenButtonLook, listenMusicSwitchOn, listenSwitchOn, listenWordsOn } from './listen-together';
+export type { ListenButtonLook, ListenNote, ListenSegment, ListenTogetherView } from './listen-together';
+export type { TakenLines } from './listen-taken';
+export { listenMarks } from './listen-taken';
+export { WATCH_TOGETHER_TOOLTIPS, playingTitlesOn, watchTogetherLook, watchTogetherPlan } from './watch-together-state'; // I-187: 一起看 = the screen + the dialogue, one switch
 export type { DialogueHearing, WatchTogetherFacts, WatchTogetherLook, WatchTogetherPlan } from './watch-together-state';
+export type { PageSwitchMark, SenseSwitchItem, SwitchedBy } from './switched-by'; // 2026-12-21: whose switch
 export { switchWatchTogether, type WatchTogetherApi } from './watch-together-switch'; // I-190: the one click, also from the full-screen input box (host side)
+export type { PlaceRect, WindowPlacesReading, WindowPlacesState, WindowPlacesView } from './window-places'; // 2026-12-24
 export { parseLocalAsrView } from './local-asr';
 export type { LocalAsrView } from './local-asr';
 // Asking her to look.
@@ -74,7 +79,7 @@ export type { MusicSettings } from './music-settings';
 export { isNeutralMusicTaste, MUSIC_TASTE_AXES, MUSIC_TASTE_ENDS, musicTasteOf, validateMusicTaste } from './music-taste';
 export type { MusicTaste, MusicTasteAxis } from './music-taste';
 // Local pose signals and their view.
-export { parsePoseView, POSE_EVENTS, POSE_LOCAL_ONLY, POSE_RECOGNISES, poseMegabytes } from './pose-signals';
+export { parsePoseView, POSE_EVENTS, POSE_LOCAL_ONLY, POSE_RECOGNISES, POSE_TOLD, poseMegabytes } from './pose-signals';
 export type { PoseEvent, PoseFacing, PosePosture, PoseSensingView, PoseSignal } from './pose-signals';
 export { poseConfidenceBand, POSE_MAYBE_AT, POSE_SURE_AT } from './pose-confidence';
 // I-189: what the local pose signals are used for (the behaviour folder shared/behaviors/pose-uses/, owned by this part).
@@ -108,12 +113,12 @@ export type { AudioDanceFrame, AudioDanceIntent, AudioDanceSample } from './audi
 // Batches D, F (docs/claude/2026-11-21-unbound-full-D.md): the frame's check, for Unbound (its only import is the onset counters, inside this part).
 export { parseAudioDanceFrame } from './audio-dance';
 // The vision runtime's options and presentation.
-export { acceptVisionOptionsPatch, formatVisionPresentation, INNER_INITIATIVE_LABEL, isVisualAttentionCue } from './vision-runtime';
+export { acceptVisionOptionsPatch, formatVisionPresentation, INNER_INITIATIVE_LABEL, REMINDER_INITIATIVE_LABEL, isVisualAttentionCue } from './vision-runtime';
 export type { VisionInitiative, VisionInitiativeEvent, VisionOptionsPatch, VisionRuntimeState } from './vision-runtime';
 // I-178: the tail of the persona text for her own screen/camera topic (the recent-chat block and the spoken-words-only sentence ride on it).
 export { visionTopicPersonaTail } from './vision-topic-prompt';
 // Who is speaking in a turn (the user or a visitor).
-export { speakerOf, visitorContent } from './visitor-turn';
+export { speakerOf, turnSpeaker, visitorOpenedTags, USER_SPEAKING, VISITOR_CANCEL_LINE, visitorContent, type TurnSpeaker } from './visitor-turn';
 // 体验记录 (the experience journal): this part's entry types, their closed words, builder, reason and panel line (shared/memory/journal.ts joins the slices).
 export { DANCE_TIERS, PAUSE_STUCK_KINDS, WATCH_OFF_WHYS, WATCH_CHANGE_EVENTS, WATCH_LOST_WHYS, WATCH_NOT_RESUMED_WHYS, SENSES_JOURNAL_TYPES, buildSensesJournalEntry, describeSensesJournalEntry, sensesJournalReason } from './journal-entries';
 export type { JournalDanceTier, PauseStuckKind, WatchOffWhy, WatchChangeEvent, WatchLostWhy, WatchNotResumedWhy, SensesJournalInput } from './journal-entries';
@@ -123,3 +128,6 @@ export type { ScreenSourceEntry, ScreenSourceMenuView, ScreenSourceView, SourceC
 export { DeviceSources } from './device-sources';
 export type { DeviceSourcePorts } from './device-sources';
 export { createSourceChoices, type ScreenSourceApi, type SourceChoices } from './source-choices';
+// 2026-12-30: everything of the user's that is being taken in, one list for every page that says so (docs/claude/2026-12-30-says-true.md).
+export { TAKEN_IN, listeningNow, soundLost, whatIsOn } from './what-is-on';
+export type { TakenIn, WhatIsOnFacts } from './what-is-on';

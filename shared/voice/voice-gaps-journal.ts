@@ -36,7 +36,7 @@ export function speechDetailWords(detail: SpeechFailureDetail, tr: JournalTransl
 
 /** At most this many sentences are listed in one row (a reply has at most 128 segments; the rest are not counted, never an error). */
 export const READING_SEGMENTS_MAX = 64;
-export const READING_SEGMENT_PROVIDERS = ['system', 'bailian', 'fish', 'other'] as const;
+export const READING_SEGMENT_PROVIDERS = ['system', 'bailian', 'fish', 'other', 'instrument'] as const; // I-288
 export const READING_SEGMENT_OUTCOMES = ['ended', 'cancelled', 'error'] as const;
 export interface ReadingSegmentTiming {
   /** Synthesis dispatch to the first sound's bytes (ms); null for the system voice or when never measured. */
@@ -61,7 +61,7 @@ export function readingSegmentsFrom(v: Record<string, unknown>): ReadingSegments
   return { ...(reply === undefined ? {} : { reply }), segments };
 }
 
-const PROVIDER_LABEL: Readonly<Record<ReadingSegmentTiming['provider'], string>> = { system: '系统语音', bailian: '百炼', fish: 'Drama 3', other: '其他' };
+const PROVIDER_LABEL: Readonly<Record<ReadingSegmentTiming['provider'], string>> = { system: '系统语音', bailian: '百炼', fish: 'Drama 3', other: '其他', instrument: '乐器声' };
 const OUTCOME_MARK: Readonly<Record<ReadingSegmentTiming['outcome'], string>> = { ended: '', cancelled: '（被取消）', error: '（出错）' };
 const seconds = (value: number | null) => value === null ? '—' : (value / 1000).toFixed(2);
 

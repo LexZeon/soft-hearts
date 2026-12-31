@@ -22,8 +22,9 @@ export class WatchTogetherButton {
     const button = this.button(); if (!button) return;
     button.setAttribute('aria-pressed', String(this.last.on));
     button.dataset.notHeard = String(this.last.notHeard);
+    button.dataset.live = String(this.last.dialogue && !this.last.on); // the dialogue alone is on: not the whole switch, yet something is listened to
     button.dataset.tooltip = uiText(this.last.tooltip);
     button.setAttribute('aria-label', uiText(this.last.tooltip));
-    if (button.matches(':hover, :focus-visible')) this.shown(button);
+    if (button.matches(':hover')) this.shown(button);
   }
 }

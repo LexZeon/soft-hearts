@@ -31,6 +31,15 @@ export async function cardModelAsset(reference: string, ports: CardModelPorts): 
   return ports.registry.register(reference);
 }
 
+/**
+ * The models of the others on the full-screen stage (electron/unbound/company/ports.ts), by the same lookup. A card linked to a model that comes
+ * with the app holds its key ('bundled:one'), not a path: registered as a file it failed, and she never came out though the panel said she was
+ * there (2026-12-23, docs/claude/2026-12-23-fullscreen-thinking.md).
+ */
+export function stageCardModels(ports: CardModelPorts): { bundledModel(): Promise<AssetRef>; register(reference: string): Promise<AssetRef> } {
+  return { bundledModel: () => ports.geneModel(), register: reference => cardModelAsset(reference, ports) };
+}
+
 /** The active card's model, or null when she goes with none. Throws when her model is not available. */
 export async function activeCardModel(cards: { getActive(): { id: string; modelPath?: string | null }; presetGeneId(): Promise<string | null> },
   ports: CardModelPorts): Promise<AssetRef | null> {

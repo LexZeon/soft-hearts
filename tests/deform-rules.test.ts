@@ -139,6 +139,15 @@ test('try it out: she does it by herself, no hand and no view; your hand takes o
   assert.equal(step(60), 0, 'a cut ends it');
 });
 
+test('a tap on her cheek: a small give that rings back by itself, far less than a pull; off: nothing', () => {
+  const model = deformModel(), layer = new SoftLayer(model.context), tool = layer.tools[0] as PinchTool;
+  const run = (frames: number) => { let most = 0; for (let i = 0; i < frames; i++) { model.root.updateMatrixWorld(true); layer.update({ dt: 1 / 60, view: null, pinch: null } as SoftLayerFrame); most = Math.max(most, ...tool.shown().map(v => Math.hypot(...v))); } return most; };
+  assert.equal(layer.poke(1), false, 'off');
+  layer.configure(KNOBS); run(30);
+  assert.equal(layer.poke(1), true); const poked = run(120); assert.ok(poked > 0.01 * HEAD_WIDTH, `it gives (${(poked / HEAD_WIDTH).toFixed(3)})`); run(120); assert.equal(run(1), 0, 'and is still again');
+  layer.tryOut('grab', 1); const pulled = run(60); assert.ok(pulled > 2 * poked, `${(pulled / HEAD_WIDTH).toFixed(3)} against ${(poked / HEAD_WIDTH).toFixed(3)}`);
+});
+
 test('never folded: as drawn until a triangle runs out of room, then eased, never turned over; the same answer whatever the triangles\' order', () => {
   // A strip along x whose weight falls from 1 to 0: pushed toward +x it is squeezed, pulled toward -x it is stretched.
   const rest = [0, 0, 0, 0, 1, 0, 0.5, 0, 0, 0.5, 1, 0], weight = [1, 1, 0, 0], index = { count: 6, getX: (i: number) => [0, 2, 1, 1, 2, 3][i] };

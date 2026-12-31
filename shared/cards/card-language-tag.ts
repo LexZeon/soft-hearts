@@ -8,7 +8,7 @@
  *  - Chinese interface: 「（中文）」「（English）」; English interface: 「(Chinese)」「(English)」.
  * Pure: no clock, no I/O.
  */
-import type { CardLanguage } from '../foundation/character-card';
+import { cardLanguageOf, type CardLanguage } from '../foundation/character-card';
 
 /** The trailing tag a name may already carry (the same words the opening's regex strips, shared/foundation/i139-texts.ts). */
 const TRAILING_LANGUAGE_TAG = /\s*[（(](?:English|英文|中文|Chinese)[)）]$/u;
@@ -24,11 +24,10 @@ export function hasLanguageTag(name: string): boolean {
   return TRAILING_LANGUAGE_TAG.test(String(name ?? '').trim());
 }
 
-const languageOf = (card: { language?: unknown }): CardLanguage => card.language === 'en' ? 'en' : 'zh-CN';
 
 /** True when the cards do not all speak the same language. */
 export function cardsMixLanguages(cards: readonly { language?: unknown }[]): boolean {
-  return new Set(cards.map(languageOf)).size > 1;
+  return new Set(cards.map(cardLanguageOf)).size > 1;
 }
 
 /** One card's tag text for the interface language, e.g. "（中文）" or "(English)". */
@@ -41,7 +40,7 @@ export function languageTagText(language: CardLanguage, uiLanguage: string): str
 export function displayCardName(card: { name: string; language?: unknown }, mixed: boolean, uiLanguage: string): string {
   if (!mixed || hasLanguageTag(card.name)) return card.name;
   const name = String(card.name ?? '').trim();
-  return uiLanguage === 'en' ? `${name} ${languageTagText(languageOf(card), uiLanguage)}` : `${name}${languageTagText(languageOf(card), uiLanguage)}`;
+  return uiLanguage === 'en' ? `${name} ${languageTagText(cardLanguageOf(card), uiLanguage)}` : `${name}${languageTagText(cardLanguageOf(card), uiLanguage)}`;
 }
 
 /** A lookup by id for a whole list at once (the list decides `mixed` from all of its cards). */

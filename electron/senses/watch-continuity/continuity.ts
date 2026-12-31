@@ -142,8 +142,9 @@ export class WatchContinuity {
   }
 
   /** The block of facts for the next chat turn, once ('' when there is none). Notes of another character, or too old, are dropped. */
-  takeNotes(): string {
+  takeNotes(owner?: string | null): string {
     const now = this.ports.now(), me = this.ports.characterId();
+    if (owner && owner !== me) return ''; // someone else on stage answers: hers stay for her
     const mine = this.notes.filter(note => now - note.at <= NOTE_MAX_AGE_MS && note.characterId === me);
     this.notes = [];
     return factsBlock(mine.map(note => note.text));

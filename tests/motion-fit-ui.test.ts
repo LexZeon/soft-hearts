@@ -1,4 +1,5 @@
 import * as uiCopy from '../src/foundation/ui-language';
+import * as pathWords from '../src/foundation/path-words';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -46,14 +47,14 @@ const catalog: MotionCatalog = { schemaVersion: 1, packs: [{ id: 'gene', name: '
   motions: ['stand', 'happy'].map(id => ({ id, name: id, category: 'expression' as const, tags: [id], relativePath: `motions/${id}.vmd`, originalPath: `${id}.vmd`,
     downloadUrl: 'https://example.invalid', sha256: id.padEnd(64, '0'), bytes: 1, durationFrames: 0, boneFrames: 0, morphFrames: 0 })), documents: [] }] };
 const stub = class { element = new Element('div'); ranking = null; filtering = false; select() {} setAvailable() {} setModelKey() {} selectMotion() {} dispose() {}
-  matches() { return true; } createPack() { return new Element('div'); } };
+  matches() { return true; } createPack() { return new Element('div'); } folded() { return this.element; } };
 
 test('the library does not offer a motion the fit check hid on this model, and shows "N of M usable"', async t => {
   globals(t, { onMotionDownload: () => () => {}, getMotionLibrary: async () => ({ directory: 'x', packs: [{ id: 'gene', installedMotionIds: ['stand', 'happy'], complete: true, bundled: true }] }) });
   const source = await readFile(new URL('../src/actions/MotionLibrary.ts', import.meta.url), 'utf8');
   const exports = {}, context = { exports, document: (globalThis as any).document, window: (globalThis as any).window, Option: OptionElement,
     require: (name: string) => {
-      if (name === '../foundation/ui-language') return uiCopy;
+      if (name === '../foundation/ui-language') return uiCopy; if (name === '../foundation/path-words') return pathWords;
       if (name.endsWith('.css')) return {};
       if (name.endsWith('motion-catalog.json')) return catalog;
       if (name === './MotionWeights') return { MotionWeightControls: stub };

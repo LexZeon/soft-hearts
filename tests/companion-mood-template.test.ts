@@ -8,6 +8,9 @@ import { CharacterCardStore } from '../electron/cards/character-cards';
 import { effectiveCharacterMood, type CharacterDraft } from '../shared/cards/character-cards';
 import { DEFAULT_MOOD_PARAMETERS } from '../shared/foundation/mood';
 import type { ProviderConfig } from '../shared/foundation/settings';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const provider: ProviderConfig = { kind: 'claude', baseUrl: 'http://fixture.invalid/v1', model: 'fixture' };
 test('portable templates reach the actual simulation without importing experience or resetting an active conversation', async () => {

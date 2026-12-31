@@ -197,7 +197,7 @@ export function readOwnTimeLedger(raw: unknown, knobs: OwnTimeKnobs = OWN_TIME_K
   const skip = data.lastSkip as Record<string, unknown> | null | undefined;
   if (skip && typeof skip === 'object' && finite(skip.at) && has(OWN_TIME_SKIPS, skip.reason)) ledger.lastSkip = { at: skip.at, reason: skip.reason };
   if (data.characters && typeof data.characters === 'object') {
-    for (const [id, value] of Object.entries(data.characters as Record<string, unknown>).slice(0, 64)) {
+    for (const [id, value] of Object.entries(data.characters as Record<string, unknown>)) {
       if (!value || typeof value !== 'object' || id.length > 200) continue;
       const c = value as Record<string, unknown>;
       const rows = (Array.isArray(c.rows) ? c.rows : []).map(readRow).filter((row): row is OwnTimeRow => !!row).slice(-knobs.rowsKept);

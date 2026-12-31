@@ -20,6 +20,8 @@ export const emptyPoint = (): FacePoint => ({ D: 0, O: 0, E: 0, N: 0, C: 0, M: 0
 
 export interface ReadingMood {
   values?: Partial<Record<'D' | 'O' | 'E' | 'N' | 'C', number>>;
+  /** The same five for the face alone, around where its middle is for this card (centred-reading.ts). */
+  faceValues?: Partial<Record<'D' | 'O' | 'E' | 'N' | 'C', number>>;
   longing?: number;
   event?: { id: string; delta: Partial<Record<'D' | 'O' | 'E' | 'N' | 'C', number>> } | null;
 }
@@ -30,7 +32,7 @@ const smootherstep = (value: number) => { const t = clamp(value, 0, 1); return t
 /** The mood's numbers as the face axes (no smoothing). */
 export function rawPoint(mood: ReadingMood | null | undefined, out: FacePoint = emptyPoint()): FacePoint {
   for (const axis of ['D', 'O', 'E', 'N', 'C'] as const) {
-    const value = mood?.values?.[axis];
+    const value = (mood?.faceValues ?? mood?.values)?.[axis];
     out[axis] = typeof value === 'number' && Number.isFinite(value) ? clamp((value - 50) / 50, -1, 1) : 0;
   }
   out.M = typeof mood?.longing === 'number' && Number.isFinite(mood.longing) ? clamp(mood.longing / 100, 0, 1) : 0;

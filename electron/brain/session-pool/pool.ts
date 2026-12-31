@@ -20,6 +20,7 @@ import type { StreamEvent } from '../../../shared/brain/stream-event';
 import type { SpareWhy } from '../../../shared/brain/journal-entries';
 import { ClaudeTurnError } from '../claude-process';
 import { PersistentClaudeChat, persistentClaudeEnabled, type ClaudeTurnControl, type ClaudeTurnOutcome, type CompanionClaudeTask, type PersistentClaudeOptions } from '../claude-session';
+import { SessionRest } from '../claude-session-rest';
 import { SESSION_POOL_KNOBS } from './knobs';
 
 type Emit = (type: StreamEvent['type'], text: string) => void;
@@ -84,6 +85,12 @@ export function poolIdentity(sources: PoolIdentitySources): Required<Pick<Claude
   };
 }
 
+/** The task under the session key inside her slot (the chat key in place of the accepted one). */
+function inChat(task: CompanionClaudeTask, chat: string): CompanionClaudeTask {
+  const session = Object.create(task.session!, { key: { value: chat, enumerable: true } }) as NonNullable<CompanionClaudeTask['session']>;
+  return Object.create(task, { session: { value: session, enumerable: true } }) as CompanionClaudeTask;
+}
+
 export interface CapCandidate { readonly lastUsed: number; readonly warm: boolean; readonly busy: boolean }
 
 /**
@@ -104,6 +111,8 @@ interface Slot extends CapCandidate {
   readonly chat: PersistentClaudeChat;
   lastUsed: number;
   onStage: boolean;
+  /** forgetSoon: its conversation holds something the user has deleted or rewritten; no further turn goes into it. */
+  stale?: boolean;
 }
 
 const REMEMBERED_REPLIES = 64;
@@ -117,10 +126,14 @@ export class ClaudeSessionPool {
   private held = false;
   private chatted = false;
   private disposed = false;
-  /** Two failures in a row in any slot: every turn goes per message through that slot for the rest of the run. */
-  private degraded: Slot | null = null;
+  /** Two failures in a row in any slot: every turn goes per message through that slot until it may try a kept process again (claude-session-rest.ts). */
+  private failing: Slot | null = null;
+  private readonly rest = new SessionRest(() => (this.options.now ? this.options.now() : Date.now()));
+  private get degraded(): Slot | null { return this.failing && !this.failing.chat.active ? this.failing : this.failing = null; }
   private plain: PersistentClaudeChat | null = null;
   private tick = 0;
+  /** forgetSoon: whose words went since she was last quiet; forgetNow goes over them once more. */
+  private readonly gone = new Set<string | null>();
   private readonly enabled: boolean;
   private readonly single: Slot | null;
 
@@ -147,10 +160,23 @@ export class ClaudeSessionPool {
 
   async stream(task: CompanionClaudeTask, signal: AbortSignal, emit: Emit, control?: ClaudeTurnControl): Promise<ClaudeTurnOutcome> {
     const { chat, routed, slot } = this.route(task, signal);
+    if (slot) this.dropStale(slot); // whoever sends it (typed, a call): never into what still holds the deleted words
     if (slot && task.replyId) this.remember(task.replyId, slot);
     try { return await chat.stream(routed, signal, emit, control); }
-    finally { if (slot) this.noteDegraded(slot); }
+    finally { if (slot) { this.noteDegraded(slot); this.replaceStale(slot); } }
   }
+
+  /** I-257: thinks a call's words at the user's pause on the process that already holds this conversation (never makes a slot or a process). */
+  thinkAhead(task: CompanionClaudeTask, unsaid: string): boolean {
+    if (!this.active || !task.session) return false;
+    if (this.single) return !this.single.stale && this.single.chat.thinkAhead(task, unsaid);
+    let identity: PoolTurnIdentity | null;
+    try { identity = this.options.turn?.(task.session.owner) ?? null; } catch { identity = null; }
+    if (!identity || identity.accepted !== task.session.key) return false;
+    const slot = this.slotMap.get(sessionSlotKey(identity.characterId, identity.providerScope, this.modelName(this.options.selectModel?.(task) ?? task.model)));
+    return !!slot && !slot.stale && slot.chat.thinkAhead(inChat(task, identity.chat), unsaid);
+  }
+  dropThought(id?: string): void { for (const slot of this.slotMap.values()) slot.chat.dropThought(id); }
 
   /** I-166: her closer look continues on the process that ran the reply; null when none did (or it is gone). */
   async continueReply(task: CompanionClaudeTask, signal: AbortSignal, emit: Emit): Promise<ClaudeTurnOutcome | null> {
@@ -207,6 +233,7 @@ export class ClaudeSessionPool {
     this.refreshStage(); // first, so a slot leaving the stage starts no spare while it closes
     for (const slot of [...this.slotMap.values()]) {
       const sameCharacter = !!previous && !!next && previous.characterId === next.characterId && previous.providerScope === next.providerScope;
+      if (this.outdated(slot) && !slot.busy) { slot.chat.close('context'); continue; }
       if (!previous || !next || slot.providerScope !== next.providerScope || (sameCharacter && slot.characterId === next.characterId)) slot.chat.close('context');
     }
     // A spare for the next message of the one on stage, also when nothing was chatted before in this run (her first reply after a switch was cold)
@@ -221,6 +248,37 @@ export class ClaudeSessionPool {
     if (this.disposed) return;
     for (const slot of this.slotMap.values()) if (characterId === null || slot.characterId === characterId || this.single) slot.chat.close('context');
   }
+
+  /**
+   * The user deleted or rewrote something she read (docs/claude/2026-12-26-read2-deleted.md): the reply under way ends as it is, and no later turn goes into
+   * these processes (stream() closes them first). The next one is started beside it as soon as no reply streams, so her next first word does not wait for a
+   * start. `forgetNow` closes them once she is quiet. null: it cannot be said whose: everyone's.
+   */
+  forgetSoon(characterId: string | null): void {
+    if (this.disposed) return;
+    this.gone.add(characterId);
+    for (const slot of this.slotMap.values()) if (this.concerns(slot, characterId)) this.markStale(slot);
+  }
+  /**
+   * She is quiet. A line put together before the deletion may have been sent after it, into a process started since (also a slot that did not exist
+   * then), so whose words went are marked again before what is marked closes.
+   */
+  forgetNow(): void {
+    const gone = [...this.gone];
+    this.gone.clear();
+    for (const slot of this.slotMap.values()) {
+      if (slot.chat.warm && gone.some(id => this.concerns(slot, id))) this.markStale(slot);
+      this.dropStale(slot);
+    }
+  }
+  private concerns(slot: Slot, characterId: string | null): boolean { return characterId === null || slot.characterId === characterId || !!this.single; }
+  private markStale(slot: Slot): void {
+    slot.stale = true;
+    slot.chat.dropThought(); // I-257: thought ahead with those words in it; nobody has heard it
+    this.replaceStale(slot);
+  }
+  private replaceStale(slot: Slot): void { if (slot.stale && !slot.busy && !this.disposed) slot.chat.prewarm('context', true); }
+  private dropStale(slot: Slot): void { if (slot.stale && !slot.busy && !this.disposed) { slot.stale = false; slot.chat.close('context'); } }
 
   dispose(): void {
     if (this.disposed) return;
@@ -259,8 +317,7 @@ export class ClaudeSessionPool {
     slot.lastUsed = ++this.tick;
     this.chatted = true; // a character switched to later prewarms, as today's close('context') did after any chat
     this.enforceCap(slot);
-    const session = Object.create(task.session, { key: { value: identity.chat, enumerable: true } }) as NonNullable<CompanionClaudeTask['session']>;
-    return { chat: slot.chat, routed: Object.create(task, { session: { value: session, enumerable: true } }) as CompanionClaudeTask, slot };
+    return { chat: slot.chat, routed: inChat(task, identity.chat), slot };
   }
 
   private modelName(value: string): string { return value.trim().slice(0, 160); }
@@ -268,6 +325,12 @@ export class ClaudeSessionPool {
   private stage(): PoolStage | null {
     if (!this.stageNow) { try { this.stageNow = this.options.stage?.() ?? null; } catch { this.stageNow = null; } }
     return this.stageNow;
+  }
+
+  /** The slot of a chat model that is no longer the chosen one: no turn goes to it any more (route keys by model). Never where the host picks a model per turn. */
+  private outdated(slot: { readonly model: string }): boolean {
+    if (!this.options.turn || this.options.selectModel) return false;
+    try { const now = this.options.provider?.(); return !!now && this.modelName(now.model) !== slot.model; } catch { return false; }
   }
 
   private onStage(scope: { characterId: string; providerScope: string } | null): boolean {
@@ -288,7 +351,7 @@ export class ClaudeSessionPool {
     const found = this.slotMap.get(key);
     if (found || !create || this.disposed) return found ?? null;
     const holder: { slot: Slot | null } = { slot: null };
-    const chat = new PersistentClaudeChat(this.slotOptions(() => holder.slot?.onStage ?? false));
+    const chat = new PersistentClaudeChat(this.slotOptions(() => !!holder.slot?.onStage && !this.outdated(holder.slot)));
     const slot: Slot = { key, characterId: scope?.characterId ?? '', providerScope: scope?.providerScope ?? '', model, chat, lastUsed: ++this.tick,
       onStage: this.onStage(scope), get warm() { return chat.warm; }, get busy() { return chat.busy; } };
     holder.slot = slot;
@@ -302,7 +365,7 @@ export class ClaudeSessionPool {
   /** A slot's options: what reads "her" (the provider for prewarming, her archive, full-screen) answers only while she is on stage. */
   private slotOptions(onStage: () => boolean): PersistentClaudeOptions {
     const o = this.options;
-    return { ...o, enabled: this.enabled,
+    return { ...o, enabled: this.enabled, rest: this.rest,
       provider: () => (onStage() ? o.provider?.() : null),
       ...(!o.turn ? {} : { chattedBefore: () => this.chatted || o.chattedBefore?.() === true, prewarmAlways: true }),
       ...(o.seenElsewhere ? { seenElsewhere: () => onStage() && o.seenElsewhere!() === true } : {}),
@@ -335,7 +398,7 @@ export class ClaudeSessionPool {
 
   private noteDegraded(slot: Slot): void {
     if (this.degraded || this.disposed || !this.enabled || slot.chat.active) return;
-    this.degraded = slot;
+    this.failing = slot;
     for (const other of this.slotMap.values()) if (other !== slot) other.chat.close('degraded');
   }
 }

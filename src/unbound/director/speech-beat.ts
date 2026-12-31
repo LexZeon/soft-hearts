@@ -15,7 +15,7 @@
  */
 import type { UnboundBubble } from '../../../shared/unbound/scene';
 import type { BodySense, MotionIntent, Tempo } from '../motion/generator';
-import { toHerFrame, type LensView } from '../motion/lens-align';
+import { toHerFrame, viewerEye, type LensView } from '../motion/lens-align';
 
 const DEG = Math.PI / 180;
 export const SPEECH_BEAT = Object.freeze({
@@ -65,7 +65,7 @@ export const NOD_S = SPEECH_BEAT.nod.downS + SPEECH_BEAT.nod.holdS + SPEECH_BEAT
 /** How long the turn takes (s): by the angle from her head to the lens (her frame), none when she already faces you or is not measured. */
 export function turnSecondsFor(lens: LensView, sense: Pick<BodySense, 'head' | 'root'> | null): number {
   if (!sense?.head) return 0;
-  const d = toHerFrame({ x: lens.camera.x - sense.head.x, y: lens.camera.y - sense.head.y, z: lens.camera.z - sense.head.z }, sense.root.heading);
+  const d = toHerFrame({ x: viewerEye(lens).x - sense.head.x, y: viewerEye(lens).y - sense.head.y, z: viewerEye(lens).z - sense.head.z }, sense.root.heading);
   const degrees = Math.hypot(Math.atan2(d.x, d.z), Math.atan2(-d.y, Math.hypot(d.x, d.z))) * 180 / Math.PI;
   return Math.min(SPEECH_BEAT.turnMaxS, Math.max(0, degrees * SPEECH_BEAT.turnPerDegS));
 }
@@ -92,6 +92,8 @@ export class SpeechBeat {
   readonly phases: { phase: SpeechBeatPhase; at: number }[] = [];
 
   get active(): boolean { return this.state !== null && this.state !== 'done'; }
+  /** It turns her to you and leans her in; her hands are not in it. */
+  readonly handsFree = true;
   get phase(): SpeechBeatPhase | null { return this.state; }
   /** Beat seconds since it began. */
   get clock(): number { return this.t; }
@@ -191,7 +193,10 @@ export class SpeechBubbleGate {
 
   /** An event from the host (after the director has seen its cue). */
   receive(bubble: UnboundBubble): void {
-    if (this.held.length && bubble.id !== this.beat.replyId) { this.beat.interrupt('reply'); this.flush(); }
+    if (this.held.length && bubble.id !== this.beat.replyId) {
+      if (bubble.type === 'done' || bubble.type === 'error') { this.sink(bubble); return; } // another reply's late end: the held words stay with their beat
+      this.beat.interrupt('reply'); this.flush();
+    }
     if (this.beat.holds(bubble.id)) {
       this.held.push(bubble);
       this.timer ??= this.timers.set(() => { this.timer = null; this.beat.interrupt('hidden'); this.flush(); }, SPEECH_BEAT.bubbleCapMs);
@@ -199,6 +204,16 @@ export class SpeechBubbleGate {
     }
     this.flush();
     this.sink(bubble);
+  }
+
+  /**
+   * c600 item 5 (Codex T-1326): the beats of a reply go straight to the performer, never through this gate. While an earlier reply's text and end
+   * are still held, they must reach the performer before the next reply's first beat, or its first character would flush them afterwards and
+   * the performer would switch back to the earlier reply and record this one as gone, its beat lost. So a beat of another reply lets what is
+   * held out first (the same as that reply's first text would), and only then goes on. A beat of the reply held for stays as before.
+   */
+  settleBefore(replyId: string): void {
+    if (this.held.length && replyId !== this.beat.replyId) { this.beat.interrupt('reply'); this.flush(); }
   }
 
   /** Every frame (after the director's): lets the bubble out once the beat no longer holds it. */

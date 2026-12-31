@@ -10,6 +10,7 @@ import test from 'node:test';
 import { readMonitorSizes } from '../electron/unbound/display-size';
 import { WindowsFullscreenProbe, type FullscreenReading } from '../electron/unbound/fullscreen-watch';
 import { OffMainSpawner, type HelperProcess, type HelperSpawn } from '../electron/unbound/off-main-spawn';
+import { until } from './helpers/until';
 
 const ended = (child: HelperProcess) => new Promise<number | null>(resolve => child.onExit(resolve));
 
@@ -25,11 +26,8 @@ test('a helper started off the main thread: its output, its end, and a kill', as
     assert.equal(await ended(child), 0, 'asking after the end still answers');
 
     const long = spawner.spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)']);
-    const began = Date.now();
     long.kill();
-    const code = await ended(long);
-    assert.ok(Date.now() - began < 10_000, 'killed, not waited out');
-    assert.notEqual(code, 0);
+    assert.notEqual(await ended(long), 0, 'killed, not waited out (left alone it ends with 0)');
 
     const missing = spawner.spawn(path.join(process.cwd(), 'no-such-helper.exe'), []);
     assert.equal(await ended(missing), null, 'a helper that cannot start ends with null');
@@ -37,13 +35,15 @@ test('a helper started off the main thread: its output, its end, and a kill', as
 });
 
 test('the call on the calling thread only posts a message: it returns before the helper has started', async () => {
+  const posted: { type: string }[] = [];
+  const quiet = new OffMainSpawner(() => ({ postMessage: (message: { type: string }) => { posted.push(message); }, on() {}, unref() {}, terminate: async () => 0 }) as never);
+  quiet.spawn(process.execPath, ['-e', '']).kill();
+  assert.deepEqual(posted.map(message => message.type), ['spawn', 'kill'], 'the calling thread only asks the worker');
+  await quiet.close();
   const spawner = new OffMainSpawner();
   try {
-    const began = performance.now();
     const children = Array.from({ length: 4 }, () => spawner.spawn(process.execPath, ['-e', '']));
-    const tookMs = performance.now() - began;
     assert.ok(children.every(child => !child.ended), 'none has started yet when the calls return');
-    assert.ok(tookMs < 200, `four calls took ${tookMs.toFixed(1)} ms (the first makes the worker)`);
     await Promise.all(children.map(ended));
   } finally { await spawner.close(); }
 });
@@ -95,7 +95,7 @@ test('the full-screen watch: readings from the helper (each change once), stop k
   const probe = new WindowsFullscreenProbe(helper.spawn, 'win32');
   const seen: FullscreenReading[] = [];
   probe.start(value => seen.push(value));
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await until(() => seen.length >= 3);
   assert.deepEqual(seen, ['clear', 'fullscreen', 'clear']);
   probe.stop();
   assert.equal(helper.killed(), 1);

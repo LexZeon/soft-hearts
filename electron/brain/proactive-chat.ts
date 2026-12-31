@@ -7,8 +7,8 @@ import type { CardLanguage } from '../../shared/foundation/character-card';
 import { proactiveChatBlock, type ProactiveChatRow } from '../../shared/foundation/proactive-context';
 
 export interface ProactiveChatReaderDeps {
-  /** companion.memory.chatWindowSource: the scope's finished turns and her own lines, oldest first, text only. */
-  rows(scope: MemoryScope): readonly ProactiveChatRow[];
+  /** companion.memory.chatWindowSource: the scope's finished turns and her own lines, oldest first, text only; without the turn `except`. */
+  rows(scope: MemoryScope, except?: string): readonly ProactiveChatRow[];
   /** companion.currentScope(): whose conversation is open right now. */
   scope(): MemoryScope;
   /** The character who is speaking (the active card), read separately from the scope so a switch in between yields nothing. */
@@ -19,12 +19,12 @@ export interface ProactiveChatReaderDeps {
   audience?: 'her' | 'judge';
 }
 
-/** () => the block text for this moment. Safe to call from any proactive path. */
-export function proactiveChatReader(deps: ProactiveChatReaderDeps): () => string {
-  return () => {
+/** () => the block text for this moment (`except`: a turn that is not to be in it, by its id). Safe to call from any proactive path. */
+export function proactiveChatReader(deps: ProactiveChatReaderDeps): (except?: string) => string {
+  return except => {
     try {
       const scope = deps.scope(), language = (() => { try { return deps.language?.() ?? 'zh-CN'; } catch { return 'zh-CN' as const; } })();
-      return proactiveChatBlock({ characterId: scope.characterId, rows: deps.rows(scope) }, deps.activeCharacterId(), (deps.now ?? Date.now)(), language, deps.audience);
+      return proactiveChatBlock({ characterId: scope.characterId, rows: deps.rows(scope, except) }, deps.activeCharacterId(), (deps.now ?? Date.now)(), language, deps.audience);
     } catch { return ''; }
   };
 }

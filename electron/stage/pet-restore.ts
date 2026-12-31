@@ -45,6 +45,16 @@ export interface PetPresentationPorts {
 export const PET_SETTLE_CHECKS_MS: readonly number[] = [150, 500, 1200, 2500, 4000];
 const MAX_REPAIRS = 3;
 
+/** Moving onto a display with another scale factor makes Windows resize the window: ask again there (twice at most; rounding is left alone). */
+function setBoundsHeld(win: { setBounds(bounds: Bounds): void; getBounds(): Bounds }, bounds: Bounds): void {
+  win.setBounds(bounds);
+  for (let again = 0; again < 2; again++) {
+    const got = win.getBounds();
+    if (Math.abs(got.width - bounds.width) <= 2 && Math.abs(got.height - bounds.height) <= 2) return;
+    win.setBounds(bounds);
+  }
+}
+
 /**
  * Explicit recovery as one ordered native sequence. It calls setOpacity only when
  * something lowered the opacity below 1: on Windows Electron implements setOpacity
@@ -57,7 +67,7 @@ const MAX_REPAIRS = 3;
 export function presentRecoveredPet(win: PetWindowLike, bounds: Bounds): void {
   // restore() on a merely hidden HWND shows it without an Electron show event.
   if (win.isMinimized() || win.isMaximized()) win.restore();
-  win.setBounds(bounds);
+  setBoundsHeld(win, bounds);
   win.setIgnoreMouseEvents(false);
   win.setAlwaysOnTop(true, PET_TOPMOST_LEVEL);
   if (win.getOpacity() < 1) win.setOpacity(1);

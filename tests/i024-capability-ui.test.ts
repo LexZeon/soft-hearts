@@ -6,7 +6,7 @@ import test from 'node:test';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { MODEL_CAPABILITY_IDS, deriveModelCapabilities, type CapabilityChoice, type ModelCapabilities, type ModelCapabilityId } from '../shared/stage/model-capability';
+import { MODEL_CAPABILITY_IDS, deriveModelCapabilities, type CapabilityChoice, type ModelCapabilities, type ModelCapabilityId, type ModelLidsView } from '../shared/stage/model-capability';
 import type { CapabilityPreviewResult, ModelCapabilityUpdate } from '../shared/stage/model-capability-check';
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
 import { ENGLISH_CHARACTER_UI_COPY } from '../shared/foundation/ui-copy.character.en';
@@ -187,13 +187,13 @@ class Element {
   setAttribute(name: string, value: string) { this.attributes[name] = value; }
 }
 const all = (root: Element): Element[] => [root, ...root.children.flatMap(all)];
-function panel(card: ModelCapabilities | null, preview: CapabilityPreviewResult | Error = 'shown', adaptation: ModelAdaptation | null = null) {
+function panel(card: ModelCapabilities | null, preview: CapabilityPreviewResult | Error = 'shown', adaptation: ModelAdaptation | null = null, write?: (key: string) => Promise<void>) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: { createElement: (tag: string) => new Element(tag) } });
   const root = new Element('div'), choices: unknown[][] = [], previews: string[] = [], errors: string[] = [];
   const view = new ModelCapabilityPanel(root as unknown as HTMLElement, {
     preview: async id => { previews.push(id); if (preview instanceof Error) throw preview; return preview; },
-    setChoice: async (...args) => { choices.push(args); }, onError: message => errors.push(message) });
+    setChoice: async (...args) => { choices.push(args); await write?.(args[0]); }, onError: message => errors.push(message) });
   view.update({ modelKey: KEY, targetKey: KEY, card, record: null, checking: false, loaded: !!card, waitingForReload: false, adaptation });
   const rows = () => all(root).filter(node => node.dataset.capability);
   const of = (id: string) => { const row = rows().find(node => node.dataset.capability === id)!;
@@ -211,13 +211,13 @@ const toyCard = () => {
   } finally { mesh.geometry.dispose(); }
 };
 
-test('「这个模型能做什么」: seven rows from the one table, each with its state, a switch and 试一下', async () => {
+test('「这个模型能做什么」: eight rows from the one table, each with its state, a switch and 试一下', async () => {
   const { card } = toyCard();
   const p = panel(await card());
   try {
     assert.deepEqual(p.rows().map(row => row.dataset.capability), [...MODEL_CAPABILITY_IDS]);
     assert.deepEqual(p.rows().map(row => all(row).find(node => node.tagName === 'strong')!.textContent),
-      ['能闭眼', '能脸红', '有口型', '能做睡姿', '能做手势', '困的脸', '能流泪']);
+      ['能闭眼', '闭眼修整', '能脸红', '有口型', '能做睡姿', '能做手势', '困的脸', '能流泪']);
     assert.match(all(p.of('mouth').row).find(node => node.className === 'model-capability-detail')!.textContent, /^有 · 名字认出/u);
     assert.match(all(p.of('closeEyes').row).find(node => node.className === 'model-capability-detail')!.textContent, /^缺眨眼表情 · /u, 'what is missing, exactly (T-213)');
     for (const id of MODEL_CAPABILITY_IDS) {
@@ -234,6 +234,101 @@ test('「这个模型能做什么」: seven rows from the one table, each with i
   } finally { p.restore(); }
 });
 
+test('闭眼修整 (I-281 step 2): the row says what the load did, a VRM too; its switch stores the choice and waits for the model to load again', async () => {
+  const p = panel(null); // a VRM: no synced card, only its load's report
+  const lid = () => p.of('lidShape'), detail = () => all(lid().row).find(node => node.className === 'model-capability-detail')!.textContent;
+  const loaded = (view: Partial<ModelLidsView> = {}): ModelLidsView => ({ modelKey: KEY, on: true, blinks: true, reshaped: false, point: null, shutsAtOne: false, ...view });
+  try {
+    assert.equal(lid().toggle.disabled, true, 'no model loaded yet');
+    p.view.setLids(loaded({ reshaped: true, point: 0.756 }));
+    assert.match(detail(), /^已修整：/u); assert.deepEqual([lid().toggle.checked, lid().toggle.disabled], [true, false]);
+    lid().toggle.checked = false; lid().toggle.onchange!(); await settle();
+    assert.deepEqual(p.choices, [[KEY, 'lidShape', 'off']]);
+    assert.match(p.status(), /^她会重新载入一下模型/u); assert.doesNotMatch(p.status(), /已关闭/u, 'not claimed before the model reports');
+    assert.equal(lid().toggle.disabled, true, 'pending until the model loaded again reports');
+    p.view.setLids(null); p.view.setLids(loaded({ on: false, point: 0.756 }));
+    assert.match(detail(), /^已关：/u); assert.deepEqual([lid().toggle.checked, lid().toggle.disabled], [false, false]);
+    assert.match(p.status(), /已关闭「闭眼修整」/u, 'said once the model has reported');
+    lid().button.onclick!(); await settle();
+    assert.deepEqual(p.previews, ['lidShape'], '试一下 shows her closing with the switch off too (to compare), without a synced card');
+    for (const [view, words] of [[{ shutsAtOne: true }, /^不用修整：眨眼满时本来就正好合上/u], [{ point: 0.92 }, /^不用修整：只闭过头一点/u],
+      [{ point: 0.8 }, /^没修整：眼皮的形状读不准/u], [{}, /^没修整：眼皮读不出来/u], [{ blinks: false }, /^缺眨眼表情/u]] as const) {
+      p.view.setLids(loaded(view)); assert.match(detail(), words);
+    }
+    assert.equal(lid().toggle.disabled, true, 'a model without a blink has nothing to fix');
+    p.view.setLids(loaded({ modelKey: null, reshaped: true, point: 0.7 }));
+    assert.equal(lid().toggle.disabled, true, 'no record key was read: nothing to store the choice under');
+  } finally { p.restore(); }
+});
+
+
+const eyelids = (on: boolean, modelKey = KEY): ModelLidsView =>
+  ({ modelKey, on, blinks: true, reshaped: false, point: null, shutsAtOne: true });
+
+test('lid wait: turn off, no preview of the old shape, keep the request through unload, then show the actual result', async () => {
+  const p = panel(null, 'shown', null);
+  const { toggle, button, row } = p.of('lidShape');
+  const text = () => all(row).find(x => x.className === 'model-capability-detail')!.textContent;
+  try {
+    p.view.setLids(eyelids(true));
+    toggle.checked = false; toggle.onchange!(); await settle();
+    assert.deepEqual([toggle.checked, toggle.disabled, button.disabled], [false, true, true]);
+    assert.match(text(), /正在换闭眼形状/u);
+    assert.doesNotMatch(p.status(), /已关闭/u);
+    const stored = p.choices.length;
+    toggle.checked = true; toggle.onchange!(); await settle(); // a second flip while she reloads (a fast click, the channel)
+    assert.equal(p.choices.length, stored, 'nothing else is stored until the reload reports: switch and shape stay in step');
+    assert.match(text(), /正在换闭眼形状/u);
+    button.onclick!(); await settle(); assert.deepEqual(p.previews, []);
+    p.view.setLids(null); assert.match(text(), /正在换闭眼形状/u);
+    p.view.setLids(eyelids(true)); assert.equal(button.disabled, true, 'old report');
+    p.view.setLids(eyelids(false));
+    assert.deepEqual([toggle.checked, toggle.disabled, button.disabled], [false, false, false]);
+    assert.match(text(), /^已关/u);
+    button.onclick!(); await settle(); assert.deepEqual(p.previews, ['lidShape']);
+  } finally { p.restore(); }
+});
+
+test('lid wait: a different character can start a second choice and an older failure cannot undo it', async () => {
+  let reject!: (e: Error) => void;
+  const later = new Promise<void>((_, fail) => { reject = fail; });
+  const p = panel(null, 'shown', null, k => k === KEY ? later : Promise.resolve());
+  const { toggle, button } = p.of('lidShape');
+  try {
+    p.view.setLids(eyelids(false)); toggle.checked = true; toggle.onchange!();
+    assert.deepEqual([toggle.checked, toggle.disabled, button.disabled], [true, true, true]);
+    p.view.setLids(eyelids(true, 'new'));
+    assert.equal(button.disabled, false);
+    toggle.checked = false; toggle.onchange!(); await settle();
+    reject(new Error('late')); await settle();
+    assert.deepEqual(p.errors, []); assert.deepEqual([toggle.checked, button.disabled], [false, true]);
+    p.view.setLids(eyelids(false, 'new'));
+    assert.equal(button.disabled, false);
+  } finally { p.restore(); }
+});
+
+test('lid wait: a rejected write rolls the choice back without disabling preview', async () => {
+  const p = panel(null, 'shown', null, async () => { throw new Error('write'); });
+  const { toggle, button } = p.of('lidShape');
+  try {
+    p.view.setLids(eyelids(true)); toggle.checked = false; toggle.onchange!(); await settle();
+    assert.deepEqual([toggle.checked, toggle.disabled, button.disabled], [true, false, false]);
+    assert.match(p.status(), /没有保存/u); assert.deepEqual(p.errors, ['write']);
+  } finally { p.restore(); }
+});
+
+test('lid wait: a missing report times out and restores the last confirmed view', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = panel(null, 'shown', null);
+  const { toggle, button } = p.of('lidShape');
+  try {
+    p.view.setLids(eyelids(true)); toggle.checked = false; toggle.onchange!(); await settle();
+    t.mock.timers.tick(20_001);
+    assert.deepEqual([toggle.checked, toggle.disabled, button.disabled], [true, false, false]);
+    assert.match(p.status(), /尚未确认/u);
+  } finally { p.restore(); t.mock.timers.reset(); }
+});
+
 test('the switch stores the choice for this model; 试一下 says what happened, and never asks the pet for what the model lacks', async () => {
   const { card } = toyCard();
   const p = panel(await card(), 'cannot');
@@ -248,7 +343,7 @@ test('the switch stores the choice for this model; 试一下 says what happened,
     assert.deepEqual(p.previews, ['mouth']);
     assert.match(p.status(), /还没准备好：有口型/u);
   } finally { p.restore(); }
-  for (const [result, words] of [['shown', /已在桌宠上试了一下：有口型/u], ['pet-hidden', /桌宠没在显示/u]] as const) {
+  for (const [result, words] of [['shown', /已发给她，让她试一下：有口型/u], ['pet-hidden', /桌宠没在显示/u]] as const) {
     const q = panel(await card(), result);
     try { q.of('mouth').button.onclick!(); await settle(); assert.match(q.status(), words); } finally { q.restore(); }
   }
@@ -292,17 +387,18 @@ test('T-213 她的动作 on this model: how many, which it cannot do and exactly
   const sharedProfile = buildModelProfile(profileInput(shared));
   const q = panel(deriveModelCapabilities(sharedProfile), 'shown', modelAdaptation(sharedProfile));
   try {
-    assert.equal(all(q.of('gesture').row).find(node => node.className === 'model-capability-detail')!.textContent, '缺右手腕（有重名骨骼） · 聊天时抬手比划、挥挥手');
-    assert.deepEqual([q.of('gesture').toggle.checked, q.of('gesture').toggle.disabled], [false, true]);
+    assert.equal(all(q.of('gesture').row).find(node => node.className === 'model-capability-detail')!.textContent, '右手腕有重名骨骼，左手照常 · 聊天时抬手比划、挥挥手'); // finger ownership round 3 (T-1916): one whole arm is enough, the card says which side
+    assert.deepEqual([q.of('gesture').toggle.checked, q.of('gesture').toggle.disabled], [true, false]);
     const lines = all(q.root).map(node => node.textContent);
-    assert.ok(lines.includes('做不了打招呼、说再见、捂脸、遮嘴笑、张开手臂、抱抱、鼓掌、欢呼、叉腰、哈欠捂嘴、拿着吃：缺右手腕（有重名骨骼）'), lines.join('\n'));
+    // Finger ownership round 4 (Codex T-1946): her greeting and goodbye wave the whole left hand, so they are not on this line any more.
+    assert.ok(lines.includes('做不了捂脸、遮嘴笑、张开手臂、抱抱、鼓掌、欢呼、叉腰、哈欠捂嘴、拿着吃：缺右手腕（有重名骨骼）'), lines.join('\n'));
     assert.ok(lines.includes('做不了指一指：缺右手腕（有重名骨骼）、右手手指'), 'every part a single action lacks, together');
   } finally { q.restore(); }
   registerUiMessages({ en: ENGLISH_CHARACTER_UI_COPY, 'zh-CN': {} }); setUiLanguage('en');
   const e = panel(deriveModelCapabilities(sharedProfile), 'shown', modelAdaptation(plainProfile));
   try {
     const text = all(e.root).map(node => node.textContent).join('\n');
-    assert.match(text, /Missing right wrist \(shares its name with another bone\) · Hand gestures/u);
+    assert.match(text, /The right wrist shares its name with another bone; the left hand works as usual · Hand gestures/u);
     assert.match(text, /Her actions: 16 of 23 can be done\./u);
     // Skeleton step 2: the pout is an approximation from "う", in English too.
     assert.match(text, /pout is an approximation: without a pucker shape \(mouthPucker\), it is built from the “う” mouth shape and looks a little lighter\./u);
@@ -346,8 +442,8 @@ test('the channel reads the same table, switches it through the page\'s own oper
       notice: (_t, title, detail) => notices.push(`${title}：${detail ?? ''}`), called: (_summary, offer) => { undo = offer; } });
     const listed: any = await registry.call('list_model_capabilities', {});
     assert.ok(listed.ok);
-    assert.deepEqual(listed.result.items.map((item: any) => [item.id, item.label, item.has, item.foundBy, item.on]).slice(0, 4),
-      [['closeEyes', '能闭眼', true, 'haiku', true], ['blush', '能脸红', true, 'haiku', true], ['mouth', '有口型', true, 'name', true], ['sleepPose', '能做睡姿', true, 'haiku', true]]);
+    assert.deepEqual(listed.result.items.map((item: any) => [item.id, item.label, item.has, item.foundBy, item.on]).slice(0, 5),
+      [['closeEyes', '能闭眼', true, 'haiku', true], ['lidShape', '闭眼修整', true, 'haiku', true], ['blush', '能脸红', true, 'haiku', true], ['mouth', '有口型', true, 'name', true], ['sleepPose', '能做睡姿', true, 'haiku', true]]);
     assert.doesNotMatch(JSON.stringify(listed.result), /めとじ|くび|local:/u, 'no part names, no paths');
     // T-213: her actions by the stage's own rule, haiku's neck counted as on the card (the toy has no 上半身2 and no fingers).
     assert.deepEqual({ total: listed.result.actions.total, possible: listed.result.actions.possible, cannot: listed.result.actions.cannot },
@@ -418,4 +514,18 @@ test('the page stops saying it is reading: a read that never answers times out, 
       assert.doesNotMatch(p.status(), /还没存进软件|正在读取/u, 'matched: the usual line');
     } finally { p.restore(); }
   } finally { sync.dispose(); mesh.geometry.dispose(); }
+});
+
+test('a read that throws at once leaves no timer behind to reject later (c640)', async () => {
+  const mesh = toThreeMesh(oddModel()), rejections: unknown[] = [], seen = (reason: unknown) => { rejections.push(reason); };
+  process.on('unhandledRejection', seen);
+  const sync = new ModelCapabilitySync({ api: { getModelCapabilities: () => { throw new Error('no such call here'); }, askModelCapabilityNames: async () => { throw new Error('unused'); }, saveModelCapabilityCheck: async () => { throw new Error('unused'); } },
+    apply: () => {}, retryDelaysMs: [1], wait: async () => {}, readTimeoutMs: 5 });
+  try {
+    sync.profileBuilt(new StageModelProfile(mesh, { reviewed: false }));
+    await sync.settled();
+    assert.equal(sync.state.settled, true);
+    await new Promise(resolve => setTimeout(resolve, 40)); // past the read's own 5 ms limit
+    assert.deepEqual(rejections, []);
+  } finally { process.off('unhandledRejection', seen); sync.dispose(); mesh.geometry.dispose(); }
 });

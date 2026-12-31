@@ -24,7 +24,7 @@ function host(dir: string, mode: 'ok' | 'off' | 'failing') {
   const views: unknown[] = [];
   const data = new VoiceprintDataStore(dir, secret(mode));
   const h = new VoiceprintHost({ store: component as never, data, fork: () => { throw new Error('no process in this test'); }, publish: view => views.push(view),
-    sharedRuntime: () => true, setTimer: () => 0, clearTimer: () => {} });
+    recording: () => true, sharedRuntime: () => true, setTimer: () => 0, clearTimer: () => {} });
   return { host: h, data, views };
 }
 

@@ -139,7 +139,7 @@ test('the app\'s off-main launch asks a harness\'s guard first, and a refusal st
 });
 
 test('the program variable an edition declares: <PROGRAM>_PATH only, pointed at the placeholder in the app\'s environment', () => {
-  const ownedPaths = { codexHome: 'h', sentinel: 's', claudeHome: 'c', claudePlaceholder: 'D:\\homes\\one\\run\\claude-placeholder.exe', profile: 'p', localAppData: 'l' };
+  const ownedPaths = { codexHome: 'h', sentinel: 's', claudeHome: 'c', claudePlaceholder: 'D:\\homes\\one\\run\\claude-placeholder.exe', profile: 'p', localAppData: 'l', home: 'owned-home-folder' };
   const claude = isolation.childEnvironment({}, ownedPaths);
   assert.equal(claude.CLAUDE_PATH, ownedPaths.claudePlaceholder);
   assert.deepEqual(isolation.childEnvironment({}, ownedPaths, 'CLAUDE_PATH'), claude, 'the Claude edition\'s environment is unchanged');

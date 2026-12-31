@@ -17,6 +17,7 @@ import { bgraToRgba, createFaceFrameSource, fitFaceFrame, type FaceFramePorts } 
 import { FaceCheckHost, type FaceFrame, type FaceRecordRow, type FaceWorkerHandle } from './host';
 import { FACE_MANIFEST } from './manifest';
 import { FaceDataStore } from './store';
+import { noteSwitched, switchedBy } from '../switch-hand';
 
 /** What scripts/build-electron.mjs puts next to main.cjs. */
 export const FACE_BUNDLE = Object.freeze({ worker: 'face-worker.cjs', licenses: 'face-licenses' });
@@ -135,9 +136,11 @@ type HostRegistrar = (method: string, operation: (...args: any[]) => unknown, co
 export function registerFaceControls(host: HostRegistrar, face: () => FaceCheckHost | null, chooseFiles: () => Promise<string[]>): void {
   const required = () => { const value = face(); if (!value) throw new Error('认出是不是你尚未就绪。'); return value; };
   host('getFaceCheck', () => required().view(), false);
-  host('setFaceCheck', (on: unknown) => {
+  host('setFaceCheck', (on: unknown, by?: unknown) => {
     if (typeof on !== 'boolean') throw new Error('开关值不正确。');
-    return required().setEnabled(on);
+    const done = required().setEnabled(on);
+    noteSwitched({ item: 'face', asked: on, on, by: switchedBy(by) }); // 2026-12-21: whose switch (electron/senses/switch-hand.ts)
+    return done;
   });
   host('downloadFaceComponents', () => required().download());
   host('cancelFaceDownload', () => { required().cancelDownload(); });

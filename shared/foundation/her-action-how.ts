@@ -4,7 +4,10 @@
 //   waited：部位重叠，等演出结束后接着做（waitedMs：等了多久）
 //   timeout：等了最长时间还没轮到，这次没做（回答 busy）
 //   dropped：等着的时候被新的动作顶替、停止、换了角色或对话、她睡着或不在画面里了，没做（回答 busy）
-export const HER_ACTION_HOWS = ['with-show', 'waited', 'timeout', 'dropped'] as const;
+//   after-hand（2026-12-20，一只手腕一个主人）：这只手还在做手势（贴脸、比 V，这句的或上一句的），等它放下后开始做（waitedMs：从到达到开始做的第一帧）
+//   after-words（2026-12-20，全屏）：这句话的字还被开场那一拍压着，等字出来后开始做（waitedMs：同上）
+//   「做」都只说开始了：played 证明第一帧写出来了，不证明做完、你看见了（Codex T-1721、T-1763）
+export const HER_ACTION_HOWS = ['with-show', 'waited', 'timeout', 'dropped', 'after-hand', 'after-words'] as const;
 export type HerActionHow = (typeof HER_ACTION_HOWS)[number];
 export const HER_ACTION_WAITED_MS_MAX = 60_000;
 

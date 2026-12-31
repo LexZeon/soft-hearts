@@ -12,6 +12,7 @@ import { app, dialog, nativeImage } from 'electron';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { AppSettings } from '../../shared/contracts';
+import { t } from '../../shared/foundation/ui-language';
 import type { MoodView } from '../../shared/mood';
 import { compileCharacterPersona } from '../../shared/cards';
 import { bodyPoseBinding, bodyPoseChoices, selectBodyPosePresentation } from '../../shared/stage';
@@ -36,7 +37,7 @@ import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
 export let visualAuthoring: PersonalizeVisualAuthoring | undefined;
 export let visualBehaviors: VisualBehaviorStore | undefined;
 export let bodyAuthoring: PersonalizeBodyAuthoring | undefined;
-let bodyBehaviors: PersonalizeBodyStore | undefined;
+export let bodyBehaviors: PersonalizeBodyStore | undefined;
 let bodyPosePublishingBlocked = false;
 export let visualGeneReceipt: { path:string; url:string; generation:number } | null = null;
 /** Another body model (or the companion's page reloaded) makes every receipt and preview for the old one stale. */
@@ -117,7 +118,7 @@ export function startPersonalizeAuthoring(): void {
         reserve:(owner,id,controller)=>needs.reserveCompanionAuthoring(owner,id,controller,'visual-authoring'),
         chooseImage:async signal=>{
           const { controls } = needs; // read when called
-          signal.throwIfAborted();const selection=await dialog.showOpenDialog(controls!,{title:'选择一张用于眉眼研究的静态图片（选择不会发送）',properties:['openFile'],filters:[{name:'静态图片',extensions:['png','jpg','jpeg','webp']}]});
+          signal.throwIfAborted();const selection=await dialog.showOpenDialog(controls!,{title:t('选择一张用于眉眼研究的静态图片（选择不会发送）'),properties:['openFile'],filters:[{name:t('静态图片'),extensions:['png','jpg','jpeg','webp']}]});
           signal.throwIfAborted();if(selection.canceled||selection.filePaths.length!==1)return null;
           return readSelectedVisualImage(selection.filePaths[0],signal,async(bytes,current)=>{
             current.throwIfAborted();const decoded=nativeImage.createFromBuffer(bytes);if(decoded.isEmpty())throw Error('Invalid selected image');
@@ -161,7 +162,7 @@ export function startPersonalizeAuthoring(): void {
         reserve:(owner,id,controller)=>needs.reserveCompanionAuthoring(owner,id,controller,'visual-authoring'),
         chooseImage:async signal=>{
           const { controls } = needs; // read when called
-          signal.throwIfAborted();const selection=await dialog.showOpenDialog(controls!,{title:'选择一张用于身体姿态观察的静态图片（选择不会发送）',properties:['openFile'],filters:[{name:'静态图片',extensions:['png','jpg','jpeg','webp']}]});
+          signal.throwIfAborted();const selection=await dialog.showOpenDialog(controls!,{title:t('选择一张用于身体姿态观察的静态图片（选择不会发送）'),properties:['openFile'],filters:[{name:t('静态图片'),extensions:['png','jpg','jpeg','webp']}]});
           signal.throwIfAborted();if(selection.canceled||selection.filePaths.length!==1)return null;
           return readSelectedVisualImage(selection.filePaths[0],signal,async(bytes,current)=>{
             current.throwIfAborted();const decoded=nativeImage.createFromBuffer(bytes);if(decoded.isEmpty())throw Error('Invalid selected image');
@@ -189,7 +190,7 @@ export function startPersonalizeAuthoring(): void {
               while(retiredBodyPoseCues.size>256)retiredBodyPoseCues.delete(retiredBodyPoseCues.values().next().value!);
             }
           }finally{bodyPosePublishingBlocked=false;}
-          companion?.mood.bodyPoseChanged(id);
+          companion?.mood.viewChanged(id); // her view as the wiring dresses it changed (her body pose here): published again
         },
       });
   });

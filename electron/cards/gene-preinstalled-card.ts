@@ -103,6 +103,19 @@ export class GeneInstallationStore {
   }
 }
 
+/**
+ * The preinstalled cards to install after the Chinese Gene: those whose install was interrupted (a record, not finished), then, while the very
+ * first start never reached its end (the first Gene still waits for its model) and `everyPreset`, those it never got to. A card without a record
+ * was never there, so nothing the user deleted comes back.
+ */
+export async function presetsToFinish(directory: string, writeAtomic: AtomicFileWriter, everyPreset: boolean): Promise<GenePreset[]> {
+  const read = (preset: GenePreset) => new GeneInstallationStore(directory, writeAtomic, preset).read().catch(() => undefined);
+  const records = await Promise.all(PREINSTALLED_PRESETS.map(read));
+  const firstUnfinished = everyPreset && records.some(record => record?.initialDefault && record.firstModelPending);
+  const rest = PREINSTALLED_PRESETS.map((preset, index) => ({ preset, record: records[index] })).slice(1);
+  return [...rest.filter(({ record }) => record && record.status !== 'installed'), ...rest.filter(({ record }) => firstUnfinished && record === null)].map(({ preset }) => preset);
+}
+
 const historicalFiles = ['settings.json','characters.json','mood-state.json','memories.jsonl',
   'character-response-settings.json','physics-settings.json','music-settings.json','blush-calibrations.json',
   'emotional-voice-settings.json','codex-tasks.json','system-audio-transcripts.json'];
@@ -110,7 +123,17 @@ async function exists(file: string): Promise<boolean> {
   try { await stat(file); return true; }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
 }
-/** Capture before initialization writes: Chromium caches and the QA marker are not persona data. */
+/**
+ * Top-level files that say nothing about an earlier use: the QA marker, the early-features request a throw-away profile is given before its start
+ * (early-features.json), and what this very first start writes before the cards are there (ui-language-settings.json: an interrupted first start
+ * must not leave an empty stage for good).
+ */
+const notSavedData = ['qa-text-isolation.json', 'early-features.json', 'ui-language-settings.json'];
+/** The name atomic-file.ts gives the file it is still writing (`<file>.<uuid>.tmp`). */
+const atomicTemporary = /\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
+/** And what the start-up sweep renames that temporary to before this looks, when the file itself was never written (leftover-temps.ts). */
+const cutOffCopy = /\.cut-off-\d+$/;
+/** Capture before initialization writes: Chromium caches and the files above are not persona data. */
 export async function inspectGeneProfile(directory: string): Promise<{ fresh: boolean; legacySystemPrompt?: string }> {
   const present = new Set<string>();
   for (const name of historicalFiles) if (await exists(path.join(directory, name))) present.add(name);
@@ -118,8 +141,9 @@ export async function inspectGeneProfile(directory: string): Promise<{ fresh: bo
   const entries = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return []; throw error;
   });
-  const otherSavedData = entries.some(entry => entry.isFile() && /\.jsonl?(?:$|\.)/i.test(entry.name)
-    && !PREINSTALLED_PRESETS.some(preset => preset.file === entry.name) && entry.name !== 'qa-text-isolation.json');
+  // A half-written temporary file (atomic-file.ts, left by a start that was closed half-way) is not earlier use: the real file was never there.
+  const otherSavedData = entries.some(entry => entry.isFile() && /\.jsonl?(?:$|\.)/i.test(entry.name) && !atomicTemporary.test(entry.name) && !cutOffCopy.test(entry.name)
+    && !PREINSTALLED_PRESETS.some(preset => preset.file === entry.name) && !notSavedData.includes(entry.name));
   let priorInstall = false;
   for (const preset of PREINSTALLED_PRESETS) {
     try { const record = await new GeneInstallationStore(directory, atomicWriteFile, preset).read(); if (record && (record.status === 'installed' || !record.initialDefault)) priorInstall = true; }

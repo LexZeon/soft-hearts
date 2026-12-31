@@ -4,6 +4,7 @@ import { CallDeviceJudge, cleanDeviceNames, parseCallDeviceAnswer, callDevicePro
 import { CALL_DEVICES_KNOBS } from '../shared/behaviors/call-devices/knobs';
 import type { DeviceInfo } from '../shared/voice/call-devices';
 import { CallMicAdvisor, emptyCallDeviceState, type CallBarPorts, type CallDeviceState } from '../src/voice/voice-call/call-mic';
+import { until } from './helpers/until';
 
 /*
  * I-177 batch 2:
@@ -126,18 +127,18 @@ test('window → host: the advisor asks the judge once per set with stripped nam
   const sent: unknown[] = [];
   const host = judge({ answer: () => JSON.stringify({ inputOrder: ['Logitech Webcam C920', 'Microphone Array (Realtek(R) Audio)', 'Headset (AirPods Pro Hands-Free)'], outputOrder: ['Headphones (AirPods Pro)'], kinds: {}, pairs: {} }) });
   const w = advisor(devices => { sent.push(devices); return host.j.ask(devices); });
-  await w.a.callStarted(); await settle();
+  await w.a.callStarted(); await until(() => w.cards.length >= 2);
   assert.equal(sent.length, 1);
   assert.doesNotMatch(JSON.stringify(sent), /艾乐/);
   assert.equal(w.cards.length, 2, 'the keyword card, then Claude\'s');
   assert.match(w.cards[1], /Logitech Webcam C920/);
-  await w.a.callStarted(); await settle();
+  await w.a.callStarted(); await settle(); // pause-ok: nothing more is asked
   assert.equal(sent.length, 1, 'a known set is not asked again');
   assert.equal(host.prompts.length, 1);
   // Nonsense from Claude: the keyword verdict stands (one card only).
   const bad = judge({ answer: () => 'no idea' });
   const v = advisor(devices => bad.j.ask(devices));
-  await v.a.callStarted(); await settle();
+  await v.a.callStarted(); await until(() => v.cards.length >= 1); await settle(); // pause-ok: no second card
   assert.equal(v.cards.length, 1);
   assert.match(v.cards[0], /Microphone Array/);
 });

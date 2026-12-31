@@ -16,6 +16,8 @@ import { createTaskMcpServer, readTaskCredentials, TaskConnection, validDecision
 import { FrameReader, encodeFrame } from '../scripts/agent-channel-wire.mjs';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
+import { turns, watched } from './helpers/no-clock';
+import { until } from './helpers/until';
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
 const PRODUCT = EDITION.product;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -23,11 +25,6 @@ const FAKE = path.join(here, 'fixtures', 'fake-claude-task.mjs');
 const SHIM = path.join(here, '..', 'scripts', 'soft-hearts-task-mcp.mjs');
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Waits for a real condition (a task done, a process gone). 20 s: under a full parallel suite starting a task process took over 8 s. */
-async function until(check: () => boolean, ms = 20_000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!check()) { if (Date.now() > end) throw new Error('timed out waiting'); await wait(10); }
-}
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 interface Steps { init?: Record<string, unknown>; preInit?: unknown[]; steps: unknown[]; result?: string; lateOnTerm?: boolean }
@@ -181,7 +178,7 @@ test('only one approval is on screen at a time, even when Claude asks for two at
     ] }] });
     const task = await h.service.start({ prompt: '两条命令', workingDirectory: h.folder, mode: 'workspace-write' });
     await until(() => h.approvals().length === 1);
-    await wait(300);
+    await wait(300); // pause-ok: no second question yet
     assert.equal(h.approvals().length, 1, 'the second request waits');
     h.service.respondApproval(task.id, h.approvals()[0].approval.approvalId, 'accept');
     await until(() => h.approvals().length === 2);
@@ -217,7 +214,7 @@ test('cancel ends the whole process tree and drops anything it says afterwards',
     await h.service.interrupt(task.id);
     const after = h.events.slice(before);
     assert.deepEqual(after.filter(e => e.type === 'done'), [{ type: 'done', taskId: task.id, status: 'interrupted' }]);
-    await until(() => !alive(grandchild), 4_000);
+    await until(() => !alive(grandchild), 'the grandchild is gone');
     await wait(300);
     const late = h.events.slice(before).filter(e => e.type === 'delta' || (e.type === 'done' && e.status !== 'interrupted'));
     assert.deepEqual(late, [], 'late text and results are dropped');
@@ -408,11 +405,33 @@ test('switch IPC: turning on needs the first-run notice, off stops tasks, and th
   } finally { await h.cleanup(); await rm(profile, { recursive: true, force: true }); }
 });
 
-test('close() gives up waiting for a process tree that never reports its exit (it once held a full suite for 33 minutes)', { timeout: 5_000 }, async () => {
+test('close() gives up waiting for a process tree that never reports its exit (it once held a full suite for 33 minutes)', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const service = new ClaudeTaskService({ emit: () => {}, state: () => ({ enabled: false, folder: '' }), shim: { command: process.execPath, args: [SHIM] }, stopWaitMs: 150 });
   (service as unknown as { exiting: Set<Promise<void>> }).exiting.add(new Promise<void>(() => {}));
-  const started = Date.now();
-  await service.close();
-  const took = Date.now() - started;
-  assert.ok(took >= 100 && took < 2_000, `close() took ${took} ms`);
+  const closing = watched(service.close());
+  await turns();
+  t.mock.timers.tick(149); await turns();
+  assert.equal(closing.done, false, 'still waiting inside stopWaitMs');
+  t.mock.timers.tick(1); await turns();
+  assert.equal(closing.done, true, 'given up at stopWaitMs');
+});
+
+test('a file written by someone else while the card is up is not overwritten by pressing allow', async () => {
+  const h = await harness();
+  try {
+    const target = path.join(h.folder, 'inside.txt');
+    await h.script({ steps: [{ tool: 'Write', input: { file_path: target, content: 'mine\n' } }, { tool: 'Write', input: { file_path: target, content: 'mine again\n' } }] });
+    const task = await h.service.start({ prompt: '改个文件', workingDirectory: h.folder, mode: 'workspace-write' });
+    await until(() => h.approvals().length === 1);
+    await writeFile(target, 'written by the user meanwhile\n');
+    assert.throws(() => h.service.respondApproval(task.id, h.approvals()[0].approval.approvalId, 'accept'), /被别处改过了/);
+    await until(() => h.approvals().length === 2);
+    assert.equal(await readFile(target, 'utf8'), 'written by the user meanwhile\n');
+    assert.match(h.approvals()[1].approval.files![0].diff, /- written by the user meanwhile/, 'the next card is read afresh');
+    h.service.respondApproval(task.id, h.approvals()[1].approval.approvalId, 'accept');
+    await until(() => h.done().length === 1);
+    assert.equal(await readFile(target, 'utf8'), 'mine again\n');
+    assert.deepEqual((await h.decisions()).map(d => d.decision.behavior), ['deny', 'allow']);
+  } finally { await h.cleanup(); }
 });

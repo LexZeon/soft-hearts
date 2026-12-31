@@ -213,3 +213,13 @@ test('English sticker preparation stays separate from sending or generation', as
  assert.ok(all(f.root).some(node=>node.tagName==='pre'&&node.textContent===raw));
  }finally{f.restore();setUiLanguage('zh-CN');}
 });
+
+test('English: the host\'s reason in the connection details is translated', async () => {
+  setUiLanguage('en');
+  const f = fixture({ async get() { return { ...state('idle', false), reason: '当前未连接已验证的 Claude 图片生成通道。' }; } });
+  try {
+    await flush();
+    const detail = all(f.root).find(node => node.tagName === 'pre')!;
+    assert.ok(detail.textContent); assert.doesNotMatch(detail.textContent, /[\u3400-\u9fff]/);
+  } finally { f.restore(); setUiLanguage('zh-CN'); }
+});

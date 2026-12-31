@@ -5,10 +5,13 @@ import type { ObjectNoteRequest } from '../../shared/cards';
 import { objectNoteRequest } from './card-objects-wiring';
 import { characterCards } from './cards-ready-wiring';
 import { companion } from './brain-wiring';
+import { readGone } from '../memory/read-gone';
 import { recycleSingle, recycleStores, takeObjectNote } from './memory-wiring';
 
 /** Edit or delete one note of the character the request names (a delete goes into the recycle bin first). */
-export function cardObjectNoteCall(request: ObjectNoteRequest): Promise<{ changed: boolean }> {
-  return objectNoteRequest(request, id => characterCards.publicState().cards.find(card => card.id === id), companion.relationship,
+export async function cardObjectNoteCall(request: ObjectNoteRequest): Promise<{ changed: boolean }> {
+  const done = await objectNoteRequest(request, id => characterCards.publicState().cards.find(card => card.id === id), companion.relationship,
     (take, remove) => recycleSingle(take as never, remove), id => takeObjectNote(recycleStores(), request.characterId, id));
+  if (done.changed && request.action === 'object-note-edit') readGone(request.characterId); // a delete is told by the bin
+  return done;
 }

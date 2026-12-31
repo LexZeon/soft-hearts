@@ -36,7 +36,8 @@ const INCH_M = 0.0254;
 export interface Rect { x: number; y: number; width: number; height: number }
 export interface Vec3 { x: number; y: number; z: number }
 /** Electron's display facts, in DIP (logical pixels). */
-export interface DisplayFacts { bounds: Rect; workArea: Rect; scaleFactor: number; internal: boolean }
+/** `id`: Electron's display id (I-297: which display the full-screen window is on); absent in a fake display. */
+export interface DisplayFacts { id?: number; bounds: Rect; workArea: Rect; scaleFactor: number; internal: boolean }
 /** One monitor's size as the system reports it (whole centimeters). `internal`: an embedded panel, when known. */
 export interface MonitorMeasurement { widthCm: number; heightCm: number; source: 'edid' | 'wmi'; internal: boolean | null }
 export interface PhysicalScreen {

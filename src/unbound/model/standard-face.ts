@@ -30,7 +30,15 @@ const MOVES = 1e-7;
  * transfer reads); the geometry is every face vertex the standard morphs touch, each morph's offsets summed from its binds.
  */
 export function standardFaceMesh(body: Pick<StandardBody, 'mesh' | 'morphs' | 'model'>): StandardFaceMesh {
-  const perMorph = body.morphs.map(morph => standardMorphBinds(body.model, morph));
+  const { rest, morphs } = laidFace(body.morphs.map(morph => standardMorphBinds(body.model, morph)));
+  return {
+    morphTargetInfluences: body.mesh.morphTargetInfluences,
+    geometry: { getAttribute: name => name === 'position' ? rest : undefined, morphAttributes: { position: morphs }, morphTargetsRelative: true },
+  };
+}
+
+/** Every face vertex these morphs' binds touch, block after block (`blocks`: a mesh's position attribute → where its vertices start), and each morph's offsets on them. */
+export function laidFace(perMorph: readonly (readonly MorphBind[])[]): { rest: BufferAttribute; morphs: BufferAttribute[]; blocks: ReadonlyMap<unknown, { offset: number; count: number }> } {
   // Every distinct vertex block once (a glTF mesh's primitives may share one position attribute).
   const blocks = new Map<unknown, { mesh: SkinnedMesh; offset: number; count: number }>();
   let total = 0;
@@ -46,27 +54,42 @@ export function standardFaceMesh(body: Pick<StandardBody, 'mesh' | 'morphs' | 'm
     for (let v = 0; v < block.count; v++) base.set([attribute.getX(v), attribute.getY(v), attribute.getZ(v)], (block.offset + v) * 3);
   }
   const morphs = perMorph.map(binds => new BufferAttribute(offsets(binds, blocks, total), 3)), rest = new BufferAttribute(base, 3);
-  return {
-    morphTargetInfluences: body.mesh.morphTargetInfluences,
-    geometry: { getAttribute: name => name === 'position' ? rest : undefined, morphAttributes: { position: morphs }, morphTargetsRelative: true },
-  };
+  return { rest, morphs, blocks };
 }
 
 function offsets(binds: readonly MorphBind[], blocks: Map<unknown, { offset: number; count: number }>, total: number): Float32Array {
-  const out = new Float32Array(total * 3), seen = new Set<string>();
+  const out = new Float32Array(total * 3);
+  // C-482: the transfer adds a standard morph's binds to each mesh's own morph influence and clamps that influence to [0, 1] on the way to
+  // the VRM (body-transfer.ts applyFaces). A negative bind is therefore no displacement of its own, and an over-1 one is capped. Group by
+  // the mesh whose influence the transfer writes (the same target through two primitives of one mesh counts once) and clamp before applying.
+  const perMesh = new Map<SkinnedMesh, Map<number, { block: { offset: number; count: number }; weight: number }>>();
   for (const bind of binds) {
     const geometry = bind.mesh.geometry, position = geometry.getAttribute('position'), block = position ? blocks.get(position) : undefined;
     const target = geometry.morphAttributes.position?.[bind.index];
-    if (!block || !target || target.count !== block.count) continue;
-    const key = `${block.offset}:${bind.index}`;
-    if (seen.has(key)) continue; // the same target through two primitives of one mesh counts once
-    seen.add(key);
+    if (!block || !target || target.count !== block.count || !Number.isFinite(bind.weight) || bind.weight === 0) continue;
+    const own = perMesh.get(bind.mesh) ?? new Map<number, { block: { offset: number; count: number }; weight: number }>();
+    const entry = own.get(bind.index);
+    if (entry) entry.weight += bind.weight; else own.set(bind.index, { block, weight: bind.weight });
+    perMesh.set(bind.mesh, own);
+  }
+  // One synthesized vertex block can be shared by several primitives, each with its own influence; the block moves when any of them shows
+  // the target, at the largest clamped weight (the face exclusive only needs to know that/where it moves).
+  const chosen = new Map<string, { mesh: SkinnedMesh; index: number; block: { offset: number; count: number }; weight: number }>();
+  for (const [mesh, own] of perMesh) for (const [index, { block, weight: summed }] of own) {
+    const weight = Math.min(1, Math.max(0, summed));
+    if (!(weight > 0)) continue;
+    const key = `${block.offset}:${index}`, previous = chosen.get(key);
+    if (!previous || weight > previous.weight) chosen.set(key, { mesh, index, block, weight });
+  }
+  for (const { mesh, index, block, weight } of chosen.values()) {
+    const geometry = mesh.geometry, target = geometry.morphAttributes.position?.[index], position = geometry.getAttribute('position');
+    if (!target || !position) continue;
     const relative = geometry.morphTargetsRelative === true;
     for (let v = 0; v < block.count; v++) {
-      const dx = target.getX(v) - (relative ? 0 : position!.getX(v)), dy = target.getY(v) - (relative ? 0 : position!.getY(v)), dz = target.getZ(v) - (relative ? 0 : position!.getZ(v));
+      const dx = target.getX(v) - (relative ? 0 : position.getX(v)), dy = target.getY(v) - (relative ? 0 : position.getY(v)), dz = target.getZ(v) - (relative ? 0 : position.getZ(v));
       if (dx * dx + dy * dy + dz * dz <= MOVES * MOVES) continue;
       const at = (block.offset + v) * 3;
-      out[at] += dx * bind.weight; out[at + 1] += dy * bind.weight; out[at + 2] += dz * bind.weight;
+      out[at] += dx * weight; out[at + 1] += dy * weight; out[at + 2] += dz * weight;
     }
   }
   return out;

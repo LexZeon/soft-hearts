@@ -1,22 +1,21 @@
 import { buildCompanionPersona } from './conversation-context';
 import type { CardLanguage } from '../../shared/foundation/character-card';
-import { recallLateCheck, withMoodNow } from '../memory';
 import { DraftFillLines } from './draft-fill';
-import { CareAskedTracker } from '../../shared/senses';
+import { CareAskedTracker, turnSpeaker, visitorOpenedTags } from '../../shared/senses';
 import { createHash, randomUUID } from 'node:crypto';
 import type { ProviderConfig } from '../../shared/foundation/settings';
 import type { StreamEvent } from '../../shared/brain/stream-event';
-import { memoryRecallMatch, type MemoryScope, type MemoryTurnHandle, type RecentChat } from '../../shared/memory';
-import { MoodHost } from '../mood';
-import { MemoryStore } from '../memory';
-import { MoodReplyProtocol, type HerFolderOption, type SettingProposalOption } from '../mood';
+import type { MemoryScope, MemoryTurnHandle, RecentChat } from '../../shared/memory';
+import { MemoryStore, TurnSettlement, recallLateCheck, withMoodNow } from '../memory';
+import { MoodHost, MoodReplyProtocol, quietJournal, withMoodWords, type HerFolderOption, type SettingProposalOption } from '../mood';
 import type { OpeningMode } from './reply-opening';
 import { asksForEnglish, chatLooksChinese, draftFilterLine, speakersFromPersona } from './reply-draft-guard';
+import { herLastSaid, talkInEnglish } from './talk-language';
 import { appendBounded } from './reply-latency';
 import type { MoodView } from '../../shared/mood';
 import { validateMoodParameters, type MoodParameters } from '../../shared/foundation/mood';
 import type { SpeechMood } from '../mood';
-import { VoiceCompanionGroup } from '../voice';
+import { VoiceCompanionGroup, prepareVoiceLeg, type PreparedVoiceLeg } from '../voice';
 import { EmphasisStream } from '../../shared/voice';
 import { UserStateDiagnostics, UserStateStore } from '../senses';
 import { DayReadStore } from '../memory';
@@ -25,96 +24,56 @@ import { HerLifeHost } from '../stage';
 import { HerNeedsHost, type HerNeedsHostOptions } from '../mood';
 import { InteractionBudgetHost, type InteractionBudgetHostOptions } from '../initiative';
 import type { MoodInteractionNote } from '../mood';
-import type { BudgetCreditKind } from '../../shared/initiative';
-import { innerLoopQuiet } from '../../shared/initiative';
 import { PoseReactionHost, type PoseReactionHostOptions, type PoseSimulation, type PoseSimulationResult } from '../mood';
-import type { PoseCharacter } from '../../shared/mood';
-import { localDateKey } from '../memory';
 import { SYSTEM_FATIGUE_CLOCK } from '../mood';
+import { ownTimeTick, worriedFor } from './own-time';
 import type { HerLifeActivity, HerLifeSwitchOffer, HerLifeWatchKind } from '../../shared/stage';
 import { scanDanceRequest } from '../../shared/actions';
-import { herLifeBusy } from '../../shared/behaviors/user-activity/effects';
 import type { UserActivityView } from '../../shared/senses';
-import { REALER_EMOTIONS_CHAT_TEXT, REALER_EMOTIONS_SESSION_TAG } from '../../shared/mood';
-import type { RelationshipOpening } from '../memory';
 import { BlushJournal, blushMomentInput, blushStageInput, draftFilterInput, fatiguePhaseInput, replyCheckInput } from '../memory/journal/extras'; // direct: through ./memory (the index) this would close an import cycle (docs/claude/2026-11-16-overhaul-parts-2.md)
 import { MoodJournal, herLifeInput, herNeedInput, herNeedReliefInput, poseInput, relationshipInput, userStateInput, type JournalSink } from '../memory';
 import path from 'node:path';
 import { speechBeatsFor, type SpeechBeatsHost } from './speech-beats/host';
+import { recentChatOf } from './recent-chat';
 import { isLookOffer } from '../../shared/senses';
 import type { ChatActionWord } from '../../shared/brain/chat-actions';
 import { moodNowCompact } from '../../shared/foundation/mood-guide';
-import { explicitWakeRequest } from '../../shared/mood';
+import { explicitWakeRequest, worrySerious } from '../../shared/mood';
 import { SPEAK_ONLY_REPLY_INSTRUCTION, type SpeakOnlyTurnKind } from './speak-only/rules';
 import { SpeakOnlyJudge } from './speak-only/judge-host';
 import type { SpeakOnlyJudgeOptions, SpeakOnlyOutcome } from './speak-only/judge-host';
 import { speakOnlyJudgment } from './speak-only/judgment';
-import { applyTailExtras, tailOffers } from './speak-only/tail-extras';
-import { chatSettingsSystemText, mentionsSettings } from './chat-settings';
+import { tailOffers } from './speak-only/tail-extras';
+import { lineMark } from './speak-only/second-read';
+import { settingsCatalogFor } from './chat-settings';
 import { getPromptSwitches } from '../../shared/brain/prompt-switches';
+import { recentLengthLine, RECENT_LENGTH_TURNS } from '../../shared/brain/recent-length';
+import { recentAskingLine } from '../../shared/brain/recent-asking';
 import { todayLines } from '../mood';
-import { REALER_EMOTIONS_RELAXED, RHYTHM_LINE, VISITOR_MARK_RELAXED, i139Text, type I139Language } from '../../shared/foundation/i139-texts';
+import { RHYTHM_LINE, i139Text } from '../../shared/foundation/i139-texts';
 import { boundaryKinds, routedWhyBlock } from '../../shared/brain/prompt-route';
 import { ContextLock } from './context-lock';
+import { replyCounted } from './reply-counted'; import { OpenTurns } from './open-turns';
+import { ScopeConversations } from './scope-conversations';
 import { TurnOwners, switchStops, type OwnersStopped } from './turn-owner/owners';
-import { StageMoods, type LiveMood } from '../mood';
+import { StageMoods, type StageMoodView } from '../mood';
 import { StreamGapProbe, streamGapsInput } from './stream-gaps';
 
-/** I-117: the safety host as the companion uses it (electron/safety/wiring.ts SafetyChatPort). */
-export interface CompanionSafetyPort {
-  turn(id: string, text: string, realer: boolean): string;
-  /** Reads a message without taking any line (a spoken sentence of a voice group: its persona stays as it is). */
-  read(id: string, text: string): void;
-}
-
+import { lastWrites } from '../foundation/at-once';
+import { keepSealed, type SealedWords } from './keep-sealed';
 import { memoryProviderScope } from '../foundation/memory-provider-scope'; // foundation since the wiring rewrite step 2
 export { memoryProviderScope };
 
-export type { CompanionTurn } from './companion-turn'; // I-209 step 2: the turn's shape lives beside it (this file only shrinks)
-import type { CompanionTurn } from './companion-turn';
+export type { ChatActionPort, CompanionSafetyPort, CompanionTurn } from './companion-turn'; // I-209 step 2: the turn's shape lives beside it (this file only shrinks)
+import type { ChatActionPort, CompanionSafetyPort, CompanionTurn } from './companion-turn';
 
-/**
- * F6 "更真实的情绪" (shared/mood/realer-emotions.ts): while the card has it on, its paragraph joins the block a conversation opens with
- * (after the relationship lines), and the session tag changes, so an open session restarts when the switch turns. Off: the
- * opening is returned unchanged, so every prompt is byte for byte what it is without the switch.
- */
-// I-139 (`relaxed`: the switch and the card's language): the paragraph points at the care text instead of the old numbered rule.
-export function withRealerEmotions(opening: RelationshipOpening | null, on: boolean, relaxed?: { language?: I139Language | null } | null): RelationshipOpening | null {
-  if (!on) return opening;
-  return {
-    text: [opening?.text ?? '', relaxed ? i139Text(REALER_EMOTIONS_RELAXED, relaxed.language) : REALER_EMOTIONS_CHAT_TEXT].filter(Boolean).join('\n\n'),
-    tag: opening ? `${opening.tag}|${REALER_EMOTIONS_SESSION_TAG}` : REALER_EMOTIONS_SESSION_TAG,
-    memes: opening?.memes ?? true,
-  };
-}
-
-/** P1 第二阶段: what her card, mood and body bring to a pose decision (shared/mood/pose-reactions.ts). */
-export function poseCharacter(view: MoodView): PoseCharacter {
-  return { weights: view.parameters.weights, mood: view.snapshot.primary, fatigue: view.fatigue ? { phase: view.fatigue.phase, F: view.fatigue.F } : null,
-    motionIntervalMs: view.parameters.frequency.motionIntervalMs, posture: view.snapshot.intensity.posture, chatBoredomRelief: view.parameters.interaction.chatBoredomRelief };
-}
-
-/**
- * I-010 互动余额: what one accepted interaction counts as. A message that came while her own line was unanswered answers her
- * (it counts more); the chat event a finished 猜拳 match sends (topic 'rps', electron/initiative/rps/host.ts rpsMoodEvent) is a game.
- */
-export function budgetCreditKind(note: Pick<MoodInteractionNote, 'type' | 'topic' | 'answered'>): BudgetCreditKind {
-  if (note.type === 'rua') return 'touch';
-  if (note.type === 'food') return 'food';
-  return note.topic === 'rps' ? 'game' : note.answered ? 'answer' : 'message';
-}
+import { budgetCreditKind, poseCharacter, withRealerEmotions } from './companion-pure';
+export { budgetCreditKind, poseCharacter, withRealerEmotions };
 
 const scopeKey = (scope: MemoryScope) => JSON.stringify([scope.characterId, scope.providerScope]);
 const sameScope = (a: MemoryScope | null, b: MemoryScope) => a?.characterId === b.characterId && a.providerScope === b.providerScope;
 
 /** Private state and text persistence, kept outside providers and renderer permissions. */
-/** Skeleton step 5: what the companion needs from the small-action host (electron/brain/chat-actions-host.ts). */
-export interface ChatActionPort {
-  offered(): readonly ChatActionWord[]; request(word: ChatActionWord): void; cancel(): void; refresh?(): unknown;
-  /** 体验记录: her tail's pick that never became a cue ('held' by her mood) or no pick at all (null, null). */
-  noted?(word: ChatActionWord | null, answer: 'held' | null): void;
-}
-
 export class CompanionService {
   readonly mood: MoodHost;
   readonly memory: MemoryStore;
@@ -148,11 +107,8 @@ export class CompanionService {
   private requestedScope: MemoryScope | null = null;
   private requestedContextKey = '';
   private conversation: string = randomUUID();
-  /**
-   * C2: per scope, the conversation the user explicitly began last in this run (新对话, or a deleted record reset the
-   * window). Switching back to her carries on that one, never an older one it replaced.
-   */
-  private readonly freshConversation = new Map<string, string>();
+  /** Per scope, the conversation she is in, in this run (scope-conversations.ts): switching back to her carries on that one, never an older one it replaced. */
+  private readonly conversations: ScopeConversations;
   /** Switch lock (electron/brain/context-lock.ts): every context change bumps it at once and settles it however its step ends. */
   private readonly lock = new ContextLock();
   /** I-209 step 2 (electron/brain/turn-owner/): per character, whether her turns are still current; the seats of the others on stage. */
@@ -160,20 +116,22 @@ export class CompanionService {
   /** I-209 step 2: a live mood for everyone on stage (electron/mood/stage-moods.ts). */
   readonly stageMoods: StageMoods;
   private recalling = new Map<string, string>();
-  private readonly activeTurns = new Set<Pick<CompanionTurn, 'id' | 'scope' | 'finish'>>();
+  private readonly activeTurns = new OpenTurns<Pick<CompanionTurn, 'id' | 'scope' | 'finish'>>(id => this.safety?.over?.(id));
   private operations: Promise<unknown> = Promise.resolve();
   private pendingOperations = 0;
   private readonly contextListeners = new Set<() => void>();
+  /** Round 3D: runs once each change of context has settled, the lock free (the windows learn her conversation: conversation-key.ts). */
+  afterChange: (() => void) | null = null;
   /** Developer mode only: one count line per reply the draft filter cut something from (reply-draft-guard.ts draftFilterLine). */
   private readonly draftFilterLog: string;
 
   /** `herNeeds`: a clock, a random source or a replacement trigger for 她也会需要你 (tests and the T-106 swap); the app passes none. */
   constructor(directory: string, changed: (view: MoodView) => void, options: { herNeeds?: Pick<HerNeedsHostOptions, 'clock' | 'random' | 'trigger' | 'limits' | 'balance'>; journal?: JournalSink;
     pose?: Pick<PoseReactionHostOptions, 'clock' | 'random' | 'id' | 'policy'>; budget?: InteractionBudgetHostOptions } = {}) {
-    const journal = options.journal ?? null;
+    const { all: journal, mood: moodSink } = options.journal ? quietJournal(options.journal, () => this.mood.worry.hushed()) : { all: null, mood: null };
     this.draftFilterLog = path.join(directory, 'dev', 'reply-draft-filter.jsonl');
-    this.moodJournal = journal ? new MoodJournal(journal) : null;
-    this.mood = new MoodHost(directory, view => { changed(view); this.moodJournal?.view(view); });
+    this.moodJournal = moodSink ? new MoodJournal(moodSink) : null;
+    this.mood = new MoodHost(directory, view => { changed(view); if (!this.mood?.worry.hushed()) this.moodJournal?.view(view); });
     if (this.moodJournal) { const moodJournal = this.moodJournal; this.mood.setJournalObserver(event => moodJournal.event(event)); }
     this.stageMoods = new StageMoods(this.mood);
     const note = (input: Parameters<JournalSink['record']>[0]) => { try { const who = (input as { characterId?: unknown }).characterId; journal?.record(withMoodNow(input, (typeof who === 'string' && this.mood.liveOf(who)) || this.mood.get())); } catch { /* Keeping a record never blocks her (I-209 step 2: her own mood in her line). */ } };
@@ -184,14 +142,17 @@ export class CompanionService {
       this.mood.setFatigueJournal(change => note(fatiguePhaseInput(change)));
     }
     this.memory = new MemoryStore(directory);
+    this.conversations = new ScopeConversations(this.memory);
+    this.memory.onTurnsRemoved((key, turns, talks) => { this.safety?.chatRemoved?.(turns); this.chatRemoved(key, talks); });
     this.speechBeats = speechBeatsFor(directory);
-    this.speechBeats.languageFrom(() => this.language()); // the cut marker of a cut reply reads in her chat's language
+    this.speechBeats.languageFrom(id => this.language(id)); // the cut marker of a cut reply reads in her chat's language
     // The only file this ever writes is the developer-mode diagnostic line (time, state, confidence).
     const diagnostics = new UserStateDiagnostics({ enabled: () => this.mood.isDeveloperMode(), file: () => path.join(directory, 'dev', 'user-state.jsonl') });
     this.userState = new UserStateStore({ changed: id => this.mood.userStateChanged(id), record: (entry, id) => { diagnostics.record(entry); note(userStateInput(id, entry)); } });
     this.mood.setUserStateSource(id => this.userState.view(id));
     this.relationship = new RelationshipHost({ directory, developerMode: () => this.mood.isDeveloperMode(), changed: id => this.mood.relationshipChanged(id),
       journal: (id, entry) => note(relationshipInput(id, entry)) });
+    this.relationship.listen(this.memory);
     this.mood.setRelationshipSource(id => this.relationship.view(id));
     this.herLife = new HerLifeHost({ file: () => path.join(directory, 'her-life.json'), diagnosticsFile: () => path.join(directory, 'dev', 'her-life.jsonl'),
       developerMode: () => this.mood.isDeveloperMode(), changed: id => this.mood.herLifeChanged(id), journal: (id, entry, test) => note(herLifeInput(id, entry, test)),
@@ -200,7 +161,7 @@ export class CompanionService {
     this.mood.setHerLifeSource(id => this.herLife.view(id));
     // I-010 互动余额: every real interaction the mood model accepts is counted here once; her own initiatives ask it for room.
     this.budget = new InteractionBudgetHost({ ...(options.herNeeds?.clock ? { clock: options.herNeeds.clock } : {}), ...options.budget });
-    this.mood.setBudgetObserver((id, note) => { this.budget.credit(id, budgetCreditKind(note), note.contact ? `contact:${note.contact}` : note.id, note.at); });
+    this.mood.setBudgetObserver((id, note) => { this.budget.credit(id, budgetCreditKind(note), note.contact ? `contact:${note.contact}` : note.id, note.at); try { if (note.id !== this.visitorTurn) { this.userAt = note.at; this.interactionTap?.(id, note); } } catch { /* never changes the mood */ } });
     this.mood.setBudgetSource(id => this.budget.view(id));
     this.herNeeds = new HerNeedsHost({ file: () => path.join(directory, 'her-needs.json'), diagnosticsFile: () => path.join(directory, 'dev', 'her-needs.jsonl'),
       developerMode: () => this.mood.isDeveloperMode(), changed: id => this.mood.herNeedChanged(id), lift: (id, lift) => this.mood.lift(lift, id),
@@ -208,8 +169,9 @@ export class CompanionService {
       journal: (id, event) => note(event.type === 'relieved' ? herNeedReliefInput(id, event.relief) : herNeedInput(id, event)) });
     this.mood.setHerNeedSource(id => this.herNeeds.view(id));
     this.pose = new PoseReactionHost({ changed: id => this.mood.poseChanged(id), presence: (id, relief, eventId, awayMs) => { this.mood.presence({ id: eventId, relief }, id); this.mood.moments.arrive(id, awayMs ?? null); },
-      journal: (id, event, kind) => note(poseInput(id, event, kind)), interactionsSince: (id, at) => this.budget.interactionsSince(id, at), ...options.pose });
+      journal: (id, event, kind) => note(poseInput(id, event, kind)), caughtWave: id => { this.mood.moments.note('waved', id); }, interactionsSince: (id, at) => this.budget.interactionsSince(id, at), ...options.pose });
     this.mood.setPoseSource(id => this.pose.view(id));
+    this.mood.onClockMoved(this.herLife, this.budget, this.herNeeds);
     this.mood.setInteractionObserver((id, kind, amount) => { void this.relationship.noteTouch(id); this.herLife.interact(id); this.herNeeds.interact(id, kind, amount); });
   }
   /** F6: whether the card of a character has "更真实的情绪" on (main.ts reads the card store; off when it cannot tell). */
@@ -217,8 +179,8 @@ export class CompanionService {
   /** I-117: reads each message for danger signals (nothing kept) and gives this turn's private safety lines (electron/safety/wiring.ts). */
   setSafety(port: CompanionSafetyPort | null): void { this.safety = port; }
   private safety: CompanionSafetyPort | null = null;
-  private safetyLines(id: string, text: string, characterId: string): string {
-    try { return this.safety?.turn(id, text, this.realerEmotions(characterId)) ?? ''; } catch { return ''; }
+  private async safetyLines(id: string, text: string, characterId: string, visitor: boolean): Promise<string> {
+    try { await this.safety?.before?.(id, text, visitor, characterId); return this.safety?.turn(id, text, this.realerEmotions(characterId), this.language(characterId), visitor, characterId) ?? ''; } catch { return ''; }
   }
   /** I-006 第 1 步: whether the user is absorbed (electron/senses/user-activity.ts). The mood host slows her boredom by it; her own life weighs by it. Memory only. */
   setUserActivitySource(source: () => UserActivityView | null): void { this.userActivityFor = source; this.mood.setUserActivitySource(source); }
@@ -234,6 +196,12 @@ export class CompanionService {
   /** I-111: turns the user's line into a vector for recall by meaning; it is started at once and waited for (a few ms) just before the recall. Absent: nothing. */
   setSemanticPrefetch(prefetch: ((text: string) => Promise<void>) | null): void { this.semanticPrefetch = prefetch; }
   private semanticPrefetch: ((text: string) => Promise<void>) | null = null;
+  /** 她的一天 (I-287): told each real interaction the mood model accepted (time and kind only, any character). */
+  setInteractionTap(tap: ((characterId: string, note: MoodInteractionNote) => void) | null): void { this.interactionTap = tap; }
+  private visitorTurn = ''; // the last turn that was not the user's: no chat of theirs in her day
+  userAt: number | null = null; // the user's own last words or touch: they are there (presence.ts)
+  private readonly openingTag = visitorOpenedTags();
+  private interactionTap: ((characterId: string, note: MoodInteractionNote) => void) | null = null;
   /** The tail's one line of her numbers now and her card's baselines (shared/foundation/mood-guide.ts; docs/claude/2026-11-11-mood-batch1.md); '' when unknown. */
   /** Evaluation only (scripts/lib/mood-guide-ab.ts, the first-token A/B): the tail's mood sentences as before the shared guide. The app never sets it. */
   setTailGuideBefore(value: boolean): void { this.tailGuideBefore = value === true; }
@@ -269,7 +237,7 @@ export class CompanionService {
    * protocol without it keep what they cover.
    */
   /** I-071: her language now (the host's chat language setting); English mode adds one line to the session opening and is judged as English chat by the draft guard. */
-  setLanguageSource(source: (characterId?: string) => CardLanguage): void { this.languageSource = source; this.relationship.setLanguageSource(() => source()); }
+  setLanguageSource(source: (characterId?: string) => CardLanguage): void { this.languageSource = source; this.relationship.setLanguageSource(source); }
   private languageSource: (characterId?: string) => CardLanguage = () => 'zh-CN';
   /** I-209 step 2: a turn's own character's card language (none: the desktop companion's). */
   private language(characterId?: string): CardLanguage { try { return this.languageSource(characterId); } catch { return 'zh-CN'; } }
@@ -306,27 +274,7 @@ export class CompanionService {
     await this.memory.load();
   }
   /** 她自己的生活: the existing one-second mood tick (after MoodHost.tick), with the same canExpress gate. */
-  herLifeTick(canExpress: boolean, now = Date.now()): void {
-    const view = this.mood.get();
-    if (!view.characterId) return;
-    // I-010: the budget hears the card's tendencies and whether it is her night (it never reads the mood back itself).
-    this.budget.observe(view.characterId, { weights: view.parameters.weights,
-      night: innerLoopQuiet({ phase: view.fatigue?.phase ?? null, localMinute: SYSTEM_FATIGUE_CLOCK.localMinute(now) }).night });
-    this.herLife.tick(view.characterId, { now, expressions: view.expressions, canExpress, phase: view.snapshot.phase,
-      lastInteractionAt: view.snapshot.lastInteractionAt, fatigue: view.fatigue?.phase, parameters: view.parameters,
-      mood: view.snapshot.primary, localMinute: SYSTEM_FATIGUE_CLOCK.localMinute(now),
-      ...(() => { try { const busy = herLifeBusy(this.userActivityFor()); return busy ? { busy } : {}; } catch { return {}; } })(),
-      ...(() => { try { const watch = this.watchFor(); return watch ? { watch } : {}; } catch { return {}; } })() });
-    // 她也会需要你: the same tick and the same canExpress gate (docs/claude/2026-11-03-she-needs-you.md).
-    this.herNeeds.tick(view.characterId, { now, day: localDateKey(now), expressions: view.expressions, canExpress, phase: view.snapshot.phase,
-      lastInteractionAt: view.snapshot.lastInteractionAt, fatigue: view.fatigue?.phase, fatigueF: view.fatigue?.F, longing: view.snapshot.longing, boredom: view.snapshot.boredom, mood: view.snapshot.primary,
-      channels: view.snapshot.values, parameters: view.parameters, localMinute: SYSTEM_FATIGUE_CLOCK.localMinute(now) });
-    // P1 第二阶段: the same tick and gate for her reactions to the local pose signals (her own stretch, staleness, the view).
-    // I-006 第 2 步: and the user's breather (the user-activity state; 说不准 while the switch is off).
-    let activity: UserActivityView | null = null;
-    try { activity = this.userActivityFor(); } catch { activity = null; }
-    this.pose.tick(view.characterId, { now, expressions: view.expressions, canExpress, character: poseCharacter(view), activity });
-  }
+  herLifeTick(canExpress: boolean, now = Date.now()): void { ownTimeTick({ mood: this.mood, budget: this.budget, herLife: this.herLife, herNeeds: this.herNeeds, pose: this.pose, activity: () => this.userActivityFor(), watch: () => this.watchFor() }, canExpress, now); }
   /** Developer test command ("测试：我打了个哈欠" …): as if local sensing saw it (electron/mood/pose-reactions/host.ts simulate). */
   poseSimulate(kind: PoseSimulation, now = Date.now()): PoseSimulationResult {
     let view: MoodView;
@@ -349,7 +297,7 @@ export class CompanionService {
   herLifeOffer(characterId: string, canExpress: boolean, now = Date.now()): HerLifeSwitchOffer | null {
     const view = this.mood.get();
     if (view.characterId !== characterId) return null;
-    return this.herLife.offer(characterId, { now, expressions: view.expressions, canExpress, phase: view.snapshot.phase,
+    return this.herLife.offer(characterId, { now, expressions: view.expressions, canExpress: canExpress && !worrySerious(view), phase: view.snapshot.phase,
       fatigue: view.fatigue?.phase, parameters: view.parameters });
   }
   herLifeSwitch(characterId: string, activity: HerLifeActivity, canExpress: boolean, now = Date.now()): boolean {
@@ -376,6 +324,8 @@ export class CompanionService {
     if (this.lock.switching) throw new Error('角色或对话正在切换，请稍后再试。');
     return { ...this.scope };
   }
+  /** Once no change is under way. */
+  settledChange(): Promise<void> { return this.lock.free(); }
   /** Opaque, runtime-only voice authority; a new conversation cannot borrow its predecessor. */
   /** I-040: the conversation now (a new one starts on "new conversation" and on a character switch). */
   get conversationId(): string { return this.conversation; }
@@ -414,7 +364,7 @@ export class CompanionService {
   stage(ids: readonly string[]): void {
     const scope = this.requestedScope ?? this.scope;
     if (!scope) return;
-    const { left } = this.owners.present(ids, scope.characterId, scope.providerScope, id => this.resumedConversation({ characterId: id, providerScope: scope.providerScope }));
+    const { left } = this.owners.present(ids, scope.characterId, scope.providerScope, id => this.conversations.resume({ characterId: id, providerScope: scope.providerScope }));
     this.stageMoods.set(this.owners.ids());
     if (!left.length) return;
     const halted = this.stopActiveTurns(left.map(seat => seat.characterId));
@@ -423,7 +373,7 @@ export class CompanionService {
   /** Who is on stage besides the desktop companion. */
   onStage(): string[] { return this.owners.ids(); }
   /** Her live mood (the active one's, or someone else's on stage); null without one. */
-  moodOf(characterId: string): LiveMood | null { return this.stageMoods.view(characterId); }
+  moodOf(characterId: string): StageMoodView | null { return this.stageMoods.view(characterId); }
   private primaryOf(characterId: string): SpeechMood['primary'] { return (this.mood.liveOf(characterId) ?? this.mood.get()).snapshot.primary; }
   /**
    * Called synchronously whenever the accepted context is invalidated: a new
@@ -444,16 +394,7 @@ export class CompanionService {
    * C2/C3 (pretrial fixes 2026-11-03): her current conversation for the chat window, so an in-place card update or a
    * switch back to her shows where the two of them were. Throws the usual "正在切换" while a context is committing.
    */
-  recentChat(): RecentChat {
-    const scope = this.currentScope();
-    // I-139: a visitor's line reads with the relaxed mark (the window built from her archive uses the same one).
-    const mark = getPromptSwitches().relaxed === true ? i139Text(VISITOR_MARK_RELAXED, this.language()) : undefined;
-    // 边说边演: the grey line of a reply that was only a performance (it has no words in the archive) is shown again; her history below stays clean.
-    const shown = this.memory.recentShown(scope, this.conversation, 24, mark, turnId => { const entry = this.speechBeats.archive.get(scope, turnId); return entry?.performanceOnly && entry.line ? entry.line : null; },
-      (turnId, length) => this.speechBeats.archive.cutShown(scope, turnId, length, this.language())); // 2026-11-23: the quiet marker where her words were cut
-    const opened = this.memory.hasOpened(scope.characterId); // 2026-11-25: the window shows her greeting only when she never opened with the user
-    return { characterId: scope.characterId, messages: this.memory.recentConversation(scope, this.conversation, 24, mark), ...(opened === null ? {} : { opened }), ...(shown.some(row => row.performed || row.cut) ? { shown } : {}) };
-  }
+  recentChat(past = false): RecentChat { return recentChatOf(this.memory, this.speechBeats, this.currentScope(), this.conversation, () => this.language(), past); }
 
   /** Her archive as a voice utterance's window reads it: her replies come back with the cut marker where her words were cut short (2026-11-23). */
   cutMarkedWindow(): { chatWindowSource: ReturnType<SpeechBeatsHost['longChatArchive']> extends infer R ? NonNullable<R> extends { chatWindowSource: infer F } ? F : never : never } | null {
@@ -507,11 +448,12 @@ export class CompanionService {
         void this.relationship.ensure(characterId);
         quietly(() => this.mood.invalidate());
         this.scope = { ...scope };
-        // I-209 step 2: she was on stage already: her seat (conversation, opening) carries on as the companion's; a turn of hers stays current.
-        const seat = inPlace ? null : this.owners.take(characterId);
-        if (seat) { this.conversation = seat.conversationId; if (seat.opened) this.relationshipOpened = seat.opened; }
-        else if (!inPlace) this.conversation = previous && previous.characterId !== characterId && previous.providerScope === scope.providerScope
-          ? this.resumedConversation(scope) : randomUUID();
+        // I-209 step 2: her seat on stage (same connection) carries on as the companion's; her turn stays current.
+        const seat = inPlace ? null : this.owners.take(characterId, scope.providerScope);
+        // C2: only a switch of character on the same connection comes back to a conversation; a first context and another connection start fresh.
+        if (seat) { this.enterConversation(scope, seat.conversationId); if (seat.opened) this.relationshipOpened = seat.opened; }
+        else if (!inPlace) this.enterConversation(scope, previous && previous.characterId !== characterId && previous.providerScope === scope.providerScope
+          ? this.conversations.resume(scope) : undefined);
         this.stage(this.owners.ids()); // the others on stage, under this connection
         this.recalling.clear();
         // I-021 删除一致性: chats kept under this connection before the archive listed connections per character are hers.
@@ -523,27 +465,35 @@ export class CompanionService {
       }
     }).then(() => { if (publishFailed) quietly(() => this.mood.invalidate()); }); // the windows get her new view once the switch settled
   }
+  /** She is in this conversation from now (none given: a new one); the companion's own moves when it is her scope. */
+  private enterConversation(scope: MemoryScope, id?: string): void {
+    const entered = this.conversations.enter(scope, id);
+    if (sameScope(this.scope, scope)) this.conversation = entered;
+  }
   /**
-   * C2 (pretrial fixes 2026-11-03): switching (back) to a character carries on the conversation she talked in last, so the
-   * chat window can show it and the next message joins it; a new id when she has none, or when the user began a new
-   * conversation after it. Only a switch of character on the same connection; the first context of a run starts fresh.
+   * The conversation someone was in left the archive. The companion's own ends in the change that deletes it (removeMemory,
+   * forgetCurrentMemories). Of anyone else what came from it goes here, at once: the read of the user, and on stage she is in a new
+   * conversation (a reply of hers in the deleted one stops).
    */
-  private resumedConversation(scope: MemoryScope): string {
-    // The one the user began explicitly is also her latest once they talked in it; before that it is still the one to show.
-    const fresh = this.freshConversation.get(scopeKey(scope));
-    if (fresh) return fresh;
-    try { return this.memory.latestConversation(scope)?.id ?? randomUUID(); } catch { return randomUUID(); }
+  private chatRemoved(key: string, talks: readonly string[]): void {
+    const scope = this.conversations.removed(key, talks), id = scope?.characterId;
+    if (!scope || !id || sameScope(this.scope, scope)) return;
+    this.userState.clear(id); this.recalling.delete(scopeKey(scope));
+    const seat = this.owners.seat(id);
+    if (seat?.providerScope !== scope.providerScope) return;
+    this.owners.bump([id]); void this.stopActiveTurns([id]);
+    seat.conversationId = this.conversations.enter(scope); seat.opened = '';
   }
 
-  newConversation(): Promise<void> {
+  /** `byUser`: 「新对话」 itself: the chat page does not bring that talk back after a restart. */
+  newConversation(byUser = false): Promise<void> {
     const scope = this.requestedScope ? { ...this.requestedScope } : this.currentScope();
     // A failed seal does not select another scope; the lock settles all the same (change()), also when the switch it followed failed.
     return this.change([scope.characterId], async stopped => {
       await stopped;
       await this.memory.seal(scope);
-      const fresh = randomUUID();
-      if (sameScope(this.scope, scope)) this.conversation = fresh;
-      this.freshConversation.set(scopeKey(scope), fresh);
+      if (byUser) await this.memory.closeTalk(scope).catch(() => {});
+      this.enterConversation(scope);
       this.recalling.delete(scopeKey(scope));
     });
   }
@@ -558,40 +508,46 @@ export class CompanionService {
     try { this.mood.cancelChatGesture(); } catch { /* never blocks a transition */ }
     const stopped = this.stopActiveTurns(stops);
     this.contextChanged();
-    return this.serialize(() => this.lock.settle(generation, () => step(stopped)));
+    return this.serialize(() => this.lock.settle(generation, () => step(stopped))).finally(() => { try { this.afterChange?.(); } catch { /* never blocks a transition */ } });
   }
 
-  begin(id: string, text: string, persona: string, emit: (type: StreamEvent['type'], text: string) => void, options: {textMemorial?:boolean; settingProposal?: SettingProposalOption; herFolder?: HerFolderOption | null; herFolderHint?: string | null; speaker?: 'visitor'; characterId?: string} = {}): Promise<CompanionTurn> {
+  begin(id: string, text: string, persona: string, emit: (type: StreamEvent['type'], text: string) => void, options: {textMemorial?:boolean; settingProposal?: SettingProposalOption; herFolder?: HerFolderOption | null; herFolderHint?: string | null; speaker?: 'visitor'; characterId?: string; signal?: AbortSignal} = {}): Promise<CompanionTurn> {
     // Capture the accepted request's scope before awaiting. A pending transition
     // rejects new work until its commit instead of borrowing the old scope.
     // I-209 step 2: `characterId` (none: the desktop companion) is whose turn this is, from here to its archive; her mood, memory, journal, familiarity.
     const seat = this.turnSeat(options.characterId), { scope, conversationId, own } = seat;
     const expressionToken = own ? this.mood.get().token : '';
-    if (own) this.mood.beginChatGesture(id, expressionToken);
+    // A number the archive already has is refused below: it must not drop what the newest reply still waits for.
+    const fresh = !this.memory.hasTurn(scope, id);
+    if (own && fresh) this.mood.beginChatGesture(id, expressionToken);
+    const { visitor, own: forUser } = turnSpeaker(options.speaker); // I-135: someone else's words: never the user's recall, day, answer or familiarity (reply-counted.ts)
     const meant = this.semanticPrefetch ? this.semanticPrefetch(text) : null; // I-111: runs beside the awaits below
     // Drops a pick still waiting, and starts reading this model's words now (the archive awaits below give it time; never awaited).
-    if (own) try { this.chatActions?.cancel(); this.chatActions?.refresh?.(); } catch { /* nothing waiting */ }
-    // I-098: a new message drops an earlier message's judge still running (its answer is never used). Seam: someone else on stage answers
-    // with the tail as its carrier until she has her own judge (step 3).
-    const speakOnlyJudge = own ? this.speakOnlyJudge : null;
-    speakOnlyJudge?.begin(id);
+    if (own && fresh) try { this.chatActions?.cancel(); this.chatActions?.refresh?.(); } catch { /* nothing waiting */ }
+    // I-098: heard() drops her earlier line's judge still running. Seam: someone else on stage answers with the tail as its carrier until she
+    // has her own judge (step 3).
+    const speakOnlyJudge = own ? this.speakOnlyJudge : null, asHeard = lineMark(this.mood, scope.characterId);
+    if (fresh) speakOnlyJudge?.emojiTurn(); // I-266
+    if (fresh) this.speakOnlyJudge?.heard(scope.characterId, id);
     return this.serialize(async () => {
       let handle: MemoryTurnHandle | undefined;
       const current = seat.current;
+      // The reply's one ending (electron/memory/turn-settlement.ts): stopped, or no longer hers here, it does not end complete.
+      const settlement = new TurnSettlement(() => current() && !options.signal?.aborted, ending => { if (ending !== 'complete') this.mood.cancelChatGesture(id); });
       const assertCurrent = () => { if (!current()) throw new Error('这轮聊天所属的角色或对话已改变。'); };
       try {
         assertCurrent();
         if ([...this.activeTurns].some(turn => turn.id === id && sameScope(turn.scope, scope))) throw new Error('这轮聊天正在进行，不能重复启动。');
         await this.relationship.prepare(scope, dayOf => this.memory.chatActivity(scope, dayOf)).catch(() => {});
         assertCurrent();
-        handle = await this.memory.beginTurn(scope, { id, userText: text, at: Date.now(), conversationId, ...(options.speaker === 'visitor' ? { speaker: 'visitor' as const } : {}) }); // I-135: a visitor's line is archived as not the user's
+        handle = await this.memory.beginTurn(scope, { id, userText: text, at: Date.now(), conversationId, ...(visitor ? { speaker: 'visitor' as const } : {}) }, settlement);
         assertCurrent();
         // A completed request ID cannot produce fresh UI text absent from its archive.
         if (!this.isOpenTurn(scope, handle.recordId, id)) throw new Error('这轮聊天已经结束，请使用新的消息编号。');
         await meant; // I-111: already done in the usual case; never longer than knobs.pace.prefetchMs, never throws
         const recallRevision = this.memory.recallRevision();
         let recalled = this.memory.retrieve(scope, text, { excludeRecordId: handle.recordId });
-        if (options.speaker !== 'visitor') await this.memory.noteUserRecall(scope, text, { // I-135: a visitor's words never count as the user remembering something
+        if (!visitor) await this.memory.noteUserRecall(scope, text, {
           eventId: id, at: Date.now(), excludeRecordId: handle.recordId,
           confirmedRecordId: this.recalling.get(scopeKey(scope)),
         });
@@ -599,36 +555,40 @@ export class CompanionService {
         // 她也会需要你: this message may soothe her, or end the 低落 a need nobody answered left (释然); both lift the mood, so it comes
         // first and this very reply is written under the lifted mood. The one private line about it (only while she has a need, or just was
         // soothed or relieved), told once.
-        const herNeedContext = this.herNeeds.chatTurn(scope.characterId);
+        const herNeedContext = forUser(() => this.herNeeds.chatTurn(scope.characterId), '');
+        const worry = this.mood.worry.turn(scope.characterId, visitor, () => text); // I-313: before the readings: what they find goes before her own word
+        const safetyContext = await this.safetyLines(id, text, scope.characterId, visitor); // I-117; before her state line: danger is hers to feel in this very reply (I-313)
+        const serious = worriedFor(this.mood, scope.characterId); // then nothing of her own is said, and nothing asked of you
         // I-078 第 2 步: "醒醒" in the user's own words wakes her at once (before her state line, so this reply is written awake but
         // groggy); any other message wakes her a little (the chat event below).
         if (explicitWakeRequest(text)) this.mood.wakeByWords(scope.characterId, id);
         // I-139: the light mood line (no numbers) and no routed why: the care text in the fixed prompt replaces every why variant.
         const relaxed = getPromptSwitches().relaxed === true ? { language: this.language(scope.characterId) } : null;
         const stateContext = relaxed ? this.mood.chatContext({ relaxed: true, language: relaxed.language, characterId: scope.characterId })
-          : this.mood.chatContext({ characterId: scope.characterId, ...(getPromptSwitches().situation || getPromptSwitches().route ? { today: this.todayForSituation(scope) } : {}) });
-        // Round 2 (shared/brain/prompt-route.ts): on a boundary turn the routed mode puts the short why in front of her state in this turn's message.
+          : this.mood.chatContext({ characterId: scope.characterId, ...(!visitor && (getPromptSwitches().situation || getPromptSwitches().route) ? { today: this.todayForSituation(scope) } : {}) });
+        const told = withMoodWords(this.mood, stateContext, { ...scope, id, persona, talk: conversationId, visitor, english: relaxed?.language === 'en' });
+        // Round 2 (shared/brain/prompt-route.ts): on a boundary turn the routed mode puts the short why before her state.
         const routedWhy = !relaxed && getPromptSwitches().route && boundaryKinds(text).length ? routedWhyBlock() : '';
-        // I-089 item 5: only the length and the time of this message count toward the day's read; her own fresher judgment, when she has one, is the line.
-        if (options.speaker !== 'visitor') this.dayRead.noteMessage(text.length); // I-135: not the user's day
-        const userStateContext = this.userState.chatContext(scope.characterId) || this.dayRead.chatContext();
-        const careAskedContext = this.careAsked.line(conversationId, text); // I-017: the kinds of care she has already asked in this stretch
-        const safetyContext = this.safetyLines(id, text, scope.characterId); // I-117: may show the help card; '' unless it applies
+        // I-089 item 5: only this message's length and time count toward the day's read; her fresher judgment wins.
+        if (!visitor) this.dayRead.noteMessage(text.length);
+        const userStateContext = forUser(() => this.userState.chatContext(scope.characterId) || this.dayRead.chatContext(), '');
+        const careAskedContext = forUser(() => this.careAsked.line(conversationId, text), ''); // I-017: the kinds of care she has already asked in this stretch
         // 她自己的生活: the user is back; this one turn may hear what she was doing (taken once).
-        const herLifeContext = this.herLife.chatTurn(scope.characterId);
+        const herLifeContext = this.herLife[visitor ? 'visitorTurn' : 'chatTurn'](scope.characterId);
         // 熟悉度: a plain yes to her nickname question is read first; then the lines a session opens with.
-        await this.relationship.resolveNickname(scope.characterId, conversationId, text).catch(() => null);
-        const ownerSeat = own ? null : this.owners.seat(scope.characterId), firstTurn = (ownerSeat ? ownerSeat.opened : this.relationshipOpened) !== conversationId;
-        if (ownerSeat) ownerSeat.opened = conversationId; else this.relationshipOpened = conversationId;
-        const relationshipOpening = withRealerEmotions(this.relationship.opening(scope.characterId, { firstTurn }), this.realerEmotions(scope.characterId), relaxed);
-        const nicknameAsk = !options.textMemorial && !options.settingProposal?.instruction && !options.herFolder?.instruction && !options.herFolderHint
+        if (!visitor) await this.relationship.resolveNickname(scope.characterId, conversationId, text).catch(() => null); // a visitor neither answers it nor is asked
+        const ownerSeat = own ? null : this.owners.seat(scope.characterId), userHad = (ownerSeat ? ownerSeat.opened : this.relationshipOpened) === conversationId, firstTurn = !visitor && !userHad, ownTag = this.openingTag(conversationId, visitor, userHad);
+        if (visitor) this.visitorTurn = id; else if (ownerSeat) ownerSeat.opened = conversationId; else this.relationshipOpened = conversationId;
+        const relationshipOpening = withRealerEmotions(this.relationship.opening(scope.characterId, { firstTurn, userTurn: !visitor }), this.realerEmotions(scope.characterId), relaxed);
+        const nicknameAsk = !visitor && !serious && !options.settingProposal?.instruction && !options.herFolder?.instruction && !options.herFolderHint
           && this.relationship.nicknameAsk(scope.characterId, { conversationId, userState: this.userState.current(scope.characterId)?.state ?? null });
         assertCurrent();
         // I-021 删除一致性: a note the user deleted (or a memory removed) while this turn waited above is not handed over: recall
         // again. Nothing awaits between here and the persona below. Unchanged otherwise, so ordinary turns recall exactly once.
         const recalledAt = this.memory.recallRevision();
         if (recalledAt !== recallRevision) recalled = this.memory.retrieve(scope, text, { excludeRecordId: handle.recordId });
-        this.mood.event({ type: 'chat', id, reason: '收到用户聊天' }, scope.characterId);
+        const recentLengthContext = visitor ? '' : this.recentLength(scope, conversationId); // I-300: numbers only; read after the last await (c599), so a record deleted meanwhile is not counted
+        const heardAt = asHeard(() => this.mood.event({ type: 'chat', id, reason: '收到用户聊天' }, scope.characterId));
         // M1: "跳一个" is only a request that adds to her own want to dance for a while; she decides (shared/actions/dance-request.ts).
         if (scanDanceRequest(text)) this.mood.noteDanceRequest(id, scope.characterId);
 
@@ -640,11 +600,11 @@ export class CompanionService {
         let body = '';
         let completedSpeechMood: SpeechMood | null = null;
         let completedProfileReply = false;
-        let completedSettingProposal: string | null = null;
+        let completedSettingProposal: string | null = null, completedWant = false;
         let completedHerFile: string | null = null;
         let completedLookOffer = false;
         let emptied = false;
-        const { actions: offeredActions, emoji, emojiManner } = tailOffers(own, this.chatActions, this.speakOnlyJudge, scope.characterId);
+        const { actions: offeredActions, options: tail } = tailOffers(own, this.chatActions, this.speakOnlyJudge, scope.characterId);
         // T-250: doubled emphasis markers (**晶莹**) are dropped here, so the bubble, the voice, the proofs and the archive see one text.
         const emphasis = new EmphasisStream(delta => {
           if (!delta) return; gaps.shown(delta.length);
@@ -656,16 +616,16 @@ export class CompanionService {
             try { emit('delta', delta); } catch (error) { deliveryFailure = error; }
           }
         });
-        const protocol = new MoodReplyProtocol(delta => emphasis.push(delta), {
-          ...(options.textMemorial ? {textMemorial:{userText:text,persona,mood:stateContext,context:'当前已授权普通聊天中的文字；只可内部准备一次文本纪念邀请，不在本轮正文提问，不保存任何资料。'}} : {}),
+        const spoken = this.language(scope.characterId), protocol = new MoodReplyProtocol(delta => emphasis.push(delta), {
+          ...(options.textMemorial && !nicknameAsk ? {textMemorial:{userText:text,persona,mood:stateContext,context:'当前已授权普通聊天中的文字；只可内部准备一次文本纪念邀请，不在本轮正文提问，不保存任何资料。'}} : {}),
           ...(options.settingProposal ? { settingProposal: options.settingProposal } : {}),
           ...(options.herFolder ? { herFolder: options.herFolder } : {}),
           ...(options.herFolderHint ? { folderHint: options.herFolderHint } : {}), // I-056
           ...(nicknameAsk ? { nicknameAsk: true } : {}),
-          ...(offeredActions.length ? { actions: offeredActions } : {}), ...(emoji.length ? { emoji, emojiManner } : {}),
+          ...tail, worry: worry.asks(),
           speakers: speakersFromPersona(persona),
-          chineseChat: chatLooksChinese(text, persona, this.language(scope.characterId)),
-          englishAsked: asksForEnglish(text, this.language(scope.characterId)),
+          chineseChat: chatLooksChinese(text, persona, spoken),
+          englishAsked: asksForEnglish(text, spoken), englishTalk: talkInEnglish(herLastSaid(this.memory, scope)),
           ...(this.replyOpening ? { opening: this.replyOpening } : {}), userText: text,
           moodNow: getPromptSwitches().situation ? '' : this.tailMoodNow(scope.characterId), ...(this.tailGuideBefore ? { guideBefore: true } : {}),
           ...(speakOnlyJudge ? { speakOnly: true } : {}), // I-098: no state tail unless the turn needs it as a carrier
@@ -678,18 +638,19 @@ export class CompanionService {
           recallNow: () => this.memory.retrieve(scope, text, { excludeRecordId: recordId }), changed: kept => { recalled = kept; } });
         const turn: CompanionTurn = {
           scope: { ...scope }, recordId, id,
-          relationshipOpening: relationshipOpening?.text ?? '', relationshipTag: relationshipOpening?.tag ?? '', relationshipMemes: relationshipOpening?.memes ?? true,
-          persona: buildCompanionPersona({ persona, relationship: relationshipOpening?.text, stateContext: [routedWhy, stateContext].filter(Boolean).join('\n\n'), userState: userStateContext, herLife: herLifeContext, herNeed: herNeedContext, careAsked: careAskedContext, safety: safetyContext, memories: recalled, protocolInstruction: protocol.instruction(),
-            // I-098 C and D: the human speaking rules; the settings catalog only on a message that looks like a settings request.
-            // I-139: the one rhythm sentence instead (its honesty lines are in the fixed prompt's technical notes).
-            ...(speakOnlyJudge ? { replyInstruction: relaxed ? i139Text(RHYTHM_LINE, relaxed.language) : SPEAK_ONLY_REPLY_INSTRUCTION, ...(mentionsSettings(text) ? { settingsCatalog: chatSettingsSystemText() } : {}) } : {}) }),
+          relationshipOpening: relationshipOpening?.text ?? '', relationshipTag: relationshipOpening ? relationshipOpening.tag + ownTag : '', relationshipMemes: relationshipOpening?.memes ?? true, userFirst: firstTurn,
+          persona: buildCompanionPersona({ persona, relationship: relationshipOpening?.text, stateContext: [routedWhy, told, relationshipOpening?.today].filter(Boolean).join('\n\n'), userState: userStateContext, herLife: serious ? '' : herLifeContext, herNeed: serious ? '' : herNeedContext, careAsked: careAskedContext, recentLength: recentLengthContext, safety: safetyContext, memories: recalled, protocolInstruction: protocol.instruction(),
+            // I-098 C and D: the human speaking rules; the settings catalog only when asked about.
+            // I-139: the one rhythm sentence instead (its honesty lines: the fixed prompt's technical notes).
+            ...(speakOnlyJudge ? { replyInstruction: relaxed ? i139Text(RHYTHM_LINE, relaxed.language) : SPEAK_ONLY_REPLY_INSTRUCTION, ...settingsCatalogFor(text, options.settingProposal) } : {}) }),
           withCurrentRecall,
-          speakOnly: speakKind,
+          speakOnly: speakKind, cardLanguage: spoken,
           speakOnlyJudged: () => judged,
           speechMood: () => current() && completedSpeechMood ? { ...completedSpeechMood } : null,
           profileReplyAccepted: () => current() && completedProfileReply,
           textMemorialProposal: () => current() && completedProfileReply ? protocol.textMemorialProposal() : null,
           settingProposal: () => current() ? completedSettingProposal : null,
+          wantsSetting: () => current() && completedWant,
           herFileProposal: () => current() ? completedHerFile : null,
           lookOffer: () => current() && completedLookOffer,
           emptyReply: () => emptied,
@@ -717,8 +678,9 @@ export class CompanionService {
                 let filled = false;
                 if (emptied && this.draftFill) {
                   try {
-                    const line = this.draftFill.pick(this.primaryOf(scope.characterId), scope.characterId);
-                    if (line) {
+                    // Behind the few characters that were out before the rest proved not to be hers (onlyLabelShown, onlyResidue): on a line of its own.
+                    const line = (/\S/u.test(body) ? '\n' : '') + this.draftFill.pick(this.primaryOf(scope.characterId), scope.characterId);
+                    if (line.trim()) {
                       body += line; filled = true; emptied = false;
                       appraisal = null; // a tail that came with nothing but draft still moves no mood, as before
                       archival = archival.then(async () => { await this.memory.appendAssistant(scope, id, line, Date.now()); })
@@ -740,58 +702,31 @@ export class CompanionService {
                 }
                 await archival;
                 // 2026-11-26 sweep: text not all archived is no complete reply (finished once, as an error).
-                await this.memory.finishTurn(scope, id, valid ? (emptied || archiveFailure ? 'error' : status) : 'stopped', Date.now());
-                // A context can change during the archive await.
-                if (status === 'complete' && current() && !emptied) {
-                  if (appraisal) {
-                    this.mood.event({ type: 'appraisal', id: `appraisal-${id}`, responseTo: id, ...appraisal }, scope.characterId,
-                      { expressions: own && expressionToken === this.mood.get().token });
-                    if (!archiveFailure && !deliveryFailure) this.mood.requestChatGesture(id, appraisal, expressionToken);
-                    else this.mood.cancelChatGesture(id);
-                    // Skeleton step 5, I-265: her small action, her emoji, the mood-book line (speak-only/tail-extras.ts); seam: the actions of someone else on stage (step 4).
-                    applyTailExtras({ id, own, characterId: scope.characterId, expressionToken, delivered: !archiveFailure && !deliveryFailure, appraisal, tail: protocol, user: text, reply: body, current },
-                      { mood: this.mood, chatActions: this.chatActions, emoji: this.speakOnlyJudge, note: this.journalNote });
-                    // Only with an accepted tail, in the still-current scope; replaces her previous read of him.
-                    this.userState.note(scope.characterId, protocol.userState());
-                    this.dayRead.noteSaid(protocol.userState()?.state);
-                    // 熟悉度: a quality moment (she read the user's state, or answered with concern / support); and the nickname question, if she asked it.
-                    const read = protocol.userState();
-                    if ((read && read.state !== 'calm' && read.state !== 'unknown') || appraisal.context === 'concern' || appraisal.context === 'support')
-                      void this.relationship.noteQuality(scope.characterId);
-                    const asked = protocol.nickname();
-                    if (asked && !archiveFailure && !deliveryFailure) this.relationship.captureNicknameAsk(scope.characterId, conversationId, asked);
-                  } else if (speakKind === 'judge' && !filled && !archiveFailure && !deliveryFailure) {
-                    // I-098 B: no tail was asked; the judge gives this message's mood after the reply (below). The talking gesture waits for it.
-                    judgeLater = true;
-                  } else {
-                    this.mood.cancelChatGesture(id);
-                    // 心情第二批: no usable tail (missing, malformed, unconfident): a tiny lift by her label stands in for Opus's share, so a
-                    // message never leaves her mood untouched (one per message; never with a tail). A draft-only reply she filled (F4) keeps
-                    // its rule: no mood.
-                    if (!archiveFailure && !deliveryFailure && !filled) this.mood.moments.tailless(scope.characterId, id);
-                  }
-                  if (!archiveFailure && !deliveryFailure) { void this.relationship.noteRound(scope.characterId); try { this.nicknameRoute?.(id, scope.characterId, text); } catch { /* never blocks a reply */ } }
-                  if (!filled) this.careAsked.note(conversationId, body); // I-017: which kinds of care this reply asked (categories only)
-                  const mentioned = recalled.filter(record => memoryRecallMatch(body, record).score >= 4);
-                  if (mentioned.length === 1) this.recalling.set(scopeKey(scope), mentioned[0].id);
-                  else this.recalling.delete(scopeKey(scope));
-                }
+                const closed = await this.memory.finishTurn(scope, id, valid ? (emptied || archiveFailure ? 'error' : status) : 'stopped', Date.now());
+                // Nothing below happens unless the archive kept it as complete, just now, and nothing changed during that await.
+                const counts = closed && settlement.count() && current();
+                if (counts) judgeLater = replyCounted({ mood: this.mood, chatActions: this.chatActions, judge: this.speakOnlyJudge, note: input => this.journalNote?.(input), userState: this.userState,
+                  dayRead: this.dayRead, relationship: this.relationship, safety: this.safety, careAsked: this.careAsked, nicknameRoute: this.nicknameRoute,
+                  recalled: memory => { if (memory) this.recalling.set(scopeKey(scope), memory); else this.recalling.delete(scopeKey(scope)); } },
+                { id, characterId: scope.characterId, conversationId, own, expressionToken, appraisal, protocol, user: text, reply: body, heardAt, persona, delivered: !deliveryFailure, filled, judged: speakKind === 'judge', memories: recalled, visitor, worry, current });
                 if (archiveFailure) throw new Error(`聊天文字保存失败：${String(archiveFailure)}`);
                 if (deliveryFailure) throw new Error('聊天界面已关闭或无法接收输出，已保留产生的文字。');
-                if (status === 'complete' && current() && !emptied) {
+                // Ended already by someone else (or gone): a late 'complete' says so instead of passing for done.
+                if (!closed && status === 'complete' && settlement.mayComplete()) throw new Error('这轮聊天已经结束。');
+                if (counts) {
                   completedSpeechMood = {
                     context: appraisal?.context ?? 'neutral',
                     primary: this.primaryOf(scope.characterId),
                     gesture: appraisal?.gesture ?? 'none',
                   };
-                  // I-098: with no tail asked, a complete, current, kept reply stands where an accepted tail stood (the profile's gate).
+                  // I-098: with no tail asked, a complete, current, kept reply stands for an accepted tail (the profile's gate).
                   completedProfileReply = !!appraisal || judgeLater;
-                  completedSettingProposal = protocol.settingProposal();
+                  completedSettingProposal = protocol.settingProposal(); completedWant = protocol.wantsSetting();
                   completedHerFile = protocol.herFileProposal();
                   completedLookOffer = isLookOffer(body);
                   if (judgeLater && speakOnlyJudge) judged = speakOnlyJudgment({ mood: this.mood, judgeNow: () => this.speakOnlyJudge, moodNow: () => this.tailMoodNow(scope.characterId),
                     note: input => this.journalNote?.(input), chatActions: this.chatActions, userState: this.userState, dayRead: this.dayRead, relationship: this.relationship }, speakOnlyJudge, { id, characterId: scope.characterId, conversationId, userText: text,
-                    reply: body, persona, actions: offeredActions, expressionToken, current });
+                    reply: body, persona, actions: offeredActions, expressionToken, visitor, current });
                 }
               } finally { this.activeTurns.delete(turn); }
             })();
@@ -801,24 +736,47 @@ export class CompanionService {
         this.activeTurns.add(turn);
         return turn;
       } catch (error) {
-        if (![...this.activeTurns].some(turn => turn.id === id && sameScope(turn.scope, scope))) this.mood.cancelChatGesture(id);
+        if (fresh && ![...this.activeTurns].some(turn => turn.id === id && sameScope(turn.scope, scope))) this.mood.cancelChatGesture(id);
         // No failed setup may retain a streaming slot after its user original.
-        if (handle) await this.memory.finishTurn(scope, id, current() ? 'error' : 'stopped', Date.now()).catch(() => {});
+        if (handle) { this.safety?.over?.(id); await this.memory.finishTurn(scope, id, current() ? 'error' : 'stopped', Date.now()).catch(() => {}); }
         throw error;
       }
     });
   }
 
-  /** One accepted event for a host voice group; continuation legs do not call begin(). */
-  beginVoiceGroup(id: string, text: string, persona: string): Promise<VoiceCompanionGroup> {
+  /** I-300: how long the last few messages were (shared/brain/recent-length.ts); '' with too little chat or unreadable records. Never throws. */
+  private recentLength(scope: MemoryScope, conversationId: string, now = Date.now()): string {
+    try { const own = this.memory.recentOwnTurns(scope, conversationId, RECENT_LENGTH_TURNS); return recentLengthLine(own.messages, [...own.times, now]) + recentAskingLine(own.messages, this.language(scope.characterId)); } catch { return ''; }
+  }
+
+  /** Recall comes from the caller. */
+  private voiceLegSources(scope: MemoryScope, conversationId: string, persona: string, visitor: boolean) {
+    return { scope, persona, ...(visitor ? {} : { userState: this.userState }), ...(this.replyOpening ? { opening: this.replyOpening } : {}), recallRevision: () => this.memory.recallRevision(),
+      language: () => this.language(), herLast: () => herLastSaid(this.memory, scope), recentLength: (at: number) => visitor ? '' : this.recentLength(scope, conversationId, at), ...(this.speakOnlyJudge ? { emoji: this.speakOnlyJudge } : {}),
+      ...(getPromptSwitches().relaxed === true ? { relaxed: true } : {}) }; // I-139
+  }
+  /** I-257: a preview never marks a milestone told. */
+  previewVoiceLeg(text: string, persona: string): PreparedVoiceLeg {
+    const { scope, conversationId } = this.turnSeat();
+    const rel = this.relationship.spoken(conversationId, 'early', null);
+    return prepareVoiceLeg({ ...this.voiceLegSources(scope, conversationId, persona, false), worry: this.mood.worry.turn(scope.characterId, false, () => text), mood: { chatContext: options => this.mood.previewChatContext({ ...options, heard: '收到用户语音' }) }, recall: value => this.memory.previewRecall(scope, value) },
+      text, undefined, '', rel.milestone(scope.characterId)?.line, rel.address(scope.characterId));
+  }
+
+  /** ./keep-sealed.ts */
+  keepSealedVoice(said: SealedWords): Promise<void> { const seat = this.turnSeat(); return this.serialize(() => keepSealed(this.memory, seat, said)); }
+  /** One accepted event for a voice group; its later legs do not call begin(). */
+  beginVoiceGroup(id: string, text: string, persona: string, options: { speaker?: 'visitor'; words?(said: string): void } = {}): Promise<VoiceCompanionGroup> {
+    const { visitor } = turnSpeaker(options.speaker); // as in begin()
     const seat = this.turnSeat(), { scope, conversationId } = seat; // I-209 step 2: a voice group is the desktop companion's (a call with the one on stage)
     const expressionToken = this.mood.get().token;
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(id)
       || typeof text !== 'string' || !text.trim() || text.length > 16000 || text.includes('\0'))
       throw Error('连续语音身份或原文不正确。');
-    const current = seat.current;
-    this.mood.beginChatGesture(id, expressionToken);
-    try { this.chatActions?.cancel(); } catch { /* nothing waiting */ }
+    const current = seat.current, fresh = !this.memory.hasTurn(scope, id); // as in begin()
+    // One ending per utterance, as for a typed reply (electron/memory/turn-settlement.ts).
+    const settlement = new TurnSettlement(current, ending => { if (ending !== 'complete') this.mood.cancelChatGesture(id); });
+    if (fresh) { this.speakOnlyJudge?.heard(scope.characterId, id); this.mood.beginChatGesture(id, expressionToken); try { this.chatActions?.cancel(); } catch { /* nothing waiting */ } }
     return this.serialize(async () => {
       let handle: MemoryTurnHandle | undefined;
       const assertCurrent = () => { if (!current()) throw Error('连续语音所属角色或对话已改变。'); };
@@ -827,37 +785,37 @@ export class CompanionService {
         if ([...this.activeTurns].some(turn => turn.id === id && sameScope(turn.scope, scope))) throw Error('连续语音已开始。');
         await this.relationship.prepare(scope, dayOf => this.memory.chatActivity(scope, dayOf)).catch(() => {});
         assertCurrent();
-        handle = await this.memory.beginTurn(scope, { id, userText: text, at: Date.now(), conversationId });
+        handle = await this.memory.beginTurn(scope, { id, userText: text, at: Date.now(), conversationId, ...(visitor ? { speaker: 'visitor' as const } : {}) }, settlement);
         assertCurrent();
         if (!this.isOpenTurn(scope, handle.recordId, id)) throw Error('连续语音已经结束。');
-        await this.memory.noteUserRecall(scope, text, { eventId: id, at: Date.now(), excludeRecordId: handle.recordId,
+        if (!visitor) await this.memory.noteUserRecall(scope, text, { eventId: id, at: Date.now(), excludeRecordId: handle.recordId,
           confirmedRecordId: this.recalling.get(scopeKey(scope)) });
         assertCurrent();
-        // 她也会需要你: a spoken sentence soothes her like a typed one (the voice persona carries no extra line).
-        this.herNeeds.interact(scope.characterId, 'chat', 1);
-        // 她自己的生活 (pretrial issue 6): speaking to her lifts her out of her own thing at once (she looks up). The voice persona
-        // still carries no extra line: the first-token A/B of 2026-11-03 could not clear the her-life line on a reply's own turn
-        // (docs/claude/2026-11-03-pretrial-fixes-continuity.md), so the line waits for the next typed turn, as before.
-        this.herLife.interact(scope.characterId);
-        // I-117: a spoken sentence may show the help card too; the voice persona stays as it is, her private line waits for the next typed turn.
-        try { this.safety?.read(id, text); } catch { /* never blocks her */ }
+        // 她也会需要你: a spoken sentence soothes her like a typed one (no extra line).
+        if (visitor) this.visitorTurn = id; else this.herNeeds.interact(scope.characterId, 'chat', 1);
+        // 她自己的生活: speaking to her ends her own thing at once; its line waits for a typed turn.
+        this.herLife[visitor ? 'visitorTurn' : 'interact'](scope.characterId);
+        let all = text; const worry = this.mood.worry.turn(scope.characterId, visitor, () => all); // I-313, as in begin()
+        // What the user said (each leg): the help card (I-117), a name.
+        const heard = (said: string) => { all = said; try { this.safety?.read(id, said, visitor, scope.characterId); } catch { /* never blocks her */ } if (!visitor) { this.userAt = this.mood.clock(); this.relationship.askSpoken(id, said); } }; heard(text);
         if (explicitWakeRequest(text)) this.mood.wakeByWords(scope.characterId, id); // I-078 第 2 步: "醒醒" said aloud too
+        if (!visitor) this.mood.care.heard(id, conversationId);
         this.mood.event({ type: 'chat', id, reason: '收到用户语音' }, scope.characterId);
         const recordId = handle.recordId;
-        const group = new VoiceCompanionGroup({ id, scope, recordId, persona, initialText: text,
-          memory: this.memory, mood: this.mood, userState: this.userState, relationship: this.relationship, expressionToken, current,
-          ...(this.replyOpening ? { opening: this.replyOpening } : {}),
+        const group = new VoiceCompanionGroup({ id, recordId, initialText: text,
+          ...this.voiceLegSources(scope, seat.conversationId, persona, visitor), memory: this.memory, mood: this.mood, worry, expressionToken, ...(visitor ? {} : { relationship: this.relationship.spoken(seat.conversationId, id, this.nicknameRoute) }), words: options.words,
+          current: () => current() && settlement.standing, // its closing line was not 'complete': nothing the utterance brings is used
           recall: value => this.memory.retrieve(scope, value, { excludeRecordId: recordId }),
-          recallRevision: () => this.memory.recallRevision(),
-          closed: () => { this.activeTurns.delete(group); },
-          language: () => this.language(), ...(this.speakOnlyJudge ? { emoji: this.speakOnlyJudge } : {}),
-          ...(getPromptSwitches().relaxed === true ? { relaxed: true } : {}), // I-139: the light mood line and the rhythm sentence, as typed chat
+          fill: () => this.draftFill?.pick(this.primaryOf(scope.characterId), scope.characterId) ?? null,
+          heard, safety: this.safety, visitor, closed: () => { this.activeTurns.delete(group); },
         });
+        const end = group.finish.bind(group);
+        group.finish = status => { settlement.revoke(); return end(status); }; // a stop while its closing line still waits: not a complete reply
         this.activeTurns.add(group);
         return group;
       } catch (error) {
-        this.mood.cancelChatGesture(id);
-        if (handle) await this.memory.finishTurn(scope, id, current() ? 'error' : 'stopped', Date.now()).catch(() => {});
+        if (fresh) this.mood.cancelChatGesture(id);
+        if (handle) { this.safety?.over?.(id); await this.memory.finishTurn(scope, id, current() ? 'error' : 'stopped', Date.now()).catch(() => {}); }
         throw error;
       }
     });
@@ -876,9 +834,7 @@ export class CompanionService {
       if (deleted) { this.userState.clear(scope.characterId); this.dayRead.clear(); }
       // Never call newConversation() after an await: a provider may have changed.
       await this.memory.seal(scope);
-      const fresh = randomUUID();
-      if (sameScope(this.scope, scope)) this.conversation = fresh;
-      this.freshConversation.set(scopeKey(scope), fresh);
+      this.enterConversation(scope);
       this.recalling.clear();
       return deleted;
     });
@@ -887,7 +843,7 @@ export class CompanionService {
   /**
    * I-014 回收站: the current character's whole chat memory leaves (into the recycle bin, `forget`), under the same
    * context invalidation as removeMemory: her turns stop first, then a fresh conversation starts so nothing she was told
-   * in the forgotten chats rides along. Another character's memory is not in any live session and needs none of this.
+   * in the forgotten chats rides along. Another character's (away, or on stage beside her) ends by itself: chatRemoved.
    */
   forgetCurrentMemories<T>(forget: () => Promise<T>): Promise<T> {
     const scope = this.currentScope();
@@ -896,24 +852,28 @@ export class CompanionService {
       const result = await forget();
       this.userState.clear(scope.characterId); this.dayRead.clear();
       await this.memory.seal(scope);
-      const fresh = randomUUID();
-      if (sameScope(this.scope, scope)) this.conversation = fresh;
-      this.freshConversation.set(scopeKey(scope), fresh);
+      this.enterConversation(scope);
       this.recalling.clear();
       return result;
     });
   }
 
-  /** Every writer this service owns, saved now (the quit path and tests await this before the folder may go). */
+  /**
+   * Every writer this service owns, saved now (the quit path and tests await this before the folder may go). When Windows is ending the session
+   * (electron/foundation/at-once.ts) a change still under way is not waited for: it may never come back, and her mood would go with it.
+   */
   async flush(): Promise<void> {
-    await this.operations;
-    await this.stopActiveTurns();
+    if (!lastWrites.ending) await this.operations;
+    const stopped = this.stopActiveTurns();
+    if (!lastWrites.ending) await stopped;
     this.moodJournal?.flushTouch(); // 体验记录: a run of pats still open becomes its line before quitting.
-    await this.memory.flush();
-    await this.mood.flush();
-    // 熟悉度, her own life and her needs save on their own queues and 1 s timers: a pending save is written now, a
-    // write in flight is awaited, unchanged state writes nothing.
-    await Promise.all([this.relationship.flush(), this.herLife.settle(), this.herNeeds.settle()]);
+    // Every store is flushed even when one fails (a corrupt mood file used to stop here, losing 熟悉度 and her life on quit); the first failure
+    // is reported after. 熟悉度, her own life and her needs save on their own queues and 1 s timers: a pending save is written now.
+    // The one list of stores with a pending write: a new store is added HERE, nothing else on the quit path to remember.
+    const stores: Array<() => Promise<unknown>> = [() => this.memory.flush(), () => this.mood.flush(), () => this.relationship.flush(), () => this.herLife.settle(), () => this.herNeeds.settle(), () => this.speechBeats.archive.flush()];
+    const failed: unknown[] = [];
+    await Promise.all(stores.map(work => work().catch(error => { failed.push(error); })));
+    if (failed.length) throw failed[0];
   }
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
     this.pendingOperations++;

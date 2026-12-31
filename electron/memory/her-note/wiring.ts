@@ -1,7 +1,8 @@
 // I-134 step 3: the host's one construction point for her note (electron/main.ts calls createHerNote once, next to the diary writer).
 import os from 'node:os';
 import { smallCall } from '../../brain';
-import type { UserProfileScope } from '../user-profile';
+import { recordingAllowed } from '../recording-allowed';
+import type { UserProfileScope, UserProfileStore } from '../user-profile';
 import { HerNoteStore } from './store';
 import { HerNoteWriter, type HerNoteAskInput, type HerNoteWriterOptions } from './writer';
 
@@ -16,12 +17,18 @@ export async function askHerNoteWithClaude(input: HerNoteAskInput, signal: Abort
 export interface HerNoteHost {
   store: HerNoteStore;
   writer: HerNoteWriter;
-  /** For the chat session's `openingNote`: her current page for this scope, or '' (never throws). */
+  /** For the chat session's `openingNote`: her current page for this scope, or '' (never throws; '' while 「允许记录」 is off, for every character). */
   noteFor(scope: UserProfileScope): string;
 }
 
-export function createHerNote(directory: string, options: Omit<HerNoteWriterOptions, 'store' | 'ask'> & { ask?: HerNoteWriterOptions['ask'] }): HerNoteHost {
+/** `profiles.recordingAllowed` (../recording-allowed.ts): her page is read for one who is on stage beside the shown one too, so the shown one's diary ticket is not asked for by name. */
+export interface HerNoteOptions extends Omit<HerNoteWriterOptions, 'store' | 'ask'> {
+  ask?: HerNoteWriterOptions['ask'];
+  profiles: HerNoteWriterOptions['profiles'] & Partial<Pick<UserProfileStore, 'recordingAllowed'>>;
+}
+
+export function createHerNote(directory: string, options: HerNoteOptions): HerNoteHost {
   const store = new HerNoteStore(directory);
   const writer = new HerNoteWriter({ ...options, store, ask: options.ask ?? ((input, signal) => askHerNoteWithClaude(input, signal)) });
-  return { store, writer, noteFor: scope => { try { return store.current(scope)?.text ?? ''; } catch { return ''; } } };
+  return { store, writer, noteFor: scope => { try { return recordingAllowed(options.profiles) ? store.current(scope)?.text ?? '' : ''; } catch { return ''; } } };
 }

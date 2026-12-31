@@ -1,0 +1,21 @@
+{
+  "home": { "name": "Right desktop", "note": "Where she stands, spotless" },
+  "places": [
+    { "name": "Folder shelf", "note": "Sorted by her own rules" },
+    { "name": "Window edge", "note": "She leans on it to watch the light" },
+    { "name": "Wallpaper deep", "note": "A dark red garden only she enters" },
+    { "name": "Recycle bin", "note": "Rude, she thinks; she won't look" }
+  ],
+  "beings": [
+    { "name": "The cursor", "note": "Restless, but she does look at it" },
+    { "name": "The clock", "note": "In the taskbar; she watches it tick" }
+  ],
+  "habits": [
+    { "name": "Tidying icons", "note": "Even one cell off gets fixed" },
+    { "name": "Polishing thorns", "note": "One by one, unhurried" }
+  ],
+  "likes": [
+    { "name": "Neat lists", "note": "Restful to look at" },
+    { "name": "Black tea", "note": "Imagined only" }
+  ]
+}

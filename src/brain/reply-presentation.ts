@@ -3,6 +3,7 @@ import {
   AFTERTHOUGHT_EXTRA_MS, ELLIPSIS_PAUSE_MS, REPLY_RHYTHM_BUDGET_MS, REPLY_RHYTHM_FALLBACK_ENABLED, SHY_ELLIPSIS_PAUSE_MS,
   bubbleHoldMs, ellipsisStop, graphemeBoundaryAtOrBefore, isAfterthought, validReplyRhythmPacing, visibleLength,
 } from '../../shared/brain/reply-rhythm';
+import { pacedWaitMs } from '../../shared/brain/reply-pace';
 import { PAUSE_TALK_KNOBS } from '../../shared/behaviors/pause-talk/knobs';
 import { pauseTalkStep, validPauseTalkCue } from '../../shared/behaviors/pause-talk/choose';
 import type { PauseTalkCut, PauseTalkPlan } from '../../shared/behaviors/pause-talk/interface';
@@ -25,9 +26,17 @@ type Readout = { id: string; raw: string; visible: number; since: number; done: 
    * it, exactly as before); where she now holds the rest back and waits for the user, whether that wait was passed, and how
    * much the user's typing has lengthened it.
    */
-  plan: PauseTalkPlan | null; waitAt: number | null; waitDone: boolean; typingExtra: number };
-/** `sentenceEnds`: stable sentence boundaries inside `prefix` (display layout only). */
-export type ReadoutPaint = (prefix: string, raw: string, sentenceEnds: readonly number[]) => void;
+  plan: PauseTalkPlan | null; waitAt: number | null; waitDone: boolean; typingExtra: number;
+  /**
+   * The user asked to see all of it (a click): everything that has arrived is painted, and what arrives later at once. `visible` and
+   * the waits go on as before: it is how far she has told it, which her face and beats follow.
+   */
+  revealed: boolean };
+/**
+ * `sentenceEnds`: stable sentence boundaries inside `prefix` (display layout only). `told`: how far the paced telling is, for what she
+ * performs along with it; it is `prefix` itself until the user asked to see everything (ReplyPresentationState.reveal).
+ */
+export type ReadoutPaint = (prefix: string, raw: string, sentenceEnds: readonly number[], told: string) => void;
 export interface ReadoutClock { now(): number; set(callback: () => void, delay: number): ReturnType<typeof setTimeout>; clear(timer: ReturnType<typeof setTimeout>): void }
 
 /** Transient display state for host-accepted chat IDs; never a request or body store. */
@@ -48,7 +57,13 @@ export class ReplyPresentationState {
       rhythmFallback?: boolean;
       /** F7 停停说说: the user has something in this window's chat input (while she waits for an answer she waits a little longer). */
       typing?: () => boolean;
-    } = {}) { this.fallback = options.rhythmFallback ?? REPLY_RHYTHM_FALLBACK_ENABLED; this.typing = options.typing ?? (() => false); }
+      /** A readout paints no more (replaced, superseded or cancelled): whatever offered a click on its row stops offering it. */
+      dropped?: () => void;
+      /** I-304: the last character of this finished reply has just been painted here. */
+      seen?: (id: string) => void;
+    } = {}) { this.fallback = options.rhythmFallback ?? REPLY_RHYTHM_FALLBACK_ENABLED; this.typing = options.typing ?? (() => false); this.dropped = options.dropped; this.seen = options.seen; }
+  private readonly seen?: (id: string) => void;
+  private readonly dropped?: () => void;
   private readonly fallback: boolean;
   private readonly typing: () => boolean;
   private waitingNotified: string | null = null;
@@ -95,7 +110,7 @@ export class ReplyPresentationState {
   interrupt(): PauseTalkCut | null {
     const s = this.readout;
     if (!s) return null;
-    const cut = s.visible < s.raw.length ? { id: s.id, shown: s.visible } : null;
+    const cut = !s.revealed && s.visible < s.raw.length ? { id: s.id, shown: s.visible } : null;
     this.cancelReadout();
     return cut;
   }
@@ -175,7 +190,7 @@ export class ReplyPresentationState {
     this.readout = { id, raw: '', visible: 0, since: this.clock.now(), done: false, fallback: false,
       parser: new IncrementalReplySegments({ maxReplyChars: 100000, maxSegments: 100000 }), boundaries: [], timer: null, paint,
       multiplier: rhythm?.multiplier ?? 1, shy: rhythm?.shy ?? false, rhythmSet: !!rhythm, waited: 0, timerDelay: 0, timerSetAt: 0,
-      stop: 'bubble', pieceFrom: null, afterthoughtUsed: false, plan, waitAt: null, waitDone: false, typingExtra: 0 };
+      stop: 'bubble', pieceFrom: null, afterthoughtUsed: false, plan, waitAt: null, waitDone: false, typingExtra: 0, revealed: false };
     if (this.paused) this.freeze(this.readout);
   }
   readoutContent(id: string, raw: string): void {
@@ -185,12 +200,11 @@ export class ReplyPresentationState {
       try { s.boundaries.push(...s.parser.push(delta).map(part => part.end)); }
       catch (error) { if (!(error instanceof IncrementalReplyOverflow)) throw error; s.fallback = true; }
     }
-    if (this.paused) return;
-    if (s.fallback) { this.paintFallback(s); return; }
-    if (s.timer !== null) return;
+    if (s.fallback) { if (!this.paused) this.paintFallback(s); return; }
+    if (this.paused || s.timer !== null) { if (s.revealed) this.paintVisible(s); return; }
     const ends = this.ends(s);
     const currentEnd = ends.find(end => end >= s.visible) ?? raw.length;
-    if (currentEnd > s.visible) { s.visible = currentEnd; s.since = this.clock.now(); this.paintVisible(s); }
+    if (currentEnd > s.visible) { s.visible = currentEnd; s.since = this.clock.now(); this.paintVisible(s); } else if (s.revealed) this.paintVisible(s);
     this.queueReadout(s);
   }
   finishReadout(id: string, drained: () => void): void {
@@ -203,19 +217,37 @@ export class ReplyPresentationState {
     if (this.paused) return;
     if (s.fallback) this.paintFallback(s); this.queueReadout(s);
   }
+  /** Stopped, or replaced by the next reply: her words stay where they were, on purpose (docs/claude/2026-12-21-long-reply-pace.md); the archive has all of them. */
   cancelReadout(): void {
     const s = this.readout; this.readout = null;
     if (s?.timer !== null && s?.timer !== undefined) this.clock.clear(s.timer);
     s?.parser.cancel();
+    if (s) this.dropped?.();
   }
   private paintFallback(s: Readout): void {
     if (s.timer !== null) { this.clock.clear(s.timer); s.timer = null; }
-    s.visible = s.raw.length; s.paint(s.raw, s.raw, []);
+    s.visible = s.raw.length; s.paint(s.raw, s.raw, [], s.raw);
   }
   private paintVisible(s: Readout): void {
-    const ends = s.boundaries.filter(end => end > 0 && end <= s.visible);
-    s.paint(s.raw.slice(0, s.visible), s.raw, ends);
+    const prefix = s.revealed ? s.raw : s.raw.slice(0, s.visible);
+    const ends = s.boundaries.filter(end => end > 0 && end <= prefix.length);
+    s.paint(prefix, s.raw, ends, s.raw.slice(0, s.visible));
   }
+  /**
+   * Show at once everything of reply `id` that has arrived (with no id: the reply being shown), and the rest as it arrives. The id
+   * when this changed anything, else null. The paced telling goes on underneath: nothing she performs is skipped or fired together.
+   */
+  reveal(id?: string): string | null {
+    const s = this.readout;
+    if (!s || (id !== undefined && s.id !== id) || s.revealed || !s.raw) return null;
+    s.revealed = true;
+    this.paintVisible(s);
+    return s.id;
+  }
+  /** The user asked to see all of reply `id`: from then its place on the page is theirs. */
+  revealed(id: string): boolean { return this.readout?.id === id && this.readout.revealed; }
+  /** The reply that has arrived text not on screen yet, or null. */
+  get unshown(): string | null { const s = this.readout; return s && !s.revealed && s.visible < s.raw.length ? s.id : null; }
   private ends(s: Readout): number[] {
     const raw = s.raw, boundaries = [...s.boundaries];
     if (boundaries.at(-1) !== raw.length) boundaries.push(raw.length);
@@ -242,7 +274,7 @@ export class ReplyPresentationState {
   private queueReadout(s: Readout): void {
     if (this.readout !== s || s.timer !== null || this.paused) return;
     if (s.fallback && s.visible < s.raw.length) this.paintFallback(s);
-    if (s.visible >= s.raw.length) { if (s.done) { const done = s.drained; s.drained = undefined; done?.(); } return; }
+    if (s.visible >= s.raw.length) { if (s.done && s.drained) { const done = s.drained; s.drained = undefined; done(); try { this.seen?.(s.id); } catch { /* it only tells */ } } return; }
     // F7: every wait this reply adds on purpose shares one 4 s budget. Once it is spent the rest appears as it is generated,
     // each sentence still its own bubble and in order: nothing is skipped, nothing speeds up to catch up.
     const left = this.fallback ? REPLY_RHYTHM_BUDGET_MS - s.waited : Infinity;
@@ -277,7 +309,9 @@ export class ReplyPresentationState {
     if (!this.fallback) {
       // R27 as confirmed: the previous piece's code units × 70 ms + 250 ms, 0.65–4 s.
       const ends = this.ends(s), previous = ends.findIndex(end => end >= s.visible);
-      const hold = Math.max(650, Math.min(4000, 250 + (s.visible - (previous > 0 ? ends[previous - 1] : 0)) * 70));
+      const chars = s.visible - (previous > 0 ? ends[previous - 1] : 0);
+      // A long reply rests less (shared/brain/reply-pace.ts); up to 150 characters this is R27's number unchanged.
+      const hold = pacedWaitMs(Math.max(650, Math.min(4000, 250 + chars * 70)), s.raw, s.visible, chars);
       if (!s.plan) return hold;
       // F7 停停说说: at the end of a whole sentence, haiku's pause comes on top; where she hands over she waits at least that long.
       const sentences = ends.filter(end => s.boundaries.includes(end)), k = sentences.indexOf(s.visible) + 1;

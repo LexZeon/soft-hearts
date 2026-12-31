@@ -8,7 +8,7 @@
 // Real frame loop: tests/helpers/unbound-arrival.ts (the public Gene, the synthetic VRM). I192B_REPORT=1 prints the numbers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ARRIVAL_KNOBS, alongToFit, frameWorst, headNow, inWindow, settledShift, turnHead, type FramedLens } from '../shared/unbound/arrival';
+import { ARRIVAL_KNOBS, alongToFit, dipToFit, frameWorst, headNow, inWindow, settledShift, turnHead, type FramedLens } from '../shared/unbound/arrival';
 import { parsePeekReport, NEUTRAL_MOOD, type PeekCommand } from '../shared/unbound/director';
 import { PeekDirectorHost, type PeekLink, type PeekPorts } from '../electron/unbound/peek';
 import { CloseMomentsHost, type CloseMomentPorts } from '../electron/unbound/close-moments';
@@ -49,6 +49,24 @@ test('framing rules: where a point is in the window; how far along the axis poin
   assert.equal(frameWorst(LENS, [at(0, 0, 0.2), null]), Infinity, 'an eye not known is not in frame');
 });
 
+test('framing rules (2026-12-14, the kiss eye dip): how far the camera may move down or up so every point stays in the window with an inset', () => {
+  const at = (x: number, y: number, d: number) => ({ x: LENS.camera.x + x * d, y: LENS.camera.y + y * d, z: LENS.camera.z - d });
+  const lowered = (p: { x: number; y: number; z: number }, dip: number) => ({ ...p, y: p.y + dip }); // the camera down by dip: the point up in its view
+  const v = (p: { x: number; y: number; z: number }) => inWindow(LENS, p)!.v;
+  // A mouth below the window's bottom and eyes in the upper part, at a kiss's depth (her mouth out: the camera must come down).
+  const mouth = at(0, -0.2, 0.16), eyes = at(0, 0.05, 0.17);
+  for (const inset of [0, 0.15]) {
+    const fit = dipToFit(LENS, [eyes, mouth], inset)!;
+    assert.ok(fit.need > 0 && fit.need <= fit.room, `the mouth out: the camera must come down (${fit.need} … ${fit.room})`);
+    assert.ok(Math.abs(v(lowered(mouth, fit.need)) - -(1 - inset)) < 1e-9, `down by the least: her mouth sits exactly at the bottom inset (${inset})`);
+    assert.ok(Math.abs(v(lowered(eyes, fit.room)) - (1 - inset)) < 1e-9, 'down by the most: her eyes sit exactly at the top inset');
+  }
+  const free = dipToFit(LENS, [at(0, 0.01, 0.3)], 0.15)!;
+  assert.ok(free.need < 0 && free.room > 0, 'a point well inside: room both ways');
+  assert.ok(dipToFit(LENS, [at(0, 0.3, 0.16), at(0, -0.3, 0.16)], 0)!.need > dipToFit(LENS, [at(0, 0.3, 0.16), at(0, -0.3, 0.16)], 0)!.room, 'too tall for the window: they cannot all fit');
+  assert.equal(dipToFit({ camera: LENS.camera, axis: LENS.axis }, [mouth], 0), null, 'no window: not known');
+});
+
 test('framing rules: her head points where her eyes show her head turned (any heading); the loop delivers what its limits allow', () => {
   const restEyes = { x: 0, y: 0.06, z: 0.085 }, points = [{ x: 0, y: 0.03, z: 0.12 }, { x: 0.07, y: 0.08, z: 0.02 }, { x: -0.05, y: -0.02, z: 0.09 }];
   for (const heading of [0, 0.4, -1.2]) for (const [yaw, roll] of [[0, 0], [0.35, 0], [0.2, 0.15]]) {
@@ -76,7 +94,7 @@ function rig() {
   const sent: PeekCommand[] = [], moments: string[] = [], happened: CloseHappened[] = [];
   const closePorts: CloseMomentPorts = {
     clock: () => now, random: () => 0.4, day: () => 'today', mood: () => ({ ...WARM }), view: () => null,
-    typing: () => false, playing: () => false, moment: kind => { moments.push(kind); return true; }, happened: item => happened.push(item),
+    typing: () => false, moment: kind => { moments.push(kind); return true; }, happened: item => happened.push(item),
   };
   const close = new CloseMomentsHost(closePorts);
   const ports: PeekPorts = {

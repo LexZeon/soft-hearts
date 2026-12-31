@@ -14,8 +14,8 @@
 //    nothing into her folder; what it cost is still listed;
 //  - a piece found "doing" at start is listed "unfinished" and counts its reservation.
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
+import { ofVersion, readKept } from '../../foundation/unreadable-file';
 import type { MoodTendency } from '../../../shared/foundation/mood';
 import { OWN_TIME_KNOBS, type OwnTimeKnobs } from '../../../shared/behaviors/own-time/knobs';
 import {
@@ -64,6 +64,8 @@ export class OwnTimeHost implements KeepsakeLedgerPort {
   private timer: ReturnType<typeof setInterval> | null = null;
   private first: ReturnType<typeof setTimeout> | null = null;
   private saving: Promise<boolean> = Promise.resolve(true);
+  private locked = true; // not read yet, or there and not opened: see her-folder/keepsake.ts
+  private reading: Promise<void> | null = null;
   private running: Promise<void> = Promise.resolve();
   private piece: { id: string; characterId: string; generation: number; control: AbortController } | null = null;
   /** Grows whenever permission is taken away (quota down or off, paused, letters off): a ticket from before writes nothing. */
@@ -82,14 +84,25 @@ export class OwnTimeHost implements KeepsakeLedgerPort {
   private resetsAt(): number | null { try { return this.options.subscription()?.resetsAt ?? null; } catch { return null; } }
   private notify(): void { try { this.options.changed?.(); } catch { /* the page may be gone */ } }
 
-  async load(): Promise<void> {
+  load(): Promise<void> {
+    if (!this.locked) return Promise.resolve();
+    return this.reading ??= this.read().finally(() => { this.reading = null; });
+  }
+
+  private async read(): Promise<void> {
     const file = this.options.file();
     if (!file) return;
-    let raw: unknown = null;
-    try { raw = JSON.parse(await readFile(file, 'utf8')); } catch { raw = null; }
-    const { ledger, repaired } = readOwnTimeLedger(raw, this.knobs);
+    const read = await readKept(file, raw => ofVersion(raw, 'v'));
+    this.locked = read.held; // there and not opened: the quota reads as off and nothing is written until a later read succeeds
+    const { ledger, repaired } = readOwnTimeLedger(read.value, this.knobs);
     this.ledger = ledger;
     if (repaired.length) await this.persist();
+  }
+
+  /** Reads again when the ledger's file could not be opened; throws while it still cannot (a change must not only look made). */
+  private async reopen(): Promise<void> {
+    await this.load();
+    if (this.locked) throw new Error('她自己的时间的账本现在打不开，这次没有改动。');
   }
 
   start(): void {
@@ -105,13 +118,19 @@ export class OwnTimeHost implements KeepsakeLedgerPort {
     this.timer = this.first = null;
     this.piece?.control.abort();
   }
+  /** The computer's clock was set (electron/mood/mood-clock.ts): the wait for her next piece is as long as it was. The rows keep their dates. */
+  clockMoved(by: number): void {
+    let moved = false;
+    for (const c of Object.values(this.ledger.characters)) if (c.nextAt !== null) { c.nextAt = Math.max(0, c.nextAt + by); moved = true; }
+    if (moved) void this.persist();
+  }
   /** Waits for the piece being made and the ledger writes (tests, quitting). */
   async idle(): Promise<void> { await this.running; await this.saving; }
 
   /** One atomic write of the whole ledger; false when it did not reach the disk. Writes queue one after another. */
   private persist(): Promise<boolean> {
     const file = this.options.file();
-    if (!file) return Promise.resolve(false);
+    if (!file || this.locked) return Promise.resolve(false);
     const text = JSON.stringify(this.ledger);
     this.saving = this.saving.then(() => this.writeAtomic(file, text).then(() => true, () => false));
     return this.saving;
@@ -151,6 +170,8 @@ export class OwnTimeHost implements KeepsakeLedgerPort {
 
   /** The ten-minute look: through the gates, then one piece. The last reason it did not start is kept (one field, not a row). */
   async tick(): Promise<void> {
+    if (this.locked) await this.load();
+    if (this.locked) return;
     if (noteWeek(this.ledger, this.now(), this.resetsAt(), this.knobs)) void this.persist();
     const reason = this.gate();
     if (reason) {
@@ -268,6 +289,7 @@ export class OwnTimeHost implements KeepsakeLedgerPort {
    * user's words and its own dialog. Smaller or off never asks, and stops a piece in progress. True when it changed.
    */
   async setQuota(level: OwnTimeQuota, via: OwnTimeQuotaVia): Promise<boolean> {
+    if (this.locked) await this.reopen();
     const from = this.ledger.quota;
     if (level === from) return false;
     if (quotaRaises(from, level) && via !== 'confirmed') {
@@ -283,12 +305,14 @@ export class OwnTimeHost implements KeepsakeLedgerPort {
   }
   /** 暂停: no new piece, and the one in progress stops (it writes nothing). */
   async setPaused(on: boolean): Promise<void> {
+    if (this.locked) await this.reopen();
     if (this.ledger.paused === on) return;
     this.ledger.paused = on;
     if (on) this.takeAway();
     await this.persist(); this.notify();
   }
   async setScope(letters: boolean): Promise<void> {
+    if (this.locked) await this.reopen();
     if (this.ledger.scope.letters === letters) return;
     this.ledger.scope = { letters };
     if (!letters) this.takeAway();
@@ -322,14 +346,17 @@ export class OwnTimeHost implements KeepsakeLedgerPort {
   // ------------------------------------------------------------------ I-144 回收站 (rides the keepsakes' row of the data map)
 
   recycleCopy(characterId: string): OwnTimeCharacter | null {
+    if (this.locked) { void this.load(); throw new Error('她自己的时间的账本现在打不开，这次没有改动。'); } // not "nothing": see keepsake.ts
     const c = this.ledger.characters[characterId];
     return c ? structuredClone(c) : null;
   }
-  forgetCharacter(characterId: string): Promise<boolean> {
+  async forgetCharacter(characterId: string): Promise<boolean> {
+    if (this.locked) await this.reopen();
     delete this.ledger.characters[characterId];
     return this.persist();
   }
-  recycleRestore(characterId: string, captured: unknown): Promise<boolean> {
+  async recycleRestore(characterId: string, captured: unknown): Promise<boolean> {
+    if (this.locked) await this.reopen();
     if (captured && typeof captured === 'object') {
       const { ledger } = readOwnTimeLedger({ characters: { [characterId]: captured } }, this.knobs);
       if (ledger.characters[characterId]) this.ledger.characters[characterId] = ledger.characters[characterId];

@@ -244,3 +244,12 @@ test('English calibration labels retain host model identity and do not save or p
  assert.ok(text(f.root).includes(raw));assert.deepEqual(f.errors,[raw]);
  }finally{f.restore();setUiLanguage('zh-CN');}
 });
+
+test('English: each part of the stage\'s blush calibration line is translated', () => {
+  setUiLanguage('en');
+  const f = fixture();
+  try {
+    f.controls.update(view(), '主眼几何校准；偏移单位仍为原眼骨距');
+    assert.ok(text(f.root).includes('Calibrated from the main eye geometry; offsets are still in units of the original eye-bone spacing'));
+  } finally { f.restore(); setUiLanguage('zh-CN'); }
+});

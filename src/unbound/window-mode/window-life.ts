@@ -5,21 +5,35 @@
  * springs (intent layer, eye-head coordinator) carry them, so nothing here can make her jump:
  *  - where she looks: the cursor, read every 100 ms by the companion window, keyframed by the companion's own PointerKeys and turned into a
  *    look from her eyes on the window (the companion's own split: up to 0.48 rad across, 0.28 rad up and down); "看鼠标" off: ahead;
- *  - blinks: a natural one every 3.2–7 s (the companion's rhythm), Unbound's blink shape (close 70 ms, hold 40 ms, open 130 ms);
+ *  - blinks (I-301): her one blink rhythm (shared/behaviors/blink-rhythm/, the same in full screen): her mood's tempo from procedural life,
+ *    more often while she speaks, pulled to her pauses (and yours in a call, a big change of gaze) without adding any, a double blink with
+ *    both closes; none starts while her lids are held, a performed blink shows or her eyes are truly shut;
  *  - a pat on her head: a small smile, her eyes eased half shut (the companion's 38 %), her head lifting a little into your hand. The
  *    lids are eased here (critically damped: the blink channel itself is crisp), natural blinks wait while they are low, and a
  *    pat survives the hand briefly leaving the scalp (the companion's PAT_HOLD), so a stroke does not flicker her face.
  * Pure: no DOM, no three.js; the stage feeds it and hands the result to the figure.
  */
 import { REST_TARGETS, type PoseTargets } from '../motion/generator';
-import { blinkCurve } from '../motion/own-moves';
+import { holdsBlinks } from '../../../shared/behaviors/part-mix/held-lids';
+import { BLINK_RHYTHM_KNOBS, BlinkRhythm, forkRandom, type BlinkCue, type BlinkTempo } from '../../../shared/stage';
 
 /** The companion's pointer-to-look gains (src/stage/procedural.ts gazeTargets: yaw x·0.48, pitch y·0.28 before it splits them). */
 export const WINDOW_LOOK = Object.freeze({ yawPerUnit: 0.48, pitchPerUnit: 0.28, maxYaw: 0.48, maxPitch: 0.28 });
+/** I-107 (../her/real-looking.ts): a look at a real place takes the look over by `weight` (rad, + = her left / down); `wide`: looks may go as far as a head turns. */
+export interface RealGaze { real?: { yaw: number; pitch: number; weight: number }; wide?: true }
+/** I-107: as far as a look at a real place goes (rad; shared/behaviors/real-looking/ holds it inside what a head turns, its direction kept). */
+const WIDE_LOOK = Object.freeze({ maxYaw: 1, maxPitch: 0.7 });
+/** I-107: the look handed over to one at a real place by its weight; the turning back of eyes for a turned head or body stays on both. */
+export function realLookOver(look: { yaw: number; pitch: number }, gaze: Pick<WindowLifeFace['gaze'], 'real' | 'eyeYaw' | 'eyePitch'> | null | undefined): { yaw: number; pitch: number } {
+  const real = gaze?.real;
+  if (!real || !(real.weight > 0)) return look;
+  const w = clamp(finite(real.weight), 0, 1);
+  return { yaw: look.yaw + (finite(real.yaw) + finite(gaze!.eyeYaw) - look.yaw) * w, pitch: look.pitch + (finite(real.pitch) + finite(gaze!.eyePitch) - look.pitch) * w };
+}
 /** A pat: smile, half-shut lids, head up into the hand (rad), how long it outlives a brief exit (s), how fast the lids ease (ω, 1/s). */
 export const WINDOW_PAT = Object.freeze({ smile: 0.55, lids: 0.38, headPitch: -0.07, holdS: 0.35, lidOmega: 7 });
-/** Natural blinks: the companion's rhythm (s), and the lid level above which none starts. */
-export const WINDOW_BLINK = Object.freeze({ minS: 3.2, spreadS: 3.8, quietAbove: 0.2, lengthS: 0.24 });
+/** Natural blinks: the lid level of an enjoyed closure above which none starts (the rhythm itself: shared/behaviors/blink-rhythm/). */
+export const WINDOW_BLINK = Object.freeze({ quietAbove: 0.2 });
 
 export interface WindowLifeInput {
   /** Seconds since the last frame. */
@@ -42,8 +56,13 @@ export interface WindowLifeInput {
    * (it replaces cursor − eyes and already says how much of the mouse it keeps); absent or null: the cursor, as before.
    */
   aim?: { x: number; y: number } | null;
-  /** Batch 3 (row 15, window-proc-life.ts): when a natural blink starts, her own interval to the next (s); null or absent: the window's rhythm. */
-  nextBlink?: (() => number | null) | null;
+  /** I-301: her blink tempo (procedural life's, window-proc-life.ts blinkTempo); null or absent: the calm one. */
+  tempo?: Readonly<BlinkTempo> | null;
+  /** I-301: she is speaking (the held flag or any source: blinks come more often), and her voice's raw flag (its pauses pull a blink). */
+  speaking?: boolean;
+  voice?: boolean;
+  /** I-301: an owner has her eyes truly shut (full screen: a closed-eyes, content or yawn face of the speech actor or an act). */
+  eyesShut?: boolean;
 }
 export interface WindowLifeFace {
   /** An enjoyed closure (a pat): natural blinks wait while it holds. */
@@ -52,31 +71,37 @@ export interface WindowLifeFace {
   softLids: number;
   /** Batch 4 (慢慢眨眼): a performed blink 0..1, shown over the natural one; no natural blink starts while it shows. */
   blink?: number;
+  /** A laugh squeezes her eyes shut now (part-mix/held-lids.ts `shut`): natural blinks wait, and go on once her eyes are back. */
+  heldLids?: { readonly shut: number; readonly awake?: number };
+  /** I-301: moments for her blink rhythm this frame (a big change of gaze of the speech actor); taken once. */
+  cues?: readonly BlinkCue[];
   ownsPat: boolean;
   /** How much of the cursor's pull remains; a look offset in the cursor's units; tired strength; asleep: no look; the mood's eye motions (rad). */
-  gaze: { pull: number; x: number; y: number; strength: number; allowed: boolean; eyeYaw: number; eyePitch: number };
+  gaze: { pull: number; x: number; y: number; strength: number; allowed: boolean; eyeYaw: number; eyePitch: number } & RealGaze;
 }
 
 export class WindowLife {
   private t = 0;
-  private nextBlink: number;
-  private blinkAt = -10;
+  /** I-301: her one blink rhythm (moments go to `rhythm.cue`). */
+  readonly rhythm: BlinkRhythm;
   private patUntil = -1;
   private lid = 0;
   private lidVelocity = 0;
-  private readonly random: () => number;
+  private arriving = false;
 
   constructor(random: () => number = Math.random) {
-    this.random = random;
-    this.nextBlink = 1.5 + random() * 2;
+    this.rhythm = new BlinkRhythm(forkRandom(random)); // its own stream: the blink tempo never moves where she looks next (the shared stream)
   }
 
   /** The lids' eased closure from a pat now (0..1), for tests and the developer view. */
   get patLids(): number { return this.lid; }
   /** Batch 5: the natural blink's closure now (0..1; a face shape on the eyelids waits for it to open). */
-  get naturalBlink(): number { return blinkCurve(this.t, this.blinkAt); }
+  get naturalBlink(): number { return this.rhythm.value; }
   /** Being patted (including the short hold after the hand left). */
   get patted(): boolean { return this.t <= this.patUntil; }
+
+  /** Nothing of her seen yet: her lids are where they are asked to be on the next frame, with no ease (FatiguePresentation.arrive). */
+  arrive(): void { this.arriving = true; }
 
   frame(input: WindowLifeInput): PoseTargets {
     const dt = Number.isFinite(input.dt) ? Math.min(0.25, Math.max(0, input.dt)) : 0;
@@ -85,17 +110,14 @@ export class WindowLife {
     const patted = this.patted, face = input.face ?? null, simplePat = patted && !face?.ownsPat;
     const held = Math.max(simplePat ? WINDOW_PAT.lids : 0, finite(face?.lids ?? 0)), soft = finite(face?.softLids ?? 0);
     this.easeLids(Math.min(1, Math.max(0, held, soft)), dt);
-    // A natural blink: never while an enjoyed closure holds the lids low (nor while it eases open); over soft, tired lids it goes on.
+    // A natural blink (I-301, her one rhythm): never while an enjoyed closure holds the lids low (nor while it eases open); over soft, tired
+    // lids it goes on, unless they are truly shut (asleep); 慢慢眨眼: none on top of it, and only the gap after it is longer. A smile is no hold.
     const performed = finite(face?.blink ?? 0);
-    if (held > WINDOW_BLINK.quietAbove || (this.lid > WINDOW_BLINK.quietAbove && soft <= WINDOW_BLINK.quietAbove)) this.nextBlink = Math.max(this.nextBlink, this.t + WINDOW_BLINK.minS * 0.5);
-    // 慢慢眨眼: no natural blink on top of it, and the next one comes a while after it (the old stage stretches the interval).
-    else if (performed > 0) this.nextBlink = Math.max(this.nextBlink, this.t + WINDOW_BLINK.minS * 0.6);
-    else if (this.t >= this.nextBlink) {
-      this.blinkAt = this.t;
-      const own = input.nextBlink?.() ?? null; // her procedural life's rhythm while it shows
-      this.nextBlink = this.t + (own !== null && Number.isFinite(own) && own > 0 ? own : WINDOW_BLINK.minS + this.random() * WINDOW_BLINK.spreadS);
-    }
-    const blink = Math.max(blinkCurve(this.t, this.blinkAt), this.lid, Math.min(1, Math.max(0, performed)));
+    const hold = held > WINDOW_BLINK.quietAbove || (this.lid > WINDOW_BLINK.quietAbove && soft <= WINDOW_BLINK.quietAbove) ? 'held'
+      : performed > 0 ? 'performed' : input.eyesShut === true || holdsBlinks(face?.heldLids) || Math.max(soft, this.lid) >= BLINK_RHYTHM_KNOBS.shutAbove ? 'shut' : null;
+    for (const cue of face?.cues ?? []) this.rhythm.cue(cue);
+    const natural = this.rhythm.frame(dt, { tempo: input.tempo ?? null, speaking: input.speaking === true, voice: input.voice === true, hold });
+    const blink = Math.max(natural, this.lid, Math.min(1, Math.max(0, performed)));
     return {
       ...REST_TARGETS,
       eyes: this.look(input),
@@ -119,14 +141,16 @@ export class WindowLife {
     const x = dx + (gaze?.allowed === false ? 0 : finite(gaze?.x ?? 0)), y = dy + (gaze?.allowed === false ? 0 : finite(gaze?.y ?? 0));
     const strength = gaze ? clamp(finite(gaze.strength), 0, 1) : 1;
     if (!gaze && !aim && (!input.follow || !input.pointer)) return { yaw: 0, pitch: 0 };
-    return {
-      yaw: clamp(x * WINDOW_LOOK.yawPerUnit * strength + finite(gaze?.eyeYaw ?? 0), -WINDOW_LOOK.maxYaw, WINDOW_LOOK.maxYaw),
-      pitch: clamp(-y * WINDOW_LOOK.pitchPerUnit * strength + finite(gaze?.eyePitch ?? 0), -WINDOW_LOOK.maxPitch, WINDOW_LOOK.maxPitch),
-    };
+    const most = gaze?.wide ? WIDE_LOOK : WINDOW_LOOK;
+    return realLookOver({
+      yaw: clamp(x * WINDOW_LOOK.yawPerUnit * strength + finite(gaze?.eyeYaw ?? 0), -most.maxYaw, most.maxYaw),
+      pitch: clamp(-y * WINDOW_LOOK.pitchPerUnit * strength + finite(gaze?.eyePitch ?? 0), -most.maxPitch, most.maxPitch),
+    }, gaze);
   }
 
   /** Critically damped, stepped exactly: any frame rate gives the same curve, no overshoot, zero speed at both ends. */
   private easeLids(goal: number, dt: number): void {
+    if (this.arriving) { this.arriving = false; this.lid = goal; this.lidVelocity = 0; return; }
     if (dt <= 0) return;
     const omega = WINDOW_PAT.lidOmega, x0 = this.lid - goal, j = this.lidVelocity + omega * x0, e = Math.exp(-omega * dt);
     this.lid = goal + (x0 + j * dt) * e;

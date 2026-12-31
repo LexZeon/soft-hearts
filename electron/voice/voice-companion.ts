@@ -1,28 +1,30 @@
-import { buildCompanionPersona } from '../brain';
 import type { CardLanguage } from '../../shared/foundation/character-card';
-import { RHYTHM_LINE, i139Text } from '../../shared/brain';
-import { recallLateCheck } from '../memory';
-import { MoodReplyProtocol } from '../mood/mood-chat';
 import type { MoodAppraisal, SettingProposalOption } from '../mood';
 import type { EmojiSender, OpeningMode } from '../brain';
 import type { EmojiId } from '../../shared/stage';
-import { asksForEnglish, chatLooksChinese, speakersFromPersona } from '../brain';
 import type { MemoryStore } from '../memory';
-import type { MoodHost } from '../mood';
+import type { MoodHost, WorryTurn } from '../mood';
 import type { UserStateStore } from '../senses';
 import type { RelationshipHost } from '../memory';
 import type { UserStateJudgment } from '../../shared/senses';
 import type { MemoryScope, MemoryRecall } from '../../shared/memory';
 import type { SpeechMood } from '../mood';
+import { prepareVoiceLeg, sameLeg, type PreparedVoiceLeg } from './voice-leg-prepare';
 import type { VoiceTextLeg, VoiceTextCompletion, VoiceTextSettlement } from './voice-text-continuation';
 
 export interface VoiceCompanionOptions {
   id: string; scope: MemoryScope; recordId: string; persona: string; initialText: string;
   memory: MemoryStore; mood: MoodHost; expressionToken: string;
-  /** Her read of how the user is (electron/senses/user-state.ts); optional so a group can run without it. */
+  /** Her read of how the user is (electron/senses/user-state.ts); absent for a visitor's words (I-135) and where a group runs without it. */
   userState?: UserStateStore;
-  /** 熟悉度: a finished voice exchange counts as a chat round for the day (electron/memory/relationship/host.ts). */
-  relationship?: Pick<RelationshipHost, 'noteRound'>;
+  /** 熟悉度: a finished voice exchange counts as a chat round for the day (electron/memory/relationship/host.ts); absent for a visitor's words. */
+  relationship?: Pick<RelationshipHost, 'noteRound'> & {
+    answered?(characterId: string, text: string): Promise<void>;
+    address?(characterId: string): string;
+    milestone?(characterId: string): { line: string; told(): void } | null;
+  };
+  /** The archive has the user's words: the first line of the utterance, then all of it again each time it grew. */
+  words?(said: string): void;
   current(): boolean;
   recall(text: string): MemoryRecall[];
   /** MemoryStore.recallRevision: with it, a leg's memories are checked again where its message is written (withCurrentRecall). */
@@ -36,9 +38,24 @@ export interface VoiceCompanionOptions {
   relaxed?: boolean;
   /** I-265: the emoji she may send after a spoken reply (her own tail decides, as in typed chat). */
   emoji?: EmojiSender;
+  /** I-300: the line about how long the last few messages of both sides were (CompanionService.recentLength); read per leg. */
+  recentLength?(at: number): string;
+  /** I-117: the user went on after a pause; everything said so far in this utterance (the danger reading, electron/safety/wiring.ts). */
+  heard?(text: string): void;
+  /** I-117: what she is told once (the help card was shown; she may ask), for the leg that is written with it; used up when the utterance settles with such a leg whole. */
+  safety?: { spoken?(id: string, visitor?: boolean): string; done?(id: string): void } | null;
+  /** I-313: whom she is worried about, as this utterance found her; her own word about it comes with the tail that counts. */
+  worry?: WorryTurn;
+  /** I-135: somebody else's words. */
+  visitor?: boolean;
+  /** F4: her own short line when nothing of a reply was hers (electron/brain/draft-fill.ts); none: the leg fails as before. */
+  fill?(): string | null;
 }
 export interface VoiceCompanionLeg {
+  readonly address?: string;
   readonly persona: string;
+  /** I-257: it speaks with the protocol and persona given to beginLeg as `held`, which say what its own would say. */
+  readonly early: boolean;
   /** Where this leg's text starts in the one archived reply of its utterance (what earlier legs archived, and the line break a merged leg begins with). */
   readonly base: number;
   /** Like CompanionTurn.withCurrentRecall (the late window, Codex T-222 E04): `persona` as it may go out now. */
@@ -46,6 +63,8 @@ export interface VoiceCompanionLeg {
   push(text: string): void;
   /** The private setting block of this leg (after a complete finish), for the call card; null when none. */
   settingProposal(): string | null;
+  /** I-316: this leg carried her mark that the user wants something changed. */
+  wantsSetting?(): boolean;
   /**
    * I-197: drops what this leg wrote while its archive was held (her voice had not started) and returns how many characters that
    * was. Nothing of it is ever archived; later text of this leg is not archived either.
@@ -69,7 +88,7 @@ export class VoiceCompanionGroup {
   private ended = false;
   private closing?: Promise<void>;
   private active?: VoiceCompanionLeg;
-  private candidate?: { replyId: string; throughSeq: number; appraisal: MoodAppraisal; userState: UserStateJudgment | null; emoji: EmojiId | null; said: string };
+  private candidate?: { replyId: string; throughSeq: number; appraisal: MoodAppraisal; userState: UserStateJudgment | null; emoji: EmojiId | null; heart: Parameters<WorryTurn['said']>[0]; said: string };
   private completedMood: SpeechMood | null = null;
   /** Reply text archived so far for this utterance (all legs). */
   private archivedReply = 0;
@@ -79,13 +98,18 @@ export class VoiceCompanionGroup {
    * candidate, no reward, nothing read aloud.
    */
   private emptied = false;
+  /** I-117: a leg written with her private line came whole: no later leg of the utterance gets it again. */
+  private toldOnce = false;
+  private milestoneTold: (() => void) | undefined;
   /** I-197: the newest leg's "archive what you held back" (VoiceCompanionLeg.commit); settling or ending the group runs it last. */
   private commitHeld: (() => void) | null = null;
 
   constructor(private readonly options: VoiceCompanionOptions) {
     this.id = options.id; this.scope = { ...options.scope }; this.recordId = options.recordId;
     this.text = options.initialText;
+    this.tellWords();
   }
+  private tellWords(): void { try { this.options.words?.(this.text); } catch { /* the reply goes on */ } }
   speechMood(): SpeechMood | null {
     return this.current() && this.completedMood ? { ...this.completedMood } : null;
   }
@@ -96,18 +120,21 @@ export class VoiceCompanionGroup {
     if (typeof text !== 'string' || text.length > 16000 || !text.startsWith(this.text + '\n'))
       throw Error('Invalid voice continuation original.');
     this.text = text;
+    this.options.heard?.(text);
     this.enqueue(async () => {
       if (!await this.options.memory.extendOpenUser(this.scope, this.id, text, Date.now()))
         throw Error('Voice archive is no longer open.');
     });
     await this.archive;
+    if (!this.archiveFailure) this.tellWords(); // also when the turn is being broken off right now: the user did say it
     this.assertOpen();
   }
   /**
    * `extra.holdArchive` (I-197, a call): while it answers true (her voice has not started for this leg), what the leg writes is shown
    * but kept back from the archive; it is written in order as soon as it answers false or the leg finishes, unless `discard` dropped it.
+   * `extra.held` (I-257): these words as they were given to her at the user's pause. Used only when this leg would tell her just the same.
    */
-  async beginLeg(leg: VoiceTextLeg, emit: (text: string) => void, extra: { settingProposal?: SettingProposalOption; holdArchive?: () => boolean } = {}): Promise<VoiceCompanionLeg> {
+  async beginLeg(leg: VoiceTextLeg, emit: (text: string) => void, extra: { settingProposal?: SettingProposalOption; holdArchive?: () => boolean; held?: PreparedVoiceLeg } = {}): Promise<VoiceCompanionLeg> {
     this.assertOpen();
     if (leg.groupId !== this.id || this.active || leg.canonicalUserText !== this.text)
       throw Error('Invalid host voice leg.');
@@ -130,9 +157,8 @@ export class VoiceCompanionGroup {
     this.commitHeld = commit;
     const holding = () => { try { return extra.holdArchive?.() === true; } catch { return false; } };
     this.options.emoji?.emojiTurn(); // I-266: an emoji of the line before, still waiting for haiku's yes, does not come any more
-    const emoji = this.options.emoji?.emojiOffered() ?? [], emojiManner = this.options.emoji?.emojiManner(this.scope.characterId);
-    let said = '';
-    const protocol = new MoodReplyProtocol(text => {
+    let said = '', filled = false;
+    const say = (text: string): void => {
       if (!text || !this.current() || this.ended || discarded) return; // I-197: a dropped leg says nothing more, anywhere
       if (bodyLength + text.length > 128000) throw Error('Voice reply exceeds its bound.');
       bodyLength += text.length; said += text;
@@ -140,26 +166,27 @@ export class VoiceCompanionGroup {
       separator = false;
       if (holding()) held.push(archived); else { release(); write(archived); }
       emit(text);
-    }, { speakers: speakersFromPersona(this.options.persona), chineseChat: chatLooksChinese(this.text, this.options.persona, this.options.language?.()), englishAsked: asksForEnglish(this.text, this.options.language?.()),
-      ...(extra.settingProposal ? { settingProposal: extra.settingProposal } : {}), ...(emoji.length ? { emoji, emojiManner } : {}),
-      ...(this.options.opening ? { opening: this.options.opening, userText: this.text } : {}) });
-    const text = this.text, revision = this.options.recallRevision?.(), memories = this.options.recall(text);
-    const relaxed = this.options.relaxed === true ? { language: this.options.language?.() ?? null } : null;
-    const persona = buildCompanionPersona({ persona: this.options.persona,
-      stateContext: relaxed ? this.options.mood.chatContext({ relaxed: true, language: relaxed.language }) : this.options.mood.chatContext(), userState: this.options.userState?.chatContext(this.scope.characterId),
-      memories,
-      protocolInstruction: protocol.instruction(), ...(relaxed ? { replyInstruction: i139Text(RHYTHM_LINE, relaxed.language) } : {}) });
-    const withCurrentRecall = revision === undefined ? (value: string) => value
-      : recallLateCheck({ recalled: memories, revision, currentRevision: () => this.options.recallRevision?.() ?? '', recallNow: () => this.options.recall(text) });
+    };
+    // I-257: the leg is prepared as any leg is (with what reading for a turn leaves behind: which memories she was just handed, the wording
+    // of her mood that comes next); only when it says what she was told at the pause does it go on with those words' protocol and persona.
+    const once = this.toldOnce ? '' : this.options.safety?.spoken?.(this.id, this.options.visitor) ?? '';
+    // Re-read both lines for the accepted speaker. Only a completed answer can spend today's mark.
+    const today = this.milestoneTold ? null : this.options.relationship?.milestone?.(this.scope.characterId);
+    const address = this.options.relationship?.address?.(this.scope.characterId) ?? '';
+    const own = prepareVoiceLeg(this.options, this.text, extra.settingProposal, once, today?.line, address);
+    // A pause was prepared for the owner, even when the visitor's prompt happens to read the same.
+    const early = !this.options.visitor && !!extra.held && sameLeg(extra.held, own), prepared = early ? extra.held! : own;
+    prepared.bind(say);
+    const { protocol, persona, withCurrentRecall } = prepared;
     let finishing: Promise<VoiceTextCompletion> | undefined, closed = false;
     const coveredThrough = leg.throughSeq;
-    const turn: VoiceCompanionLeg = { persona, withCurrentRecall, base,
-      settingProposal: () => protocol.settingProposal(),
+    const turn: VoiceCompanionLeg = { persona, early, withCurrentRecall, base, address,
+      settingProposal: () => protocol.settingProposal(), wantsSetting: () => protocol.wantsSetting(),
       push: text => {
         if (closed || !this.current() || this.ended) return;
         protocol.push(text);
       },
-      discard: () => { discarded = true; const chars = held.reduce((sum, text) => sum + text.length, 0); held = []; return chars; },
+      discard: () => { discarded = true; if (once) this.toldOnce = false; if (today) this.milestoneTold = undefined; const chars = held.reduce((sum, text) => sum + text.length, 0); held = []; return chars; },
       commit,
       finish: status => {
         if (finishing) { commit(); return finishing; } // a second finish (the host's stop or error after waiting): nothing stays held
@@ -171,7 +198,13 @@ export class VoiceCompanionGroup {
         if (status !== 'complete' || !holding()) commit();
         // Everything this leg said was an internal draft: decided here, once, while it is still current (a stop, a late
         // finish or a changed context is never turned into a failure afterwards).
-        const emptied = valid && protocol.emptiedByFilter();
+        let emptied = valid && protocol.emptiedByFilter();
+        // F4 aloud: as in typed chat, one short line of her own (no model call), so a call is not left with silence.
+        if (emptied) {
+          let line = '';
+          try { line = this.options.fill?.() ?? ''; } catch { /* she then fails the old way */ }
+          if (line) { say((/\S/u.test(said) ? '\n' : '') + line); emptied = false; filled = true; if (status !== 'complete' || !holding()) commit(); }
+        }
         if (emptied) this.emptied = true;
         finishing = (async () => {
           try {
@@ -181,7 +214,10 @@ export class VoiceCompanionGroup {
               // A failed leg, not a completed one: the session never continues it, settles 'partial' (the user's words come
               // back as a draft) and the renderer shows the voice failure line instead of an empty bubble.
               if (emptied) return { status: 'error', coveredThroughSeq: coveredThrough, hasAppraisal: false };
-              if (appraisal) this.candidate = { replyId: leg.replyId, throughSeq: coveredThrough, appraisal, userState: protocol.userState(), emoji: protocol.emojiChoice(), said };
+              if (once && !filled && !discarded) this.toldOnce = true;
+              if (today && !filled && !discarded) this.milestoneTold = today.told;
+              if (filled) return { status: 'complete', coveredThroughSeq: coveredThrough, hasAppraisal: false }; // a tail that came with nothing but draft moves no mood
+              if (appraisal) this.candidate = { replyId: leg.replyId, throughSeq: coveredThrough, appraisal, userState: protocol.userState(), emoji: protocol.emojiChoice(), heart: protocol.worryChoice(), said };
               return { status: 'complete', coveredThroughSeq: coveredThrough, hasAppraisal: !!appraisal };
             }
             return { status: status === 'complete' ? 'stopped' : status, coveredThroughSeq: 0, hasAppraisal: false };
@@ -204,23 +240,29 @@ export class VoiceCompanionGroup {
     this.closing = (async () => {
       try {
         await this.archive;
+        if ((this.archivedReply || value.status === 'complete' && !this.emptied) && this.current()) await this.options.relationship?.answered?.(this.scope.characterId, this.text); // before her reply counts as her speaking again
         // An emptied last leg is archived as one failed reply ('error'), as in ordinary chat; only while still current.
         await this.options.memory.finishTurn(this.scope, this.id, this.archiveFailure ? 'error'
-          : !this.current() ? 'stopped' : this.emptied ? 'error' : value.status === 'complete' ? 'complete' : 'stopped', Date.now());
+          : this.current() && this.emptied ? 'error' : value.status !== 'complete' ? this.cutEnding() : this.current() ? 'complete' : 'stopped', Date.now());
         if (this.archiveFailure) throw Error('Voice archive failed.');
+        if (this.toldOnce) this.options.safety?.done?.(this.id);
         if (!this.current()) return;
         // Never a reward for an emptied reply, even if a caller settled it as complete.
         const answered = value.status === 'complete' && !this.emptied;
-        if (answered) void this.options.relationship?.noteRound(this.scope.characterId);
+        if (answered) {
+          this.milestoneTold?.();
+          void this.options.relationship?.noteRound(this.scope.characterId);
+        }
         if (candidate) {
           this.options.mood.event({ type: 'appraisal', id: `appraisal-${this.id}`, responseTo: this.id,
             ...candidate.appraisal }, this.scope.characterId,
           { expressions: this.options.expressionToken === this.options.mood.get().token });
+          this.options.worry?.said(candidate.heart);
           this.options.mood.requestChatGesture(this.id, candidate.appraisal, this.options.expressionToken);
           this.options.userState?.note(this.scope.characterId, candidate.userState);
           const still = () => this.options.expressionToken === this.options.mood.get().token;
           if (this.options.emoji?.emojiOffered().length) this.options.emoji.emojiLine(candidate.replyId, this.scope.characterId);
-          if (candidate.emoji && still()) try { void this.options.emoji?.tailEmoji(candidate.replyId, candidate.emoji, { user: this.text, reply: candidate.said }, still); } catch { /* cosmetic only */ }
+          if (candidate.emoji && still()) try { void this.options.emoji?.tailEmoji(candidate.replyId, candidate.emoji, { user: this.text, reply: candidate.said, characterId: this.scope.characterId }, still); } catch { /* cosmetic only */ }
         } else this.options.mood.cancelChatGesture(this.id);
         if (answered) this.completedMood = {
           context: candidate?.appraisal.context ?? 'neutral', primary: this.options.mood.get().snapshot.primary,
@@ -243,8 +285,9 @@ export class VoiceCompanionGroup {
         catch (error) { failure = error; }
         this.commitHeld?.(); // I-197: a stopped utterance keeps what it showed, as before
         await this.archive;
+        if (this.archivedReply) await this.options.relationship?.answered?.(this.scope.characterId, this.text); // she was answering: their yes stands (a changed context already dropped the question)
         try { await this.options.memory.finishTurn(this.scope, this.id,
-          failure || this.archiveFailure || status === 'error' ? 'error' : 'stopped', Date.now()); }
+          failure || this.archiveFailure || status === 'error' ? 'error' : this.cutEnding(), Date.now()); }
         catch (error) { failure ??= error; }
         if (failure) throw failure;
         if (this.archiveFailure) throw Error('Voice archive failed.');
@@ -252,6 +295,11 @@ export class VoiceCompanionGroup {
     })();
     return this.closing;
   }
+  /**
+   * How an utterance without a whole reply is filed. Not a word of hers: the host gives the user's words back (voice-chat-host.ts 'draft'), so
+   * it is an unanswered try, like a failed one; as 'stopped' the line would stay in her chat too, and be there twice once it is sent again.
+   */
+  private cutEnding(): 'stopped' | 'error' { return this.archivedReply ? 'stopped' : 'error'; }
   private current(): boolean { return !this.revoked && this.options.current(); }
   private assertOpen(): void {
     if (!this.current() || this.ended || this.archiveFailure) throw Error('Voice group is unavailable.');

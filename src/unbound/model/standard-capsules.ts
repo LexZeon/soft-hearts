@@ -32,5 +32,5 @@ export function standardOwnerOf(specs: readonly StandardBoneSpec[]): (bone: Obje
 /** Her capsules on the model's own meshes, each placed by its model bone and named by its standard bone. */
 export function measureStandardCapsules(standard: Object3D, specs: readonly StandardBoneSpec[], model: Pick<LoadedModel, 'meshes'>): BoneCapsule[] {
   const owner = standardOwnerOf(specs);
-  return measureOwnBoneCapsules(model.meshes, standard).map(({ bone, a, b, r }) => ({ bone: owner(bone), a, b, r, place: bone as Bone }));
+  return measureOwnBoneCapsules(model.meshes, standard).map(({ bone, a, b, r, reach }) => ({ bone: owner(bone), a, b, r, reach, place: bone as Bone }));
 }

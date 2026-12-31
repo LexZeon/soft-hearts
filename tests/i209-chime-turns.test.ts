@@ -12,6 +12,7 @@ import type { ChimeFacts } from '../electron/brain/stage-chat/facts';
 import { stageWorld } from './helpers/stage-world';
 import { MAIN_KEY } from '../electron/unbound/company/stage';
 import { UNBOUND_EVENTS } from '../shared/unbound/scene';
+import { StageMoods } from '../electron/mood/stage-moods';
 import { StageTouchMood } from '../electron/mood/stage-touch';
 import { MoodHost } from '../electron/mood/mood';
 import { labelReplySpeaker } from '../src/brain/speaker-label';
@@ -145,7 +146,9 @@ test('someone else on stage: a pat, a pinch and a pull move HER mood (her own pr
   try {
     await host.load(); host.activate('gene'); host.ensure('one');
     const before = host.liveOf('one')!.snapshot.values, geneBefore = host.get().snapshot.values;
-    const touch = new StageTouchMood({ event: (event, id) => host.event(event, id), lift: (lift, id) => host.lift(lift, id), view: id => host.liveOf(id), clock: () => now });
+    const moods = new StageMoods(host, () => now); moods.set(['one']);
+    const stage = new StageTouchMood({ event: (event, id) => host.event(event, id), lift: (lift, id) => host.lift(lift, id), view: id => moods.view(id), clock: () => now });
+    const touch = { interaction: (id: string, input: object) => stage.interaction(id, { token: moods.view(id)!.token, ...input }), pulled: stage.pulled.bind(stage) }; // her page names the token of the view it was given
     touch.interaction('one', { sessionId: 's1', type: 'phase', phase: 'rua' });
     for (let i = 0; i < 8; i++) { now += 400; touch.interaction('one', { sessionId: 's1', type: 'rua', id: `p${i}`, activeMs: 400 }); }
     touch.interaction('one', { sessionId: 's1', type: 'phase', phase: 'idle' });

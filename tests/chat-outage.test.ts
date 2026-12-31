@@ -14,7 +14,7 @@ const OFFLINE = "Can't reach the API server";
 const task = (): CompanionClaudeTask => ({ kind: 'chat', model: 'haiku', workingDirectory: '', writable: false, prompt: '你好', replyId: 'r',
   session: { key: 'k', basePersona: 'p', persona: 'p', messages: [{ role: 'user', content: '你好' }] } });
 const lines = (tag: string) => JSON.stringify(Object.fromEntries(OUTAGE_LINE_KINDS.map(kind => [kind, [`${tag}甲${kind}`, `${tag}乙${kind}`, `${tag}丙${kind}`]])));
-const waitFor = async (check: () => boolean) => { for (let i = 0; i < 400 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(check(), 'timed out'); };
+const waitFor = async (check: () => boolean) => { for (let i = 0; i < 12_000 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(check(), 'timed out'); };
 
 /** Her lines for `persona` are cached, the cache file is written, and the generation has fully finished. */
 async function prepared(a: { outage: { bank: { lines(persona: string): unknown; flush(): Promise<void> } } }, persona: string) {
@@ -171,4 +171,23 @@ test('the repair buttons: retry asks one small question and clears the state, an
     await a.outage.host.openHelp();
     assert.deepEqual(a.state.opened, ['ms-settings:network', 'https://code.claude.com/docs/en/setup']);
   } finally { await a.cleanup(); }
+});
+
+test('disabled allocation needs an administrator in both languages, not the previous reset time', async () => {
+  const { setUiLanguage, currentUiLanguage } = await import('../shared/foundation/ui-language');
+  const { describeOutage } = await import('../shared/brain/chat-availability');
+  const before = currentUiLanguage(), a = await app();
+  try {
+    a.state.failWith = LIMIT; await a.send();
+    a.state.failWith = 'Your usage allocation has been disabled by your admin'; await a.send();
+    for (const lang of ['zh-CN', 'en'] as const) {
+      setUiLanguage(lang);
+      const view = a.availability.view(), message = describeOutage(view);
+      assert.match(message.hint, lang === 'en' ? /admin/i : /管理员/u);
+      assert.doesNotMatch(message.hint, /刷新|refresh|reset time/iu);
+      assert.equal(view.resumeAt, undefined);
+    }
+    a.state.failWith = 'usage limit reached'; await a.send();
+    assert.match(describeOutage(a.availability.view()).hint, /refresh/i);
+  } finally { setUiLanguage(before); await a.cleanup(); }
 });

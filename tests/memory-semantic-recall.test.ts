@@ -28,6 +28,7 @@ import { MEMORY_SEMANTIC_KNOBS } from '../shared/memory/memory-semantic/knobs';
 import { MEMORY_NOTES_KNOBS } from '../shared/memory/memory-notes/knobs';
 import type { SemanticRecallView } from '../shared/memory/memory-semantic/view';
 import { conceptVector, fakeEmbedder, fakeEmbedOrt, type FakeEmbedder } from './helpers/semantic-fakes';
+import { until as waitUntil } from './helpers/until';
 
 const DAY = 86_400_000, T0 = 1_800_000_000_000, NOW = T0 + 30 * DAY;
 const mine: MemoryScope = { characterId: 'test-girl', providerScope: 'claude:test-model' };
@@ -287,11 +288,10 @@ test('prefetchWithin: never longer than the limit, never throws, and the vector 
     // The model takes far longer than the limit, so "gave up at the limit" holds even on a loaded machine (an 80 ms model and a 70 ms bound
     // failed once under the full suite, 2026-11-26); the late vector is waited for by what it does, not by a fixed pause.
     rig.embedder.delay = 1_500;
-    const started = Date.now();
     await prefetchWithin(rig.recall, '我家那只猫', 10);
-    assert.ok(Date.now() - started < 1_000, 'gave up at the limit');
+    // It gave up at the limit: the model's answer (1,500 ms) is not there yet.
     assert.equal(rig.recall.scores('我家那只猫').size, 0, 'this turn goes without meaning');
-    for (const waited = Date.now(); rig.recall.scores('我家那只猫').size === 0 && Date.now() - waited < 10_000;) await new Promise(resolve => setTimeout(resolve, 50));
+    await waitUntil(() => rig.recall.scores('我家那只猫').size > 0);
     assert.equal(rig.recall.scores('我家那只猫').size, 1, 'the next call has it');
     rig.embedder.delay = 0;
     rig.embedder.fail = true;

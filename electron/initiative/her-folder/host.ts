@@ -8,21 +8,25 @@
 // the recent actions; names and sizes only). Not in her folder, so nothing placed there can make a user's file look like hers
 // (which would shorten how long its original is kept), and the control page reads it without scanning the folder.
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { MutationQueue } from '../../foundation/mutation-queue';
+import type { HeldFile } from '../../foundation/held-file';
+import type { CardLanguage } from '../../../shared/foundation/character-card';
+import { ofVersion, readKept } from '../../foundation/unreadable-file';
 import {
-  HER_FOLDER_TOTAL_MAX_BYTES, asksHerToKeepSomething, isHerFolderActionKind, mentionsHerFolder,
+  HER_FOLDER_READ_CHARS, HER_FOLDER_TOTAL_MAX_BYTES, asksHerToKeepSomething, isHerFolderActionKind, mentionsHerFolder,
   type HerFolderActionKind, type HerFolderNoteView, type HerFolderRefusal, type HerFolderView,
 } from '../../../shared/initiative/her-folder';
-import { HER_FOLDER_HINT_LINE, mayHint, mentionedInReply, readMentions, type HerFolderMentions } from './mention';
+import { herFolderHintLine, mayHint, mentionedInReply, readMentions, type HerFolderMentions } from './mention';
+import { HerFolderMissedFacts } from './missed';
 import { nameKey, sanitizeHerFileName } from './names';
-import { herFolderInstruction, parseHerFileBlock, type HerFolderTurnData } from './proposal';
+import { herFolderInstruction, parseHerFileBlock, type HerFileProposal, type HerFolderTurnData } from './proposal';
 import { HerFolderStore, emptyManifest, type HerFolderManifest, type HerFolderOutcome } from './store';
 import { HerOwnFolders, type HerOwnFoldersOptions } from './own';
 import { readHerFolderControlRequest, type HerOwnFolderCardView, type HerOwnFolderEvent } from '../../../shared/initiative/her-own-folder';
 import { readOwnTimeControlRequest } from '../../../shared/initiative/own-time';
+import type { LeftView } from '../../../shared/initiative/left-with-her';
 
 /** One experience-journal line (shared/memory/journal.ts 'her-folder'): names and sizes only, never content. */
 export interface HerFolderJournalInput {
@@ -65,8 +69,13 @@ export interface HerFolderOwnTimePort {
   requested(characterId: string | null, name: string): void;
 }
 
+/** 寄放她这 (default off): its part of this page (electron/initiative/left-with-her/host.ts). `control`: null for a request that is not its own. */
+export interface HerFolderLeftPort { view(): Promise<LeftView | undefined>; control(request: unknown): Promise<LeftView['open'] | undefined> | null }
+
 /** The turn's ticket: which switch state it was built under; null on a turn that gets nothing new. */
-export interface HerFolderTurn { ticket: number; real: string; instruction: (start: string, end: string) => string }
+export interface HerFolderTurn { ticket: number; real: string; instruction: (start: string, end: string) => string; /** Whose folder, when the turn is not the desktop companion's. */ of?: string; /** Who the turn was said to. */ who?: string | null }
+/** A turn said to someone else on stage (c637 R1): her own folder and what she was told about it, never the desktop companion's (I-247: A never reaches B's). */
+export interface HerFolderOf { readonly characterId: string; language(): CardLanguage }
 
 /** The ticket of something she makes on her own (beginKeepsake): the switch state and the real folder it was made under. */
 export interface HerKeepTicket { readonly ticket: number; readonly real: string }
@@ -77,19 +86,30 @@ export interface HerFolderHintTurn {
   readonly characterId: string; readonly line: string;
   /** The I-056 line is in it (its mention counts), or I-247's line once more after 「不用」 (her mention brings the card back). */
   readonly i056?: boolean; readonly again?: boolean;
+  /** Said to someone else on stage. */
+  readonly beside?: true;
 }
 
 interface Saved { v: 1; enabled: boolean; folder: string | null; real: string | null; manifest: HerFolderManifest; /** I-056 */ mentions: HerFolderMentions }
 
 type Register = (method: string, operation: (sender: number, ...args: any[]) => unknown, controlOnly?: boolean) => void;
 
+/** The file the message names: the longest name it holds, a whole name before a name without its ending (「日记2.md」 is not 「日记.md」). */
+function namedFile<T extends { name: string }>(files: readonly T[], text: string): T | undefined {
+  const score = ({ name }: T) => text.includes(name) ? 1000 + name.length : name.lastIndexOf('.') >= 2 && text.includes(name.slice(0, name.lastIndexOf('.'))) ? name.lastIndexOf('.') : 0;
+  return files.filter(file => score(file) > 0).sort((a, b) => score(b) - score(a))[0];
+}
+
 export class HerFolderHost {
   private state: Saved = { v: 1, enabled: false, folder: null, real: null, manifest: emptyManifest(), mentions: {} };
+  private locked = false;
   private store: HerFolderStore | null = null;
   /** Changes whenever the switch or the folder changes: a turn built before that writes nothing. */
   private generation = 0;
   private readonly queue = new MutationQueue();
   private note: { view: HerFolderNoteView; owner: number } | null = null;
+  /** Blocks that wrote nothing, to tell her once on her next turn (memory only). */
+  private readonly missed = new HerFolderMissedFacts();
   private readonly writeAtomic: AtomicFileWriter;
   /** I-247: the folders of her own, one per character (her-own-folders.json). */
   readonly own: HerOwnFolders;
@@ -100,7 +120,7 @@ export class HerFolderHost {
       profileDirectory: options.profileDirectory, characterId: () => this.characterId(), now: options.now, writeAtomic: this.writeAtomic, platform: options.platform,
       characterName: () => ports?.characterName() ?? '', language: () => ports?.language() ?? 'zh-CN', desktop: () => ports?.desktop() ?? null, documents: () => ports?.documents() ?? null,
       pickParent: defaultPath => ports ? ports.pickParent(defaultPath) : Promise.resolve(null), openPath: folder => ports ? ports.openPath(folder) : Promise.resolve(''),
-      owner: () => ports?.owner() ?? null, days: id => ports?.days(id) ?? null, userState: id => ports?.userState(id) ?? null, unbound: () => ports?.unbound() ?? true,
+      owner: () => ports?.owner() ?? null, days: id => ports?.days(id) ?? null, userState: id => ports?.userState(id) ?? null, upset: id => ports?.upset?.(id) === true, unbound: () => ports?.unbound() ?? true,
       dayKey: now => ports?.dayKey(now) ?? '', night: now => ports?.night(now) ?? true,
       sendCard: (owner, view) => options.sendCard?.(owner, view),
       // Created or taken back: every ticket of before writes nothing (a turn built for the shared folder must not land in her own, and back).
@@ -111,16 +131,31 @@ export class HerFolderHost {
 
   private characterId(): string | null { try { return this.options.characterId?.() ?? null; } catch { return null; } }
   /** Where she writes now: her own folder when this character has one, else the shared folder while it is on (I-247: A never reaches B's). */
-  private active(): HerFolderStore | null { return this.own.storeFor(this.characterId()) ?? (this.state.enabled ? this.store : null); }
-  private activeReal(): string | null { return this.active()?.real ?? null; }
+  private active(who: string | null = this.characterId()): HerFolderStore | null { return this.own.storeFor(who) ?? (this.state.enabled && !this.sharedIsOwned() ? this.store : null); }
+  /** The shared folder is one a character was given (she was deleted, it was picked as the shared one, she was found back): hers alone again. */
+  private sharedIsOwned(): boolean { const real = this.state.real?.toLowerCase(); return !!real && this.own.ownedReals().some(own => own.toLowerCase() === real); }
+  /** Deleting a character (foundation/held-file.ts): whether she already mentioned her folder leaves with her. */
+  get recyclable(): HeldFile {
+    return {
+      hold: run => this.queue.run(run),
+      held: (id, value) => {
+        const mentions = { ...this.state.mentions };
+        if (value === undefined) delete mentions[id]; else Object.assign(mentions, readMentions({ [id]: value }));
+        this.state = { ...this.state, mentions };
+      },
+    };
+  }
+  private activeReal(who?: string): string | null { return this.active(who)?.real ?? null; }
 
   private file(): string | null { const dir = this.options.profileDirectory(); return dir ? path.join(dir, 'her-folder.json') : null; }
 
   async load(): Promise<void> {
     const file = this.file();
     if (!file) return;
-    try {
-      const raw = JSON.parse(await readFile(file, 'utf8')) as Partial<Saved>;
+    const read = await readKept(file, value => ofVersion(value, 'v') as Partial<Saved> | null);
+    this.locked = read.held;
+    const raw = read.value;
+    if (raw) {
       const manifest = raw.manifest && typeof raw.manifest === 'object' ? raw.manifest : emptyManifest();
       this.state = {
         v: 1, enabled: raw.enabled === true && typeof raw.folder === 'string' && typeof raw.real === 'string',
@@ -129,7 +164,7 @@ export class HerFolderHost {
           actions: Array.isArray(manifest.actions) ? manifest.actions.filter(item => item && isHerFolderActionKind(item.kind)) : [] },
         mentions: readMentions(raw.mentions),
       };
-    } catch { /* No file yet (or unreadable): off. */ }
+    } // no file yet, or one that cannot be used (set aside; not openable: left as it is): off
     this.rebuild();
     await this.own.load();
   }
@@ -141,6 +176,7 @@ export class HerFolderHost {
 
   private async save(): Promise<void> {
     const file = this.file();
+    if (file && this.locked) throw new Error('她的文件夹记录现在打不开，这次没有保存。');
     if (file) await this.writeAtomic(file, JSON.stringify(this.state));
   }
 
@@ -151,11 +187,12 @@ export class HerFolderHost {
     if (active) { try { used = await active.usedBytes(); } catch { used = 0; } }
     let ownTime: HerFolderView['ownTime'];
     try { ownTime = this.ownTime?.view(); } catch { ownTime = undefined; }
+    const left = await this.left?.view().catch(() => undefined);
     return { enabled: this.state.enabled, folder: this.state.folder, actions: (mine ?? this.store)?.actions() ?? [], usedBytes: used, limitBytes: HER_FOLDER_TOTAL_MAX_BYTES,
-      own: this.own.view(this.characterId()), using: mine ? 'own' : active ? 'shared' : null, ...(ownTime ? { ownTime } : {}) };
+      own: this.own.view(this.characterId()), using: mine ? 'own' : active ? 'shared' : null, ...(ownTime ? { ownTime } : {}), ...(left ? { left } : {}) };
   }
 
-  enabled(): boolean { return !!this.active(); }
+  enabled(who?: string): boolean { return !!this.active(who); }
 
   // ------------------------------------------------------------------ the switch (control window only)
 
@@ -166,7 +203,10 @@ export class HerFolderHost {
       if (!picked) return this.view();
       const real = await HerFolderStore.resolveFolder(picked);
       // I-247: one character's own folder is never the shared one (that would let every character into it).
+      if (!await this.own.known()) throw new Error('角色自己的文件夹的登记现在打不开，看不出这个文件夹是不是某个角色自己的，所以没有选用它。请稍后再试。');
       if (this.own.ownedReals().some(own => own.toLowerCase() === real.toLowerCase())) throw new Error('这是一个角色自己的文件夹，不能当作共用的文件夹。');
+      if (this.locked) await this.load();
+      if (this.locked) throw new Error('她的文件夹记录现在打不开，这次没有保存。');
       const same = !!this.state.real && this.state.real.toLowerCase() === real.toLowerCase();
       this.state = { v: 1, enabled: true, folder: picked, real, manifest: same ? this.state.manifest : emptyManifest(), mentions: this.state.mentions };
       this.generation++; this.dropNote();
@@ -180,29 +220,33 @@ export class HerFolderHost {
   turnOff(): Promise<HerFolderView> {
     this.generation++; this.dropNote(); // at once, before the queue: a write still waiting there sees the new generation
     return this.queue.run(async () => {
+      if (this.locked) await this.load();
       this.state.enabled = false;
       await this.save();
       return this.publish();
     });
   }
 
+  /** The computer's clock was set (electron/mood/mood-clock.ts). Her backups keep the dates they were made with. */
+  clockMoved(by: number): void { this.own.clockMoved(by); }
+
   // ------------------------------------------------------------------ a chat turn
 
   /** A message about her folder while it is on: this turn's instruction and file list. Otherwise null (nothing new on the turn). */
-  async beginTurn(userText: unknown): Promise<HerFolderTurn | null> {
-    const store = this.active();
+  async beginTurn(userText: unknown, of?: HerFolderOf): Promise<HerFolderTurn | null> {
+    const store = this.active(of?.characterId);
     if (!store || !mentionsHerFolder(userText)) return null;
-    const ticket = this.generation, characterId = this.characterId(), own = this.own.storeFor(characterId) === store;
+    const ticket = this.generation, characterId = of?.characterId ?? this.characterId(), own = this.own.storeFor(characterId) === store;
     const data: HerFolderTurnData = { files: [], named: null, own };
     try {
       data.files = await store.list();
       const text = String(userText).slice(0, 4000);
-      const named = data.files.find(file => text.includes(file.name) || (file.name.lastIndexOf('.') >= 2 && text.includes(file.name.slice(0, file.name.lastIndexOf('.')))));
-      if (named) { const content = await store.read(named.name, 12_000); if (content !== null) data.named = { name: named.name, text: content }; }
-    } catch { /* A folder that cannot be read: she still gets the instruction; the write is checked again anyway. */ }
-    if (ticket !== this.generation || this.active() !== store) return null;
-    const notice = this.own.turnNotice(characterId); // I-247: the user's answer on her card, once, when no moment said it
-    return { ticket, real: store.real, instruction: (start, end) => herFolderInstruction(start, end, data) + (notice ? `\n${notice}` : '') };
+      const named = namedFile(data.files, text);
+      if (named) data.named = { name: named.name, ...await store.read(named.name, HER_FOLDER_READ_CHARS) };
+    } catch { data.unreadable = true; /* She still gets the instruction; the write is checked again anyway. */ }
+    if (ticket !== this.generation || this.active(of?.characterId) !== store) return null;
+    const notice = this.notices(characterId, of); // once: the user's answer on her card (I-247), a block that wrote nothing
+    return { ticket, real: store.real, who: characterId, ...(of ? { of: of.characterId } : {}), instruction: (start, end) => herFolderInstruction(start, end, data) + (notice ? `\n${notice}` : '') };
   }
 
   /**
@@ -211,43 +255,55 @@ export class HerFolderHost {
    */
   offer(turn: HerFolderTurn | null | undefined, owner: number, raw: string | null | undefined): boolean {
     if (!turn || !raw) return false;
-    if (turn.ticket !== this.generation || !this.enabled() || this.activeReal() !== turn.real) { this.refused('stale'); return false; }
     const proposal = parseHerFileBlock(raw);
-    if (!proposal) { this.refused('malformed'); return false; }
+    if (turn.ticket !== this.generation || !this.enabled(turn.of) || this.activeReal(turn.of) !== turn.real) { this.refused('stale'); this.notWritten(turn, owner, 'stale', proposal); return false; }
+    if (!proposal) { this.refused('malformed'); this.notWritten(turn, owner, 'malformed', null); return false; }
     void this.queue.run(async () => {
       // Checked again where it takes effect: turned off (or another folder chosen) while it waited writes nothing.
-      if (turn.ticket !== this.generation || !this.enabled() || this.activeReal() !== turn.real) { this.refused('stale'); return; }
-      const store = this.active()!;
-      const outcome = proposal.op === 'delete' ? await store.trash(proposal.name) : await store.write(proposal.name, proposal.content, proposal.op);
+      if (turn.ticket !== this.generation || !this.enabled(turn.of) || this.activeReal(turn.of) !== turn.real) { this.refused('stale'); this.notWritten(turn, owner, 'stale', proposal); return; }
+      const store = this.active(turn.of)!;
+      const outcome = proposal.op === 'delete' ? await store.trash(proposal.name) : await store.write(proposal.name, proposal.content, proposal.op, HER_FOLDER_READ_CHARS);
       this.after(outcome, 'her');
-      if (outcome.ok && outcome.action.kind !== 'trashed') { try { this.ownTime?.requested(this.characterId(), outcome.action.name); } catch { /* the list never changes her folder */ } } // I-247 step 2: 你要的
+      // A folder renamed away reads as 'missing' too: said as what it is, and the note then has no button that opens nothing.
+      if (!outcome.ok) this.notWritten(turn, owner, outcome.why === 'missing' && !await HerFolderStore.resolveFolder(store.folder).catch(() => null) ? 'moved' : outcome.why, proposal);
+      if (outcome.ok && outcome.action.kind !== 'trashed') { try { this.ownTime?.requested(turn.of ?? this.characterId(), outcome.action.name); } catch { /* the list never changes her folder */ } } // I-247 step 2: 你要的
       if (outcome.ok && turn.ticket === this.generation) this.showNote(owner, outcome.action.kind, outcome.action.name);
       await this.publish();
     }).catch(() => {});
     return true;
   }
 
+  private notices(characterId: string | null, of?: HerFolderOf): string | null {
+    const missed = this.missed.take(characterId, (of ?? this.options.own)?.language() ?? 'zh-CN');
+    return [characterId ? this.own.turnNotice(characterId) : null, missed].filter(Boolean).join('\n') || null;
+  }
+
+  /** Her reply carried a block and nothing came of it: she is told next turn, and the user sees it under the reply. */
+  private notWritten(turn: HerFolderTurn, owner: number, why: HerFolderRefusal, proposal: HerFileProposal | null): void {
+    this.showNote(owner, 'failed', this.missed.note(turn.who ?? turn.of ?? this.characterId(), why, proposal), why, proposal?.op === 'delete');
+  }
+
   // ------------------------------------------------------------------ I-056: mention it once while it was never turned on
 
   /**
    * A message asking her to write or keep something, while the folder has never been chosen (off since the start; once the user
-   * has turned it on, even if off again, they know it): this turn's private context gets HER_FOLDER_HINT_LINE. Each such turn
+   * has turned it on, even if off again, they know it): this turn's private context gets herFolderHintLine. Each such turn
    * spends one of HER_FOLDER_HINT_MAX chances for this character; null when there is nothing to add.
    */
-  beginHint(userText: unknown): HerFolderHintTurn | null {
-    const characterId = this.characterId();
+  beginHint(userText: unknown, of?: HerFolderOf): HerFolderHintTurn | null {
+    const characterId = of?.characterId ?? this.characterId();
     if (!characterId) return null;
     // I-247: the user's answer on her card (once, when no moment said it), and after 「不用」 the one optional line once more (I-056's rule).
-    const notice = this.own.turnNotice(characterId), again = this.own.againHint(characterId, userText);
+    const notice = this.notices(characterId, of), again = this.own.againHint(characterId, userText);
     const lines = (line: string | null, extra: Partial<HerFolderHintTurn> = {}): HerFolderHintTurn | null =>
-      notice || line ? { characterId, line: [notice, line].filter(Boolean).join('\n'), ...extra } : null;
+      notice || line ? { characterId, line: [notice, line].filter(Boolean).join('\n'), ...extra, ...(of ? { beside: true as const } : {}) } : null;
     if (again) return lines(again, { again: true });
     if (this.state.enabled || this.state.folder !== null || this.own.storeFor(characterId) || !asksHerToKeepSomething(userText)) return lines(null);
     const mention = this.state.mentions[characterId];
     if (!mayHint(mention)) return lines(null);
     this.state.mentions = { ...this.state.mentions, [characterId]: { hints: (mention?.hints ?? 0) + 1, done: false } };
     void this.queue.run(() => this.save()).catch(() => {});
-    return lines(HER_FOLDER_HINT_LINE, { i056: true });
+    return lines(herFolderHintLine((of ?? this.options.own)?.language() ?? 'zh-CN'), { i056: true });
   }
 
   /**
@@ -258,7 +314,7 @@ export class HerFolderHost {
   hintDone(turn: HerFolderHintTurn | null | undefined, reply: unknown, owner?: number): boolean {
     if (turn?.again) { this.own.againDone(turn.characterId, reply, owner); return false; } // I-247: her card again, not 「带我去」
     if (!turn?.i056 || this.state.enabled || this.state.folder !== null || !mentionedInReply(reply)) return false;
-    if ((this.options.characterId?.() ?? null) !== turn.characterId) return false;
+    if (!turn.beside && (this.options.characterId?.() ?? null) !== turn.characterId) return false;
     const mention = this.state.mentions[turn.characterId];
     if (mention?.done) return false; // once is once
     this.state.mentions = { ...this.state.mentions, [turn.characterId]: { hints: mention?.hints ?? 1, done: true } };
@@ -383,8 +439,10 @@ export class HerFolderHost {
   /** I-247 step 2: her own time's page (its view rides this page's view, its requests ride restore), and 你要的 rows. */
   private ownTime: HerFolderOwnTimePort | null = null;
   attachOwnTime(port: HerFolderOwnTimePort | null): void { this.ownTime = port; }
+  private left: HerFolderLeftPort | null = null;
+  attachLeftWithHer(port: HerFolderLeftPort | null): void { this.left = port; }
   /** Something on the page changed elsewhere (her own time): the page gets the view again. */
-  refresh(): void { void this.publish().catch(() => {}); }
+  async refresh(): Promise<void> { await this.publish().catch(() => {}); }
 
   /** Waits for queued writes (tests, quitting). */
   idle(): Promise<void> { return Promise.all([this.queue.idle(), this.own.idle()]).then(() => undefined); }
@@ -393,6 +451,8 @@ export class HerFolderHost {
 
   /** Brings back a version or a recycle-bin item (control window). */
   restore(actionId: unknown): Promise<HerFolderView> {
+    const left = this.left?.control(actionId); // 寄放她这: the words asked back go to the one who asked only, never with the view every change sends
+    if (left) return left.then(async open => { const view = await this.publish(); return open && view.left ? { ...view, left: { ...view.left, open } } : view; });
     // I-247: the page's two requests of her own folder ride this call (the preload may not grow): the switch, and 收回.
     if (this.ownTime && readOwnTimeControlRequest(actionId)) return this.ownTime.control(actionId).then(() => this.publish()); // I-247 step 2: her own time's page rides this call too
     const control = readHerFolderControlRequest(actionId);
@@ -443,9 +503,9 @@ export class HerFolderHost {
     try { this.options.journal?.({ ...input, characterId: this.characterId() }); } catch { /* the journal never changes her folder */ }
   }
 
-  private showNote(owner: number, action: HerFolderActionKind, name: string): void {
+  private showNote(owner: number, action: HerFolderNoteView['action'], name: string, why?: HerFolderRefusal, remove?: boolean): void {
     this.dropNote();
-    const view: HerFolderNoteView = { kind: 'her-folder-note', version: 1, noteId: randomUUID(), action, name, state: 'open' };
+    const view: HerFolderNoteView = { kind: 'her-folder-note', version: 1, noteId: randomUUID(), action, name, state: 'open', ...(why ? { why } : {}), ...(remove ? { remove } : {}) };
     this.note = { view, owner };
     try { this.options.sendNote(owner, structuredClone(view)); } catch { /* the window may be gone */ }
   }
@@ -454,8 +514,11 @@ export class HerFolderHost {
     this.note = null;
     if (note) { try { this.options.sendNote(note.owner, { ...note.view, state: 'gone' }); } catch { /* gone */ } }
   }
+  private publication = 0;
   private async publish(): Promise<HerFolderView> {
+    const ticket = ++this.publication;
     const view = await this.view();
+    if (ticket !== this.publication) return view; // a slower refresh cannot put the old recipient back
     try { this.options.broadcast(view); } catch { /* no control window */ }
     return view;
   }

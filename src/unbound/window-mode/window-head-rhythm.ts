@@ -19,6 +19,7 @@ import { CALM_TEMPER, EYE_HEAD_DEFAULTS, HeadRhythm, eyeLimitsAlong, headTemper,
 import { HEAD_RHYTHM_KNOBS, type HeadRhythmKnobs } from '../../../shared/stage';
 import { headRhythmLevel, type HeadRhythmLevel } from '../../../shared/foundation/settings';
 import { headHeld } from '../../../shared/behaviors/part-mix/lids-head';
+import { heldHead } from '../her/face-goals';
 import type { MoodView } from '../../../shared/mood';
 import { MOTION_GROUPS, RotationSpring, substeps } from '../dynamics';
 import type { Rot } from '../motion/generator';
@@ -50,7 +51,10 @@ export interface HeadRhythmOwners {
   headOwned: boolean;
   /** A nod or a tilt of her face (a beat, the mood's answer) holds her head (headHeld past half). */
   headHeld: boolean;
-  /** Full-screen: she walks or turns; somebody asks for her look or her head there (a peek, her own life, an act). */
+  /**
+   * Full-screen: she walks or turns; somebody asks for her look or her head there (a peek, her own life, an act). The window: 「测试：待机定格」
+   * holds her whole stance (developer mode; window-liveliness.ts, window-stand-still.ts).
+   */
   walking: boolean; owner: boolean;
 }
 const ORDER: readonly (readonly [keyof HeadRhythmOwners, HeadRhythmBusy])[] = [['off', 'off'], ['contact', 'contact'], ['adjusting', 'adjusting'], ['pulled', 'pulled'], ['games', 'games'],
@@ -67,6 +71,8 @@ export interface WindowHeadRhythmInput {
   view: MoodView | null;
   /** Procedural life's switch and parameters (window-proc-life.ts). */
   lifeOn: boolean; temper: Readonly<LifeParameters> | null;
+  /** I-302: her way of moving's join (what the owner dragged her sliders from her card): the rhythm's often and quick; absent: 1. */
+  join?: { often: number; speed: number } | null;
   owners: { contact: boolean; head: boolean; gazeAllowed: boolean; fatigueFace: boolean };
   adjusting: boolean; pulled: boolean; games: boolean; music: boolean; show: boolean; performing: boolean; asleep: boolean;
   walking?: boolean; owner?: boolean;
@@ -116,7 +122,7 @@ export function headRhythmOwners(level: HeadRhythmLevel, input: WindowHeadRhythm
     lookUp: (input.activity?.lookUp ?? 0) > 0.02,
     sleep: input.asleep || !input.owners.gazeAllowed || input.owners.fatigueFace || view?.fatigue?.sleeping === true || phase === 'falling-asleep' || phase === 'asleep' || phase === 'micro-awake',
     headOwned: input.owners.head,
-    headHeld: headHeld(input.face.head) > 0.5,
+    headHeld: headHeld(heldHead(input.face)) > 0.5, // her mood's way of holding it (lifeHead) is not somebody holding it
     walking: input.walking === true, owner: input.owner === true,
   };
 }
@@ -160,7 +166,7 @@ export class WindowHeadRhythm {
     const shown = input.eyesShown ? { yaw: fin(input.eyesShown.yaw) - this.back.yaw, pitch: -fin(input.eyesShown.pitch) - this.back.pitch } : { yaw: 0, pitch: 0 };
     const rhythm: HeadRhythmInput = {
       level: this.level, seedKey, busy: headRhythmBusy(headRhythmOwners(this.level, input)), talking: input.talking,
-      temper: input.temper ? headTemper(input.temper, snapshot ? { values: snapshot.values, boredom: snapshot.boredom } : null, view?.parameters?.weights) : CALM_TEMPER,
+      temper: input.temper ? headTemper(input.temper, snapshot, view?.parameters?.weights, input.join) : CALM_TEMPER,
       pointer: pointer ? { x: fin(pointer.x) - eyes.x, y: fin(pointer.y) - eyes.y } : null, cursor: pointer,
       user: input.user, atUser: input.atUser, occupied: occupiedBy(input.activity, view?.herLife?.activity), still: stillBy(input.activity), userFocus: fin(view?.herLife?.userFocus ?? 0),
       tiltRoom: roll => { const e = turnBack(shown, 0, 0, -roll), limit = eyeLimitsAlong(EYE_HEAD_DEFAULTS, e.yaw, e.pitch).soft; return Math.hypot(e.yaw, e.pitch) <= limit; },
@@ -205,7 +211,9 @@ const fin = (value: number) => Number.isFinite(value) ? value : 0;
 const scaled = (r: { pitch: number; yaw: number; roll: number }, k: number): Rot => r.pitch === 0 && r.yaw === 0 && r.roll === 0 ? { ...ZERO } : { pitch: r.pitch * k, yaw: r.yaw * k, roll: r.roll * k };
 
 /** Her face's goals with the rhythm under them: its head (the lowest layer), its own look in the cursor's place, the eyes' turning back. */
-export function withHeadRhythm(face: WindowFaceFrame, r: WindowHeadRhythmFrame | null, turnEyes = true): WindowFaceFrame {
+export function withHeadRhythm(face: WindowFaceFrame, full: WindowHeadRhythmFrame | null, turnEyes = true): WindowFaceFrame {
+  const k = face.moodShow?.rhythm ?? 1; // her mood shows (window-mood-show.ts): less of it, never none
+  const r = full && k < 1 ? { ...full, head: scaled(full.head, k), neck: scaled(full.neck, k), torso: scaled(full.torso, k), own: full.own * k, eyeYaw: full.eyeYaw * k, eyePitch: full.eyePitch * k } : full;
   if (!r || (r.own === 0 && r.idle === 1 && still(r.head) && still(r.neck) && still(r.torso) && r.eyeYaw === 0 && r.eyePitch === 0)) return face;
   const g = face.gaze, own = r.own;
   return { ...face, rhythm: { head: r.head, neck: r.neck, torso: r.torso, idle: r.idle },

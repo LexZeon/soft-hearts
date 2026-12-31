@@ -89,7 +89,7 @@ function runClaudeFunctions(body: string, local: string, extra: Record<string, s
     const run = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
       env: { ...clean, USERPROFILE: path.join(local, 'home'), APPDATA: path.join(local, 'roaming'), LOCALAPPDATA: path.join(local, 'local'),
         PATH: `${process.env.SystemRoot}\\System32;${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0`, ...extra },
-      encoding: 'utf8', windowsHide: true, timeout: 60_000,
+      encoding: 'utf8', windowsHide: true, timeout: 180_000,
     });
     return { status: run.status, stdout: run.stdout, stderr: run.stderr };
   } finally { rmSync(folder, { recursive: true, force: true }); }

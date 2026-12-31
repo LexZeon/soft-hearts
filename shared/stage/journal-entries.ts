@@ -10,8 +10,10 @@
 // entry in each of the four slice tables of shared/memory/journal.ts, and its names on the part's index.ts.
 import { count, finite, has, round, type JournalTranslate } from '../foundation/journal-fields';
 import { GPU_PROCESS_ENDS, GPU_RESET_EVENTS, type GpuProcessEnd, type GpuResetEvent } from '../foundation/gpu-reset';
+import { PAGE_ENDS, PAGE_LIFE_EVENTS, PAGE_WINDOWS, type PageEnd, type PageLifeEvent, type PageWindow } from '../foundation/page-life';
 import { HER_LIFE_ACTIVITIES, type HerLifeActivity } from './her-life';
 import { emojiReason, emojiRowFrom, emojiWords, type EmojiRow } from './emoji-journal';
+import { bodyStartReason, bodyStartRowFrom, bodyStartWords, type BodyStartJournalRow } from '../foundation/body-start-journal';
 import { frameTimeFrom, frameTimeReason, frameTimeWords, gpuStartFrom, gpuStartReason, gpuStartWords, type FrameTimeRow, type GpuStartRow } from './smooth-journal';
 
 /**
@@ -65,7 +67,7 @@ export const CLOSE_BEAT_OUTCOMES = ['played', 'not-played'] as const;
 export const CLOSE_BEAT_WHYS = [...CLOSE_BEAT_SKIP_BLOCKS, 'pulled-away', 'game', 'timeout', 'input', 'reply', 'fullscreen', 'left'] as const;
 export type CloseBeatJournalWhy = (typeof CLOSE_BEAT_WHYS)[number];
 /** 2026-11-23: an action of hers you ended directly (shared/unbound/action-ends ACTION_KINDS, USER_END_CAUSES: the same lists). */
-export const INTERRUPTED_ACTIONS = ['kiss', 'hug', 'look', 'walk', 'life', 'beat', 'opening', 'act'] as const;
+export const INTERRUPTED_ACTIONS = ['kiss', 'hug', 'forehead', 'look', 'walk', 'life', 'beat', 'opening', 'act'] as const;
 export type InterruptedAction = (typeof INTERRUPTED_ACTIONS)[number];
 export const INTERRUPTED_BY = ['pull', 'click'] as const;
 /**
@@ -76,7 +78,7 @@ export const INTERRUPTED_BY = ['pull', 'click'] as const;
 export const GO_JOURNAL_WORDS = ['go-left', 'go-right', 'go-middle', 'come-near', 'go-far', 'go-corner', 'go-cursor', 'go'] as const;
 /** I-193 numbers: the largest target a go-beat row keeps (a whole percent across, told metres); the same bounds as her-position/ask.ts GO_TARGET_MAX. */
 export const GO_TARGET_JOURNAL_MAX = Object.freeze({ percent: 999, metres: 999.9 });
-export const GO_STAY_JOURNAL_WHYS = ['not-shown', 'asleep', 'pulled', 'playing', 'typing', 'close-moment', 'already-there', 'cursor-stale', 'covered', 'no-place', 'queued', 'dropped'] as const;
+export const GO_STAY_JOURNAL_WHYS = ['not-shown', 'asleep', 'pulled', 'playing', 'typing', 'close-moment', 'already-there', 'cursor-stale', 'covered', 'no-place', 'queued', 'dropped', 'hands', 'giving', 'touched', 'no-room'] as const;
 export const GO_OUTCOMES = ['went', 'stayed'] as const;
 export const PLACE_MOVED_BY = ['go-word', 'own'] as const;
 export const PLACE_SIDES = ['left', 'middle', 'right'] as const;
@@ -103,7 +105,8 @@ const GO_WORD_LABEL: Readonly<Record<(typeof GO_JOURNAL_WORDS)[number], string>>
   'go-corner': '去角落', 'go-cursor': '到你鼠标旁边', go: '到指定位置' };
 const GO_STAY_LABEL: Readonly<Record<(typeof GO_STAY_JOURNAL_WHYS)[number], string>> = { 'not-shown': '她不在全屏里', asleep: '她当时睡着了', pulled: '你正拉着她', playing: '你们正在玩游戏',
   typing: '你正在打字', 'close-moment': '正在凑近看或亲亲抱抱', 'already-there': '她已经站在那儿了', 'cursor-stale': '不知道你的鼠标在哪', covered: '那个位置会挡住你要用的窗口',
-  'no-place': '还不知道自己站在哪', queued: '上一个走位还没排完', dropped: '等了太久没能走成' };
+  'no-place': '还不知道自己站在哪', queued: '上一个走位还没排完', dropped: '等了太久没能走成', hands: '她正伸着手或牵着你的手', giving: '她手里正拿着要给你的东西', 'no-room': '旁边站着别人，那边没有空位',
+  touched: '你正在摸她或喂她' }; // the last three: I-279 (2026-12-05)
 const PLACE_SIDE_LABEL: Readonly<Record<(typeof PLACE_SIDES)[number], string>> = { left: '屏幕偏左', middle: '屏幕中间', right: '屏幕偏右' };
 const PLACE_RANGE_LABEL: Readonly<Record<(typeof PLACE_RANGES)[number], string>> = { 'very-near': '几乎贴着屏幕', near: '离用户比较近', middle: '离用户不远不近', far: '离用户比较远' };
 const SKIP_KIND_LABEL: Readonly<Record<(typeof CLOSE_BEAT_SKIP_KINDS)[number], string>> = { kiss: '亲亲', hug: '抱抱' };
@@ -111,12 +114,12 @@ const SKIP_BLOCK_LABEL: Readonly<Record<CloseBeatSkipBlock, string>> = { 'not-sh
   pulled: '你正拉着她', busy: '上一个动作还没做完', arms: '手被游戏占着', cooldown: '冷却（旧记录）', unready: '还没读到她的心情', unreached: '她凑过去了，脸没能到镜头跟前，没做成', waited: '等了很久，话先放出来了' };
 const CLOSE_BEAT_WHY_LABEL: Readonly<Record<CloseBeatJournalWhy, string>> = { ...SKIP_BLOCK_LABEL, arms: '手被游戏或递东西占着', unreached: '脸没能到镜头跟前',
   'pulled-away': '你用力把她拉开了', game: '开始玩游戏了', timeout: '走过来太久，超时了', input: '被打断了', reply: '被新的回复打断了', fullscreen: '前面有全屏程序', left: '中途结束了（离开全屏或被别的接过去）' };
-const INTERRUPTED_LABEL: Readonly<Record<InterruptedAction, string>> = { kiss: '亲亲', hug: '抱抱', look: '凑近看', walk: '走过去', life: '自己的小动作',
+const INTERRUPTED_LABEL: Readonly<Record<InterruptedAction, string>> = { kiss: '亲亲', hug: '抱抱', forehead: '抵额头', look: '凑近看', walk: '走过去', life: '自己的小动作',
   beat: '边说边演', opening: '开口前的动作', act: '一个动作' };
 const INTERRUPTED_BY_LABEL: Readonly<Record<(typeof INTERRUPTED_BY)[number], string>> = { pull: '用力拉开', click: '点了她' };
 
 /** The journal entry types of this part, in JOURNAL_TYPES order (shared/memory/journal.ts dispatches by it). */
-export const STAGE_JOURNAL_TYPES = ['her-life', 'motion', 'topmost-fix', 'launch-time', 'mouth-reading', 'gpu-reset', 'close-beat-skipped', 'action-interrupted', 'go-beat', 'place-moved', 'default-place', 'gpu-start', 'frame-time', 'close-beat', 'emoji'] as const;
+export const STAGE_JOURNAL_TYPES = ['her-life', 'motion', 'topmost-fix', 'launch-time', 'mouth-reading', 'gpu-reset', 'close-beat-skipped', 'action-interrupted', 'go-beat', 'place-moved', 'default-place', 'gpu-start', 'frame-time', 'close-beat', 'emoji', 'body-start', 'page-life'] as const;
 
 /** What a caller hands to the writer for this part's types (shared/memory/journal.ts JournalInput joins every part's). */
 export type StageJournalInput =
@@ -155,7 +158,14 @@ export type StageJournalInput =
   /** 2026-11-25: a kiss or a hug her reply wrote, once its fate is known: played or not, why not (closed words); never a word of chat. */
   | { type: 'close-beat'; characterId: string | null; kind: (typeof CLOSE_BEAT_SKIP_KINDS)[number]; outcome: (typeof CLOSE_BEAT_OUTCOMES)[number]; why: CloseBeatJournalWhy | null; arms?: 'still' }
   /** 2026-12-01 (docs/claude/2026-12-01-emoji-not-shown.md): every standalone emoji she wanted to send, or you previewed: it showed, or why not. Catalogue ids and closed words. */
-  | ({ type: 'emoji'; characterId: string | null } & EmojiRow);
+  | ({ type: 'emoji'; characterId: string | null } & EmojiRow)
+  /** 2026-12-05 I-279 (shared/behaviors/body-hold/): a start that asked her body and waited, made another give way, or did not happen, and why. Closed words. */
+  | ({ type: 'body-start'; characterId: string | null } & BodyStartJournalRow)
+  /**
+   * 2026-12-21 (docs/claude/2026-12-21-page-comes-back.md): a window's page ended ('gone': how, its exit code), is loaded again ('back': ms since
+   * it ended), or ended too often and waits for the user ('stopped'); how many ends in the last 5 minutes. Closed words and numbers only.
+   */
+  | { type: 'page-life'; characterId: string | null; window: PageWindow; event: PageLifeEvent; ended: PageEnd | null; exitCode: number | null; recent: number; ms: number | null };
 
 // ---------------------------------------------------------------- the fixed plain-language reasons
 
@@ -175,6 +185,9 @@ export function stageJournalReason(entry: StageJournalInput): string {
     case 'gpu-start': return gpuStartReason(entry);
     case 'frame-time': return frameTimeReason();
     case 'emoji': return emojiReason(entry);
+    case 'body-start': return bodyStartReason(entry);
+    case 'page-life': if (entry.window === 'bubble') return entry.event === 'back' ? '气泡的画面自己回来了' : entry.event === 'gone' ? '气泡的画面断了，正在自动打开' : '气泡的画面连着断了几次，先不打开，过几分钟再试';
+      return entry.window === 'full' ? '全屏的画面断了，她回到小窗' : entry.event === 'back' ? '窗口的画面自己回来了' : entry.event === 'gone' ? '窗口的画面断了，正在自动打开' : '窗口的画面连着断了几次，等你点了再打开';
     case 'default-place': return entry.action === 'keep' ? '她把站的地方记成了你给她定的出场位置' : '她清掉了你给她定的出场位置';
     case 'close-beat': if (entry.outcome === 'played') return entry.kind === 'kiss' ? '她回复里写的亲亲，亲到了' : '她回复里写的抱抱，抱到了';
       return entry.kind === 'kiss' ? '她回复里写的亲亲，没亲成' : '她回复里写的抱抱，没抱成';
@@ -240,6 +253,14 @@ export function buildStageJournalEntry(type: string, v: Record<string, unknown>,
       body = { type, characterId, event: v.event, ended: gone ? v.ended as GpuProcessEnd : null, exitCode, recent, total };
       break;
     }
+    case 'page-life': {
+      const recent = count(v.recent, 1_000_000), back = v.event === 'back', ms = back ? count(v.ms, 86_400_000) : null;
+      if (!has(PAGE_WINDOWS, v.window) || !has(PAGE_LIFE_EVENTS, v.event) || recent === undefined || ms === undefined) return null;
+      if (back ? v.ended !== null : !has(PAGE_ENDS, v.ended)) return null;
+      const exitCode = !back && finite(v.exitCode) && Number.isInteger(v.exitCode) && v.exitCode >= -2_147_483_648 && v.exitCode <= 4_294_967_295 ? v.exitCode : null;
+      body = { type, characterId, window: v.window, event: v.event, ended: back ? null : v.ended as PageEnd, exitCode, recent, ms };
+      break;
+    }
     case 'close-beat-skipped':
       if (!has(CLOSE_BEAT_SKIP_KINDS, v.kind) || !has(CLOSE_BEAT_SKIP_BLOCKS, v.block)) return null;
       body = { type, characterId, kind: v.kind, block: v.block };
@@ -265,6 +286,7 @@ export function buildStageJournalEntry(type: string, v: Record<string, unknown>,
     case 'gpu-start': { const row = gpuStartFrom(v); if (!row) return null; body = { type, characterId, ...row }; break; }
     case 'frame-time': { const row = frameTimeFrom(v); if (!row) return null; body = { type, characterId, ...row }; break; }
     case 'emoji': { const row = emojiRowFrom(v); if (!row) return null; body = { type, characterId, ...row }; break; }
+    case 'body-start': { const row = bodyStartRowFrom(v); if (!row) return null; body = { type, characterId, ...row }; break; }
     case 'default-place':
       if (!has(DEFAULT_PLACE_ACTIONS, v.action) || !has(DEFAULT_PLACE_OUTCOMES, v.outcome)) return null;
       body = { type, characterId, action: v.action, outcome: v.outcome };
@@ -310,6 +332,12 @@ export function describeStageJournalEntry(entry: StageJournalInput, reason: stri
     case 'gpu-start': body = gpuStartWords(entry, reason, tr); break;
     case 'frame-time': body = frameTimeWords(entry, reason, tr); break;
     case 'emoji': body = emojiWords(entry, reason, tr); break;
+    case 'body-start': body = bodyStartWords(entry, reason, tr); break;
+    case 'page-life': {
+      const where = tr(entry.window === 'small' ? '她的小窗' : entry.window === 'full' ? '全屏里的她' : '控制窗口');
+      body = entry.event === 'back' ? tr('{0}（{1}，用了 {2} 秒）', reason, where, ((entry.ms ?? 0) / 1000).toFixed(1)) : tr('{0}（{1}，最近 5 分钟第 {2} 次）', reason, where, String(entry.recent));
+      break;
+    }
     case 'default-place': body = tr('{0}（{1}）', reason, tr(DEFAULT_PLACE_OUTCOME_LABEL[entry.outcome])); break;
     case 'action-interrupted': body = tr('{0}：{1}（{2}）', reason, tr(INTERRUPTED_LABEL[entry.action]), tr(INTERRUPTED_BY_LABEL[entry.by])); break;
     case 'mouth-reading': body = tr('{0}：{1}', reason, entry.sentences.map(s => tr(s.floor ? '{0} {1}（托底）' : s.ceiling ? '{0} {1}（封顶）' : '{0} {1}', tr(MOUTH_WORD_LABEL[s.word]), s.peak.toFixed(2))).join(tr('、'))); break;

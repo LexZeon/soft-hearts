@@ -10,7 +10,9 @@
  *    encrypted (electron/senses/voiceprint/store.ts). Nothing without secure storage.
  *  - Checking a clip happens only while the switch is on and a voiceprint exists; the clip is never kept. Neither the voiceprint nor
  *    a score ever leaves the host: the view has states and counts only, and nothing here talks to a model or the agent channel.
- *  - Deleting (and 「允许记录」 off) removes the file and what is in memory at once; an enrollment under way is dropped.
+ *  - Deleting removes the file and what is in memory at once; an enrollment under way is dropped.
+ *  - While 「允许记录」 is off the voiceprint stays (encrypted, on this computer) and is not used: no clip is checked against it, none is taken for a new
+ *    one, and the view does not say whether there is one (docs/claude/2026-12-25-off-is-not-delete.md). On again, it is used as before.
  */
 import { ComponentInstallError, type PoseComponentStore } from '../pose/component-store';
 import { VOICEPRINT_KNOBS, decideVoice, cosine, enrolVoice, voiceQuality, type VoiceCheck, type VoiceprintNotice, type VoiceprintPhase, type VoiceprintView, type VoiceQuality } from '../../../shared/senses/voiceprint';
@@ -38,6 +40,8 @@ export interface VoiceprintHostDeps {
   publish(view: VoiceprintView): void;
   /** An installed component the runtime can be copied from (pose, speech, recall, face). */
   sharedRuntime(): boolean;
+  /** 「允许记录」 now (asked at every use). */
+  recording(): boolean;
   threads?: number;
   now?(): number;
   setTimer?(callback: () => void, ms: number): unknown;
@@ -84,8 +88,9 @@ export class VoiceprintHost {
 
   get enabled(): boolean { return this.on; }
   get installed(): boolean { return !!this.deps.store?.installed && !this.deps.store.working; }
-  /** Clips are checked: the switch is on, a voiceprint exists and the model is there. */
-  get active(): boolean { return this.on && !!this.print && this.installed && !this.job; }
+  private get allowed(): boolean { try { return this.deps.recording() === true; } catch { return false; } }
+  /** Clips are checked: both switches are on, a voiceprint exists and the model is there. */
+  get active(): boolean { return this.on && this.allowed && !!this.print && this.installed && !this.job; }
   /** An enrollment is taking the user's clips now. */
   get enrolling(): boolean { return !!this.enrolment; }
 
@@ -96,6 +101,8 @@ export class VoiceprintHost {
     const phase: VoiceprintPhase = !store ? 'unsupported' : this.job ? this.job.stage : !store.installed ? (shared ? 'not-installed' : 'needs-runtime')
       : !this.running || this.running.exited ? 'idle' : this.running.isReady ? 'ready' : 'starting';
     const knobs = VOICEPRINT_KNOBS.enrol;
+    if (!this.allowed) return { enabled: this.on, phase, downloadBytes: VOICEPRINT_MODEL_DOWNLOAD_BYTES, progress: this.job?.progress ?? null, notice: this.notice === 'enrolled' ? '' : this.notice,
+      encryption: this.deps.data.encryptionAvailable, enrolled: null, recordingOff: true, enrolling: null, lastCheck: null };
     return {
       enabled: this.on, phase, downloadBytes: VOICEPRINT_MODEL_DOWNLOAD_BYTES, progress: this.job?.progress ?? null, notice: this.notice,
       encryption: this.deps.data.encryptionAvailable,
@@ -168,8 +175,15 @@ export class VoiceprintHost {
 
   // ---- the user's own voiceprint --------------------------------------------------------------------------------------------------
 
+  /** 「允许记录」 changed: off, a check or an enrollment under way is dropped and the model rests; what was saved stays as it is. The window is told either way. */
+  recordingChanged(): void {
+    if (!this.allowed) { this.generation++; this.enrolment = null; this.last = null; this.stop(); }
+    this.publish();
+  }
+
   /** Starts taking the user's next voice-input clips as the sample (a new sample replaces the old one when it is complete). */
   startEnrol(): VoiceprintView {
+    if (!this.allowed) throw new Error('「允许记录」关着，先不录。打开它，再录你的声音。');
     if (!this.on || !this.installed) throw new Error('先打开「只认你的声音」并等它装好。');
     if (!this.deps.data.encryptionAvailable) { this.notice = 'no-encryption'; this.publish(); throw new Error('这台电脑的系统加密不可用，声纹不能安全保存，所以不登记。'); }
     this.enrolment = { vectors: [], seconds: 0 }; this.notice = ''; this.publish();
@@ -189,7 +203,7 @@ export class VoiceprintHost {
     let vector: Float32Array;
     try { vector = await this.embed(samples); }
     catch { if (this.enrolment === enrolment) { this.notice = 'enrol-failed'; this.publish(); } return true; }
-    if (this.enrolment !== enrolment || generation !== this.generation) return true;
+    if (this.enrolment !== enrolment || generation !== this.generation || !this.allowed) return true;
     enrolment.vectors.push(vector); enrolment.seconds += voicedSeconds; this.notice = '';
     const knobs = VOICEPRINT_KNOBS.enrol;
     if (enrolment.vectors.length >= knobs.clips && enrolment.seconds >= knobs.seconds) await this.finishEnrol(enrolment);
@@ -230,13 +244,13 @@ export class VoiceprintHost {
         result = decideVoice({ quality, score: cosine(whole, print.centroid), halves, calibration: print.calibration });
       } catch { result = { check: 'cannot', why: null }; }
     }
-    if (generation !== this.generation || this.print !== print) return null; // deleted or switched off meanwhile: nothing is judged
+    if (generation !== this.generation || this.print !== print || !this.allowed) return null; // deleted or switched off meanwhile: nothing is judged
     this.last = { ...result, at: this.now() };
     this.publish();
     return result;
   }
 
-  /** One-click delete (and 「允许记录」 off): the file and what is in memory go now; the switch goes off. */
+  /** One-click delete (and 「把已经记下的也删掉」): the file and what is in memory go now; the switch goes off. */
   async deleteData(): Promise<VoiceprintView> {
     this.generation++;
     this.print = null; this.enrolment = null; this.last = null; this.on = false; this.locked = false;

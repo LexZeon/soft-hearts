@@ -1,10 +1,15 @@
 import { ENGLISH_AUDIO_UI_COPY } from './ui-copy.audio.en';
 import { ENGLISH_TASKS_UI_COPY } from './ui-copy.tasks.en';
+import { ENGLISH_TASK_PREVIEW_UI_COPY } from './ui-copy.task-preview.en';
 import { ENGLISH_SETTINGS_UI_COPY } from './ui-copy.settings.en';
 import { ENGLISH_CHARACTER_UI_COPY } from './ui-copy.character.en';
+import { ENGLISH_MODEL_CAPABILITY_UI_COPY } from './ui-copy.model-capability.en';
 import { ENGLISH_CHARACTER_VOICE_UI_COPY } from './ui-copy.character-voice.en'; // I-162 step 2
 import { ENGLISH_OUTAGE_UI_COPY } from './ui-copy.outage.en';
 import { ENGLISH_TEST_COMMAND_UI_COPY } from './ui-copy.test-command.en';
+import { ENGLISH_ASLEEP_UI_COPY } from './ui-copy.asleep.en'; // I-078 step 4
+import { ENGLISH_INSTRUMENT_UI_COPY } from './ui-copy.instrument.en'; // I-288
+import { ENGLISH_GAPS_UI_COPY } from './ui-copy.gaps.en';
 import { ENGLISH_JOURNAL_UI_COPY } from './ui-copy.journal.en';
 import { ENGLISH_LISTEN_UI_COPY } from './ui-copy.listen.en';
 import { ENGLISH_SOURCES_UI_COPY } from './ui-copy.sources.en'; // I-190 选来源
@@ -14,29 +19,45 @@ import { ENGLISH_TAKE_ME_THERE_UI_COPY } from './ui-copy.take-me-there.en';
 import { ENGLISH_HER_FOLDER_UI_COPY } from './ui-copy.her-folder.en'; // I-050
 import { ENGLISH_OWN_TIME_UI_COPY } from './ui-copy.own-time.en'; // I-247 step 2
 import { ENGLISH_MOVING_MEMORY_UI_COPY } from './ui-copy.moving-memory.en'; // I-139 A3
+import { ENGLISH_PUNCTUATION_UI_COPY } from './ui-copy.punctuation.en';
 import { ENGLISH_PANEL_UI_COPY } from './ui-copy.panel.en'; // I-264 part B
 import { ENGLISH_ASSISTANT_UI_COPY } from './ui-copy.assistant.en'; // I-071 v2 Claude 助手
 import { ENGLISH_UNBOUND_UI_COPY } from './ui-copy.unbound.en'; // Unbound v1 step 1
 import { ENGLISH_RECYCLE_UI_COPY } from './ui-copy.recycle.en'; // I-144 回收站
+import { ENGLISH_RECYCLE_REFUSALS_UI_COPY } from './ui-copy.recycle-refusals.en';
 import { ENGLISH_PART_HEALTH_UI_COPY } from './ui-copy.part-health.en'; // overhaul step 7: one part is off
+import { ENGLISH_CHOICE_SETTINGS_UI_COPY } from './ui-copy.choice-settings.en'; // 她主动找你说话 (moved here) and I-298 通话多久没人说话就挂断
 import { ENGLISH_CALL_LOOK_UI_COPY } from './ui-copy.call-look.en'; // I-161: the journal's look line for a voice segment
 import { ENGLISH_SEE_AND_SAY_UI_COPY } from './ui-copy.see-and-say.en'; // I-166: the journal's see-and-say lines
 import { ENGLISH_GAZE_DEBUG_UI_COPY } from './ui-copy.gaze-debug.en'; // I-169: developer mode's gaze label
 import { ENGLISH_MOOD_JOURNAL_UI_COPY } from './ui-copy.mood-journal.en'; // I-179
 import { ENGLISH_UNBOUND_JOURNAL_UI_COPY } from './ui-copy.unbound-journal.en'; // Unbound step 4, I-184 (split from the journal copy)
+import { MODEL_LOAD_EN } from './ui-copy.model-load.en'; // 2026-12-26: whether a picked model really came
+import { ENGLISH_PAGE_LIFE_UI_COPY } from './ui-copy.page-life.en'; // 2026-12-21: a window that comes back by itself
 import { ENGLISH_VOICE_GAPS_UI_COPY } from './ui-copy.voice-gaps.en'; // 2026-11-24: the voice-gap journal rows
 import { ENGLISH_UNSAVED_UI_COPY } from './ui-copy.unsaved.en'; // 2026-11-24: the unsaved sign
 import { ENGLISH_EMOJI_UI_COPY } from './ui-copy.emoji.en'; // 2026-12-01: why a standalone emoji did not show (the preview, the emoji journal rows)
 import { ENGLISH_SMOOTH_UI_COPY } from './ui-copy.smooth.en'; // 2026-11-24: the gpu-start and frame-time journal rows
 import { ENGLISH_SOFT_LAYER_UI_COPY } from './ui-copy.soft-layer.en'; // I-238 + I-256: the physics lab's soft layer
+import { ENGLISH_AGENT_CHANNEL_UI_COPY } from './ui-copy.agent-channel.en'; // the Claude internal channel page
+import { ENGLISH_LEFT_UI_COPY } from './ui-copy.english-left.en'; // lines written by the main process or a data file
+import { ENGLISH_CHANNEL_DIALOGS_UI_COPY } from './ui-copy.channel-dialogs.en'; // 2026-12-26: what the agent channel's dialogs ask
+import { ENGLISH_SETTING_NAMES_UI_COPY } from './ui-copy.setting-names.en'; // the settings and values those dialogs name
+import { ENGLISH_CARD_CONVERT_UI_COPY } from './ui-copy.card-convert.en'; // the character conversion's popup
+import { ENGLISH_VOICE_SETTINGS_UI_COPY } from './ui-copy.voice-settings.en'; // 2026-12-22: 语音输入 and 朗读 (moved out of this file)
 /** Authored application copy only. Never run private content through this catalog. */
 export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   // First, so an existing translation of the same source wins.
-  ...ENGLISH_PANEL_UI_COPY,
+  ...ENGLISH_CHANNEL_DIALOGS_UI_COPY, ...ENGLISH_SETTING_NAMES_UI_COPY, ...ENGLISH_CARD_CONVERT_UI_COPY,
+  ...ENGLISH_PUNCTUATION_UI_COPY, ...ENGLISH_PANEL_UI_COPY,
+  ...ENGLISH_AGENT_CHANNEL_UI_COPY,
+  ...ENGLISH_LEFT_UI_COPY,
   ...ENGLISH_CHARACTER_VOICE_UI_COPY,
   ...ENGLISH_RECYCLE_UI_COPY,
+  ...ENGLISH_RECYCLE_REFUSALS_UI_COPY,
   ...ENGLISH_PART_HEALTH_UI_COPY,
   ...ENGLISH_CALL_LOOK_UI_COPY,
+  ...ENGLISH_CHOICE_SETTINGS_UI_COPY,
   ...ENGLISH_SEE_AND_SAY_UI_COPY,
   ...ENGLISH_GAZE_DEBUG_UI_COPY,
   ...ENGLISH_SOFT_LAYER_UI_COPY,
@@ -54,14 +75,20 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   ...ENGLISH_JOURNAL_UI_COPY,
   ...ENGLISH_UNBOUND_JOURNAL_UI_COPY,
   ...ENGLISH_VOICE_GAPS_UI_COPY,
+  ...ENGLISH_PAGE_LIFE_UI_COPY, ...MODEL_LOAD_EN,
   ...ENGLISH_UNSAVED_UI_COPY,
   ...ENGLISH_EMOJI_UI_COPY, ...ENGLISH_SMOOTH_UI_COPY,
   ...ENGLISH_OUTAGE_UI_COPY,
   ...ENGLISH_TEST_COMMAND_UI_COPY,
+  ...ENGLISH_INSTRUMENT_UI_COPY,
+  ...ENGLISH_GAPS_UI_COPY,
+  ...ENGLISH_ASLEEP_UI_COPY,
   ...ENGLISH_AUDIO_UI_COPY,
   ...ENGLISH_TASKS_UI_COPY,
+  ...ENGLISH_TASK_PREVIEW_UI_COPY,
   ...ENGLISH_SETTINGS_UI_COPY,
   ...ENGLISH_CHARACTER_UI_COPY,
+  ...ENGLISH_MODEL_CAPABILITY_UI_COPY,
   '摄像头已断开，已停止共享。': 'The camera disconnected. Sharing has stopped.',
   '摄像头共享已开启': 'Camera sharing is on',
   '无法创建摄像头共享画面': 'Could not prepare a camera frame',
@@ -77,8 +104,9 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '选中原文': 'Select original text', '已处理，关闭': 'Handled; close',
   '输入框已有草稿；语音原文保留在聊天区的语音原文栏中。': 'There is already a draft. The original speech text is kept in the chat’s speech-text panel.',
   '{0}\n\n[已停止]': '{0}\n\n[Stopped]',
-  '先在「连接与声音」选择聊天模型，': 'Choose a chat model in Connection & voice,',
-  '然后开始你们的第一段对话。': 'then start your first conversation.',
+  '开始你们的第一段对话吧。': 'Start your first conversation.',
+  '想说什么，就说吧。': 'Say whatever you like.',
+  '上次聊的这会儿没有显示在这里（「允许记录」开着时才显示）。接着说就好。': 'What you said last time is not shown here right now (it is shown while "Profile recording" is on). Just carry on.',
   '打个招呼': 'Say hello', '一起规划今天': 'Plan today together',
   '你好，介绍一下你自己吧。': 'Hello! Please introduce yourself.',
   '今天想做点什么，陪我一起规划一下吧。': 'Help me plan what to do today.',
@@ -209,31 +237,32 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '这段输入未处理完，原文已保留，可重试。': 'This input did not finish processing. The original text is kept so you can try again.',
   '请先在设置中完成连接或模型选择。': 'Choose a connection and model in settings first.',
   '暂时未能启动，请查看详情或重试。': 'Could not start. View details or try again.',
+  '软件提示': 'App notice',
   '这次回复未完成，可查看问题详情后重试。': 'The reply did not finish. View details and try again.',
   '操作没有完成，可查看详情后重试。': 'The action did not finish. View details and try again.',
-  '语音需要连接服务，请在“连接与声音”查看设置说明。': 'Voice needs a connected service. See Connection & voice for setup.',
-  '姿势识别要先下载本地识别组件（只在这台电脑上运行），在控制窗口的「隐私」页点「下载」就好。「发图片」不用下载。':
-    'Posture sensing needs the local component first (runs only on this computer): click “Download” on the Privacy page. “Send pictures” needs no download.',
+  '语音需要连接服务，请在控制窗口的「声音与感知」查看设置说明。': 'Voice needs a connected service. See Voice and senses in the control window for setup.',
+  '姿势识别要先下载本地识别组件（只在这台电脑上运行），在控制窗口的「声音与感知 → 姿态与视线感知」点「下载」就好。「发图片」不用下载。':
+    'Posture sensing needs a local component: click “Download” under Voice and senses → Posture and gaze sensing. “Send pictures” needs none.',
   '本地识别组件还在下载或安装，好了再打开姿势识别。': 'The local recognition component is still downloading or installing. Turn posture sensing on once it is ready.',
   '姿势识别这会儿开不了：本地识别没能准备好，也不会自动改成发图片。重启软件再试试；想让我看看你，可以打开「发图片」或用「拍一张给她看」。':
     'Posture sensing can’t start: local recognition isn’t ready (no pictures are sent instead). Restart the app, or turn on “Send pictures” to show me.',
-  'soft hearts · 摄像头发图片开启中（叫她看时附图）': 'soft hearts · camera pictures on (a picture when you ask her to look)',
+  'soft hearts · 摄像头发图片开启中（和她说话时带图）': 'soft hearts · camera pictures on (what you say to her carries a picture)',
   'soft hearts · 摄像头开启中：发图片 + 姿势识别': 'soft hearts · camera on: pictures + posture sensing',
-  '想让我听见你说话，要先下载本机识别组件（只在这台电脑上运行，声音不会离开电脑）。在控制窗口的「连接与声音」→「语音输入」点「下载」就好。':
-    'To hear you I first need the local speech recognizer (it runs only on this computer; your voice never leaves it). Click “Download” under Connection & voice → Voice input in the control window.',
+  '想让我听见你说话，要先下载本机识别组件（只在这台电脑上运行，声音不会离开电脑）。在控制窗口的「声音与感知」→「语音输入」点「下载」就好。':
+    'To hear you I first need the local speech recognizer (it runs only on this computer; your voice never leaves it). Click “Download” under Voice and senses → Voice input in the control window.',
   '本机识别组件还在下载或安装，好了再打开语音输入，我就能听见你了。': 'The local speech recognizer is still downloading or installing. Turn voice input on once it is ready and I can hear you.',
-  '这台电脑上用不了本机识别。想用语音，可以在「连接与声音」→「语音输入」改用兼容接口地址。':
-    'Local speech recognition isn’t available on this computer. To use voice, switch to a compatible address under Connection & voice → Voice input.',
+  '这台电脑上用不了本机识别。想用语音，可以在「声音与感知」→「语音输入」改用兼容接口地址。':
+    'Local speech recognition isn’t available on this computer. To use voice, switch to a compatible address under Voice and senses → Voice input.',
   '刚才本机识别出了点问题，我没听清，就先把语音输入关了。再打开试试；还不行的话重启一下软件。':
     'Local recognition had a problem and I didn’t catch that, so I turned voice input off. Turn it on again; if it still fails, restart the app.',
-  '我连不上你设置的识别服务，现在听不到你说话，就先把语音输入关了。可以在「连接与声音」→「语音输入」改用「本机自带识别」。':
-    'I can’t reach the recognition service you set, so I can’t hear you and turned voice input off. You can switch to “Built-in recognition” under Connection & voice → Voice input.',
-  '识别服务回了一个错误，我没听清，就先把语音输入关了。去「连接与声音」→「语音输入」看看地址和模型对不对。':
-    'The recognition service returned an error and I didn’t catch that, so I turned voice input off. Check the address and model under Connection & voice → Voice input.',
+  '我连不上你设置的识别服务，现在听不到你说话，就先把语音输入关了。可以在「声音与感知」→「语音输入」改用「本机自带识别」。':
+    'I can’t reach the recognition service you set, so I can’t hear you and turned voice input off. You can switch to “Built-in recognition” under Voice and senses → Voice input.',
+  '识别服务回了一个错误，我没听清，就先把语音输入关了。去「声音与感知」→「语音输入」看看地址和模型对不对。':
+    'The recognition service returned an error and I didn’t catch that, so I turned voice input off. Check the address and model under Voice and senses → Voice input.',
   '识别等了太久没有回音，我没听清，就先把语音输入关了。过一会儿再打开试试。': 'Recognition took too long and I didn’t catch that, so I turned voice input off. Try again in a moment.',
   '刚才没听清，就先把语音输入关了。再打开试试。': 'I didn’t catch that, so I turned voice input off. Turn it on again to try once more.',
-  '想陪你听歌、看剧，我要先下载本机识别组件（只在这台电脑上运行，声音不会离开电脑）。在控制窗口的「连接与声音」→「语音输入」点「下载」就好。':
-    'To listen along I first need the local speech recognizer (it runs only here; sound never leaves). Click “Download” under Connection & voice → Voice input.',
+  '想陪你听歌、看剧，我要先下载本机识别组件（只在这台电脑上运行，声音不会离开电脑）。在控制窗口的「声音与感知」→「语音输入」点「下载」就好。':
+    'To listen along I first need the local speech recognizer (it runs only here; sound never leaves). Click “Download” under Voice and senses → Voice input.',
   '本机识别组件还在下载或安装，好了再打开，我就能陪你听了。': 'The local speech recognizer is still downloading or installing. Turn it on once it is ready and I can listen along.',
   '这台电脑上用不了本机识别，我只能跟着节奏，听不懂歌词和对白。声音不会发到别处。':
     'Local recognition isn’t available on this computer, so I can only follow the rhythm, not lyrics or dialogue. The sound is not sent anywhere.',
@@ -269,7 +298,7 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '从一个熟悉的身影开始。': 'Start with a familiar face.',
   '选择模型（MMD 或 VRM）': 'Choose a model (MMD or VRM)', '尚未载入模型': 'No model loaded',
   'PMX / PMD / VRM · 本地读取': 'PMX / PMD / VRM · Local files',
-  '惊喜试作': 'Surprise preview', '害羞试作': 'Shy preview', '停止试作': 'Stop preview',
+  '惊喜试作': 'Surprise', '害羞试作': 'Shy', '停止试作': 'Stop',
   '预览表情与头身（害羞含垂眼、低头、红晕和抿嘴笑），手暂未加入；不保存动作。': 'Preview the face, head and torso (shy adds lowered eyes, a lowered head, a blush and a small closed smile). Hands are excluded. No motion is saved.',
   '点击「调整模式」控制镜头 · 构图同步至桌宠': 'Choose Edit camera to adjust the view · Framing syncs to the companion',
   '聊一会儿': 'Stay a while', '今天，有什么想和我分享的？': 'What would you like to share today?',
@@ -299,7 +328,9 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '完成镜头调整（Esc）': 'Finish camera editing (Esc)', '进入镜头调整模式': 'Edit camera',
   '始终置顶：{0}': 'Always on top: {0}', '开发者模式：{0}': 'Developer mode: {0}',
   '已开启，点击关闭': 'on; click to turn off', '已关闭，点击开启': 'off; click to turn on',
-  '已开启，按住 T 说话；点击关闭': 'on; hold T to talk; click to turn off', '已关闭，点击开启（开启后按住 T 说话）': 'off; click to turn on (then hold T to talk)',
+  '已开启，请回到控制窗口按住 T 说话，松开发送；点击关闭': 'on. Return to the control window, hold T to talk and release it to send. Click to turn off.',
+  '已开启，按住 T 说话，松开发送；点击关闭': 'on. Hold T to talk and release it to send. Click to turn off.',
+  '已关闭，点击开启（开启后按住 T 说话）': 'off; click to turn on (then hold T to talk)',
   '窗口 {0} × {1}': 'Window {0} × {1}',
   '…（可在工具栏查看完整回复）\n': '… (Read the full reply from the toolbar)\n',
   '\n…（后续内容可在工具栏查看完整回复）': '\n… (Read the rest from the toolbar)',
@@ -330,7 +361,8 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '这次取景结果尚未确认。': 'The framing result has not been confirmed.',
   '预览：{0}': 'Preview: {0}', '未选择模型': 'No model selected',
   '{0} · {1} 的专属语音风格': 'Voice style for {0} · {1}',
-  '语音配置未保存，请检查填写内容。': 'Voice settings were not saved. Check the fields and try again.',
+  '语音配置没有保存完，原因见提示。': 'Voice settings did not finish saving. The notice says why.',
+  '声音设置已保存，但没有写进这个角色的角色卡，这次不试听；再按一次会重试。': 'The voice setting is saved, but it could not be written to this character\'s card, so nothing plays this time. Press again to retry.',
   '{0} · 主动 · {1}': '{0} · Proactive · {1}',
   '当前回复已变化，建议未显示。': 'The reply changed. The suggestion was not shown.',
   '已识别，当前回复结束后可发送': 'Transcribed. You can send it after the current reply.',
@@ -341,7 +373,7 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '完成调整': 'Finish editing', '调整后自动保存 · Esc 完成': 'Changes save automatically · Esc to finish',
   '{0}已开启': '{0} on', '已开启': 'On',
   '画面共享已开启 · 消息附图与已授权的主动话题': 'Visual sharing on · Message images & permitted proactive topics',
-  '屏幕共享已开启 · 平时只知道你大概在做什么，叫她看才看清楚': 'Screen sharing on · She only knows roughly what you are doing until you ask her to look',
+  '屏幕共享已开启 · 你和她说话时带一张很小的屏幕图，叫她看或她想看清时发清楚的一张': 'Screen sharing on · what you say to her carries a very small screen picture; a clear one when you ask her to look or she wants a closer look',
   '让她看清楚屏幕吗？': 'Let her take a close look at your screen?', '看吧': 'Go ahead', '不用': 'No need', '看吧。': 'Go ahead.',
   '画面共享已开启 · 叫她看时才附图，另有已授权的主动话题': 'Visual sharing on · A picture only when you ask her to look, plus permitted proactive topics',
   '给她看看屏幕': 'Show her the screen', '你看看我的屏幕。': 'Take a look at my screen.',
@@ -365,7 +397,7 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '已停止': 'Stopped', '新对话已开始': 'New conversation started',
   '正在生成回复…': 'Preparing a reply…',
   '本次回复整段到达，将逐句展示。': 'This reply arrived in full and will be displayed sentence by sentence.',
-  '本次请求未完成': 'The request did not finish', '回复完成': 'Reply complete',
+  '这句她没接上': 'She missed that one', '回复完成': 'Reply complete', '还在显示她的回复…': 'Still showing her reply…',
   '本次未返回回复正文': 'No reply text was returned',
   '界面语言': 'Interface language',
   '无法读取已保存的界面语言，暂用系统默认；原文件已保留。': 'Could not read the saved interface language. System default is in use; the original file was kept.',
@@ -397,6 +429,7 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '调整镜头': 'Adjust camera',
   '现在进不了镜头调整：桌宠没有显示，或模型还在准备。等她出现后再点一次。': 'Camera adjusting cannot start now: the companion is hidden or the model is still getting ready. Try again once she shows.',
   '全身': 'Full body',
+  '等她起身，就换到「{0}」': '“{0}” as soon as she straightens up',
   '半身': 'Upper body',
   '重置': 'Reset',
   '取消': 'Cancel',
@@ -410,6 +443,7 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '停止回复': 'Stop reply',
   '新对话': 'New chat',
   '清空对话': 'Clear conversation',
+  '上次聊的 · {0}': 'Last time · {0}', '以上是上次聊的': 'Above: last time', '更早的在「聊天记忆」里': 'Earlier ones are in Chat memory',
   '聊天消息': 'Chat message',
   '和我说点什么…': 'Say something…',
   'Enter 发送 · Shift + Enter 换行': 'Enter to send · Shift + Enter for a new line',
@@ -418,7 +452,7 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '添加屏幕快照': 'Add screen snapshot',
   '添加摄像头快照': 'Add camera snapshot',
   '只在你需要时，才分享画面': 'Share a view when you choose',
-  '仅发送你选中的快照': 'Only selected snapshots are sent',
+  '快照点发送才发': 'Snapshots wait for Send',
   '属于你的样子': 'Make it yours',
   '模型、动作与镜头，独立调整。': 'Adjust the model, motions and camera separately.',
   '模型与动作': 'Model & motions',
@@ -460,7 +494,7 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '呼吸幅度': 'Breathing strength',
   '音乐律动强度': 'Music movement strength',
   '正在读取音乐强度…': 'Loading music movement strength…',
-  '音乐按钮只表示允许她听到本机声音；跳不跳、怎么跳由她的性格、心情和精力决定。强度为 0 时不做律动，朗读、直接互动和手选头部动作优先。': 'The music control only lets her hear local audio. Whether she dances, and how, follows her personality, mood and energy. Zero strength stops movement. Speech, direct interaction and manual head motions take priority.',
+  '音乐按钮只表示允许她听到本机声音；跳不跳、怎么跳由她的性格、心情和精力决定。强度为 0 时不做律动，朗读、直接互动和手选头部动作优先。': 'The music control only lets her hear local audio. Whether she dances, and how, follows her personality, mood and energy. At zero, she won’t move to the music. Speech, direct interaction and manual head motions take priority.',
   '高级': 'Advanced',
   '让她一直跟着跳': 'Always dance along',
   '打开后音乐一响她就跳，和以前一样；关掉时由她自己决定跳、点头或不动': 'When on, she dances whenever music plays, as before. When off, she decides whether to dance, nod or stay still.',
@@ -477,44 +511,15 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   'Opus（默认）': 'Opus (default)', '跟随 Claude Code 的默认': 'Follow Claude Code’s default', 'Claude Code 的默认': 'Claude Code’s default',
   '她默认用 Opus 聊天。账号用不了 Opus 时，会自动换成「跟随 Claude Code 的默认」。换模型不会换掉她的记忆和你们正在聊的话。': 'She chats with Opus by default. If your account cannot use Opus, this switches to “Follow Claude Code’s default” by itself. Changing the model keeps her memories and the conversation you are in.',
   '你的账号现在用不了 Opus，聊天模型已经换成「跟随 Claude Code 的默认」：她用你的 Claude Code 自己选的模型，照常陪你聊。想换回来，在设置的「聊天模型」里选。': 'Your account can’t use Opus, so the chat model is now “Follow Claude Code’s default”: she uses whatever Claude Code picks. Change it in Settings, Chat model.',
-  '语音输入': 'Voice input',
-  '识别服务地址': 'Transcription service URL',
-  '识别模型': 'Transcription model',
-  'whisper-1 / 你的本地识别模型': 'whisper-1 / your local transcription model',
-  '语言': 'Language',
-  '识别服务密钥': 'Transcription API key',
-  '本地服务通常可留空': 'Usually optional for local services',
-  '兼容音频转写接口。开启语音输入后，停顿会触发识别并在空闲时发送；回复期间识别到的文字会保留在输入框。': 'Requires a compatible transcription service. When voice input is enabled, pauses trigger transcription. Text is sent when idle; during a reply, it stays in the input box.',
-  '识别方式': 'Recognition', '本机自带识别（推荐）': 'Built-in recognition (recommended)', '兼容接口地址': 'Compatible address',
-  '免费，声音只在这台电脑上识别，不保存、不上传。第一次使用要先下载识别组件。开启语音输入后，停顿会触发识别并在空闲时发送。':
-    'Free; your voice is recognised on this computer only, never saved or uploaded. The first time, the recognizer is downloaded. When voice input is on, pauses trigger recognition and the text is sent when idle.',
-  '导入离线识别组件': 'Import offline recognizer', '识别组件': 'Recognizer files',
-  '声音': 'Voice',
-  '朗读回复': 'Read replies aloud',
-  '按下方选择的语音方案朗读；百炼由你的账号提供服务': 'Uses the voice provider below. Bailian uses your own account.',
-  '系统声音': 'System voice',
-  '系统语速': 'System speech rate',
-  '心情影响系统语音（语速和音调）': 'Mood shapes the system voice (rate and pitch)',
-  '朗读从哪里开口': 'When reading starts',
-  '整句读（默认）': 'After the first whole sentence (default)',
-  '第一句遇到逗号先读': 'At the first comma of the first sentence',
-  '逗号先读：第一句里遇到逗号、前面的字够多（系统声音 4 个，百炼 8 个），就先读这一段，后面照旧整句读；都只读气泡里已经显示的字，从下一条回复起生效。':
-    'At the first comma: once the first sentence reaches a comma after enough words (4 for the system voice, 8 for Bailian), that part is read at once and the rest by whole sentences as before. Only text already shown in the bubble is read. Applies from the next reply.',
-  '停停说说（试用）': 'Pause and talk (trial)',
-  '她说一小段可能停一下，或者说完一段就停下来等你接话；在哪停、停多久由 haiku 按她的心情和性格定（每条回复多问一次 haiku，占你的 Claude 用量），第一个字照样马上出来。默认关。':
-    'She may pause after a little, or stop after a few sentences and wait for you to answer; where and how long is decided by haiku from her mood and character (one more haiku call per reply, on your Claude allowance). Her first word still appears at once. Off by default.',
-  '试听系统声音': 'Test system voice',
-  '音量': 'Volume',
-  '完整回复后开始合成，百炼音频可边接收边播放；播放时暂停语音识别，减少回声误识别。口型为轻量近似。': 'Speech synthesis begins after the completed reply. Bailian audio can play as it arrives. Voice recognition pauses during playback to reduce echo. Lip sync is approximate.',
+  ...ENGLISH_VOICE_SETTINGS_UI_COPY,
   '安心地待在桌面': 'At home on your desktop',
   '需要什么能力，由你决定。': 'You choose which capabilities to enable.',
   '开发者模式': 'Developer mode',
   '屏幕与摄像头：共享关闭': 'Screen & camera sharing off',
-  '可手动附加快照，或开启共享供消息附图及角色需要关注时的主动话题。自动截图另行开启，只更新内存中的最新帧；关闭即清除画面和旧视觉上下文，重启后源与自动截图均关闭。': 'Attach a snapshot manually, or enable sharing for messages and permitted proactive visual topics. Automatic snapshots have a separate switch and keep only the latest frame in memory. Turning sharing off clears images and visual context. Sources and automatic snapshots reset to off at restart.',
+  '聊天页可以手动附一张快照。开着屏幕共享或摄像头「发图片」时，你和她说话会带一张很小的画面，你叫她看或她想看清时发清楚的一张，她也可能按画面主动找你聊；和她一起看时，还会自动拍清楚的画面记成文字，这些截图在这台电脑上最多存大约 30 分钟，退出软件时也会删掉（没能正常退出的，下次打开先删）。开了下面的「关掉屏幕共享就马上删截图」，关掉共享或说「别看」时就马上删。别的画面不保存进聊天记忆；关掉就清掉她手边的画面和旧视觉上下文。重启后屏幕和摄像头共享都是关的。': 'You can attach one snapshot by hand on the chat page. While screen sharing or the camera’s “Send pictures” is on, what you say to her carries a very small picture, a clear one goes when you ask her to look or she wants a closer look, and she may start a topic from what she sees. While you watch something together, clear pictures are also taken automatically and noted down as text; those screenshots stay on this computer for about 30 minutes at most and are also deleted when you quit (after a crash, first thing at the next start). With “Delete screenshots as soon as screen sharing is off” below turned on, they are deleted at once when sharing is turned off or you tell her not to look (she understands this in Chinese only). No other picture is saved to chat memory; turning sharing off clears the pictures she has at hand and the old visual context. Screen and camera sharing are both off after a restart.',
   '输入与共享': 'Input & sharing',
-  '开启后从麦克风识别语音；停顿时自动转写。她也会听出你每句话的语气（笑、哭、生气、难过、开心，只记这几个词，不存声音），攒成她对你今天状态的一个大概感觉，只放在内存里，几小时后忘掉。': 'Transcribe microphone speech after a pause when enabled. She also hears the tone of each sentence (laughing, crying, angry, sad, happy; only those few words are kept, never the sound) and builds a rough feeling of how you are today from them, in memory only and forgotten after a few hours.',
   '屏幕共享': 'Screen sharing',
-  '分享桌宠所在屏幕；可展开自动截图与主动话题选项': 'Share the companion’s screen; expand for automatic snapshots and proactive topics',
+  '分享她所在的屏幕（也可以改选别的屏幕或某个窗口）；开着时下面写着她能看到什么，也能选要不要按画面主动聊天': 'Share the screen she is on (or pick another screen or a window); while it is on, the text below says what she can see and lets you choose whether she starts topics from it',
   '摄像头共享': 'Camera sharing',
   '仅消息或有效注意事件采一帧；关闭立即释放设备': 'Samples one frame for a message or accepted attention event. Turning it off releases the device.',
   '桌宠窗口': 'Companion window',
@@ -525,7 +530,6 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '开启后只有她身边的空白处让点击穿过去，她本人、聊天框和工具栏照常能点；托盘菜单的「恢复鼠标交互」会把它关掉，Ctrl + Alt + P 只是显示或隐藏她': 'Clicks pass through the empty space around her; she, the chat box and the toolbar stay clickable. The tray item "Restore interaction" turns this off; Ctrl + Alt + P only shows or hides her.',
   '托盘菜单可随时打开控制窗口、恢复点击或退出。': 'Use the tray menu to open controls, restore interaction or quit.',
   '数据与恢复': 'Data & recovery',
-  '配置、心情和文字记忆保存在本机系统用户目录，API 密钥由操作系统加密。双方聊天文字与时间持续保存，可在「聊天记忆」单独删除；自动召回按当前角色和连接隔离。图片和快照不存入记忆。Claude 聊天每次回复都是一次性调用，不在 Claude Code 里保存会话。远程服务会收到当前消息及本轮选取的相关文字记忆。': 'Settings, mood and text memory stay in your local user data. The operating system encrypts API keys. Chat text and timestamps are saved; delete entries in Chat memory. Recall is isolated by character and connection. Images are not saved to memory. Each Claude chat reply is a one-off call; no Claude Code session is saved. Remote providers receive the current message and selected relevant text memories.',
   '重置应用设置': 'Reset app settings',
   '退出应用': 'Quit soft hearts',
   '重置连接和窗口设置，保留角色卡、心情、文字记忆、任务索引与原模型文件；模型恢复为预装 Gene。': 'Reset connection and window settings. Keep character cards, mood, text memory, task index and original model files. Switch the model to bundled Gene.',
@@ -549,14 +553,11 @@ export const ENGLISH_UI_COPY: Readonly<Record<string, string>> = {
   '现在：{0} → 建议：{1}': 'Now: {0} → Suggested: {1}', '点选后还会弹出确认框。': 'A confirmation dialog follows your choice.',
   '（建议）': ' (suggested)', '（现在）': ' (current)', '这张卡片已过期，设置没有改。': 'This card has expired. Nothing was changed.',
   '没有改成，请在设置里查看。': 'The change did not go through. Check the settings.',
-  // 她主动找你说话 (2026-11-07)
-  '她主动找你说话': 'How often she starts talking', '频繁程度': 'How often', '少一点': 'Less', '适中（默认）': 'Medium (default)', '多一点': 'More',
-  '她自己开口、自己动一动的频繁程度。少一点：明显更安静；多一点：更勤快些。她两次说话至少隔多久、一小时最多说几次、深夜的安静，都不会因此放宽。你也可以直接对她说“话少一点”，或让你的 Claude 帮你改。':
-    'How often she speaks up or moves on her own. Less: clearly quieter. More: a bit more lively. The minimum time between two things she says, the most she says in an hour and the quiet at night are never loosened by this. You can also just tell her to talk less, or ask your Claude to change it.',
   // I-117 所在地区（求助信息用）and the safety card (src/safety/SafetyCard.ts)
   '所在地区（求助信息用）': 'Your region (for help lines)', '所在地区': 'Region', '自动（按系统时区猜）': 'Automatic (guessed from the time zone)',
   '美国': 'United States', '加拿大': 'Canada', '中国大陆': 'Mainland China', '台湾': 'Taiwan', '香港': 'Hong Kong', '其他地区': 'Elsewhere',
-  '只有你的话里出现明确的危险信号（比如说想死、想伤害自己）时，软件会在她的角色之外显示一张求助信息卡：先给这个地区的求助电话，其他地区列在下面。号码写在软件里，不联网，也不记录你说了什么。':
-    'Only when what you say carries a clear danger sign (such as wanting to die or to hurt yourself), the app shows a help card outside her role: this region\'s help line first, the other regions below. The numbers are built into the app; nothing goes online and nothing you said is recorded.',
+  '只有你的话里出现明确的危险信号（比如说想死、想伤害自己）时，软件会在她的角色之外显示一张求助信息卡：先给这个地区的求助电话，其他地区列在下面。一晚只自己出来一次；你说已经做了伤害自己的事时，会再出来一次。想看的时候，随时能在这里打开。号码写在软件里，不联网，也不记录你说了什么。':
+    'Only when what you say carries a clear danger sign (such as wanting to die or to hurt yourself), the app shows a help card outside her role: this region\'s help line first, the other regions below. It comes up by itself once a night, and once more if you say you have already hurt yourself. You can open it here whenever you want. The numbers are built into the app; nothing goes online and nothing you said is recorded.',
+  '看看这张卡': 'See the card',
   '自动（按系统时区猜：{0}）': 'Automatic (guessed from the time zone: {0})',
 };

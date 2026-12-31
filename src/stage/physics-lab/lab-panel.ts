@@ -6,6 +6,7 @@ import {
   AMMO_TUNING_DEFAULT, SPRING_TUNING_START, TUNING_BOUNDS, defaultGroupTuning,
   type ModelPhysicsTuning, type PhysicsGroupTuning,
 } from '../../../shared/stage/physics-tuning';
+import { uiText } from '../../foundation/ui-language';
 import type { PhysicsQuality } from '../../../shared/stage/model-physics';
 import type { GroupNumbers } from './meter';
 import type { PhysicsGroupInfo } from './groups';
@@ -62,8 +63,8 @@ export class LabPanel {
     root.append(el('h2', '', '保存'), this.savedLine);
     const save = el('div', 'bar');
     const button = (text: string, action: () => void, title = '') => { const b = el('button', '', text); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', action); return b; };
-    save.append(button('保存为这个模型的设置', () => handlers.saveModel(), '存在本机，按模型内容区分；桌宠和 Unbound 用它。不进模型文件，不进角色卡。'),
-      button('恢复原样', () => handlers.clearModel(), '删掉这个模型保存的调参，桌宠回到没有调参台时的样子'),
+    save.append(button(uiText('保存为这个模型的设置'), () => handlers.saveModel(), uiText('存在本机，按模型内容区分；桌宠和 Unbound 用它。不进模型文件，不进角色卡。')),
+      button(uiText('恢复原样'), () => handlers.clearModel(), uiText('删掉这个模型保存的调参，桌宠回到没有调参台时的样子')),
       button('重新读取', () => handlers.reload()));
     root.append(save, this.notice);
     const presets = el('div', 'bar');
@@ -71,7 +72,7 @@ export class LabPanel {
       presets.append(button(`存到 ${slot}`, () => handlers.storePreset(slot)));
       const recall = button(`切到 ${slot}`, () => handlers.recallPreset(slot)); recall.disabled = true; this.presetButtons.set(slot, recall); presets.append(recall);
     }
-    root.append(el('h2', '', '对比 A / B'), el('p', 'hint', '先存两套，来回切着看（只在这个窗口里，保存、恢复原样都不影响；换模型或关了窗口就没了）。'), presets);
+    root.append(el('h2', '', uiText('对比 A / B')), el('p', 'hint', uiText('先存两套，来回切着看（只在这个窗口里，保存、恢复原样都不影响；换模型或关了窗口就没了）。')), presets);
 
     root.append(el('h2', '', '全局'));
     const global = el('div'); root.append(global);

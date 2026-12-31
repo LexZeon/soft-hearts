@@ -40,7 +40,7 @@ function host(options: Options = {}) {
   const window = (id: number) => ({ isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, webContents: { id, isDestroyed: () => false, send() {} } });
   const bridge = createHostBridge({ version: () => '0', controls: () => window(11), pet: () => window(12), operations,
     admit: (guard, run) => { guard(); return run(); }, importCharacterCard: async () => { throw new Error('x'); },
-    loadModel: async file => { settings = { ...settings, model: { path: file, url: 'local://x', name: 'aoi.pmx' } as any }; return settings.model!; },
+    loadModel: async file => { settings = { ...settings, model: { path: file, url: 'local://x', name: 'aoi.pmx' } as any }; return { ...settings.model!, outcome: { state: 'shown', name: 'aoi.pmx' } }; },
     commitPetBoolean: async () => { throw new Error('x'); }, commitReadoutVolume: async () => { throw new Error('x'); }, commitBreath: async () => { throw new Error('x'); },
     replyLatency: () => [], broadcast: () => {}, interconnected: () => true });
   const tools = createAppTools({ ...bridge, now: () => NOW });

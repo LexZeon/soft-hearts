@@ -7,10 +7,11 @@
  */
 import { AmbientLight, Color, DirectionalLight, GridHelper, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type SkinnedMesh } from 'three';
 import { fileOrderRenderer } from '../../foundation/draw-order';
+import { wholeRenderer } from '../deform/draw-whole';
 import { MMDLoader } from 'three/examples/jsm/loaders/MMDLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { normalizeModelPhysicsSettings, type ModelPhysicsSettings } from '../../../shared/stage/model-physics';
-import { DEFAULT_SUBSTEP_HZ, COLLISIONS_DEFAULT, defaultGroupTuning, normalizeModelPhysicsTuning, type ModelPhysicsTuning } from '../../../shared/stage/physics-tuning';
+import { DEFAULT_SUBSTEP_HZ, COLLISIONS_DEFAULT, defaultGroupTuning, normalizeModelPhysicsTuning, onlyPicks, type ModelPhysicsTuning } from '../../../shared/stage/physics-tuning';
 import type { PhysicsLabApi } from '../../../shared/stage/physics-lab';
 import { loadAmmo } from '../ammo-runtime';
 import { LocalModelPhysics } from '../model-physics';
@@ -21,12 +22,14 @@ import { TEST_MOTIONS, TEST_MOTION_LABELS, TEST_MOTION_PERIOD, applyTestMotion, 
 import { LabPanel, type PanelGroup, type PanelState } from './lab-panel';
 import { JellyPanel, ensureJelly } from './jelly-panel';
 import { SoftLab } from './soft-lab';
+import { PartsPanel } from './parts-panel';
 import { findSoftParts, findSoftPartsOfModel } from '../deform/find';
 import type { DeformContext } from '../deform/tool';
 import type { LoadedModel } from '../model-adapter/types';
 import { modelFormatOf } from '../../../shared/foundation/model-format';
 import { isUiLanguage } from '../../../shared/foundation/ui-languages';
-import { setUiLanguage, uiText } from '../../foundation/ui-language';
+import { setUiLanguage, uiText, uiTemplate } from '../../foundation/ui-language';
+import { hostSentence } from '../../foundation/remote-error';
 import { StageJelly, physicsOwnership } from '../jelly/stage-jelly';
 import { findSoftRegions } from '../jelly/soft-regions';
 import { dropForeignPresets, usablePresetSlots } from './preset-store';
@@ -35,7 +38,7 @@ import { SOFT_REGIONS, type SoftRegion } from '../../../shared/stage/jelly-tunin
 const api = (window as unknown as { physicsLab: PhysicsLabApi }).physicsLab;
 const view = document.getElementById('view')!, side = document.getElementById('side')!, overlay = document.getElementById('overlay')!, status = document.getElementById('status')!;
 
-const renderer = fileOrderRenderer(new WebGLRenderer({ antialias: true }));
+const renderer = wholeRenderer(fileOrderRenderer(new WebGLRenderer({ antialias: true })));
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 view.prepend(renderer.domElement);
 const scene = new Scene(); scene.background = new Color('#1b1d24');
@@ -50,6 +53,8 @@ let mesh: SkinnedMesh | null = null, physics: LocalModelPhysics | null = null, m
 let jelly: StageJelly | null = null, jellyPanel: JellyPanel | null = null;
 /** I-238 + I-256 软层 (soft-lab.ts). A VRM is shown with this alone. */
 let soft: SoftLab | null = null, vrm: LoadedModel | null = null;
+/** I-268 「部位」 (parts-panel.ts): only with its trial switch on, and only for an MMD model (a VRM says its own parts). */
+let parts: PartsPanel | null = null;
 /** Display rate cap (60 or 30, as the companion's settings allow) and the last frame's cost, for the look script and the status line. */
 let fpsCap = 60, renderedAt = 0, frameMs = 0;
 let rig: ReturnType<typeof motionRig> | null = null, rest: { p: Vector3; q: import('three').Quaternion }[] = [];
@@ -111,10 +116,10 @@ async function loadVrm(url: string, model: Awaited<ReturnType<PhysicsLabApi['get
   height = loaded.measureBounds().height;
   const rig = `0/0/${loaded.bones.length}`, saved = model.tuning && model.tuning.rig === rig ? model.tuning : null;
   state = { tuning: saved ? structuredClone(saved) : newTuning(rig), quality: model.settings.quality, parts: { hair: { ...model.settings.hair }, chest: { ...model.settings.chest } } };
-  panel = new LabPanel(side, state, [], 0, { changed, saveModel: () => { void save(); }, clearModel: () => { void clear(); }, storePreset: () => {}, recallPreset: () => {},
+  panel = new LabPanel(side, state, [], 0, { changed, saveModel: () => { void save(model.modelUrl!); }, clearModel: () => { void clear(model.modelUrl!); }, storePreset: () => {}, recallPreset: () => {},
     reload: () => { void load().catch(error => say(String(error), true)); } });
-  panel.say(uiText('VRM 的头发、衣摆在设置里开关；果冻不动 VRM。这里只调软层。'));
-  panel.setSaved(saved ? uiText('这个模型有保存的调参（桌宠和 Unbound 正在用）。') : uiText('这个模型没有保存的调参：桌宠按模型原样。'));
+  panel.say(uiText('VRM 的头发、衣摆在设置里开关；果冻这里先不调，碰她时照常软。这里只调软层。'));
+  panel.setSaved(saved && !onlyPicks(saved) ? uiText('这个模型有保存的调参（桌宠和 Unbound 正在用）。') : uiText('这个模型没有保存的调参：桌宠按模型原样。'));
   if (pendingNotice) { panel.say(pendingNotice); pendingNotice = ''; }
   makeSoft(findSoftPartsOfModel(loaded), model);
   cameraPreset('front'); resize();
@@ -126,6 +131,7 @@ function clone(value: PanelState): PanelState { return structuredClone(value); }
 async function load(): Promise<void> {
   physics?.dispose(); physics = null; meter = null; jelly?.dispose(); jelly = null;
   soft?.dispose(); soft = null; jellyPanel = null;
+  parts?.dispose(); parts = null;
   if (vrm) { scene.remove(vrm.object); vrm.dispose(); vrm = null; }
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); }
   mesh = null;
@@ -154,8 +160,8 @@ async function load(): Promise<void> {
     parts: { hair: { enabled: plan.support.hair.supported, strength: model.settings.hair.strength }, chest: { enabled: plan.support.chest.supported, strength: model.settings.chest.strength } } };
   panel = new LabPanel(side, state, panelGroups, others, {
     changed,
-    saveModel: () => { void save(); },
-    clearModel: () => { void clear(); },
+    saveModel: () => { void save(model.modelUrl!); },
+    clearModel: () => { void clear(model.modelUrl!); },
     storePreset: slot => { presets[slot] = clone(state!); panel!.setPresetAvailable(slot, true); say(`已存到 ${slot}。`); },
     recallPreset: slot => { const preset = presets[slot]; if (!preset) return; Object.assign(state!, clone(preset)); panel!.refresh(); jellyPanel?.refresh(); changed(); say(`现在是 ${slot}。`); },
     reload: () => { void load().catch(error => say(String(error), true)); },
@@ -167,7 +173,7 @@ async function load(): Promise<void> {
   jelly = new StageJelly(); jelly.configure(state.tuning);
   dropForeignPresets(presets, tuning.rig);
   for (const slot of usablePresetSlots(presets, tuning.rig)) panel.setPresetAvailable(slot, true); // saving to the model reloads the lab: A/B stay usable
-  panel.setSaved(saved ? '这个模型有保存的调参（桌宠和 Unbound 正在用）。' : '这个模型没有保存的调参：桌宠按模型原样。');
+  panel.setSaved(saved && !onlyPicks(saved) ? '这个模型有保存的调参（桌宠和 Unbound 正在用）。' : '这个模型没有保存的调参：桌宠按模型原样。');
   if (pendingNotice) { panel.say(pendingNotice); pendingNotice = ''; }
   const ammo = await loadAmmo();
   physics = new LocalModelPhysics(mesh, ammo, physicsSettings());
@@ -176,22 +182,35 @@ async function load(): Promise<void> {
   time = 0; loopIndex = -1;
   cameraPreset('front'); resize();
   status.textContent = `${groups.length} 组物理`;
+  if (model.partPicks) parts = partsPanel(model, signature);
 }
 
-async function save(): Promise<void> {
+function partsPanel(model: Awaited<ReturnType<PhysicsLabApi['getModel']>>, rig: string): PartsPanel {
+  return new PartsPanel(side, { mesh: mesh!, camera, view, canvas: renderer.domElement, saved: model.tuning?.parts ?? null,
+    keep: picks => api.setParts(model.modelUrl!, rig, picks),
+    found: context => { soft?.dispose(); makeSoft(context, model); },
+    pictures: () => {
+      const at = camera.position.clone(), to = controls.target.clone();
+      const shots = (['front', 'side'] as const).map(name => { cameraPreset(name); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); });
+      camera.position.copy(at); controls.target.copy(to); controls.update();
+      return shots;
+    } });
+}
+
+async function save(shown: string): Promise<void> {
   if (!state) return;
   const tuning = normalizeModelPhysicsTuning(state.tuning);
-  if (!tuning) { say('调参数据不对，没有保存。', true); return; }
-  try { pendingNotice = '已保存为这个模型的设置：桌宠和 Unbound 现在用这套。'; await api.save(tuning); say(pendingNotice); }
-  catch (error) { pendingNotice = ''; say(`没有保存：${String(error)}`, true); }
+  if (!tuning) { say(uiText('调参数据不对，没有保存。'), true); return; }
+  try { pendingNotice = uiText('已保存为这个模型的设置：桌宠和 Unbound 现在用这套。'); await api.save(shown, tuning); say(pendingNotice); }
+  catch (error) { pendingNotice = ''; say(uiTemplate`没有保存：${hostSentence(error)}`, true); }
 }
 
-async function clear(): Promise<void> {
+async function clear(shown: string): Promise<void> {
   try {
-    pendingNotice = '已恢复原样：桌宠回到模型原来的物理。';
-    const removed = await api.clear();
-    if (!removed) { pendingNotice = ''; say('这个模型本来就没有保存的调参。'); }
-  } catch (error) { say(`没有恢复：${String(error)}`, true); }
+    pendingNotice = uiText('已恢复原样：桌宠回到模型原来的物理。');
+    const removed = await api.clear(shown);
+    if (!removed) { pendingNotice = ''; say(uiText('这个模型本来就没有保存的调参。')); }
+  } catch (error) { pendingNotice = ''; say(uiTemplate`没有恢复：${String(error)}`, true); }
 }
 
 let last = performance.now(), numbersAt = 0, springMs = 0;
@@ -225,6 +244,7 @@ function frame(now: number): void {
   if (!moving) soft?.frame(dt); // a VRM, or the test motion paused
   controls.update();
   renderer.render(scene, camera);
+  parts?.frame();
   // The whole frame's cost, the GPU included (finish waits for it): what turning a layer on adds. Read by scripts/dev/jelly-look.mjs.
   if (measureFrames || soft?.measuring) renderer.getContext().finish();
   soft?.rendered(performance.now() - started);

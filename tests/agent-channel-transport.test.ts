@@ -19,6 +19,7 @@ import { AppConnection, createMcpServer, readCredentials } from '../scripts/soft
 
 import { EDITION } from '../shared/foundation/edition.mjs';
 import { skipUnlessClaudeEdition } from './helpers/edition-skips';
+import { until } from './helpers/until';
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
 const PRODUCT = EDITION.product;
 const posix = process.platform !== 'win32';
@@ -222,8 +223,7 @@ test('limits: one request at a time per connection, a per-minute rate limit, and
   assert.equal(limited.id, 4); assert.equal(limited.error.code, 'rate_limited');
   client.write('{"t":"call","id":5,"tool":"get_status","args":{"x":"' + 'x'.repeat(70 * 1024));
   assert.deepEqual(await client.next(7), { t: 'error', code: 'too_large' });
-  await new Promise(resolve => setTimeout(resolve, 300));
-  assert.equal(client.isClosed(), true);
+  await until(() => client.isClosed(), 'the channel closes the line');
 });
 
 test('a confirm request that nobody answers is denied after the timeout', async t => {
@@ -274,7 +274,7 @@ function runShim(t: test.TestContext, directory: string) {
     if (child.exitCode !== null || child.signalCode !== null) return;
     const exited = new Promise(resolve => child.once('exit', resolve));
     child.kill();
-    await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 5_000))]);
+    await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 60_000).unref())]);
   });
   const lines: any[] = [], waiters: Array<() => void> = [];
   let buffer = '';

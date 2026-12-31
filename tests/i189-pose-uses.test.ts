@@ -293,6 +293,35 @@ test('#7 the two-people note is one fixed sentence: no count, no position, no pi
   assert.deepEqual(r.rows.at(-1), { use: 'two-people', event: 'told' });
 });
 
+test('C816 a two-hour jump does not turn two minutes of sitting into a long stretch', () => {
+  const r = hostRig();
+  const reading = sig({ energy: 0.3 });
+  for (let t = 0; t < 2 * MIN; t += 2_000) { r.host.note(reading); r.s.now += 2_000; }
+  r.s.now += 120 * MIN;
+  const ask = () => r.host.chatTurn('我今天坐了多久？');
+  assert.match(ask(), /今天一共坐了约 2 分钟.*连续坐了约 2 分钟/u, 'before the next reading');
+  r.host.note(reading);
+  assert.notEqual(r.host.moment()?.kind, 'sitting');
+  assert.match(ask(), /今天一共坐了约 2 分钟.*连续坐了约 2 分钟/u, 'after the next reading');
+  for (let t = 0; t < 59 * MIN; t += 2_000) { r.s.now += 2_000; r.host.note(reading); }
+  const due = r.host.moment();
+  assert.equal(due?.kind, 'sitting');
+  assert.equal(due?.facts.minutes, 61);
+  assert.equal(due?.facts.todayMinutes, 61);
+});
+
+test('C816 repeated gaps and repeated questions never accumulate unobserved sitting time', () => {
+  const c = new SittingClock();
+  c.note(sig(), 0, 'day');
+  for (let n = 1; n <= 3; n++) {
+    const now = n * 120 * MIN;
+    for (let i = 0; i < 4; i++) assert.equal(c.minutes(now), n * 5_000 / MIN);
+    c.note(sig(), now, 'day');
+    assert.equal(c.minutes(now), n * 5_000 / MIN);
+    assert.equal(c.take(now), null);
+  }
+});
+
 test('#6 sitting numbers reach her only when the user asks; the host hands pose facts to the moments host', () => {
   assert.equal(asksAboutSitting('我今天坐了多久？'), true);
   assert.equal(asksAboutSitting('Have I been sitting too long?'), true);
@@ -363,4 +392,28 @@ test('people: confident, separate boxes only; the signal says the lowest of the 
   const { people: _people, ...older } = tracker.signal();
   assert.equal(parsePoseSignal(older)?.people, 0, 'a signal without the count reads as 0');
   assert.equal(parsePoseSignal({ ...tracker.signal(), people: 7 }), null);
+});
+
+test('the clock set back: her line and busy state are still read while signals come', () => {
+  let reads = 0;
+  const r = hostRig({ herLine: () => { reads++; return null; } });
+  still(r, 3_000);
+  const before = reads;
+  r.s.now -= 3_600_000;
+  still(r, 3_000);
+  assert.ok(reads > before, `${before} then ${reads}`);
+});
+
+test('the clock set back: a nod to her question still answers, and attention is read again, not after the jump', () => {
+  const r = hostRig();
+  r.s.line = { text: '要不要喝点水？', at: r.s.now };
+  still(r, 1_500);
+  gesture(r, 'nod');
+  assert.equal(r.sent.length, 1);
+  r.s.now -= 3_600_000;
+  r.s.line = { text: '要不要休息一下？', at: r.s.now };
+  still(r, 3_000);
+  assert.equal(r.host.attention().state, 'toward');
+  gesture(r, 'nod');
+  assert.equal(r.sent.length, 2);
 });

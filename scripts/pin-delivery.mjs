@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertSafeDeploymentProof, assertSmokeReceipt } from './lib/smoke-isolation.mjs';
 import { EXECUTABLE_NAME, isOwnShortcut } from './lib/app-identity.mjs';
+import { provesAll, readUnitSummary } from './lib/unit-summary.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const HEX = /^[a-f0-9]{64}$/;
@@ -44,10 +45,8 @@ export async function bundleSnapshot(root, bundle) {
   await visit(bundle); return rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
 }
 function positiveUnitSummary(text) {
-  const clean = text.replace(/\x1b\[[0-9;]*m/g, '');
-  const get = name => Number([...clean.matchAll(new RegExp('(?:^|\\n)(?:ℹ|#) ' + name + ' (\\d+)\\s*(?=\\r?\\n|$)', 'g'))].at(-1)?.[1]);
-  const summary = { tests: get('tests'), pass: get('pass'), fail: get('fail'), skipped: get('skipped') };
-  if (!Number.isSafeInteger(summary.tests) || summary.tests <= 0 || summary.fail !== 0 || summary.pass + summary.skipped !== summary.tests) throw Error('A zero-test or unproved formal run cannot qualify a channel version.');
+  const summary = readUnitSummary(text);
+  if (!provesAll(summary)) throw Error('A zero-test or unproved formal run cannot qualify a channel version.');
   return summary;
 }
 async function candidateProof(root, candidate) {
@@ -74,9 +73,7 @@ async function candidateProof(root, candidate) {
   const legacy = inputs.includes('tests/start-latest.test.ts') ? [{ path: 'tests/start-latest.test.ts', reason: 'PS_SCRIPT_SCOPE_BLOCKED', sha256: new Map(fullRows).get('tests/start-latest.test.ts') }] : [];
   if (JSON.stringify(plan.legacyBlocked) !== JSON.stringify(legacy)) throw Error('The blocked legacy script scope must remain explicitly recorded, never passed or silently skipped.');
   const summary = validation?.unitSummary ?? positiveUnitSummary(await readFile(path.join(candidate, 'validation.log'), 'utf8'));
-  if (!Number.isSafeInteger(summary.tests) || summary.tests <= 0 || summary.fail !== 0
-    || !Number.isSafeInteger(summary.pass) || summary.pass < 0 || !Number.isSafeInteger(summary.skipped) || summary.skipped < 0
-    || summary.pass + summary.skipped !== summary.tests) throw Error('Formal validation is incomplete.');
+  if (!provesAll(summary)) throw Error('Formal validation is incomplete.');
   if (proof.reusedFrom) {
     const oldFile = path.resolve(root, relative(proof.reusedFrom.prepared));
     if (path.basename(oldFile) !== 'prepared.json' || path.dirname(path.dirname(oldFile)) !== staging || oldFile === path.join(candidate, 'prepared.json')) throw Error('Invalid prepared-runtime reuse origin.');

@@ -34,6 +34,7 @@ import type { DisplayFacts, Rect } from '../shared/unbound/world';
 import type { PeekPorts } from '../electron/unbound/peek';
 import type { MoodInput, MoodView } from '../shared/mood/mood-runtime';
 import { CURIOUS } from './helpers/unbound-peek';
+import { stamped } from './helpers/stamped';
 
 // ---- the shared rules --------------------------------------------------------------------------------------------------------------
 
@@ -181,6 +182,22 @@ test('host: the mood requests are answered only for her window\'s top frame; a t
   host.mood('desk:mood', { revision: 9 });
   assert.deepEqual(win.sent.filter(([channel]) => channel === UNBOUND_EVENTS.mood).map(([, value]) => value), [{ revision: 9 }]);
   host.exit();
+  assert.deepEqual(taken.slice(3), [{ type: 'phase', phase: 'idle', sessionId: 'x', token: 't' }], 'she left full screen under the hand: the touch ends, her page cannot say it any more');
+});
+
+test('leaving full screen with nothing open says nothing; a late end of an earlier touch does not hide the one still open; the conversation goes along', () => {
+  const win = { isVisible: () => true }, taken: Record<string, unknown>[] = [], handlers = new Map<string, (from: typeof win, ...args: unknown[]) => unknown>();
+  let refuse = false;
+  const bridge = new UnboundMoodBridge(() => ({ get: () => ({}), interaction: value => { taken.push(value as Record<string, unknown>); if (refuse) throw new Error('互动已失效'); return {}; } }),
+    { current: () => win, shown: () => win, touchable: () => true, send: () => {} });
+  bridge.register((channel, op) => handlers.set(channel, op));
+  const say = (sessionId: string, phase: string) => handlers.get(UNBOUND_REQUESTS.moodInteraction)!(win, { type: 'phase', phase, sessionId, token: 't', conversation: 'c' });
+  bridge.left(); assert.equal(taken.length, 0, 'never touched');
+  say('a', 'cheek'); say('a', 'idle'); bridge.left(); assert.equal(taken.length, 2, 'let go before');
+  say('a', 'cheek'); say('b', 'cheek'); say('a', 'idle'); bridge.left();
+  assert.deepEqual(taken.at(-1), { type: 'phase', phase: 'idle', sessionId: 'b', token: 't', conversation: 'c' });
+  const before = taken.length; bridge.left(); assert.equal(taken.length, before, 'once');
+  say('c', 'cheek'); refuse = true; assert.doesNotThrow(() => bridge.left(), 'another context: that touch is over already');
 });
 
 test('preload: the three mood members go to fixed channels; a touch\'s input must be one object', async () => {
@@ -236,7 +253,7 @@ async function touchFixture(t: TestContext) {
   t.after(async () => { touch.dispose(); await host.flush(); await rm(directory, { recursive: true, force: true }); });
   const pointer = (type: string, x: number, y: number, at: number, buttons = 0) => {
     now = at;
-    surface.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerId: 1, button: 0, buttons, pointerType: 'mouse', isPrimary: true }));
+    surface.dispatchEvent(Object.assign(stamped(new Event(type, { cancelable: true }), now), { clientX: x, clientY: y, pointerId: 1, button: 0, buttons, pointerType: 'mouse', isPrimary: true }));
   };
   return { host, touch, sent, views, contacts, pointer, setTouchable: (value: boolean) => { touchable = value; }, clock: (value: number) => { now = value; } };
 }
@@ -274,10 +291,10 @@ test('full-screen touch: nothing is sent while the page says she cannot be touch
 // ---- the page's own rules (src/unbound/main.ts calls these; pure, so a broken rule fails here) --------------------------------------------
 
 test('page rules: touchable as for a click (shown, no forced click-through, visible); a pinch keeps the page\'s click and pull off its press; an owner\'s look and a walk keep her glance off', () => {
-  assert.equal(herTouchable({ peekForcing: false, presence: 1, hidden: false }), true);
-  assert.equal(herTouchable({ peekForcing: true, presence: 1, hidden: false }), false, 'a peek forces click-through');
-  assert.equal(herTouchable({ peekForcing: false, presence: 0.3, hidden: false }), false, 'still fading in');
-  assert.equal(herTouchable({ peekForcing: false, presence: 1, hidden: true }), false, 'the page hidden');
+  assert.equal(herTouchable({ peekForcing: false, presence: 1, hidden: false, changing: false }), true);
+  assert.equal(herTouchable({ peekForcing: true, presence: 1, hidden: false, changing: false }), false, 'a peek forces click-through');
+  assert.equal(herTouchable({ peekForcing: false, presence: 0.3, hidden: false, changing: false }), false, 'still fading in');
+  assert.equal(herTouchable({ peekForcing: false, presence: 1, hidden: true, changing: false }), false, 'the page hidden');
   const her = new HerOut({} as HTMLElement, null, { camera: null as never, pixels: () => 0, canTouch: () => true });
   let pressed = 0;
   her.pagePress(() => pressed++);

@@ -9,6 +9,7 @@ import { FillerMouthSignal } from '../src/voice/voice-call/filler-mouth';
 import { CallFillerScheduler } from '../src/voice/voice-call/filler-scheduler';
 import { CallControls } from '../src/voice/voice-call/call-controls';
 import { FILLER_STUCK_S, UnboundMouth } from '../src/unbound/mouth';
+import { until as waitUntil } from './helpers/until';
 
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; };
 const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -123,7 +124,7 @@ async function callWithFakeVoice(id: CallFillerId) {
       voiceCallFiller: async () => ({ id, delayMs: 0, voiceKey: undefined }), voiceCallFillerClips: async () => null, prepareVoiceCallFillers: async () => ({ generated: 0, failed: 0 }),
       noteJournalFact: async () => undefined,
     },
-    audio: { acquire: async () => { throw new Error('no audio in this test'); } } as never,
+    audio: { acquire: async () => { throw new Error('no audio in this test'); }, sinkChanged() {} } as never,
     voice: () => ({ enabled: true, rate: 1, volume: 1, voiceURI: '' }) as never,
     media: () => ({ setCall: () => {}, setEchoGuard: () => {} }),
     replyBusy: () => false, notify: () => {}, mouth: shape => log.push(shape),
@@ -139,7 +140,7 @@ test('CallControls with the system voice: a filler moves her mouth from the engi
     try {
       call.controls.heard({ type: 'pause', quietMs: 0 } as never);
       // 2026-11-27: a fixed 20 ms was too short once under the full suite's load (seen in the open edition); wait for the filler, up to 2 s.
-      for (let waited = 0; !call.spoken.length && waited < 2000; waited += 10) await new Promise(resolve => setTimeout(resolve, 10));
+      await waitUntil(() => call.spoken.length);
       assert.equal(call.spoken.length, 1, `${id} was said`);
       assert.deepEqual(call.log, [], 'asked, not yet sounding: no mouth');
       call.spoken[0].onstart!(); await tick();
@@ -158,12 +159,11 @@ test('CallControls: her real reply taking the sound, and a hang-up, stop the fil
     try {
       call.controls.heard({ type: 'pause', quietMs: 0 } as never);
       // 2026-11-27: same wait as above instead of a fixed 20 ms (spoken[0] was not there yet once under load).
-      for (let waited = 0; !call.spoken.length && waited < 2000; waited += 10) await new Promise(resolve => setTimeout(resolve, 10));
+      await waitUntil(() => call.spoken.length);
       call.spoken[0].onstart!(); await tick();
       assert.equal(call.log.length, 1);
       if (by === 'reply') call.controls.replySound(true); else if (by === 'hang-up') call.hangUp(); else call.controls.heard({ type: 'barge-in' } as never);
-      await tick();
-      assert.equal(call.log.at(-1), null, by);
+      assert.equal(call.log.at(-1), null, `${by}: in the same step, not when the sound's own end is told`);
     } finally { call.restore(); }
   }
 });

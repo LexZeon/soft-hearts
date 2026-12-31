@@ -2,6 +2,7 @@
 // box's own frame can ask, and its label follows whether a call is on. No microphone is used: the call controller runs on fake ports.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { CALL_NOT_STARTED } from '../electron/voice/voice-call/controller';
 import { InputCallBridge, inputCallPort, isInputWindowSender, CALL_HINTS, type InputCallHost } from '../electron/unbound/input-call';
 import { createUnboundInputApi, UNBOUND_INPUT_API_KEYS, UNBOUND_INPUT_CHANNELS } from '../electron/unbound/input-preload-api';
 import { VoiceCallController, type VoiceCallPorts } from '../electron/voice/voice-call/controller';
@@ -22,9 +23,9 @@ function callRig(options: { micRefused?: boolean; asleep?: boolean } = {}) {
     turnOnVoice: owner => { mic.push('on'); if (options.micRefused) return false; voice = { on: true, owner }; return true; },
     turnOffVoice: () => { mic.push('off'); voice = { on: false, owner: null }; },
     windowShown: owner => callSurfaceShown(owner, place), out: () => place.held, asleep: () => options.asleep === true,
-    fillers: () => null, keepWarm: () => {}, publish: () => {}, journal: () => {},
+    fillers: () => null, keepWarm: () => {}, silenceHangUpMs: () => 60_000, publish: () => {}, journal: () => {},
   };
-  const controller = new VoiceCallController(ports, 60_000);
+  const controller = new VoiceCallController(ports);
   const host: InputCallHost = {
     get on() { return controller.on; },
     set: async (owner, on, via) => { calls.push([owner, on, via]); return on ? controller.start(owner, via) : controller.stop('user'); },
@@ -112,8 +113,8 @@ test('the box\'s API gains exactly two things: call(boolean) and onCallState', a
     on: (channel, listener) => { (listeners.get(channel) ?? listeners.set(channel, new Set()).get(channel)!).add(listener); },
     removeListener: (channel, listener) => { listeners.get(channel)?.delete(listener); },
   });
-  // I-190 adds the senses panel's six requests and two events (tests/i190-source-pickers.test.ts, tests/i190-unbound-watch.test.ts).
-  assert.deepEqual([...UNBOUND_INPUT_API_KEYS].sort(), ['call', 'cancel', 'chooseScreenSource', 'company', 'defaultPlace', 'onCallState', 'onOpen', 'onPanelOpen', 'onScreenSource', 'panel', 'screenSourceMenu', 'senses', 'setCompany', 'setDefaultPlace', 'submit', 'toggleWatchTogether', 'typed', 'watchTogether']); // 2026-11-23: defaultPlace and setDefaultPlace (the panel's 设为默认位置, tests/unbound-default-place.test.ts); typed (a key went in; no content); I-209 step 1: company and setCompany (the panel's 谁在场, tests/i209-company-presence.test.ts)
+  // I-190 adds the senses panel's six requests and two events (tests/i190-source-pickers.test.ts, tests/i190-unbound-watch.test.ts). I-271 adds the camera row's click (`camera`). 2026-12-30: `back` (「回到小窗」), `half` (what is half typed, ./half-line-home.test.ts).
+  assert.deepEqual([...UNBOUND_INPUT_API_KEYS].sort(), ['back', 'call', 'camera', 'cancel', 'chooseScreenSource', 'company', 'defaultPlace', 'half', 'onCallState', 'onCast', 'onOpen', 'onPanelOpen', 'onScreenSource', 'panel', 'screenSourceMenu', 'senseSwitches', 'setCompany', 'setDefaultPlace', 'setSense', 'submit', 'toggleWatchTogether', 'typed', 'watchTogether']); // 2026-11-23: defaultPlace and setDefaultPlace (the panel's 设为默认位置, tests/unbound-default-place.test.ts); typed (a key went in; no content); 2026-12-27: onCast (who there is, ids only: tests/unbound-box-drafts.test.ts); I-209 step 1: company and setCompany (the panel's 谁在场, tests/i209-company-presence.test.ts)
   assert.deepEqual(Object.keys(api).sort(), [...UNBOUND_INPUT_API_KEYS].sort());
   assert.deepEqual(await api.call(true), { ok: true, on: true });
   assert.deepEqual(invoked, [[UNBOUND_INPUT_CHANNELS.call, [true]]]);
@@ -132,7 +133,7 @@ test('the page: the button reads 打电话 / 挂断 (Call / Hang up in English),
   const field = { value: '', placeholder: '', focus() {}, addEventListener() {} };
   const hint = { textContent: '', dataset: {} as Record<string, string> };
   const classes = new Set<string>();
-  const button = { textContent: '', classList: { toggle: (name: string, on: boolean) => { if (on) classes.add(name); else classes.delete(name); } }, addEventListener: (type: string, fn: (event?: unknown) => void) => { handlers.set(type, fn); } };
+  const button = { textContent: '', classList: { toggle: (name: string, on: boolean) => { if (on) classes.add(name); else classes.delete(name); } }, setAttribute() {}, addEventListener: (type: string, fn: (event?: unknown) => void) => { handlers.set(type, fn); } };
   const asked: boolean[] = [];
   let reply: { ok: boolean; on: boolean; hint?: string } = { ok: true, on: true };
   let onOpen!: (language: string) => void, onCallState!: (on: boolean) => void;
@@ -170,7 +171,7 @@ test('every line the call button can show has English: its label, its own two hi
   setUiLanguage('en');
   try {
     for (const line of ['打电话', '挂断', CALL_HINTS.unavailable, CALL_HINTS.failed, '请先让这个窗口显示出来，再打电话。', '她睡着了，先别打电话吧。', '麦克风没有打开，通话没有开始。',
-      '麦克风没有打开，通话没有开始：可能还没有本机语音识别，设置里会有说明。'])
-      assert.match(t(line), /^[\x20-\x7e]+$/, `English for: ${line}`);
+      ...Object.values(CALL_NOT_STARTED)])
+      assert.match(t(line), /^[\x20-\x7e→]+$/, `English for: ${line}`);
   } finally { setUiLanguage('zh-CN'); }
 });

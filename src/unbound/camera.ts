@@ -8,7 +8,7 @@
  * far. `nearPlaneFor` puts it at a fraction of the distance to the nearest point of her (bone capsules, conservatively padded),
  * between NEAR_MIN_M and the U1 default, and pulls the far plane in while she is that close.
  */
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, type Camera } from 'three';
 import { eyePosition, pixelsPerMeter, windowFrustum, type Frustum, type WorldView } from '../../shared/unbound/world';
 import type { UnboundWorld } from '../../shared/unbound/scene';
 import { UNITS_PER_M } from './figure';
@@ -92,6 +92,14 @@ export function lensSoftnessPx(distanceM: number | null, softness: number): numb
   if (distanceM === null || !Number.isFinite(distanceM) || !(softness > 0)) return 0;
   const u = Math.min(1, Math.max(0, (0.25 - distanceM) / (0.25 - 0.08)));
   return Math.min(1, softness) * 1.6 * u * u * (3 - 2 * u);
+}
+
+/** How far a world point is ahead of the camera (scene units, along its view): the world camera looks down −z; the user's may be turned round her (I-271). */
+export function aheadOf(camera: Camera, point: { x: number; y: number; z: number }): number {
+  const q = camera.quaternion, p = camera.position;
+  if (q.x === 0 && q.y === 0 && q.z === 0) return p.z - point.z;
+  const e = camera.matrixWorld.elements; // column 2: the camera's back
+  return (p.x - point.x) * e[8] + (p.y - point.y) * e[9] + (p.z - point.z) * e[10];
 }
 
 /** Pixels per scene unit at `aheadUnits` in front of the eye, on a viewport `heightPx` tall. */

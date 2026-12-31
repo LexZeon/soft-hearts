@@ -94,6 +94,9 @@ export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = navigationF
     ]),
     group("appearance-natural", "自然表现", [
       leaf("appearance", "natural-gaze", "视线跟随", "follow-mouse"),
+      leaf("appearance", "natural-smile-eyes", "她回头看你时，笑眼先松一点", "smile-eyes-on-return"), // ui-zh-ok: translated where the navigation is drawn (English: ui-copy.settings.en.ts)
+      leaf("appearance", "natural-easy-stand", "她站着时松一点", "easy-stand"), // ui-zh-ok: translated where the navigation is drawn (English: ui-copy.settings.en.ts)
+      leaf("appearance", "natural-ground-shadow", "脚下的影子", "ground-shadow"), // ui-zh-ok: translated where the navigation is drawn (English: ui-copy.settings.en.ts)
       leaf("appearance", "natural-breath", "呼吸幅度", "breath"),
       leaf("appearance", "natural-fps", "渲染帧率", "pet-fps"),
     ]),
@@ -114,6 +117,10 @@ export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = navigationF
     // I-247 step 2: her own time (the quota, pause, what she may make, the list of what she made and what it cost).
     group("memory-her-own-time-group", "她自己的时间", [
       leaf("memory", "memory-her-own-time", "额度、暂停、范围和她做了什么", "her-own-time"),
+    ]),
+    // I-287: her day, as she writes it down (her own switch, the days, her world, the files).
+    group("memory-her-day-group", "她的一天", [
+      leaf("memory", "memory-her-day", "她的开关、她写的日子和她的世界", "her-day"),
     ]),
     // I-139: the one thing that moved her most (shown only while the relaxed prompts are on).
     group("memory-moving-group", "最打动她的一件事", [
@@ -164,7 +171,7 @@ export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = navigationF
       leaf("privacy", "privacy-camera", "摄像头开关位置", "runtime-camera"),
     ]),
     leaf("privacy", "privacy-pet", "桌宠窗口", "privacy-window"),
-    leaf("privacy", "privacy-face-check", "认出是不是你（Beta）", "face-check"),
+    leaf("privacy", "privacy-face-check", "认出是不是你", "face-check"),
     leaf("privacy", "privacy-pose-sensing", "本机姿态感知组件", "pose-sensing"),
     leaf("privacy", "privacy-ui-language", "界面语言", "interface-language"),
     leaf("privacy", "privacy-theme", "外观（深色 / 浅色）", "theme-setting"), // I-264 A 「外观」
@@ -174,6 +181,7 @@ export const CONTROL_NAVIGATION: readonly ControlNavigationGroup[] = navigationF
     leaf("privacy", "privacy-feed", "喂食认图", "feed-recognition"),
     leaf("privacy", "privacy-crisis-region", "所在地区（求助信息用）", "crisis-region-section"),
     leaf("privacy", "privacy-user-activity", "知道你是不是在忙", "user-activity"),
+    leaf("privacy", "privacy-window-places", "知道你别的程序的窗口在哪", "window-places"),
     leaf("privacy", "privacy-mood-judge", "心情调整员", "mood-judge"),
     leaf("privacy", "privacy-reactions", "新的反应方式", "reactions"),
     leaf("privacy", "privacy-journal", "体验记录", "experience-journal"),

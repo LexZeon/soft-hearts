@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PetTopmostGuard, REPAIR_BACKOFF, applyPetTopmost, raisePet, repairDelayMs, type TopmostWindow } from '../electron/stage/pet-topmost';
+import { until } from './helpers/until';
 
 /** Models what was measured on Windows: after an outside loss, the first `swallow` setAlwaysOnTop(true) calls leave the style off. */
 class FakeWin implements TopmostWindow {
@@ -145,8 +146,7 @@ test('the periodic guard repairs a lost topmost on its own and stops when told',
   const win = new FakeWin(); const guard = new PetTopmostGuard({ window: () => win, wanted: () => true });
   guard.start(10);
   win.lose(2);
-  await new Promise(resolve => setTimeout(resolve, 80));
-  assert.equal(win.top, true);
+  await until(() => win.top, 'on top again');
   guard.stop(); win.lose(0);
   await new Promise(resolve => setTimeout(resolve, 60));
   assert.equal(win.top, false);

@@ -20,6 +20,7 @@ export interface SurfaceWindow {
 /**
  * Where windows come from. Tonight there is ONE implementation: `SyntheticWindowSource` (a layout the test or the preview made up).
  *
+ * 2026-12-24: the user agreed to positions for her looking only (electron/senses/window-places/); this file is not fed by it.
  * A real source (reading the system's window rectangles) is NOT written and must not be added without the user's explicit consent
  * (a new perception; I-014 style: switched on by the user in settings, to her, or to their own Claude). When it exists it may read
  * ONLY position, size and stacking order, never a title, a process name, a path or a pixel of content, and it must stay behind

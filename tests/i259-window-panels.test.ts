@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { RUNTIME, css, smallWindow } from './helpers/i259-small-window';
 import { installPetWindow } from './helpers/pet-window-dom';
 import { renderPet } from '../src/stage/PetUI';
+import { CAMERA_LOCK_TEXT } from '../shared/foundation/camera-lock-text';
 import { CAMERA_BOTH_HINT, CAMERA_GROUP_HINT, CAMERA_IMAGES_HINT, CAMERA_POSE_HINT } from '../src/senses/CameraSharingPanel';
 import { PanelShell, SLIM_MAX_HEIGHT_VH, SLIM_PANELS, escapeClosesPanel, settleOpen } from '../src/stage/window-controls/panels';
 import { PET_POPUPS, type PetPopupKey } from '../src/stage/pet-popups';
@@ -90,8 +91,8 @@ test('camera panel: the long explanations hide behind 「长说明 ▸」 and st
   const panel = w.byId('pet-camera-panel');
   assert.equal(panel.dataset.ubFold, '1');
   const folded = panel.querySelectorAll('.ub-long').map(node => node.textContent);
-  for (const words of [CAMERA_GROUP_HINT, CAMERA_IMAGES_HINT, CAMERA_POSE_HINT, CAMERA_BOTH_HINT]) assert.ok(folded.some(text => text === words), `folded, not deleted: ${words.slice(0, 12)}…`);
-  assert.equal(folded.length, 4, 'the group note, the two switches\' notes and the both-on note; the "you asked her not to look" state line is not a long note');
+  for (const words of [CAMERA_GROUP_HINT, CAMERA_IMAGES_HINT, CAMERA_POSE_HINT, CAMERA_BOTH_HINT, CAMERA_LOCK_TEXT]) assert.ok(folded.some(text => text === words), `folded, not deleted: ${words.slice(0, 12)}…`);
+  assert.equal(folded.length, 5, 'the group note, the two switches\' notes, the both-on note and what a locked screen does; the "you asked her not to look" state line is not a long note');
   const toggle = panel.querySelector('.ub-long-toggle')!;
   assert.equal(toggle.textContent, '长说明 ▸');
   assert.equal(panel.classList.contains('ub-long-open'), false);
@@ -131,6 +132,27 @@ test('the slim panels are all registered popups, all hidden when folded, and non
   assert.ok(SLIM_PANELS.includes(key('source-menu')), 'Esc and one-at-a-time cover them');
   assert.doesNotMatch(panelsCss, /max-height:\s*(?:3[4-9]|[4-9]\d|100)(?:\.\d+)?vh/, 'no slim rule allows more than a third');
   assert.doesNotMatch(panelsCss, /(?<![-\w])top:\s*\d+px/, 'the panels hang from the bottom, not from the top right where they covered her face');
+});
+
+/** The selectors of a sheet's outermost rules; an @media is looked into, a rule nested in a rule belongs to that rule. */
+function outerSelectors(sheet: string): string[] {
+  const found: string[] = [], open: boolean[] = []; let head = '';
+  for (const c of sheet) {
+    if (c === '{') { const at = head.trim().startsWith('@'); if (!at && !open.includes(true)) found.push(head.trim()); open.push(!at); head = ''; }
+    else if (c === '}') { open.pop(); head = ''; }
+    else if (c === ';') head = '';
+    else head += c;
+  }
+  assert.equal(open.length, 0, 'every brace is closed');
+  return found;
+}
+
+test('the tick boxes drawn as switches are only those in the small window', () => {
+  const sheet = readFileSync(new URL('../src/stage/window-controls/window-switches.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const outer = outerSelectors(sheet);
+  assert.equal(outer.length, 4, 'the rules are read');
+  for (const selector of outer) assert.ok(selector.startsWith('body.pet-mode '), `${selector} would reach the control window`);
+  assert.deepEqual(outerSelectors('@media (x) { a { & b { c: d; } } } .free { e: f; }'), ['a', '.free'], 'a rule outside the small window would be seen');
 });
 
 test('the stylesheet of steps 4 to 6 only applies in the small window (under its body.pet-mode) or to pieces only interface B makes (.ub-*)', () => {

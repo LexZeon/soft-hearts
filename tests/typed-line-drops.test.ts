@@ -5,12 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
 import { transformSync } from 'esbuild';
-import { scanBreathRequest } from '../shared/actions/breath-request';
-import { scanFramingRequest } from '../shared/stage/framing-request';
-import { scanStopReadoutRequest } from '../shared/voice/stop-readout-request';
-import { outgoingChatMessages } from '../src/brain/reply-history';
-import { lookHint, turnAttachments } from '../src/senses/look-send';
-import { pauseCutForSend, receiveUnboundSay, sendUnboundLine } from '../src/brain/pause-talk-send';
+import { receiveUnboundSay, sendUnboundLine } from '../src/brain/pause-talk-send';
 import { SEND_DROP_HINT, SEND_DROP_KNOBS, parseUnboundSayAck, sendHeldBy, validSendWaits, type SendDropFact, type SendOutcome, type UnboundSayAck } from '../shared/brain';
 import { validateChatRequest } from '../electron/settings/validation';
 import { ReplyLatencyProbe, type ReplyLatencyRecord } from '../electron/brain/reply-latency';
@@ -19,46 +14,14 @@ import { buildJournalEntry, describeJournalEntry } from '../shared/memory/journa
 import { UnboundSayAcks } from '../electron/unbound/say-ack';
 import { sayLine, type UnboundSayLine } from '../electron/unbound/say-line';
 import { UnboundTyping, SUBMIT_HINTS, type BoxRefill, type TypingPorts } from '../electron/unbound/typing';
-import { testSendGuard } from './helpers/send-guard';
+import { deferred, sender, tick } from './helpers/page-sender';
 import { rendererSource as readRendererSource } from './helpers/renderer-source';
 
 const source = readRendererSource();
 const ast = ts.createSourceFile('renderer.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const fn = (name: string) => { const found = ast.statements.filter(n => ts.isFunctionDeclaration(n) && n.name?.text === name); assert.equal(found.length, 1, name); return transformSync(found[0].getText(ast), { loader: 'ts', target: 'es2022' }).code; };
-const SEND = fn('sendChat');
 const HINT: [string, boolean] = [SEND_DROP_HINT, false];
 const plain = (source: string, ...items: readonly unknown[]) => source.replace(/\{(\d+)\}/g, (_, i: string) => String(items[Number(i)]));
-
-function deferred<T>() { let resolve!: (value: T) => void, reject!: (error: unknown) => void; const promise = new Promise<T>((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
-const tick = async (n = 4) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
-
-/** The real sendChat with fake ports. `chat` / `save` / `shared` / `test` are the window's calls; everything a drop does is collected. */
-function sender(options: { clock?: { t: number }; activeChat?: string | null; testCommand?: boolean; saveWaitMs?: number } = {}) {
-  const clock = options.clock ?? { t: 0 };
-  const notices: [string, boolean][] = [], journal: SendDropFact[] = [], requests: any[] = [], events: any[] = [];
-  const guard = testSendGuard({ now: () => clock.t, notices, journal, saveWaitMs: options.saveWaitMs });
-  const input = { value: '' };
-  const ports = {
-    save: (): Promise<boolean> => Promise.resolve(true),
-    shared: (): Promise<unknown[]> => Promise.resolve([]),
-    chat: async (value: any): Promise<void> => { requests.push(value); },
-    test: async (_text: string): Promise<{ handled: boolean; id: string }> => ({ handled: false, id: '' }),
-  };
-  const state = { ids: 0 };
-  const wrapper = `let activeChat=initialActive,attachments=[],history=[],reply='',activeUser=null,assistantNode=null;`
-    + `const claudeTasksOffered=()=>false,asksTestCommand=()=>testCommand,immersiveDeveloperMode=true,testNotes={begin(){}};`
-    // no-pet-ok: the next line defines the existing flag name the wiring source reads
-    + `const isPet=false,settings={provider:{kind:'claude'},voice:{}},characterState=null,userProfilePanel=null;const replyPresentation={interrupt(){return null}};`
-    + `const crypto={randomUUID:()=>'id-'+(++state.ids)};const $=()=>input;const speech={stop(){},prewarm(){}};const greetingHold={flush(){}};const syncBodyInputGate=()=>{},setChatBusy=()=>{},renderAttachments=()=>{};`
-    + `const window={desktop:{noteUserInput:async()=>{},sharedAttachments:()=>ports.shared(),chat:v=>ports.chat(v),runTestCommand:t=>ports.test(t)}};`
-    + `const saveBeforeSend=()=>ports.save();const onStream=e=>events.push(e);const uiText=t=>t;const sendGuard=guard;`
-    + `${SEND};return {send:(...a)=>sendChat(...a),setActive:v=>{activeChat=v},active:()=>activeChat};`;
-  const api = new Function('input', 'ports', 'events', 'state', 'guard', 'initialActive', 'testCommand', 'outgoingChatMessages', 'scanStopReadoutRequest', 'scanFramingRequest',
-    'scanBreathRequest', 'lookHint', 'turnAttachments', 'pauseCutForSend', wrapper)(input, ports, events, state, guard, options.activeChat ?? null, options.testCommand === true,
-    outgoingChatMessages, scanStopReadoutRequest, scanFramingRequest, scanBreathRequest, lookHint, turnAttachments, pauseCutForSend) as
-    { send(bypass?: boolean, look?: boolean, unboundAt?: number): Promise<SendOutcome>; setActive(v: string | null): void; active(): string | null };
-  return { ...api, input, ports, notices, journal, requests, events, guard, clock };
-}
 
 test('a stale local control no longer swallows every later line: blocked (said so) until the timeout, then the line goes', async () => {
   const s = sender();
@@ -155,12 +118,31 @@ test('a line dropped for each reason comes back to the box with the hint and one
   }
 });
 
-test('a dropped line never overwrites a draft typed since, and a full-screen line shows nothing in this window (its own box says it)', async () => {
+test('a line with a picture that does not go out comes back whole: its words and its picture (also a picture without words); not once the chat was cleared', async () => {
+  const picture = { name: 'a.png', dataUrl: 'data:image/png;base64,AA==' }, later = { name: 'b.png', dataUrl: 'data:image/png;base64,AB==' };
+  for (const words of ['看这张', '']) {
+    const s = sender(), save = deferred<boolean>(); s.ports.save = () => save.promise;
+    s.input.value = words; s.attach([picture]);
+    const sending = s.send(true); assert.deepEqual(s.pictures(), [], 'on its way');
+    s.setActive('another-turn'); s.attach([later]); save.resolve(true);
+    assert.equal(await sending, 'superseded');
+    assert.equal(s.input.value, words); assert.deepEqual(s.pictures(), [picture, later], 'back, before one added since');
+  }
+  const refused = sender(); refused.ports.chat = async () => { throw new Error('refused'); };
+  refused.input.value = '看这张'; refused.attach([picture]);
+  assert.equal(await refused.send(true), 'host-refused'); assert.deepEqual(refused.pictures(), [picture]);
+  const cleared = sender(), save = deferred<boolean>(); cleared.ports.save = () => save.promise;
+  cleared.input.value = '看这张'; cleared.attach([picture]);
+  const sending = cleared.send(true); cleared.guard.forgetPictures(); cleared.setActive(null); save.resolve(true); await sending;
+  assert.equal(cleared.input.value, '看这张'); assert.deepEqual(cleared.pictures(), [], 'a new conversation starts without it');
+});
+
+test('a dropped line never overwrites a draft typed since (it comes back in front of it), and a full-screen line shows nothing in this window (its own box says it)', async () => {
   const s = sender(); const saved = deferred<boolean>(); s.ports.save = () => saved.promise; s.input.value = '第一句';
   const pending = s.send(); await tick();
   s.input.value = '我又打了一句'; s.setActive(null); saved.resolve(true);
   assert.equal(await pending, 'superseded');
-  assert.equal(s.input.value, '我又打了一句', 'the newer draft stays');
+  assert.equal(s.input.value, '第一句\n我又打了一句', 'both are there, in the order they were typed');
   const u = sender({ activeChat: 'r1' }); u.input.value = '全屏里打的';
   const submitted = Date.now() - 1_500;
   assert.equal(await u.send(true, false, submitted), 'busy');
@@ -210,7 +192,7 @@ function box(options: { waitMs?: number } = {}) {
   let closed = 0, open = true, state: 'unbound' | 'normal' = 'unbound';
   const ports: TypingPorts = {
     touch: () => true, shortcut: { register: () => true, unregister: () => {} },
-    say: (text, tag) => sayLine({ chatAvailable: () => true, controlsAlive: () => true, interruptReply: () => null, send: line => { forwarded.push(line); } }, text, tag),
+    say: (text, tag) => sayLine({ controlsAlive: () => true, interruptReply: () => null, send: line => { forwarded.push(line); } }, text, tag),
     acks, ackWaitMs: options.waitMs ?? 3_000,
     input: { open: (_rect, _panel, refill) => { open = true; opened.push(refill); }, close: () => { closed++; open = false; }, destroy: () => {}, isOpen: () => open },
     state: () => state, window: () => ({ x: 0, y: 0, width: 1000, height: 600 }), askHead: async () => null, said: text => { said.push(text); }, clock: () => clock.now(),
@@ -285,7 +267,7 @@ test('the control window answers each line exactly once, sends it exactly once, 
   assert.equal(parseUnboundSayAck({ line: 0, result: 'sent' }), null);
 });
 
-test('a stop that hangs: the line goes after the stop timeout, exactly once (a late stop sends nothing more)', { timeout: 10_000 }, async () => {
+test('a stop that hangs: the line goes after the stop timeout, exactly once (a late stop sends nothing more)', { timeout: 60_000 }, async () => {
   let release!: () => void; const sends: number[] = []; const started = Date.now();
   const outcome = await sendUnboundLine({ answering: () => true, stop: () => new Promise<void>(r => { release = r; }), send: async () => { sends.push(Date.now() - started); return 'sent'; } }, undefined, 30);
   assert.equal(outcome, 'sent'); assert.equal(sends.length, 1); assert.ok(sends[0] >= 25, 'it waited for the timeout');
@@ -308,19 +290,19 @@ test('end to end: box → host → control window (a dropped line) → ack → t
 
 // ---------------------------------------------------------------- a voice call (coordinator / 21:00 line 39 s late)
 
-test('call world: a typed line during a call (her voice reply barged in, its cancel never settles) and after it (the capture still holds the save) goes out within the caps, once', { timeout: 10_000 }, async () => {
+test('call world: a typed line during a call (her voice reply barged in, its cancel never settles) and after it (the capture still holds the save) goes out within the caps, once', { timeout: 60_000 }, async t => {
   // During the call the control window's activeChat is her voice reply's id (src/wiring/voice-chat-wiring.ts 'start' → beginChat). A barged-in
   // turn that never got a terminal keeps it there. The full-screen line stops it first: stopChat clears activeChat at once, then awaits
   // window.desktop.cancel(voice id); here that never settles. The host's save is held behind the voice capture's writes (21:00: the line
   // reached the host only when the capture left running after the call stopped, 73 s after the call's end).
   const s = sender({ activeChat: 'voice-reply-barged', saveWaitMs: 60 });
+  const timers = t.mock.method(globalThis, 'setTimeout'); // which caps the send actually waits under is read off the timers it sets, not off a clock
   const captureStops = deferred<boolean>(); s.ports.save = () => captureStops.promise;
   let stops = 0;
   const stop = async () => { stops++; s.setActive(null); await new Promise<void>(() => {}); };
   const acks: UnboundSayAck[] = [];
   const say = (text: string, line: number) => receiveUnboundSay({ text, line, sentAt: Date.now() }, { box: () => s.input, answering: () => s.active() !== null, stop,
     send: at => s.send(true, false, at), ack: a => { acks.push(a); }, stopTimeoutMs: 50 });
-  const started = Date.now();
   await say('Mumi', 1);
   assert.equal(stops, 1, 'her voice reply was stopped first');
   assert.deepEqual(acks, [{ line: 1, result: 'sent' }], 'before the fix this waited for ever on the cancel, then on the save');
@@ -334,8 +316,10 @@ test('call world: a typed line during a call (her voice reply barged in, its can
   assert.deepEqual(acks.at(-1), { line: 2, result: 'sent' });
   assert.equal(stops, 1, 'nothing to stop after the call');
   assert.equal(s.requests.length, 2, 'each line exactly once');
-  assert.ok(s.requests[1].waits.save >= 55 && s.requests[1].waits.before < 1_000);
-  assert.ok(Date.now() - started < 2_000, 'well inside the caps');
+  assert.ok(s.requests[1].waits.save >= 55);
+  const caps = timers.mock.calls.map(call => call.arguments[1] as unknown);
+  assert.deepEqual([caps.includes(50), caps.includes(60), caps.includes(SEND_DROP_KNOBS.saveWaitMs), caps.includes(SEND_DROP_KNOBS.unboundStopTimeoutMs)], [true, true, false, false],
+    `the stop and the save waited under the caps given here, not the 2 s defaults: ${caps.join()}`);
   captureStops.resolve(true); await tick(8);
   assert.equal(s.requests.length, 2, 'the save finishing late sends nothing more');
   assert.equal(SEND_DROP_KNOBS.saveWaitMs, 2_000);

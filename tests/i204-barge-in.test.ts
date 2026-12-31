@@ -164,7 +164,7 @@ test('call: over her reading, a 2-character line and her echo are held; "等一�
   const rewards: string[] = [], original = service.mood.event.bind(service.mood);
   service.mood.event = (...args) => { rewards.push(args[0].type); original(...args); };
   const chatTimers = chatProcessTimers(); // fake: a busy computer never turns a slow interrupt answer into a new process mid-test
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script],
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script],
     provider: () => settings.provider, chattedBefore: () => false, interruptGraceMs: 3000, log: () => {}, timers: chatTimers.timers });
   const plan = new CompletedReplySpeech(), journal: VoiceCallJournalInput[] = [], events: VoiceConversationEvent[] = [];
   const media = { voiceInput: true, voiceOwner: 'controls' as const }, pending = new Map<string, AbortController>(), asr: string[] = [];

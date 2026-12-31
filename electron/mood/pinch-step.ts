@@ -22,3 +22,17 @@ export function takePinchStep(s: PinchStepSession | null, sessionId: string, ste
   s.stepped = step;
   return true;
 }
+
+/**
+ * A pinch's own inputs, its phase and its one report at the release: only these fields, and its `part` is her hair or not there (her cheek;
+ * I-291). Throws on anything else; gives the part.
+ */
+export function readPinchPart(value: Record<string, unknown>): 'hair' | undefined {
+  const keys = ['token', 'sessionId', 'type', ...(value.type === 'cheek' ? ['id', 'activeMs'] : ['phase'])];
+  const may = [...keys, 'part', value.type === 'cheek' ? 'strength' : 'press'];
+  if (keys.some(key => !Object.hasOwn(value, key)) || Object.keys(value).some(key => !may.includes(key)) || value.press !== undefined && !(typeof value.press === 'string' && ID.test(value.press)) || Object.hasOwn(value, 'part') && value.part !== 'hair')
+    throw new Error('捏脸输入字段不正确。');
+  return value.part === 'hair' ? 'hair' : undefined;
+}
+/** What the mood's record calls it (shared/mood/journal-entries.ts). */
+export const pinchReason = (part: 'hair' | undefined): string => part ? '有效捏头发' : '有效捏脸';

@@ -30,13 +30,28 @@ export class CompletedReplySpeechQueue {
     /** R02: Bailian replies use one continuous session; system speech keeps segment-by-segment play. */
     private readonly openSession?: (replyId: string) => ReplySpeechSession | null) {}
   private session: ReplySpeechSession | null = null;
+  /** The reply this window was last told to read, whether or not it was. */
+  last: string | null = null;
   get replyId(): string | null { return this.active; }
+  private readonly idleWaiters: Array<() => void> = [];
+  /** T-1679: resolves when no reply is being read (at once when none is); a cancel or a finished reply releases it. */
+  idle(): Promise<void> { return this.active === null ? Promise.resolve() : new Promise(resolve => { this.idleWaiters.push(resolve); }); }
+  private releaseIdle(): void { for (const resolve of this.idleWaiters.splice(0)) resolve(); }
   cancel(by?: ReadingCancelBy | null): void {
-    const id = this.active;this.active = null;this.generation++;
-    // Stop our own continuous session directly: the host's cancellation echo is not guaranteed.
-    const session = this.session;this.session = null;session?.cancel();
+    const id = this.drop();
     if (id) void this.api.cancelReplySpeech(id, by).catch(() => {});
   }
+  /** The host ended this reply's reading itself: nothing is said back to it (src/voice/reading-stops.ts). */
+  hostEnded(replyId: string): void { if (this.active === replyId) this.drop(); }
+  /** Ends the sequence in this window only. */
+  private drop(): string | null {
+    const id = this.active;this.active = null;this.generation++;this.releaseIdle();
+    // Stop our own continuous session directly: the host's cancellation echo is not guaranteed.
+    const session = this.session;this.session = null;session?.cancel();
+    return id;
+  }
+  /** Whether this reply was cut by finishCurrent(). */
+  wasCut(replyId: string): boolean { return this.cut === replyId; }
   /**
    * The user turned the microphone on while she was reading: the sentence
    * being heard plays to its end, the rest of this reply is not read (its bubbles still show), then she listens.
@@ -51,7 +66,9 @@ export class CompletedReplySpeechQueue {
     return true;
   }
   async speak(replyId: string): Promise<void> {
-    this.cancel('superseded');
+    // 2026-12-21: the same reply asked again (it is read late): telling the host to cancel it would take away the plan just made for it.
+    if (this.active === replyId) this.drop(); else this.cancel('superseded');
+    this.last = replyId;
     if (!this.enabled()) return;
     if (replyId === this.cut) return; // cut by finishCurrent(): nothing more of this reply is read
     this.cut = null;
@@ -86,7 +103,7 @@ export class CompletedReplySpeechQueue {
       // A cancelled, disabled or failed sequence never leaves its session waiting for segments.
       if (session && !closed) session.cancel();
       if (session && this.session === session) this.session = null;
-      if (generation === this.generation && this.active === replyId) this.active = null;
+      if (generation === this.generation && this.active === replyId) { this.active = null; this.releaseIdle(); }
     }
   }
 }

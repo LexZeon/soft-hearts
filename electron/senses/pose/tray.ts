@@ -14,7 +14,7 @@ export const TRAY_EYE = { x: 18, y: 18, rim: 6.2, white: 4.6, pupil: 2.2 } as co
 export const TRAY_TIPS = {
   off: 'soft hearts · Ctrl+Alt+P 显示/隐藏',
   pose: 'soft hearts · 摄像头感知开启中（画面只在本机处理）',
-  images: 'soft hearts · 摄像头发图片开启中（叫她看时附图）',
+  images: 'soft hearts · 摄像头发图片开启中（和她说话时带图）',
   both: 'soft hearts · 摄像头开启中：发图片 + 姿势识别',
 } as const;
 

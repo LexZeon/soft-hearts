@@ -22,6 +22,8 @@ export class CharacterStickerHost {
  invalidate(){this.serial++;this.abort?.abort();this.challenge=null;this.reference=null;this.result=null;this.identity=null;this.phase='idle';this.publish();}
  private current(serial:number,scope:string){return !this.disposed&&this.serial===serial&&scope===this.ports.context();}
  private publish(){if(!this.disposed)this.ports.publish(this.view());}
+ /** The library, for the recycle bin (a replaced picture found back). */
+ get repository():StickerRepository{return this.ports.store;}
  private view():CharacterStickerView{return {connected:!!this.ports.transport,reason:this.message,phase:this.phase,reference:this.reference?{id:this.reference.id,png:pngUrl(this.reference.bytes),width:this.reference.width,height:this.reference.height}:null,result:this.result?{id:this.result.id,intent:this.result.intent,png:pngUrl(this.result.bytes)}:null,saved:this.identity?this.ports.store.list(this.identity.binding).map(e=>({id:e.id,intent:e.intent})):[]};}
  async get(){this.syncContext();const n=this.serial,s=this.scope,identity=await this.ports.identity();if(this.current(n,s))this.identity=identity;else this.syncContext();return this.view();}
  async beginReference():Promise<StickerReferenceChallenge>{this.syncContext();if(this.disposed||this.inflight)throw Error('上一次生成仍未结束。');this.invalidate();const n=this.serial,s=this.scope,identity=await this.ports.identity();if(!identity||!this.current(n,s)||identity.context!==s)throw Error('请先载入当前角色模型。');this.identity=identity;this.challenge={id:randomUUID(),context:s,expires:this.now()+120000};return{id:this.challenge.id,modelUrl:identity.modelUrl};}

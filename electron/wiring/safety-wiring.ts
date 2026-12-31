@@ -18,6 +18,7 @@ import { dialog, type BrowserWindow } from 'electron';
 import { t } from '../../shared/foundation/ui-language';
 import { validateCodexTaskPrompt } from '../../shared/safety';
 import { createSafety } from '../safety/wiring';
+import type { WorryFact } from '../mood';
 import { createTestCommands, type TestCommandPorts } from '../safety/test-commands/wiring';
 import { ClaudeTasksHost } from '../safety/claude-tasks/electron-wiring';
 import { createAgentChannel, type AgentChannelWiring } from '../safety/agent-channel/electron-wiring';
@@ -25,14 +26,23 @@ import { editionLacksText } from '../../shared/foundation/edition.mjs';
 import { createPerceptionSwitches, type PerceptionSwitches } from '../safety';
 import type { SettingsStore } from '../settings';
 import type { MediaOwner } from '../../shared/foundation/runtime-state';
+import type { UnboundPageSource } from '../unbound';
 import type { PartIpc } from './ipc-wiring';
 import { startUnitSync, type PartHandle } from './parts-wiring';
 import { registerLazy } from './lazy-wiring';
+import { readyRules } from './rules-ready-wiring';
 import { CLAUDE_TASK_METHODS, TEST_COMMAND_METHODS } from './safety-lazy-wiring';
 import { broadcast, showControls } from './shell-wiring';
+import { wireHelpCardWindow } from './help-card-wiring';
+import { helpRegion, provideHelpHere } from './help-here-wiring';
 import { unbound } from './unbound-wiring';
 import { voiceKeepChannelTools } from './voice-keep-wiring';
 import { ownTime } from './initiative-wiring';
+import { herDaySwitch } from './her-day-page-wiring';
+import { modelStageView } from './model-trial-wiring';
+import { physicsForWindows } from './physics-lab-wiring';
+import { senseDeviceNow } from './sense-device-wiring';
+import { earlyFeaturesView, setEarlyFeature } from './early-features-wiring';
 // 记忆's wiring (electron/wiring/memory-wiring.ts, step 4d) reads these of the agent channel's: the refresh after the bin changes and the
 // I-014 memory bridge the bin host finds chat and profile entries back through (not on the safety part's public page).
 export { agentChannelRefresh, type RecoverableMemoryWiring } from '../safety/agent-channel/electron-wiring';
@@ -44,10 +54,18 @@ export interface SafetyNeeds {
   readonly store: SettingsStore | undefined;
   readonly controls: BrowserWindow | null;
   readonly pet: BrowserWindow | null;
+  /** 声音: a call is on (made after this part; read when somebody says something). */
+  readonly voiceCall: { readonly on: boolean };
+  /** I-313: danger is hers to feel (electron/mood/worry-host.ts); made after this part, read when somebody says something. */
+  readonly companion: { readonly mood: { clock(): number; readonly worry: { feel(fact: WorryFact): void } } } | undefined;
+  /** I-316: an open setting's card makes room for the help card; made after this part. */
+  readonly chatSettings: { giveWay(): void; takeBack(): void } | undefined;
   /** I-085: a test command is the user's turn for her look offers (electron/senses/look-turns.ts). */
   readonly lookTurns: { userTurn(): void };
   /** D2: which main-process object answers each test command (electron/main.ts knows them; electron/safety/test-commands/wiring.ts). */
   readonly testCommandPorts: TestCommandPorts;
+  /** Where the app's pages and preloads are (the help card's own window in full screen, electron/wiring/help-card-wiring.ts). */
+  readonly page: UnboundPageSource;
   /** Unbound v1 step 2: she is out, so her hidden companion window still counts as shown. */
   petHeld(): boolean;
   /** R20 selectDirectory: the chosen folder is written in the mutation queue, then every part catches up. */
@@ -89,7 +107,9 @@ export function wireSafety(needs: SafetyNeeds): PartHandle<SafetyProvides> & {
   /** Overhaul step 7: its own unit (safety/agent-channel); null when it did not start. */
   startAgentChannel(operations: AgentChannelWiring['operations'], ipc: PartIpc, app: AgentChannelApp): PerceptionSwitches | null;
 } {
-  const safety = createSafety({ region: () => needs.store?.current.crisisRegion, broadcast: view => broadcast('desk:safety-card', view) }); // I-117: the help card outside her role (memory only; no text kept)
+  const safety = createSafety({ region: helpRegion, broadcast: view => { broadcast('desk:safety-card', view); helpCard.show(view); if (view.open) needs.chatSettings?.giveWay(); }, clock: () => needs.companion?.mood.clock() ?? Date.now(), /* reading hers is what notices a moved clock */ onScreen: id => helpCard.onScreen(id), inCall: () => needs.voiceCall.on, onHer: fact => needs.companion?.mood.worry.feel(fact), onPressing: () => needs.chatSettings?.takeBack() }); // I-117: the help card outside her role (memory only; in a call the last words stay 20 s, electron/safety/spoken-before.ts)
+  provideHelpHere({ region: () => needs.store?.current.crisisRegion, pressing: () => safety.pressing() }); // one reading for the card and for her
+  const helpCard = wireHelpCardWindow({ needs, answer: value => safety.answer(value), drawn: (windowId, id) => safety.cardDrawn(windowId, id), view: () => safety.view() }); // its own window over the full screen, made with the first card that needs it
   // D2 / I-008 developer test commands ("测试：xxx", electron/safety/test-commands/): answered here in developer mode, never sent to chat.
   // Made on the first 「测试：」 line (step 8).
   let testCommands: ReturnType<typeof createTestCommands>;
@@ -112,6 +132,7 @@ export function wireSafety(needs: SafetyNeeds): PartHandle<SafetyProvides> & {
       const { host, scopedHost } = ipc;
       // What the handlers read: set before the ready chain registers (registerIPC) and not replaced later.
       const { lookTurns } = needs;
+      readyRules(); // 2026-12-27: the word rules of a turn, ready before the first message
       registerLazy(ipc, { part: 'safety', unit: 'test-commands', methods: TEST_COMMAND_METHODS, // D2: made on the first 「测试：」 line
         create: () => { startUnitSync('safety', 'test-commands', () => { testCommands = createTestCommands(needs.testCommandPorts); }); },
         register: ({ scopedHost }) => { scopedHost('runTestCommand', (sender, text) => { lookTurns.userTurn(); return testCommands.accept(sender, text); }, false); } }); // D2: handled only in developer mode, else the window sends it as chat.
@@ -130,10 +151,7 @@ export function wireSafety(needs: SafetyNeeds): PartHandle<SafetyProvides> & {
         if (selected.canceled || !selected.filePaths[0]) return null;
         const directory = selected.filePaths[0];
         await mutate(() =>
-          store!.persist({
-            ...store!.current,
-            agent: { ...store!.current.agent, workingDirectory: directory },
-          }),
+          store!.update(current => ({ ...current, agent: { ...current.agent, workingDirectory: directory } })),
         );
         sync();
         return directory;
@@ -149,6 +167,11 @@ export function wireSafety(needs: SafetyNeeds): PartHandle<SafetyProvides> & {
         // 2026-11-23: the user's Claude can set where she comes out in full screen (set_setting unbound_default_place); the keeper is Unbound's (electron/unbound/place-keeper.ts)
         unboundPlace: { isSet: () => unbound ? unbound.places.hasDefault : null, setHere: () => unbound?.places.setHere() ?? false, clear: () => { unbound?.places.clear(); } },
         // I-247 step 2: her own time's quota (set_setting her_own_time_quota: a raise only after the user's words and the dialog) and its page view (read only)
+        early: { view: earlyFeaturesView, set: setEarlyFeature }, // I-307 (set_setting early_feature)
+        physicsNow: physicsForWindows, // set_setting physics_* and soft_*, and her card for them
+        modelStage: modelStageView, // get_status: whether she stands there with the picked model
+        senseDevice: senseDeviceNow, // set_perception says "open" only when the device said so
+        herDay: herDaySwitch, // I-287 step 1: her own switch on 「她的一天」 (set_setting her_day); nothing else of that page
         ownTime: { quota: () => ownTime.quota(), setQuota: level => ownTime.setQuota(level, 'confirmed'), view: () => ownTime.view() },
         extraTools: voiceKeepChannelTools(), // 2026-11-24: the dev-only voice_keep tool (empty on stable and packaged builds)
         register: host, ...app });

@@ -46,7 +46,7 @@ test('an unknown name is an error that shows the list', () => {
 });
 
 // The public snapshot leaves out the maintainer's pre-trial, experience, test-env and release tooling (scripts/release/export-public.mjs); the menu still names them.
-const MAINTAINER_ONLY = /^scripts\/(?:(?:pretrial|experience|test-env|release)\/|dev\/(?:real-disk|guard-paths-hook|relay-retire-hook|soak|soak-use|soak-unbound|gpu-reset-check|english-ui-audit)\.mjs|unbound\/step6-probe\.mjs)/;
+const MAINTAINER_ONLY = /^scripts\/(?:(?:pretrial|experience|test-env|release)\/|dev\/(?:real-disk|guard-paths-hook|relay-retire-hook|soak|soak-use|soak-unbound|real-machine-check|gpu-reset-check|english-ui-audit)\.mjs|unbound\/step6-probe\.mjs)/;
 const isSnapshot = !existsSync(path.join(REPO, 'scripts', 'pretrial'));
 
 test('every repository script an operation names exists', () => {

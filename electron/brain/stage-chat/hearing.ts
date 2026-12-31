@@ -14,8 +14,8 @@ import type { StageLine } from './facts';
 
 /** What the memory tells (electron/memory/stage-lines.ts StageLineEvent, repeated here so the brain does not import the store). */
 export type HeardEvent =
-  | { kind: 'begin'; scope: MemoryScope; turnId: string; at: number }
-  | { kind: 'said'; scope: MemoryScope; turnId: string; at: number; text: string; user?: { text: string; at: number } };
+  | { kind: 'begin'; scope: MemoryScope; turnId: string; at: number; readonly speaker?: 'visitor' }
+  | { kind: 'said'; scope: MemoryScope; turnId: string; at: number; text: string; user?: { text: string; at: number; until?: number } };
 
 export interface HearingPorts {
   /** Everyone on stage now (card ids, the desktop companion included); fewer than two: alone. */
@@ -27,7 +27,7 @@ export interface HearingPorts {
   append(scope: MemoryScope, line: MemoryStageLine): Promise<unknown>;
   /** The chime-in round hears the same lines (absent: nobody chimes in). */
   heard?(line: StageLine): void;
-  userSpoke?(at: number): void;
+  userSpoke?(at: number, visitor: boolean): void;
 }
 
 /** The id of a line's copy in the listeners' archives: the same line always gives the same id (no second record on a repeat). */
@@ -48,7 +48,7 @@ export class StageHearing {
     if (!event || typeof event !== 'object') return;
     const present = this.present(), speaker = event.scope?.characterId;
     if (present.length < 2 || !speaker || !present.includes(speaker)) return;
-    if (event.kind === 'begin') { try { this.ports.userSpoke?.(event.at); } catch { /* the round is dropped anyway on the next line */ } return; }
+    if (event.kind === 'begin') { try { this.ports.userSpoke?.(event.at, event.speaker === 'visitor'); } catch { /* the round is dropped anyway on the next line */ } return; }
     if (event.kind !== 'said' || typeof event.text !== 'string' || !event.text.trim()) return;
     // A copy someone only heard is never passed on again, even if the store took it for her own line (a missing speaker): no echo, ever.
     if (event.turnId.startsWith(HEARD_PREFIX)) return;
@@ -57,7 +57,7 @@ export class StageHearing {
     let by: MemorySpeaker | undefined;
     try { by = this.ports.speaker(speaker); } catch { by = undefined; }
     const user = event.user && typeof event.user.text === 'string' && event.user.text.trim() ? event.user : null;
-    const userLine = user ? { id: heardId(event.turnId, 'u'), text: user.text, at: user.at } : null, replyLine = { id: heardId(event.turnId, 'a'), text: event.text, at: event.at };
+    const userLine = user ? { id: heardId(event.turnId, 'u'), text: user.text, at: user.at, ...(user.until ? { until: user.until } : {}) } : null, replyLine = { id: heardId(event.turnId, 'a'), text: event.text, at: event.at };
     for (const listener of listeners) {
       let scope: MemoryScope | null;
       try { scope = this.ports.scopeOf(listener); } catch { scope = null; }

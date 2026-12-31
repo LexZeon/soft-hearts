@@ -1,5 +1,6 @@
 import type { ChatMessage } from '../../shared/foundation/chat';
 import type { LanguageProfile } from '../../shared/cards';
+import type { CardLanguage } from '../../shared/foundation/character-card';
 import { buildCodexChatPrompt, conversationData } from './conversation-context';
 import { chatSettingsSystemText } from './chat-settings';
 import { LEADING_BREAKS } from '../mood';
@@ -7,7 +8,10 @@ import { companionRules, COMPANION_WHY_SHORT, ANTI_DRAFT_LINE, type WhyMode } fr
 import { getPromptSwitches, systemWhyMode } from '../../shared/brain/prompt-switches';
 import { PERCEPTION_RULE } from '../../shared/brain/perception-rule';
 import { COMPANION_REFUSAL_ENABLED, COMPANION_REFUSAL_RULES } from '../../shared/brain/companion-refusal-rules';
-import { APP_REPLY_OPENING, OPENING_SYSTEM_SENTENCE } from './reply-opening';
+import { withoutBrokenTag } from './broken-tail';
+import { isLeakedDraft } from './long-chat/history';
+import { lastReplyIn } from './talk-language';
+import { APP_REPLY_OPENING, OPENING_SYSTEM_SENTENCE, wordsOfRaw } from './reply-opening';
 import { FOLLOW_UP_HEADER, OPENING_NOTE_HEADER_RELAXED, i139Text, type I139Language } from '../../shared/foundation/i139-texts';
 import { applyOnceSwaps, relaxedSystemPrompt, withOpeningLayers, type OnceSwap, type OpeningMemory, type RelaxedChat } from './i139-chat';
 import { filterSpeechBeats } from '../../shared/behaviors/speech-beats/choose';
@@ -106,18 +110,26 @@ export interface SessionTurnPlan { opening: boolean; history: ChatMessage[] }
 // superseded turn); MoodReplyProtocol hides that fragment from the screen too.
 const privateTail = /<\/?sh-(?:state|memorial|setting|file)-[a-f0-9]{1,32}>[\s\S]*$|<sh-(?:state|memorial|setting|file)-[a-f0-9]{1,32}$/u;
 // I-046 (electron/brain/reply-opening.ts): what she wrote in front of the turn's opening marker was never shown, and the marker itself
-// (written again, or closed) neither.
-const beforeOpening = /^[\s\S]*?<sh-open(?:-[a-f0-9]{1,32})?>/u;
+// (written again, or closed) neither. 2026-12-21: which marker is the real one is decided where the gate decides it (reply-opening.ts wordsOfRaw).
+const fromOpening = (value: string, userText?: string, language?: CardLanguage, herLast?: string | null): string => value.includes('<sh-open') ? wordsOfRaw(value, userText, language, herLast) : value;
 const openingMarkers = /<\/?sh-open(?:-[a-f0-9]{1,32})?>/gu;
 // 边说边演 (shared/behaviors/speech-beats/): her beat markers are never shown either; with the switch on her history carries them (her
 // own words as written) while her archive and the renderer's window may not, so they compare without them.
 const beatShaped = /[⟦[【〖]/u;
-export function sessionText(value: string): string {
+/**
+ * `userText`: the message it answers, when it is known: an answer about the marker itself may name it (reply-opening.ts), as it did live.
+ * `language`: the card's (CompanionSessionInput.cardLanguage): an English card answers a Chinese message in English prose, which is no plan.
+ * Unset (scripts reading recorded replies, which know no card): a Chinese card.
+ */
+export function sessionText(value: string, userText?: string, language?: CardLanguage, herLast?: string | null): string {
   const plain = beatShaped.test(value) ? filterSpeechBeats(value).text : value;
-  return plain.replace(privateTail, '').replace(beforeOpening, '').replace(openingMarkers, '').replace(LEADING_BREAKS, '').trim();
+  // What the screen left out of a cut-off reply (broken-tail.ts), also when she forgot the opening marker.
+  return withoutBrokenTag(fromOpening(plain, userText, language, herLast).replace(privateTail, '')).replace(openingMarkers, '').replace(LEADING_BREAKS, '').trim();
 }
-const same = (a: ChatMessage, b: ChatMessage) => a.role === b.role
-  && (a.role === 'user' ? a.content === b.content : sessionText(a.content) === sessionText(b.content));
+/** The user's message right in front of `list[at]`. */
+export const answeredBy = (list: readonly ChatMessage[], at: number): string | undefined => list[at - 1]?.role === 'user' ? list[at - 1].content : undefined;
+const same = (a: ChatMessage, known: readonly ChatMessage[], at: number, language?: CardLanguage) => a.role === known[at].role
+  && (a.role === 'user' ? a.content === known[at].content : sessionText(a.content, undefined, language) === sessionText(known[at].content, answeredBy(known, at), language, lastReplyIn(known, at)));
 
 /**
  * Lines the renderer's history window up with what this session has already
@@ -128,13 +140,20 @@ const same = (a: ChatMessage, b: ChatMessage) => a.role === b.role
  * shortened message): the caller must then open a fresh session so Claude never
  * knows more, or something different, than the app's own history.
  */
-export function planSessionTurn(known: readonly ChatMessage[] | null, history: readonly ChatMessage[]): SessionTurnPlan | null {
+export function planSessionTurn(known: readonly ChatMessage[] | null, history: readonly ChatMessage[], language?: CardLanguage): SessionTurnPlan | null {
   // A process that has been told nothing yet opens with the full window.
   if (!known?.length) return { opening: true, history: [...history] };
+  // Her archive's window leaves leaked drafts out (long-chat/window.ts); a warm process still holds one it wrote. Line up with what
+  // Claude knows as it is (the renderer's window keeps everything), then as the archive's window reads it: the same sieve on both.
+  const sifted = known.filter((message, at) => !isLeakedDraft({ role: message.role, content: sessionText(message.content, undefined, language) }));
+  return alignedTurn(known, history, language) ?? (sifted.length < known.length ? alignedTurn(sifted, history, language) : null);
+}
+
+function alignedTurn(known: readonly ChatMessage[], history: readonly ChatMessage[], language?: CardLanguage): SessionTurnPlan | null {
   for (let overlap = Math.min(known.length, history.length); overlap > 0; overlap--) {
     let aligned = true;
     for (let index = 0; index < overlap && aligned; index++)
-      aligned = same(history[index], known[known.length - overlap + index]);
+      aligned = same(history[index], known, known.length - overlap + index, language);
     if (aligned) return { opening: false, history: history.slice(overlap) };
   }
   return null;
@@ -147,13 +166,13 @@ export function planSessionTurn(known: readonly ChatMessage[] | null, history: r
  * differs is a user message / one of her replies.
  */
 export type SessionDivergence = 'window' | 'short' | 'user' | 'reply';
-export function explainDivergence(known: readonly ChatMessage[], history: readonly ChatMessage[]): SessionDivergence {
+export function explainDivergence(known: readonly ChatMessage[], history: readonly ChatMessage[], language?: CardLanguage): SessionDivergence {
   if (!history.length) return 'short';
   let best: { run: number; start: number } | null = null;
   for (let start = 0; start < known.length; start++) {
-    if (!same(history[0], known[start])) continue;
+    if (!same(history[0], known, start, language)) continue;
     let run = 1;
-    while (run < history.length && start + run < known.length && same(history[run], known[start + run])) run++;
+    while (run < history.length && start + run < known.length && same(history[run], known, start + run, language)) run++;
     if (!best || run > best.run) best = { run, start };
   }
   if (!best) return 'window';
@@ -196,6 +215,10 @@ export interface SessionPromptInput {
   openingMemory?: OpeningMemory;
   /** I-139: lines this process was already told (claude-session.ts planOnceLines): left out of, or swapped in, this turn's context. */
   onceSwaps?: readonly OnceSwap[];
+  /** ./standing-line.ts, when this process has to hear it now: behind the fixed persona of an opening, in front of a follow-up's context. */
+  standing?: string | null;
+  /** The date line, when it is no longer the one this process heard (claude-session-early.ts composeTurn): leads a follow-up's context. */
+  newToday?: string | null;
 }
 
 /** How her note is introduced: hers, a reading of the user, never a new instruction. */
@@ -213,7 +236,11 @@ export function openingNoteHeader(relaxed: RelaxedChat | null | undefined): stri
 export function withOpeningNote(turnPersona: string, basePersona: string, openingContext: string | null | undefined, note: string | null | undefined, header = OPENING_NOTE_HEADER): string {
   const text = note?.trim();
   if (!text) return turnPersona;
-  const block = `${header}\n${text}`;
+  return afterFixed(turnPersona, basePersona, openingContext, `${header}\n${text}`);
+}
+
+/** `block` right behind the fixed persona and the relationship lines, in front of what belongs to this turn. */
+function afterFixed(turnPersona: string, basePersona: string, openingContext: string | null | undefined, block: string): string {
   const prefixes = [openingContext ? `${basePersona}\n\n${openingContext}` : null, basePersona].filter((prefix): prefix is string => !!prefix);
   for (const prefix of prefixes) {
     if (turnPersona === prefix) return `${prefix}\n\n${block}`;
@@ -252,10 +279,11 @@ export function composeSessionPrompt(input: SessionPromptInput): string {
   const messages = [...input.plan.history, input.current];
   const turnPersona = input.onceSwaps?.length ? applyOnceSwaps(input.turnPersona, input.onceSwaps) : input.turnPersona;
   if (input.plan.opening) {
-    const persona = withOpeningNote(turnPersona, input.basePersona, input.openingContext, input.openingNote, openingNoteHeader(input.relaxed));
+    const noted = withOpeningNote(turnPersona, input.basePersona, input.openingContext, input.openingNote, openingNoteHeader(input.relaxed));
+    const persona = input.standing ? afterFixed(noted, input.basePersona, input.openingContext, input.standing) : noted;
     return buildCodexChatPrompt(withOpeningLayers(persona, input.relaxed, input.openingMemory ?? null), messages, input.profileContext, input.language);
   }
   const context = withoutOpeningContext(turnContext(input.basePersona, turnPersona) ?? turnPersona, input.openingContext);
   const header = input.relaxed ? i139Text(FOLLOW_UP_HEADER, input.relaxed.language) : CLAUDE_FOLLOW_UP_HEADER;
-  return buildCodexChatPrompt([header, context].filter(Boolean).join('\n\n'), messages, input.profileContext, input.language);
+  return buildCodexChatPrompt([header, input.newToday, input.standing, context].filter(Boolean).join('\n\n'), messages, input.profileContext, input.language);
 }

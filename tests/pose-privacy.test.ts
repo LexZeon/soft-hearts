@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { MediaRuntime } from '../electron/senses/media-runtime';
+import type { CameraPolicy } from '../electron/senses/media-runtime';
+import { poseCameraPolicy } from '../electron/senses/pose/camera-gate';
 import { PoseSensingHost } from '../electron/senses/pose/host';
 import type { PoseComponentStore } from '../electron/senses/pose/component-store';
 import type { PoseSensingView } from '../shared/senses/pose-signals';
 // Reads as text (test-affected selects this test when they change): 'electron/main.ts' (wiring rewrite step 4c: with electron/wiring/*.ts).
-import { wiringSource } from './helpers/wiring-source';
+import { wiringArgument, wiringNodes, wiringSource } from './helpers/wiring-source';
 import { desktopApiSource } from './helpers/desktop-api-source';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
@@ -114,6 +116,18 @@ test('switch on starts sensing (tray mark); switch off stops it at once and clos
   assert.equal(r.forks.length, 1);
 });
 
+test('the user locks the screen: the hidden camera window closes and the face check takes no frame; unlocked: it opens again (2026-12-28)', async () => {
+  const r = hostRig(); r.host.syncCamera(r.media.update({ cameraSharing: true }, 'controls')); await r.flush();
+  r.forks[0].message!({ type: 'ready', route: 'cpu', level: 'normal', p90: { dml: null, cpu: 45 }, dmlBad: true });
+  r.media.holdForLock(true); r.host.syncCamera(r.media.state);
+  assert.equal(r.sensors[0].closed, true); assert.equal(r.host.view().phase, 'idle'); assert.equal(r.host.view().locked, true, 'its page says why'); assert.equal(r.media.state.cameraSharing, true);
+  const [face] = wiringNodes((node): node is ts.PropertyAssignment => ts.isPropertyAssignment(node) && node.name.getText() === 'poseOn' && node.initializer.getText().includes('cameraMode'));
+  const poseOn = new Function('media', 'poseSensing', `return (${face.node.initializer.getText()})();`) as (media: unknown, pose: unknown) => boolean, pose = { cameraMode: () => 'local' };
+  assert.equal(poseOn(r.media, pose), false);
+  r.media.holdForLock(false); r.host.syncCamera(r.media.state); await r.flush();
+  assert.equal(r.host.view().phase, 'starting'); assert.equal(r.host.view().locked, undefined); assert.equal(poseOn(r.media, pose), true);
+});
+
 test('download only from the button; delete turns the camera off first; diagnostics only in developer mode', async () => {
   const r = hostRig({ installed: false });
   r.media.update({ cameraSharing: true }, 'controls');
@@ -166,14 +180,23 @@ test('main process: every camera capture path is closed while local sensing owns
     node.forEachChild(visit);
   };
   visit(main);
-  assert.equal(callers.length, 5, 'per-message attachments, proactive topics, I-040\'s one look (electron/senses/sense-router/), I-085\'s own look (electron/initiative/self-look/) and I-166\'s small frame taken again out in full-screen (electron/wiring/see-and-say-wiring.ts)');
+  assert.equal(callers.length, 4, 'per-message attachments, I-040\'s one look (electron/senses/sense-router/), I-085\'s own look (electron/initiative/self-look/) and the small frame taken now (electron/wiring/see-and-say-wiring.ts: I-166 out in full-screen, and her proactive topics since R10)');
   for (const condition of callers) assert.ok(condition.startsWith('media.sharesCameraFrames()'), condition);
   assert.match(mainSource, /scopedHost\('publishCameraSample'[\s\S]{0,200}!media\.sharesCameraFrames\(\)/);
   // poseCameraPolicy: no pose host ⇒ refused as 'unavailable', never silently shared (tests/camera-refusal.test.ts).
   // (The voice policy of the local speech recognizer, electron/senses/asr/voice-route.ts, follows as the third argument.)
   // (Wiring rewrite step 4c: the switches and the pose host are both made in electron/wiring/senses-wiring.ts.)
-  assert.match(mainSource, /new MediaRuntime\(\(\) => syncAudioCapture\(\), poseCameraPolicy\(\(\) => poseSensing\), voiceRoute\.policy\)/,
-    'before (or without) the pose host the camera switch is refused, never silently shared');
+  // The policy the switches are made with is run, not read: before (or without) the pose host the camera switch is refused, never silently shared.
+  const policy = new Function('poseCameraPolicy', 'poseSensing', 'needs', `return (${wiringArgument('media', 1)});`)(poseCameraPolicy, null, { poseSensing: null }) as CameraPolicy;
+  assert.equal(policy.mode(), 'blocked');
+  assert.equal(policy.blocked?.('pet'), 'unavailable'); // no-pet-ok: the existing owner name of her window
+  // The other two arguments, run as well: a change of the switches reaches the audio capture and watching together (screen off deletes its
+  // screenshots), and the local recognizer's route still has its say.
+  let synced = 0; const told: boolean[] = [];
+  new Function('syncAudioCapture', 'watchTogether', `return (${wiringArgument('media', 0)});`)(() => { synced++; }, { screenSharing: (on: boolean) => told.push(on) })({ screenSharing: false });
+  assert.deepEqual([synced, told], [1, [false]]);
+  const voice = {};
+  assert.equal(new Function('voiceRoute', `return (${wiringArgument('media', 2)});`)({ policy: voice }), voice);
   assert.match(mainSource, /poseSensing = createPoseSensingOrNull\(/, 'a pose-sensing failure cannot end the whole app');
   assert.match(mainSource, /poseSensing\?\.syncCamera\(next\);/);
 });

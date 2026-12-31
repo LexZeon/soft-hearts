@@ -102,7 +102,7 @@ export class PersonalizeAuthoringControls {
     this.status.textContent = draft?.status ?? '';
     const study = draft?.study;
     this.report.textContent = !study ? '' : [
-      uiText('原文观察（引用来自所提交材料）'), ...study.observations.map(item => `「${item.quote}」：${item.finding}`),
+      uiText('原文观察（引用来自所提交材料）'), ...study.observations.map(item => uiText('「{0}」：{1}', item.quote, item.finding)),
       uiText('候选推断（待你确认）'), ...study.inferences,
       uiText('需要你解释的问题'), ...study.questions.map((text, i) => `${i + 1}. ${text}`),
       study.insufficient ? uiTemplate`证据不足：${study.insufficient}` : '',

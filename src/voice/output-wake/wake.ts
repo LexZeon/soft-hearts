@@ -36,6 +36,8 @@ export interface OutputWakeOptions extends Partial<WakeTiming> {
   timers: WakeTimers;
   /** Start the tone on this running context; null when it cannot (a context without oscillators, an error). */
   start(context: AudioContext): WakeSignal | null;
+  /** Somebody has the running output in hand (not: waits for it). Omitted: whoever `use`s it. */
+  held?(): boolean;
 }
 
 export class OutputWake {
@@ -43,8 +45,13 @@ export class OutputWake {
   private signalOn: AudioContext | null = null;
   /** Asked for and not started yet (the output is still starting). */
   private wanted = false;
+  /** The last time somebody was going to speak (or stopped, on an output that was awake), and whether that still holds. What only keeps the output open is no such time. */
+  private neededMs = -Infinity;
+  private still: (() => boolean) | undefined;
   /** The wake asked for (or running) began on a cold output: her first sound waits for the lead. */
   private cold = false;
+  /** It began on a cold output only to keep it open: whoever speaks next waits for what is left of the lead. */
+  private unled = false;
   private startedMs = -Infinity;
   /** Context time before which a cold output's first sound does not start; -Infinity when warm. */
   private readyAtS = -Infinity;
@@ -55,6 +62,8 @@ export class OutputWake {
   /** Holders of the output (her audio, a cue): the tone never stops while one holds it. */
   private busy = 0;
   private timer: unknown = null;
+  /** 2026-12-22: the output is slow to open and she is wanted (../output-hold/hold.ts): the tone does not stop by itself. */
+  private kept = false;
   /** Tones started and stopped, for tests and diagnostics. */
   starts = 0;
   stops = 0;
@@ -66,27 +75,41 @@ export class OutputWake {
   private get coldAfter(): number { return this.options.coldAfterMs ?? WAKE_COLD_AFTER_MS; }
   private now(): number { return this.options.now(); }
 
+  /** Nothing has sounded for so long that the browser has stopped the output's stream. */
+  get resting(): boolean { return this.quietMs(this.now()) > this.coldAfter; }
+
   /** The tone is playing now. */
   get active(): boolean { return this.signal !== null; }
 
   /**
    * Speech is coming. `outputRunning`: the context was already running (not suspended, not starting). The caller then gets
-   * the output running and calls `running()`; a tone already playing just keeps going for KEEP_AFTER more.
+   * the output running and calls `running()`; a tone already playing just keeps going for KEEP_AFTER more. `lead` false: the tone only
+   * keeps an output open (../output-hold/hold.ts), nobody speaks for it, so it does not hold her first sound back by itself. Somebody who speaks
+   * on it right after still gets the lead, counted from when it began. `still`: does it hold when the output is up at last? Omitted: yes, for KEEP_AFTER.
    */
-  request(outputRunning: boolean): void {
+  request(outputRunning: boolean, lead = true, still?: () => boolean): void {
     const now = this.now();
     this.touchedMs = now;
+    if (lead) { this.neededMs = now; this.still = still; }
     if (!this.signal && !this.wanted) {
       this.wanted = true;
-      this.cold = !outputRunning || this.quietMs(now) > this.coldAfter;
+      const cold = !outputRunning || this.quietMs(now) > this.coldAfter;
+      this.cold = cold && lead; this.unled = cold && !lead;
+    } else if (lead && this.unled) {
+      this.unled = false;
+      if (!this.signal) this.cold = true; else if (Number.isFinite(this.signal.startedAt)) this.readyAtS = this.signal.startedAt + this.lead / 1000;
     }
     this.arm();
   }
 
-  /** The output runs on `context`: start the tone that was asked for. */
+  /**
+   * The output runs on `context`: start the tone that was asked for, if one of the reasons for it holds now. An output can take half a minute to open (2026-12-23): a call
+   * hung up meanwhile, or reading aloud turned off, must not leave a tone on it for minutes. Asked here, once, so nobody has to remember to call it off.
+   */
   running(context: AudioContext): void {
     if (!this.wanted || this.signal) return;
     this.wanted = false;
+    if (!this.needed()) { this.arm(); return; }
     let signal: WakeSignal | null = null;
     try { signal = this.options.start(context); } catch { signal = null; }
     if (!signal) { this.arm(); return; }
@@ -96,14 +119,23 @@ export class OutputWake {
     this.arm();
   }
 
+  /** Kept open on purpose, in somebody's hands, or somebody is about to speak (or just did). */
+  private needed(): boolean {
+    if (this.kept || (this.options.held?.() ?? this.busy > 0)) return true;
+    try { return this.now() < this.neededMs + this.keepAfter && this.still?.() !== false; } catch { return true; }
+  }
+
   /** A holder took (true) or released (false) the output. Use is sound as far as the cold test goes. */
   use(active: boolean): void {
     const now = this.now();
     this.busy = active ? this.busy + 1 : Math.max(0, this.busy - 1);
     this.lastSoundMs = now;
-    if (!active) this.touchedMs = now;
+    if (!active) { this.touchedMs = now; if (this.signal) this.neededMs = now; }
     this.arm();
   }
+
+  /** Keep the tone going (once it plays) until taken back; then KEEP_AFTER counts from the last use, as always. */
+  keep(on: boolean): void { this.kept = on; this.arm(); }
 
   /** Context time (s) before which her first sound on `context` must not start; -Infinity when the output is warm. */
   readyAt(context: AudioContext): number {
@@ -143,7 +175,7 @@ export class OutputWake {
   /** Stop the tone KEEP_AFTER after the last request or use, never while the output is held. */
   private arm(): void {
     this.clearTimer();
-    if (this.busy > 0 || (!this.signal && !this.wanted)) return;
+    if (this.busy > 0 || this.kept || (!this.signal && !this.wanted)) return;
     const due = Math.max(0, this.touchedMs + this.keepAfter - this.now());
     this.timer = this.options.timers.set(() => {
       this.timer = null;

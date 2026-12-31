@@ -11,6 +11,8 @@ import { MODEL_CAPABILITY_IDS, type ModelCapabilityId } from '../../shared/stage
 /** Rise, hold-until and fall (s) of each envelope; the preview is over after hold + fall. */
 const SHAPES: Readonly<Record<ModelCapabilityId, { rise: number; hold: number; fall: number; peak: number }>> = Object.freeze({
   closeEyes: { rise: 0.25, hold: 1.2, fall: 0.3, peak: 1 },
+  /** 闭眼修整: the same closing, to look at the shut shape (with the switch on or off). */
+  lidShape: { rise: 0.25, hold: 1.2, fall: 0.3, peak: 1 },
   blush: { rise: 0.4, hold: 1.5, fall: 0.5, peak: 0.75 },
   mouth: { rise: 0.12, hold: 0.45, fall: 0.15, peak: 0.7 },
   /** The eyes close while the sleep pose holds; the stage's sleep phase override lasts until `hold`. */
@@ -59,30 +61,54 @@ export const isModelCapabilityId = (value: unknown): value is ModelCapabilityId 
 
 export class CapabilityPreviews {
   private owner: object | null = null;
-  private readonly running = new Map<ModelCapabilityId, { start: number; cue: { id: string; at: number } | null }>();
+  private readonly running = new Map<ModelCapabilityId, { start: number; cue: { id: string; at: number } | null; skipped?: boolean }>();
   private serial = 0;
+  /** The character whose trials these are (undefined: not known yet). Two characters can share one mesh, so the mesh alone is not the owner. */
+  private scope: string | undefined;
 
-  /** Starts one preview at `now` (stage seconds). false when it is already showing (it keeps going, unchanged). */
-  start(id: ModelCapabilityId, now: number, owner: object | null, wallMs = Date.now()): boolean {
+  /** C-520 (T-768, T-772): another character, or none any more, ends every running trial; a character arriving first time is just adopted. */
+  private follow(scope: string | null | undefined): void {
+    const next = scope || undefined;
+    if (this.scope !== undefined && next !== this.scope) this.running.clear();
+    this.scope = next;
+  }
+
+  /** The one owner check (C-530, DeepSeek 4): start, showing and frame all answer for the current model and character, so none of them reads what another owner left. */
+  private adopt(owner: object | null, scope?: string | null): void {
     if (owner !== this.owner) { this.owner = owner; this.running.clear(); }
-    if (this.running.has(id)) return false;
+    this.follow(scope);
+  }
+
+  /** A wave the pose reactions skipped (she was busy or fell asleep before the first frame) keeps its clock and cue, but no longer counts as showing: only the owner's next press may start a new one (Codex T-1741, T-1744). Nothing plays again by itself. */
+  markSkippedWave(wave: NonNullable<CapabilityPreviewFrame['wave']>): void {
+    const entry = this.running.get('gesture');
+    if (entry && entry.cue === wave) entry.skipped = true;
+  }
+  /** Starts one preview at `now` (stage seconds). false when it is already showing (it keeps going, unchanged). */
+  start(id: ModelCapabilityId, now: number, owner: object | null, wallMs = Date.now(), scope?: string | null): boolean {
+    if (this.showing(id, owner, scope)) return false;
     this.running.set(id, { start: now, cue: id === 'gesture' ? { id: `capability-preview-${++this.serial}`, at: wallMs } : null });
     return true;
   }
-  showing(id: ModelCapabilityId): boolean { return this.running.has(id); }
+  /** Is this one showing for this owner and character? Another owner's trial is dropped here, not reported (C-530: a click after a character change used to be swallowed by the old one). */
+  showing(id: ModelCapabilityId, owner: object | null, scope?: string | null): boolean {
+    this.adopt(owner, scope);
+    const entry = this.running.get(id);
+    return !!entry && !entry.skipped;
+  }
   get active(): boolean { return this.running.size > 0; }
-  clear(): void { this.running.clear(); }
+  clear(): void { this.running.clear(); this.scope = undefined; }
 
   /** This frame's amounts; finished previews are dropped (a model change drops all). */
-  frame(now: number, owner: object | null): CapabilityPreviewFrame {
-    if (owner !== this.owner) { this.owner = owner; this.running.clear(); }
+  frame(now: number, owner: object | null, scope?: string | null): CapabilityPreviewFrame {
+    this.adopt(owner, scope);
     if (!this.running.size) return NO_CAPABILITY_PREVIEW;
     const out = { closure: 0, sleepEyes: 0, blush: 0, mouth: 0, sleep: false, wave: null as CapabilityPreviewFrame['wave'], drowsy: false, tears: 0, tearsMs: 0 };
     for (const [id, entry] of [...this.running]) {
       const t = now - entry.start;
       if (!(t < capabilityPreviewSeconds(id))) { this.running.delete(id); continue; }
       const value = previewEnvelope(id, t);
-      if (id === 'closeEyes') out.closure = Math.max(out.closure, value);
+      if (id === 'closeEyes' || id === 'lidShape') out.closure = Math.max(out.closure, value);
       else if (id === 'blush') out.blush = value;
       else if (id === 'mouth') out.mouth = value;
       else if (id === 'sleepPose') { out.sleepEyes = value; out.sleep = t < SHAPES.sleepPose.hold; }

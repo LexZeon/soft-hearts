@@ -32,6 +32,9 @@ import { formatBudgetLines, formatPauseTalkLines } from '../src/mood/MoodPanel';
 import { DEFAULT_MOOD_PARAMETERS, createMoodState, getMoodSnapshot, type MoodCue } from '../shared/foundation/mood';
 import type { MoodView } from '../shared/mood/mood-runtime';
 import type { PauseTalkNow } from '../shared/behaviors/pause-talk/interface';
+import { steadyClock } from './helpers/steady-clock';
+
+const clockNow = steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 const K = INTERACTION_BUDGET_KNOBS;
@@ -180,7 +183,7 @@ test('through CompanionService: a pat counts once however many events it sends; 
     // A pat: the renderer reports many small strokes within one contact.
     service.mood.interaction({ token: token(), type: 'phase', sessionId: 'pat-a', phase: 'rua' });
     for (let i = 0; i < 4; i++) {
-      await new Promise(resolve => setTimeout(resolve, 120));
+      clockNow.pass(120);
       service.mood.interaction({ token: token(), type: 'rua', sessionId: 'pat-a', id: `stroke-${i}`, activeMs: 100 });
     }
     service.mood.interaction({ token: token(), type: 'phase', sessionId: 'pat-a', phase: 'idle' });

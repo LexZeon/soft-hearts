@@ -24,7 +24,8 @@ I-193 带数（2026-11-24，记录）：那句后面再说她占屏幕多大、�
 | `screen-facts.ts` | 每轮那句后面的几段：`screenFactsLine`（占屏幕多大、远近对照）、`goOutcomeLine`（上一轮的走位走没走、原因）；只说明，守门和那句一样（没有指令词、没有"走/去/移"） |
 | `outcome.ts` | `GoOutcomes`（从写体验记录的同一处收下每个走位词的结果，下一轮说一次；20 分钟内有效，最多 3 条） |
 | `journal.ts` | 体验记录的两种行：每个走位词一行（`go-beat`：走了/没走、封闭原因、米数；`go` 带数时多 `target`）、她每走完一次一行（`place-moved`） |
-| `gates.ts` | `goBlock`（不在屏幕上/睡着/被拉/在玩/开着框打字/贴近的时刻在演，通话不算）、`interruptsGoWalk`（走到一半什么收回她：拉、玩、点） |
+| `gates.ts` | `goBlock`（只剩不在屏幕上、开着框打字；睡着、被拉、在玩、贴近的时刻在演这些身体上的事，I-279 起问 `shared/behaviors/body-hold/` 的表，`goStayWhyOfBody` 把表的原因词换成这里的"没走"原因，2026-12-05 起伸着或牵着手是 `hands`、递东西是 `giving`、被摸是 `touched`，只有猜拳是 `playing`；她这一轮的说明里，表说走不了时走路的词列成用不了（`electron/unbound/beat-situation.ts` 的 `goNowOfBody`）；通话不算）、`interruptsGoWalk`（走到一半什么收回她：拉、玩、点） |
+| `toward.ts` | 别人在场时（2026-12-25，记录）：`towardSpot`（腾出来的位置是不是她说的那个方向：到了（走到那个点，或从别的一侧走进那一侧） / 走了像样的一段 / 根本不是或只挪一小步；后者不动，原因 `no-room`。“像样”：至少近了所要距离的三分之一（2026-12-26））、`otherSides`（她不在的几侧各试几个点）；站不进的侧边由 `electron/unbound/her-place.ts` 算出来写进每轮那句 |
 | `keep.ts` | `chosenSpotUntil`/`chosenSpotOpen`（I-205b：她自己选的地方 30 分钟内，程序自己的"换个地方站"不把她挪走；旋钮 `chosenSpotMinutes`；你拉她结束，睡意重往角落照旧） |
 | `index.ts` | 公开页 |
 

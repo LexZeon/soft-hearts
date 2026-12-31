@@ -8,9 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 import type { ReplyLayout } from '../electron/brain/reply-layout';
 import type { PetReplyUpdate } from '../shared/foundation/pet-reply';
+import { createKeepDrawing, type DrawnWindow } from '../electron/stage/keep-drawing';
 
 interface Render { text?: string; waiting: boolean; layout: ReplyLayout; interactionOpacity: number; }
-interface Reply { update(patch: PetReplyUpdate): { lingerMs: number } | undefined; clear(): void; dispose(): void; }
+interface Reply { update(patch: PetReplyUpdate): { lingerMs: number } | undefined; clear(): void; dispose(): void; setWindowListener(listener: (win: DrawnWindow) => void): void; }
 
 /** Execute the actual host class with fake Electron boundaries, without an app or native window. */
 function fixture(t: TestContext) {
@@ -18,7 +19,7 @@ function fixture(t: TestContext) {
   const windows: WindowFixture[] = [];
   const ipcMain = new EventEmitter();
   class WindowFixture extends EventEmitter {
-    visible = false; minimized = false; destroyed = false; top = false;
+    visible = false; minimized = false; destroyed = false; top = false; throttled = true;
     bounds = { x: 100, y: 200, width: 400, height: 560 };
     url = '';
     parent: WindowFixture | null = null;
@@ -26,6 +27,7 @@ function fixture(t: TestContext) {
     readonly webContents = Object.assign(new EventEmitter(), {
       send: (_channel: string, value: Render) => this.sent.push(value),
       setWindowOpenHandler: () => {},
+      setBackgroundThrottling: (allowed: boolean) => { this.throttled = allowed; },
       mainFrame: { url: '' },
       getURL: () => this.url,
       isDestroyed: () => this.destroyed,
@@ -115,4 +117,13 @@ test('completion without body clears waiting and has no fabricated reply text', 
   f.reply.update({ state: 'complete' }); assert.equal(child.visible, false);
   f.advance(10_000); f.reply.update({ interactionOpacity: 1 }); assert.equal(child.visible, false);
   assert.equal(child.sent.at(-1)?.text, '');
+});
+
+test('her bubble is drawn from its first dots, whatever Chromium takes for lying over it, and not once it is put away (2026-12-23)', async t => {
+  const f = fixture(t), keep = createKeepDrawing({ platform: 'win32' });
+  f.reply.setWindowListener(win => keep.add(win, () => true));
+  f.waiting(); await f.ready();
+  assert.equal(f.child().visible, true); assert.equal(f.child().throttled, false, 'the three dots');
+  f.reply.update({ state: 'streaming', text: '第一段正文' }); assert.equal(f.child().throttled, false);
+  f.reply.clear(); assert.equal(f.child().visible, false); assert.equal(f.child().throttled, true);
 });

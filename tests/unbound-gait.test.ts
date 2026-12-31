@@ -250,3 +250,19 @@ test('the walk and stance knobs: strict, in range, and defaults', () => {
     assert.throws(() => parseUnboundControlPatch(bad), JSON.stringify(bad));
   assert.deepEqual({ ...UNBOUND_BODY_DEFAULTS }, { walkSpeedMps: 0.7, stepLengthM: 0.3, stance: 'both' });
 });
+
+test('T-717: a foot whose toe IK sits on its ankle (lever 0, 0) never gives NaN; neither foot rolls (tiptoeRise takes the smaller lift of the two), and a healthy pair still does', () => {
+  for (const toes of [[GENE.toe, { forward: 0, drop: 0 }], [{ forward: 0, drop: 0 }, GENE.toe]] as const) {
+    const g = new Gait({ ...GENE, toes }, { x: 0, z: 0, heading: 0 });
+    g.setTiptoe(1);
+    for (let i = 0; i < 120; i++) g.step(1 / 60);
+    for (const foot of g.footStates) for (const key of ['x', 'z', 'lift', 'pitch'] as const) assert.ok(Number.isFinite(foot[key]), `${key} finite`);
+    assert.ok(Number.isFinite(g.tiptoeRise) && Number.isFinite(g.tiptoeLift));
+    assert.equal(g.tiptoeRise, 0, 'one zero lever: the shared rise is 0');
+    for (const foot of g.footStates) assert.ok(Math.abs(foot.pitch) < 1e-9, 'neither foot rolls (float dust only)');
+  }
+  const healthy = new Gait(GENE, { x: 0, z: 0, heading: 0 });
+  healthy.setTiptoe(1);
+  for (let i = 0; i < 120; i++) healthy.step(1 / 60);
+  assert.ok(healthy.tiptoeRise > 0, 'with both levers the rise is not 0');
+});

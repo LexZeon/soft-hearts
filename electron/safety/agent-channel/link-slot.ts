@@ -17,6 +17,7 @@
 import type { AgentClaudeCodeLink } from '../../../shared/safety/agent-channel';
 import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
 import { readFile } from 'node:fs/promises';
+import { programWordForTerminal } from '../../brain'; // the brain's front door, not its inner file (the layer check counts those)
 import { autoLinkAllowed, type ClaudeCodeRunner } from './claude-code-link';
 import { channelClients, type ChannelClientEntry } from './clients';
 import { agentServerName, type ShimLaunch } from './setup-text';
@@ -47,8 +48,11 @@ export interface ChannelLink {
   readonly mode: ChannelLinkMode;
   /** The server name for this profile: the development name for the edition's development profile folder, the stable name otherwise. */
   serverName(profileDirectory: string): string;
-  /** What the panel offers to copy. */
-  setup(launch: ShimLaunch, name: string): ChannelLinkSetup;
+  /**
+   * What the panel offers to copy. `program`: what a terminal needs typed for the agent's program when its bare command would not be
+   * found there (the full path the app found: a Mac whose only copy sits inside a desktop app); absent: the bare command.
+   */
+  setup(launch: ShimLaunch, name: string, program?: string): ChannelLinkSetup;
   /** Looks (and, for 'self', registers or re-points): what the panel says. Never throws for a failed command. */
   link(request: ChannelLinkRequest): Promise<AgentClaudeCodeLink>;
 }
@@ -61,10 +65,17 @@ export interface InstalledClient {
   readonly listArgs: readonly string[] | null;
   /** Whether that list names this server; null when the output is not a list. */
   listed?(stdout: string, name: string): boolean | null;
-  /** Read-only: a configuration file the agent keeps its servers in, and how to tell whether it names this server. */
-  readonly configFile?: { readonly path: string; listed(text: string, name: string): boolean | null };
-  /** What the user (or their agent) would run or paste to register it again; shown for copying, never run by the app. */
-  setup(launch: ShimLaunch, name: string): ChannelLinkSetup;
+  /**
+   * Read-only: a configuration file the agent keeps its servers in, and how to tell whether it names this server. `others`: when
+   * that file cannot be read (the agent is installed in another form that has no such file), the other files it may keep them in:
+   * the server counts as named when one of them names it, as absent when at least one could be read and none does.
+   */
+  readonly configFile?: { readonly path: string; readonly others?: () => Promise<readonly string[]>; listed(text: string, name: string): boolean | null };
+  /**
+   * What the user (or their agent) would run or paste to register it again; shown for copying, never run by the app. `program`:
+   * given only when the agent's bare command would not be found in a terminal: the full path to write in its place.
+   */
+  setup(launch: ShimLaunch, name: string, program?: string): ChannelLinkSetup;
   /** Said after 「已接上」 (how to take it out again, in the agent's own terminal); never run by the app. */
   linkedNote?(name: string): string;
 }
@@ -82,12 +93,24 @@ export const INSTALLED_LINK_TEXT = Object.freeze({
 
 const LOOK_TIMEOUT_MS = 60_000;
 
+/** The agent's usual file could not be read: its other files, read only. True when one names the server, false when one could be read and none does. */
+async function listedElsewhere(config: NonNullable<InstalledClient['configFile']>, files: ChannelLinkFiles, name: string): Promise<boolean | null> {
+  let seen: boolean | null = null;
+  for (const file of await config.others!().catch(() => [])) {
+    const text = await files.readFile(file).catch(() => null);
+    const here = text === null ? null : config.listed(text, name);
+    if (here === true) return true;
+    if (here === false) seen = false;
+  }
+  return seen;
+}
+
 /** The 'install' shape: it looks once (a read-only command or one file) and says what it saw; it never registers, changes or removes. */
 export function installedChannelLink(client: InstalledClient, files: ChannelLinkFiles | null = null): ChannelLink {
   return {
     mode: 'install',
     serverName: profileDirectory => agentServerName(profileDirectory),
-    setup: (launch, name) => client.setup(launch, name),
+    setup: (launch, name, program) => client.setup(launch, name, program),
     async link(request) {
       const { name } = request, program = client.program;
       const view = (state: AgentClaudeCodeLink['state'], message: string): AgentClaudeCodeLink => ({ state, name, message, registers: 'install' });
@@ -103,6 +126,7 @@ export function installedChannelLink(client: InstalledClient, files: ChannelLink
         const text = await files.readFile(client.configFile.path).catch(() => null);
         looked = true;
         seen = text === null ? null : client.configFile.listed(text, name);
+        if (text === null && client.configFile.others) seen = await listedElsewhere(client.configFile, files, name);
       }
       if (!looked && !request.runner) return view('missing', INSTALLED_LINK_TEXT.missing(program));
       if (seen === true) return view('linked', INSTALLED_LINK_TEXT.linked(program, name) + (client.linkedNote?.(name) ?? ''));
@@ -110,6 +134,17 @@ export function installedChannelLink(client: InstalledClient, files: ChannelLink
       return view('unverified', INSTALLED_LINK_TEXT.unknown(program, name));
     },
   };
+}
+
+/**
+ * What `setup` is given as `program` (I-272 step 1b): nothing for a 'self' link (it registers by itself and its line is its own), and
+ * nothing while the agent's bare command is what a terminal would find; otherwise the full path the app found. Windows: always nothing.
+ */
+export function setupProgramWord(mode: ChannelLinkMode, command: string, found: string | null | undefined,
+  options: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}): string | undefined {
+  if (mode !== 'install') return undefined;
+  const word = programWordForTerminal(command, found, options);
+  return word === command ? undefined : word;
 }
 
 /** The entry for an agent the app knows nothing about: it cannot look, and offers the stdio server as JSON to paste. */

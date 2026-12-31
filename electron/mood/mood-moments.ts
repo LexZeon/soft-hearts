@@ -4,13 +4,15 @@
  * diary entry, a blush, a reply without a usable tail). Each one: the gate (cooldown and per-day count, per character and family),
  * the amount read relative to the card's baseline, then MoodHost.lift with an id of its own family. Never throws into the caller.
  */
+import { handOn } from './wants-host';
 import {
   BackWatch, MOOD_MOMENTS, MOOD_MOMENT_KNOBS, MOOD_MOMENT_REASONS, MOOD_TAILLESS, MOOD_TAILLESS_BY_LABEL, MoodMomentGate, MusicWatch, SleepWatch,
-  relativeMomentDelta, type MoodMomentKind, type MoodMomentSpec,
+  ANSWERING_MOMENTS, backSpec, relativeMomentDelta, type MoodMomentKind, type MoodMomentSpec,
 } from '../../shared/foundation/mood-moments';
+import { CameBack, type SleeperNow } from './came-back';
 import type { MoodContext, MoodLabel, MoodValues } from '../../shared/foundation/mood';
 
-export interface MoodMomentLift { id: string; delta: Partial<MoodValues>; reason: string; context?: MoodContext; keepReason?: boolean; longingEase?: number }
+export interface MoodMomentLift { id: string; delta: Partial<MoodValues>; reason: string; context?: MoodContext; keepReason?: boolean; longingEase?: number; hug?: boolean }
 export interface MoodMomentsPort {
   clock(): number;
   /** The current character ('' when none). */
@@ -19,6 +21,10 @@ export interface MoodMomentsPort {
   state(characterId: string): { values: MoodValues; baseline: MoodValues; evidence: number; primary: MoodLabel } | null;
   /** MoodHost.lift; true when it changed her mood (the id was new and something moved). */
   lift(lift: MoodMomentLift, characterId: string): boolean;
+  /** None of her lines is unanswered any more. */
+  unheard?(characterId: string): void;
+  /** I-078 step 4: her and her real sleep now (came-back.ts). */
+  sleeper?(characterId: string): SleeperNow | null;
 }
 export interface MoodMomentNote { kind: MoodMomentKind; characterId: string; applied: boolean; why?: 'gate' | 'nothing' | 'unknown' }
 
@@ -29,26 +35,50 @@ export class MoodMoments {
   private readonly sleep = new SleepWatch();
   private readonly music = new MusicWatch();
   private readonly back = new BackWatch();
+  private readonly cameBack = new CameBack();
   private seq = 0;
+  private readonly answers = new Map<string, number>();
   /** The last few moments (developer checks and tests; memory only). */
   readonly recent: MoodMomentNote[] = [];
   constructor(private readonly port: MoodMomentsPort) {}
 
   /** One moment of `kind` for `characterId` (default: the current one). `key` makes the id (a message id, a date…). */
   note(kind: Exclude<MoodMomentKind, 'tailless'>, characterId = this.current(), key?: string): boolean {
+    // Taking what she gives or waving answers her, whether or not this one still lifts anything (its cooldown).
+    if (ANSWERING_MOMENTS.includes(kind)) this.answered(characterId);
     return this.apply(kind, MOOD_MOMENTS[kind], null, characterId, key);
   }
 
-  /** I-066: the presence judgment each second; its first 'back' after a real absence is the return. */
+  /** The user answered her without words: nothing of hers is left unanswered. Not an interaction otherwise (boredom and longing stay). */
+  answered(characterId = this.current()): void {
+    if (!characterId) return;
+    try { this.answers.set(characterId, this.port.clock()); this.port.unheard?.(characterId); } catch { /* Her mood stays as it is. */ }
+  }
+  answeredAt(characterId: string): number | null { return this.answers.get(characterId) ?? null; }
+  /** The computer's clock was moved (mood-clock.ts): every "how long ago" kept here stays what it was. */
+  clockMoved(by: number): void {
+    for (const part of [this.gate, this.sleep, this.music, this.cameBack]) part.clockMoved(by);
+    for (const [id, at] of this.answers) this.answers.set(id, at + by);
+  }
+
+  /**
+   * I-066: the presence judgment each second; its first 'back' after a real absence is the return. Each return is its own moment, however long it
+   * was: the family's cooldown keeps one return seen twice (here and by the camera) to one. An id made of the length ("away30") or of nothing but
+   * the camera ("pose") made every later return of that kind the same event, and she was not glad again for days (c651).
+   */
   presence(view: { presence?: string; awayMinutes?: number; pretended?: boolean } | null | undefined): boolean {
     let away: number | null = null;
     try { away = this.back.see(view); } catch { away = null; }
-    return away !== null && this.note('back', this.current(), `away${away}`);
+    if (away === null) return false;
+    const id = this.current(), lifted = this.apply('back', backSpec(away), null, id);
+    // I-078 step 4: she was asleep and your coming back stirred her: half awake, she knows you, and sleeps on more easily.
+    try { if (this.cameBack.stirs(id, away, this.port.clock(), this.port.sleeper?.(id))) this.note('stirred-back', id); } catch { /* She sleeps on. */ }
+    return lifted;
   }
   /** The camera saw the user arrive after `awayMs` away (pose sensing); null = not known (a developer simulation): no moment. */
   arrive(characterId: string, awayMs: number | null): boolean {
     if (awayMs === null || !Number.isFinite(awayMs) || awayMs < MOOD_MOMENT_KNOBS.backAwayMinutes * 60_000) return false;
-    return this.note('back', characterId, 'pose');
+    return this.apply('back', backSpec(awayMs / 60_000), null, characterId);
   }
   /**
    * Her real sleep phase after each fatigue step (never the developer's test look). `woken` (I-078 第 2 步, electron/mood/fatigue-host.ts):
@@ -87,7 +117,7 @@ export class MoodMoments {
     if (!characterId || !value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => key !== 'intent' && key !== 'scale')) return false;
     const { intent, scale } = value as { intent?: unknown; scale?: unknown };
     const kind = intent === 'lift' ? 'music-lift' : intent === 'settle' ? 'music-settle' : intent === 'enjoy' ? 'music-enjoy' : intent === 'moved' ? 'music-moved'
-      : intent === 'recognize' ? 'music-recognize' : null;
+      : intent === 'recognize' ? 'music-recognize' : intent === 'ending' ? 'music-ending' : null;
     if (kind === null) return false;
     // I-077 step 2: her taste scales the one moment (a liked song lifts a little more, one she does not care for a little less); never a second moment.
     if (scale === undefined) return this.note(kind, characterId);
@@ -118,8 +148,9 @@ export class MoodMoments {
     let applied = false;
     try {
       applied = this.port.lift({ id, delta, reason: MOOD_MOMENT_REASONS[kind], ...(spec.context && !spec.keepReason ? { context: spec.context } : {}),
-        ...(spec.keepReason ? { keepReason: true } : {}), ...(spec.longingEase ? { longingEase: spec.longingEase } : {}) }, characterId);
+        ...(spec.keepReason ? { keepReason: true } : {}), ...(spec.longingEase ? { longingEase: spec.longingEase } : {}), ...(kind === 'hug' || kind === 'kiss' ? { hug: true } : {}) }, characterId);
     } catch { applied = false; }
+    if (applied && (kind === 'hug' || kind === 'kiss')) handOn(characterId, kind); // I-312: whoever stands beside her hears of it
     return this.done(kind, characterId, applied);
   }
   private done(kind: MoodMomentKind, characterId: string, applied: boolean, why?: MoodMomentNote['why']): boolean {

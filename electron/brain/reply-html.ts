@@ -27,6 +27,13 @@ body{transition:opacity 180ms ease}@media(prefers-reduced-motion:reduce){body{tr
 @keyframes soft-hearts-reply-paragraph{from{opacity:.45}to{opacity:1}}
 @keyframes soft-hearts-reply-bubble{from{opacity:.35;transform:translateY(5px) scale(.96)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#reply-body[data-pieces] .reply-chunk{animation:none;transition:none}}
+html.reply-catch{pointer-events:auto}
+html.reply-over #reply-body[data-opened="true"]{cursor:auto}
+html.reply-over,html.reply-over #reply-body:not([data-opened="true"]){cursor:pointer}
+html.reply-over #reply-body:not([data-opened="true"]),html.reply-over #reply-body:not([data-opened="true"]) .reply-chunk{border-color:var(--sh-text)}
+#reply-body[data-opened="true"]{overflow-y:auto;scrollbar-width:thin;pointer-events:auto}
+html.reply-over #reply-body[data-opened="true"]{cursor:auto}
+#reply-body[data-opened="true"] .reply-chunk-past{opacity:1}
 #reply-tail{position:absolute;inset:0;width:100%;height:100%;filter:drop-shadow(0 3px 3px var(--sh-shade))}
 #reply-tail path{fill:var(--bubble);stroke:var(--edge);stroke-width:1}
 </style></head><body><svg id="reply-tail" aria-hidden="true"><path></path></svg><div id="reply-body" role="status" aria-live="polite"></div></body></html>`;

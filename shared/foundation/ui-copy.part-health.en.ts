@@ -10,6 +10,7 @@ export const ENGLISH_PART_HEALTH_UI_COPY: Readonly<Record<string, string>> = {
   '有一部分暂时关了：{0}': 'A part is off for now: {0}',
   '有一部分暂时关了': 'A part is off for now',
   '核心部分': 'the core',
+  '确定': 'OK',
   '一部分这次没能启动，单独关掉了，别的照常': 'A part did not start this time and was switched off alone; the rest works as usual',
   '一部分连续出错，单独关掉了，别的照常': 'A part failed several times in a row and was switched off alone; the rest works as usual',
   // The parts.
@@ -32,7 +33,7 @@ export const ENGLISH_PART_HEALTH_UI_COPY: Readonly<Record<string, string>> = {
   '摄像头一瞥': 'Camera glance', '摄像头视线': 'Camera gaze', '凑近看': 'Looking closer', '屏幕一瞥': 'Screen glance', '和她一起看': 'Watching with her',
   '你看她': 'You looking at her', '画面呈现': 'Picture display', '她主动看': 'Her own looks', '她看自己': 'Her view of herself', '看图能力': 'Picture support',
   '音乐设置': 'Music settings',
-  '用户画像': 'Your profile', '日记': 'Diary', '周回顾和月回顾': 'Weekly and monthly look-backs', '她的小记': 'Her notes', '心动的记忆': 'Moving memories',
+  '用户画像': 'Your profile', '日记': 'Diary', '周回顾和月回顾': 'Weekly and monthly look-backs', '她的小记': 'Her notes', '心动的记忆': 'Moving memories', '她的一天': 'Her day',
   '文字纪念': 'Text keepsakes', '她记得的计划': 'Plans she remembers', '按意思回想': 'Recall by meaning', '聊天小记': 'Chat notes', '回收站': 'Recycle bin',
   '主动说话': 'Speaking first', '看一眼听一下': 'A look and a listen', '她自己想看你': 'Her wish to see you', '猜拳': 'Rock paper scissors', '喂她吃东西': 'Feeding her',
   '带我去': 'Take me there', '她的文件夹': 'Her folder', '留给你的': 'Things she left you', '特别的日子': 'Special days', '递东西': 'Handing things',

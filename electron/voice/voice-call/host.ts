@@ -9,25 +9,31 @@
  */
 import { chooseCallFiller, type CallFillerMood } from '../../../shared/behaviors/voice-call/choose';
 import type { TtsConfig } from '../../../shared/foundation/tts-config';
-import { VOICE_CALL_SPOKEN_STYLE, isCallFillerId, type CallFillerClips, type CallFillerId, type CallFillerPick, type CallFillerStatus, type VoiceCallEndReason, type VoiceCallOwner, type VoiceCallVia, type VoiceCallView } from '../../../shared/voice/voice-call';
+import { VOICE_CALL_SPOKEN_STYLE, isCallFillerId, type CallFillerClips, type CallFillerId, type CallFillerPick, type CallFillerStatus, type VoiceCallEndReason, type VoiceCallOwner, type VoiceCallVia, type VoiceCallLive, type VoiceCallView } from '../../../shared/voice/voice-call';
 import type { ClaudeTimingInfo, ClaudeTimingObserver } from '../../brain';
 import type { GateNumbers, HeldKind, InterruptBy } from '../../../shared/behaviors/interrupt/judge';
 import type { CardLanguage } from '../../../shared/foundation/character-card';
 import type { HeardLine } from '../utterance-gate';
 import type { SpeechSynthesizer } from '../speech-runtime';
-import { VoiceCallController, type VoiceCallTimers } from './controller';
-import { CallFillerStore, type CallFillerFs } from './fillers';
+import { VoiceCallController, type VoiceCallPorts, type VoiceCallTimers } from './controller';
+import { CallFillerStore, callFillerVoiceKey, type CallFillerFs } from './fillers';
 import { InterruptionLedger, type SentencePhase, type SentenceRange } from './interruption';
 import { nothingCut } from '../../../shared/voice/call-cut-note';
 import type { CutRecord } from '../../../shared/foundation/reply-cut';
 import { CallAddOn } from './add-on';
 import { teeCallTiming } from './timing';
-import { isCloudTtsProvider } from '../../../shared/voice/tts';
+import type { EarlyJournalRow } from './early-think';
+import { callMoodMoments, type CallMoodMoment } from './mood-events';
+import { VOICE_CALL_KNOBS } from '../../../shared/behaviors/voice-call/knobs';
+import { callPace, pacedCallKnobs, type CallPace } from '../../../shared/behaviors/voice-call/pace';
+import { isPlayerTtsProvider } from '../../../shared/voice/tts';
 
 export type VoiceCallJournalInput =
   | { event: 'start'; via: VoiceCallVia }
   | { event: 'end'; reason: VoiceCallEndReason; seconds: number; turns: number; bargeIns: number; ducks?: { stop: number; resume: number } }
-  | { event: 'claude'; process: ClaudeTimingInfo['process']; firstDeltaMs: number | null; reuse?: ClaudeTimingInfo['reuse'] }
+  | { event: 'claude'; process: ClaudeTimingInfo['process']; firstDeltaMs: number | null; reuse?: ClaudeTimingInfo['reuse']; early?: true }
+  /** I-257: what became of one line thought about at the user's pause (numbers and a closed word). */
+  | ({ event: 'early' } & EarlyJournalRow)
   /** a clip that did not interrupt her and was not a turn (a count, never words). I-204: its recognized characters and echo match. */
   | { event: 'held'; kind: HeldKind; overHer: boolean; call: boolean; chars?: number; match?: number }
   /** I-204: three or more recognized characters (not her echo) interrupted her; the numbers behind it. */
@@ -39,8 +45,10 @@ export interface VoiceCallHostPorts {
   now(): number;
   timers?: VoiceCallTimers;
   media(): { voiceInput: boolean; voiceOwner: VoiceCallOwner | null | undefined };
-  turnOnVoice(owner: VoiceCallOwner): boolean | Promise<boolean>;
+  turnOnVoice: VoiceCallPorts['turnOnVoice'];
   turnOffVoice(owner: VoiceCallOwner): void;
+  /** Hanging up a call that is on stops what she is saying: the one way a closing microphone does (2026-12-24). */
+  stopHerVoice?(): void;
   /** This window and her companion window are on screen (electron/voice/voice-call/surface.ts: out in Unbound counts for her companion window). */
   windowShown(owner: VoiceCallOwner): boolean;
   /** Unbound v1 step 3: she is out in Unbound (the call goes on; her reply shows in her bubble there). */
@@ -48,7 +56,13 @@ export interface VoiceCallHostPorts {
   asleep(): boolean;
   /** Her current reading voice, or null while reading aloud is off (then she makes no sound either). */
   ttsConfig(): TtsConfig | null;
+  /** Her card's voice whether or not reading aloud is on (for the clips kept from other voices); absent: ttsConfig. */
+  cardVoice?(): TtsConfig | null;
+  /** The reading volume is at zero: nothing is paid for that nobody hears. */
+  muted?(): boolean;
   characterId(): string;
+  /** Whether a character still has a card (a deleted one's clips are no longer written). */
+  characterExists?(characterId: string): boolean;
   /** Her mood now and her card's baseline (read only). */
   mood(): CallFillerMood;
   keepWarm(on: boolean): void;
@@ -72,48 +86,111 @@ export class VoiceCallHost {
   readonly fillers: CallFillerStore;
   /** I-197: from handing her a line until her voice starts, a clear line is added on (electron/voice/voice-call/add-on.ts). */
   readonly addOn: CallAddOn;
+  private readonly ports: VoiceCallHostPorts;
+  /** She could be heard when the user hung up (read before the microphone and her voice are closed). */
+  private cutOff = false;
+  /** This hang-up came while the window still said it was connecting: what she reads is from the chat and goes on. */
+  private leaveHer = false;
+  /** Character switches in calls so far (`talk`). */
+  private moves = 0;
+  private feelSource: { speaking(): boolean; moment(kind: CallMoodMoment, key: string): void } | null = null;
   /** Unbound v1 step 3: who listens for her name (set by the voice-input wiring, made after this: electron/senses/voiceprint/gate.ts). */
   private wakeSource: (() => VoiceCallOwner | null) | null = null;
+  private stage: { talkedTo(): boolean; reading(): string | null } | null = null;
+  /** The call whose microphone its window said is heard (`since`); null: none. */
+  private heardIn: number | null = null;
+  private herIn: number | null = null;
+  /** I-298: the setting 「通话多久没人说话就挂断」 as milliseconds (null: 永不), read at every check of a call; set by the voice-input wiring, which holds the settings. */
+  private hangUpSource: (() => number | null) | null = null;
+  /** What of the call its window goes by and may change while it is on (I-257); set by the voice-input wiring. */
+  private liveSource: (() => VoiceCallLive) | null = null;
   /** 2026-11-23/24: where a reply's cut record goes (the archive, beside the reply), set by the voice-input wiring. */
   private cutSink: ((replyId: string, cut: CutRecord) => void) | null = null;
   /** I-177 batch 2: this call's clips said over her with a cloud voice (the window ducked her first): stopped her / she went on. */
   private ducks = { stop: 0, resume: 0 };
-  constructor(private readonly ports: VoiceCallHostPorts) {
+  private readonly timers: VoiceCallTimers;
+  constructor(private readonly given: VoiceCallHostPorts) {
+    const ports = this.ports = { ...given, journal: row => { try { given.journal(row); } finally { this.felt(row); } } };
+    this.timers = ports.timers ?? { set: (callback, ms) => setTimeout(callback, ms), clear: handle => clearTimeout(handle as ReturnType<typeof setTimeout>) };
     this.addOn = new CallAddOn({ now: ports.now, timers: ports.timers, inCall: owner => this.controller.on && this.controller.owner === owner,
       journal: row => { try { ports.journal({ event: 'add-on', ...row }); } catch { /* a record only */ } } });
-    this.fillers = new CallFillerStore({ directory: ports.directory, synthesize: ports.synthesize, fs: ports.fs });
+    this.fillers = new CallFillerStore({ directory: ports.directory, synthesize: ports.synthesize, fs: ports.fs, exists: ports.characterExists });
     this.controller = new VoiceCallController({
       now: ports.now, timers: ports.timers,
       voiceInput: () => { const media = ports.media(); return { on: media.voiceInput === true, owner: media.voiceOwner ?? null }; },
-      turnOnVoice: owner => ports.turnOnVoice(owner),
+      turnOnVoice: (owner, wanted) => ports.turnOnVoice(owner, wanted),
       turnOffVoice: owner => ports.turnOffVoice(owner),
+      hungUp: () => { if (!this.leaveHer) ports.stopHerVoice?.(); },
       windowShown: owner => ports.windowShown(owner),
       out: () => ports.out?.() === true,
       wake: () => { try { return this.wakeSource?.() ?? null; } catch { return null; } },
       asleep: () => ports.asleep(),
       fillers: () => this.fillerStatus(),
       keepWarm: on => ports.keepWarm(on),
+      live: () => { const pace = this.pace(); return { ...this.liveSource?.(), ...(pace ? { pace } : {}), ...(this.herIn !== null && this.herIn === this.controller.since ? { herTurn: true as const } : {}) }; },
+      silenceHangUpMs: () => this.hangUpSource?.() ?? null,
       publish: view => { if (!view.on) { this.interruption.clear(); this.addOn.clear(); } ports.broadcast(view); },
       journal: entry => { if (entry.event === 'end') { const ducks = this.ducks; this.ducks = { stop: 0, resume: 0 }; ports.journal(ducks.stop + ducks.resume > 0 ? { ...entry, ducks } : entry); } else { this.ducks = { stop: 0, resume: 0 }; ports.journal(entry); } },
     });
   }
 
   get on(): boolean { return this.controller.on; }
+  get connecting(): boolean { return this.controller.connecting; }
   view(): VoiceCallView { return this.controller.view(); }
+  viewFor(owner: VoiceCallOwner): VoiceCallView { return this.controller.viewFor(owner); }
 
   /** The window's own button (or the channel / her chat card through the same handler, with their consent already given). */
   async set(owner: VoiceCallOwner, on: unknown, via: unknown = 'button'): Promise<VoiceCallView> {
-    if (typeof on !== 'boolean') throw Error('通话开关不正确。');
-    if (!on) return this.controller.stop('user');
+    if (typeof on !== 'boolean' && on !== 'connecting') throw Error('通话开关不正确。');
+    if (on !== true) {
+      // As the interruption gate reads it (its `herVoice`): a reply still being written is silence, her short sound is her voice (talking over it counts as cutting her off too).
+      // 'connecting': a hang-up while the call is on here but its window has not heard the microphone listen: nothing was said in it, nobody was cut off.
+      this.leaveHer = on === 'connecting';
+      this.cutOff = !this.leaveHer && this.controller.on && this.addOn.herVoice(() => this.feelSource?.speaking() === true);
+      try { return this.controller.stop('user'); } finally { this.cutOff = this.leaveHer = false; }
+    }
     return this.controller.start(owner, via === 'chat' || via === 'channel' ? via : 'button');
   }
+
+  /** Why the microphone is being closed (controller `because`); the window's microphone failed (`end`); the computer slept and woke. */
+  because<T>(reason: VoiceCallEndReason | undefined, action: () => T): T { return this.controller.because(reason, action); }
+  end(reason: VoiceCallEndReason): void { this.controller.stop(reason); }
+  /** This window's page is gone (a new one, a crash, closed): a call it asked for whose microphone is still on its way does not start in the next one. */
+  pageGone(owner: VoiceCallOwner): void { this.controller.pageGone(owner); }
+  /** I-298: her character changed, the call goes on: nothing of the reply she was cut in is told to the one who is there now. */
+  moved(): void { this.controller.moved(); this.interruption.clear(); this.addOn.clear(); this.moves++; }
+  /** Who the user talks to in which call, as one value: what was heard over the one who left is nothing of the one who is there now. */
+  get talk(): string { return `${this.controller.view().since}/${this.moves}`; }
+  /** The call's window says whether its microphone is heard (another call begins unheard); every window is told of a change. */
+  hearing(on: unknown, her: unknown = false): boolean {
+    const heard = on === true ? this.controller.since : null, speaking = her === true ? this.controller.since : null;
+    if (heard !== this.heardIn || speaking !== this.herIn) { this.heardIn = heard; this.herIn = speaking; this.controller.refresh(); }
+    return true;
+  }
+  /** This call's microphone is heard, as far as its window said. */
+  get hears(): boolean { return this.heardIn !== null && this.heardIn === this.controller.since; }
+  suspended(): void { this.controller.suspended(); }
+  resumed(): void { this.controller.resumed(); }
 
   /** Unbound v1 step 3: she heard her name (and it was your voice) in the window listening for it: the call starts there. */
   called(owner: VoiceCallOwner): Promise<VoiceCallView> {
     return this.controller.start(owner, 'name');
   }
+  /** I-298: where the call reads how long nobody may speak before it hangs up (a change reaches a call already on); absent: never. */
+  hangUpAfter(source: (() => number | null) | null): void { this.hangUpSource = typeof source === 'function' ? source : null; }
+  /** What the call's window is told while it is on; absent: nothing more than before. */
+  liveFrom(source: () => VoiceCallLive): void { this.liveSource = source; }
+  /** Her mood hears what happens in the call (./mood-events.ts); set by the voice-input wiring. `speaking`: a reply of hers is on its way to her voice or sounding; whether it can be heard yet is the add-on window's (`set`). */
+  feltBy(source: { speaking(): boolean; moment(kind: CallMoodMoment, key: string): void }): void { this.feelSource = source; }
+  private felt(row: VoiceCallJournalInput): void {
+    for (const kind of callMoodMoments(row, this.cutOff, !!this.liveSource?.().listen)) try { this.feelSource?.moment(kind, `call${this.ports.now()}`); } catch { /* her mood stays as it is */ }
+  }
+  /** I-257: one line she thought about early, for the journal. */
+  noteEarly(row: EarlyJournalRow): void { this.ports.journal({ event: 'early', ...row }); }
   /** Unbound v1 step 3: the window listening for her name now (with no call on), from the voice-input wiring. */
   listenForName(source: () => VoiceCallOwner | null): void { this.wakeSource = source; }
+  /** With others on the full-screen stage: whether you are talking to one of them, and which reply of theirs is read aloud (../stage-reading.ts). */
+  onStage(source: { talkedTo(): boolean; reading(): string | null }): void { this.stage = source; }
   /** The window listening for her name, or null (also null while a call is on). */
   wakeOwner(): VoiceCallOwner | null { return this.controller.on ? null : this.controller.view().wake ?? null; }
 
@@ -149,7 +226,7 @@ export class VoiceCallHost {
     const call = this.controller.on && this.controller.owner === owner;
     if (call && overHer && this.cloudVoice()) this.ducks.stop++;
     try { this.ports.journal({ event: 'interrupt', by, overHer, call, ...gateNumbers(heard) }); } catch { /* a count only */ }
-    return call ? this.bargeIn(owner, this.interruption.current, typeof heard?.text === 'string' ? heard.text : '') : false;
+    return call ? this.bargeIn(owner, this.ask(stage => stage.reading()) ?? this.interruption.current, typeof heard?.text === 'string' ? heard.text : '') : false;
   }
 
   /** A clip was held (under three characters, her echo; noise heard as "嗯"): one journal count with its numbers, nothing else. */
@@ -167,21 +244,33 @@ export class VoiceCallHost {
   }
 
   /** I-204: what the echo check compares a clip with: the stretch she is reading now (or `fallback`, her whole reading text, when unknown). */
-  herText(fallback: string): string {
+  herText(fallback: string, back = 1): string {
     const id = this.controller.on ? this.interruption.current : null;
     let text: string | null = null;
     if (id) { try { text = this.ports.writtenText?.(id) ?? null; } catch { text = null; } }
-    return text ? this.interruption.echoWindow(text) : fallback;
+    return text ? this.interruption.echoWindow(text, back) : fallback;
   }
 
+  private ask<T>(read: (stage: NonNullable<VoiceCallHost['stage']>) => T): T | null { try { return this.stage ? read(this.stage) : null; } catch { return null; } }
   /** Her pick for this pause; null outside a call, with reading aloud off, or when she makes no sound this time. */
   filler(owner: VoiceCallOwner, last: unknown): CallFillerPick | null {
     const status = this.controller.on && this.controller.owner === owner ? this.fillerStatus() : null;
-    if (!status?.ready) return null; // a paid voice without its clips: no sound (the window asks for them after the notice)
+    if (!status?.ready || this.ask(stage => stage.talkedTo())) return null; // you are talking to someone else: this sound is not hers to make; a paid voice without its clips: no sound (the window asks for them after the notice)
     let mood: CallFillerMood = {};
     try { mood = this.ports.mood() ?? {}; } catch { mood = {}; }
-    const pick = chooseCallFiller({ ...mood, last: isCallFillerId(last) ? last as CallFillerId : null, random: this.ports.random ?? Math.random });
+    const pick = chooseCallFiller({ ...mood, last: isCallFillerId(last) ? last as CallFillerId : null, random: this.ports.random ?? Math.random },
+      pacedCallKnobs(VOICE_CALL_KNOBS, callPace(mood))); // how soon, by her mood; a tense moment's breath is her reply's (`breath`), not this sound's too
     return pick && { ...pick, voiceKey: status.voiceKey };
+  }
+
+  /** Her mood now and her card's baseline (read only). */
+  moodNow(): CallFillerMood { return this.ports.mood(); }
+  /** Her pace in this call now, from her mood; null: as in the knobs. */
+  private pace(): CallPace | null { try { return callPace(this.ports.mood()); } catch { return null; } }
+  /** Before the first sentence of a reply in a call: the small breath of a tense moment (nothing at all otherwise). Its words are ready by then; never a reason to stop. */
+  breath(): Promise<false> | null {
+    const ms = this.controller.on ? this.pace()?.breathMs ?? 0 : 0;
+    return ms > 0 ? new Promise(resolve => { this.timers.set(() => resolve(false), ms); }) : null;
   }
 
   async clips(owner: VoiceCallOwner): Promise<CallFillerClips | null> {
@@ -190,11 +279,26 @@ export class VoiceCallHost {
     return this.fillers.clips(this.ports.characterId(), config);
   }
 
+  /** 「她的声音」: the short sounds still kept from her earlier voices; `clear`: the user's button removes them. Only for the character on stage. */
+  async keptClips(characterId: string, clear: boolean): Promise<{ voices: number; bytes: number }> {
+    if (characterId !== this.ports.characterId()) throw Error('只能整理正在使用的角色的声音。');
+    const config = this.ports.cardVoice?.() ?? this.ports.ttsConfig();
+    if (!config) return { voices: 0, bytes: 0 };
+    if (clear) { await this.fillers.clearOthers(characterId, config); this.controller.refresh(); }
+    return this.fillers.kept(characterId, config);
+  }
+
   /** After the window showed the spending notice for `voiceKey`: make the missing clips of the current voice. */
   async prepare(owner: VoiceCallOwner, voiceKey: unknown): Promise<{ generated: number; failed: number }> {
     const config = this.ports.ttsConfig();
     if (!this.controller.on || this.controller.owner !== owner || !config) return { generated: 0, failed: 0 };
-    const result = await this.fillers.generate(this.ports.characterId(), config, voiceKey);
+    // Each clip is paid: asked again before every one, so hanging up, volume 0 or another voice or character ends it.
+    const character = this.ports.characterId(), wanted = () => {
+      if (!this.controller.on || this.ports.muted?.() === true || this.ports.characterId() !== character) return false;
+      const now = this.ports.ttsConfig();
+      return !!now && callFillerVoiceKey(now) === voiceKey;
+    };
+    const result = await this.fillers.generate(character, config, voiceKey, wanted);
     this.controller.refresh();
     return result;
   }
@@ -218,12 +322,12 @@ export class VoiceCallHost {
   voiceChanged(): void { this.controller.refresh(); }
   /** Claude's timing during a call, as journal numbers. */
   timing(base: ClaudeTimingObserver | undefined, now?: () => number): ClaudeTimingObserver {
-    return teeCallTiming(base, { on: () => this.controller.on, record: (process, firstDeltaMs, reuse) => this.ports.journal({ event: 'claude', process, firstDeltaMs, ...(reuse ? { reuse } : {}) }) }, now);
+    return teeCallTiming(base, { on: () => this.controller.on, record: (process, firstDeltaMs, reuse, early) => this.ports.journal({ event: 'claude', process, firstDeltaMs, ...(reuse ? { reuse } : {}), ...(early ? { early } : {}) }) }, now);
   }
   dispose(): void { this.controller.dispose(); }
 
-  /** Her call voice is a cloud one (the only kind the window can duck). */
-  private cloudVoice(): boolean { try { return isCloudTtsProvider(this.ports.ttsConfig()?.provider); } catch { return false; } }
+  /** Her call voice goes through the window's shared output (a cloud one, or her instrument voice since I-288 batch 2): the only kinds the window can duck. */
+  private cloudVoice(): boolean { try { return isPlayerTtsProvider(this.ports.ttsConfig()?.provider); } catch { return false; } }
 
   private fillerStatus(): CallFillerStatus | null {
     const config = this.ports.ttsConfig();

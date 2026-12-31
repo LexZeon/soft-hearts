@@ -29,3 +29,6 @@ export interface ChatMessage {
   content: string;
   origin?: ProactiveOrigin;
 }
+
+/** A line that came back into its box and is sent again: the id it went under before; `mixed`: with words behind it that were written since. */
+export type LineAgain = string | { mixed: string };

@@ -100,7 +100,7 @@ function pullRig(during: () => 'hug' | 'life' | null, group: StagePullHit['group
   const figure: UnboundPullFigure = {
     pullHit: () => ({ part: group === 'arm' ? 'hand' : 'torso', side: group === 'arm' ? 'left' : null, group, heightPx: 400 } as StagePullHit),
     pullStart: () => { calls.push('start'); return true; }, pullTo: (_v, x, y) => { calls.push(`to ${Math.round(x)},${Math.round(y)}`); }, pullEnd: () => { calls.push('end'); },
-    setPullStance: () => {}, pullShownM: () => ({ x: 0, z: 0 }), rootM: { x: 0, z: -2 }, followTo: () => { calls.push('walk'); }, setStance: () => {}, heightM: 1.5,
+    setPullStance: () => {}, pullShownM: () => ({ x: 0, z: 0 }), rootM: { x: 0, z: -2 }, followTo: () => { calls.push('walk'); }, holdStance: () => {}, heightM: 1.5,
     get report() { return { steps: 0 }; },
   };
   const cam = new PerspectiveCamera(30, 1.6, 0.05 * UNITS_PER_M, 100 * UNITS_PER_M); cam.position.set(0, 1.25 * UNITS_PER_M, 0.55 * UNITS_PER_M); cam.updateMatrixWorld(true);

@@ -4,6 +4,8 @@ import { ENGLISH_JOURNAL_MOMENTS_UI_COPY } from './ui-copy.journal-moments.en';
 import { ENGLISH_JOURNAL_CLAUDE_UI_COPY } from './ui-copy.journal-claude.en';
 import { ENGLISH_JOURNAL_USAGE_UI_COPY } from './ui-copy.journal-usage.en';
 import { RPS_JOURNAL_EN } from './ui-copy.journal-rps.en';
+import { ACTIONS_JOURNAL_EN } from './ui-copy.journal-actions.en';
+import { TOUCH_JOURNAL_EN } from './ui-copy.journal-touch.en';
 export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   // The panel
   '体验记录': 'Experience log',
@@ -32,7 +34,7 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '{0}（{1}）': '{0} ({1})',
   '{0}：{1}': '{0}: {1}',
   '{0}（把握 {1}）': '{0} (confidence {1})',
-  '{0}（认识第 {1} 天 · 相处 {2} 天）': '{0} (day {1} since meeting · {2} days together)',
+  '{0}（认识第 {1} 天 · 相处 {2} 天）': '{0} (day {1} since meeting · days together: {2})',
   '{0}：她赢 {1} · 你赢 {2} · 平 {3}': '{0}: she won {1} · you won {2} · draws {3}',
   '{0}（{1}{2}）': '{0} ({1}{2})',
   '{0}「{1}」：{2} → {3}': '{0} “{1}”: {2} → {3}',
@@ -40,7 +42,7 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '、': ', ',
   '未知': 'Unknown',
   // Reasons
-  '你摸了摸头': 'You patted her head', '你捏了捏脸': 'You pinched her cheek', '你喂了她点心': 'You gave her a snack',
+  '你摸了摸头': 'You patted her head', '你捏了捏脸': 'You pinched her cheek', '你捏了捏头发': 'You held a lock of her hair', '你喂了她点心': 'You gave her a snack',
   '你发来一条消息': 'You sent a message', '你用语音和她说话': 'You talked to her by voice', '你们玩了猜拳': 'You played rock paper scissors',
   '她被你哄好了': 'You cheered her up', '一个人待了一会儿，有点低落': 'Alone for a while, a little down', '你来了，她松了口气': 'You came and she was relieved',
   '聊天带来的变化': 'A change from the chat', '她自己的心情变化': 'A change in her own mood',
@@ -51,6 +53,7 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '歌起来了，她跟着来了劲': 'The song rose and she perked up', '歌慢下来，她跟着放松了': 'The song eased off and so did she',
   '听歌听得很投入，心情好了些': 'She got into the song and felt a little better', '被一首慢歌打动了，有点感伤': 'A slow song touched her, a little wistful',
   '没睡够就被叫醒，有点迷糊': 'Woken before she had slept enough, a little groggy', '睡着时被你轻轻摸了摸，睡得更安稳了': 'Patted gently in her sleep, she slept more soundly',
+  '迷迷糊糊知道你回来了，睡得更踏实了': 'Half asleep, she knew you were back and slept more easily',
   '你说的话让她心情有点变化': 'What you said moved her mood a little', '你说的话让她开心': 'What you said made her happy',
   '你说的话让她觉得被支持': 'What you said made her feel supported', '你说的话让她担心你': 'What you said made her worry about you',
   '你说的话让她有点失落': 'What you said left her a little disappointed', '你说的话让她觉得被冒犯': 'What you said made her feel offended', '你说的话吓到她了': 'What you said frightened her',
@@ -154,6 +157,7 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '一次"暂停听"没等到结束，被放开了': 'A "paused listening" never ended and was released', '朗读的路由没人收尾': 'a reading’s route was never closed',
   '窗口说"她在说话"后没再说停': 'a window said she was speaking and never said stopped', '麦克风因朗读暂停后没恢复': 'the microphone stayed paused after a reading',
   '陪听因朗读暂停后没恢复': 'listening along stayed paused after a reading', '系统声音理解因朗读暂停后没恢复': 'system-sound understanding stayed paused after a reading',
+  '她写的不像回复，又问了她一次': 'What she wrote did not look like a reply, so she was asked once more', '第二次说好了': 'the second one was her reply', '第二次也没有': 'nor was the second', '没有能问的进程，照原样显示': 'no process to ask, shown as it came', '{0}（{1}，{2} 秒）': '{0} ({1}, {2} s)',
   '提前备好了一个聊天进程': 'A chat process was made ready ahead of time', '软件刚打开': 'the app just opened', '切到了这个角色': 'switched to this character', '她又出现在屏幕上': 'she is on screen again', '她出去了（全屏）': 'she went out (full screen)', '开始通话': 'a call started', '新对话或换了设定': 'a new conversation or setting change',
   '这条回复的第一个字': 'This reply’s first character', '{0}：{1} 秒（停停说说 {2}）': '{0}: {1} s (pause and talk {2})',
   '开，带了上一条没说完的话': 'on, carrying what she had not said last time', '开': 'on', '关': 'off',
@@ -170,7 +174,9 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   // 第一批新记录项 (2026-11-06, shared/memory/journal.ts): reading-time, voice-time, voice-capture, blush, her-gesture, fatigue-phase, topmost-fix, launch-time, draft-filter
   '她读完了这条回复': 'She finished reading this reply', '这条回复只读了一部分': 'She read only part of this reply', '这条回复没有读': 'This reply was not read',
   '系统语音': 'System voice', '百炼语音': 'Bailian voice', 'Drama 3 语音': 'Drama 3 voice', '其他朗读方式': 'Another reading voice', '{0} 字': '{0} characters',
-  '出声用了 {0} 秒': 'sound after {0} s', '其中等耳机醒 {0} 秒': 'of which {0} s waiting for the headphones to wake', '声音设备用了 {0} 秒才开好': 'the sound device took {0} s to open', '字没有等声音：声音设备还没开好': 'words did not wait for the voice: the sound device was not open yet', '字没有等声音：声音迟迟没来': 'words did not wait for the voice: the voice was late','排队 {0} 秒': 'waited {0} s', '启动后第一句': 'first sentence since start',
+  '停在第 {0} 句：{1}，过了 {2} 秒': 'stopped at sentence {0}: {1}, {2} s ago', '在等这一句的字': 'waiting for its words', '在等亲完': 'waiting for the kiss to end', '在等气泡': 'waiting for her bubble',
+  '这一句交给了窗口，没听到它开口': 'handed to the window, never heard to start', '这一句开了口，没听到它念完': 'started, never heard to end', '这一句念完了，没来要下一句': 'ended, the next one was never asked for',
+  '出声用了 {0} 秒': 'sound after {0} s', '其中等耳机醒 {0} 秒': 'of which {0} s waiting for the headphones to wake', '声音设备用了 {0} 秒才开好': 'the sound device took {0} s to open', '字没有等声音：声音设备还没开好': 'words did not wait for the voice: the sound device was not open yet', '字没有等声音：声音迟迟没来': 'words did not wait for the voice: the voice was late', '正在换到另一个声音设备': 'the voice was moving to another sound device', '没有声音设备在响，多半没听见': 'no sound device was running, so it was probably not heard', '排队 {0} 秒': 'waited {0} s', '启动后第一句': 'first sentence since start',
   '被取消': 'cancelled', '朗读关着': 'reading was off', '朗读出错': 'reading failed', '桌宠窗口没显示': 'the companion window was not shown',
   '你说完话，转成了文字': 'You finished speaking and it became text', '你说话时麦克风没有声音': 'The microphone had no sound while you spoke',
   '听到了声音但没转出字': 'Sound was heard but no words came out', '语音转文字失败了': 'Turning speech into text failed',
@@ -205,14 +211,14 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '脸正被别的动作占着': 'the face was busy with another motion', '角色页关了能脸红': 'blush is switched off on the character page', '红晕大小是 0': 'the blush size is 0',
   '亲近': 'closeness', '舒适': 'comfort', '激活': 'arousal', '{0} {1}': '{0} {1}',
   '她这条回复没选小动作': 'She chose no small action in this reply', '她选了一个小动作': 'She chose a small action', '{0}「{1}」：{2}': '{0} “{1}”: {2}',
-  '做了': 'played', '这个模型做不了': 'this model cannot', '舞台正忙': 'the stage was busy', '等她说完': 'waited for her to finish', '心情不让做': 'her mood did not allow it',
+  '做了': 'played', '开始做了': 'started', '等手从前一个动作里放下后开始的': 'started after her hand came down from its previous gesture', '她的手还没从前一个动作里放下来': 'her hand had not come down from its previous gesture yet', '等她这句话出来后开始的': 'started once her words came out', '她这句话还没说出来': 'her words had not come out yet', '她已经在回下一句话了': 'she had moved on to her next reply', '这个模型做不了': 'this model cannot', '舞台正忙': 'the stage was busy', '等她说完': 'waited for her to finish', '心情不让做': 'her mood did not allow it',
   '没等到时机，丢掉了': 'never got its moment; dropped', '没能交给舞台': 'could not be handed to the stage', '刚做过小表情，隔开': 'a face shape just played; spaced out', '（等她说完）': ' (waited for her to finish)',
   '{0}：{1} 秒': '{0}: {1} s',
   // 2026-11-26 her-gesture busy: why (shared/brain/gesture-busy.ts)
   '（{0}）': ' ({0})', '她不在画面里': 'she was not on screen', '你正在摸她或喂她': 'you were touching or feeding her', '正在调整窗口或镜头': 'the window or camera was being adjusted',
   '她正在和你猜拳': 'she was playing rock-paper-scissors with you', '她正在听音乐': 'she was listening to music', '手选的动作或表情优先': 'a hand-picked motion or expression came first',
-  '她正在做一段演出（害羞、惊喜）': 'she was in the middle of a show (shy, surprised)', '她还在做上一个动作': 'she was still doing the previous motion',
-  '（{0}{1}）': ' ({0}{1})', '，{0} 毫秒': ', {0} ms', '和演出同时做的': 'done together with the show', '等演出结束后做的': 'done after the show ended',
+  '她正在做一段演出（害羞、惊喜）': 'she was in the middle of a show (shy, surprised)', '她还在做上一个动作': 'she was still doing the previous motion', '你正牵着她的手': 'you were holding her hand',
+  '（{0}{1}）': ' ({0}{1})', '，{0} 毫秒': ', {0} ms', '和演出同时开始的': 'started together with the show', '等演出结束后开始的': 'started after the show ended',
   '等了最久也没轮到，没做': 'waited as long as allowed and never got its turn; not done', '等的时候被顶替或作废了，没做': 'replaced or cancelled while waiting; not done',
   '她的脸正被别的表情占着': 'her face was held by another expression', '别的原因': 'another reason',
   // 2026-11-22 嘴型记录 (mouth-reading)
@@ -221,13 +227,6 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '显卡进程停了一次，已自动重启': 'The graphics process stopped once and restarted by itself',
   '显卡反复出错，画面改成软件绘制，她暂时显示不出来': 'The graphics card kept failing; drawing switched to software and she cannot be shown for now',
   '{0}（最近 10 分钟第 {1} 次）': '{0} (number {1} in the last 10 minutes)',
-  // 2026-11-23 a kiss / hug she wrote that did not walk up (close-beat-skipped), an action you ended (action-interrupted)
-  '她回复里写的亲亲没有走过来做': 'The kiss she wrote in her reply did not walk up', '她回复里写的抱抱没有走过来做': 'The hug she wrote in her reply did not walk up',
-  '她不在全屏里': 'she was not in full screen', '在通话': 'in a call', '你正在打字': 'you were typing', '你正拉着她': 'you were pulling her', '上一个动作还没做完': 'the last action was still playing',
-  '手被游戏占着': 'a game held her arms', '冷却（旧记录）': 'cooldown (old entry)', '还没读到她的心情': 'her mood was not read yet', '等了很久，话先放出来了': 'waited so long that her words were let out first',
-  '她凑过去了，脸没能到镜头跟前，没做成': 'she came up, but her face never reached the screen, so it did not happen', '她凑过去亲，没做成': 'She came up to kiss, but it did not happen', '她凑过去抱，没做成': 'She came up to hug, but it did not happen',
-  '你打断了她正在做的动作': 'You ended something she was doing', '亲亲': 'kiss', '抱抱': 'hug', '凑近看': 'coming up to look', '走过去': 'walking over',
-  '自己的小动作': 'her own small thing', '边说边演': 'acting while talking', '开口前的动作': 'the beat before she spoke', '一个动作': 'an action', '用力拉开': 'pulled away', '点了她': 'clicked her',
   '没表情': 'no expression', '轻笑': 'small smile', '暖笑': 'warm smile', '笑出声': 'laugh', '吃惊': 'surprise', '坏笑': 'sly smile', '满足': 'content', '哈欠': 'yawn',
   '她的困倦阶段变了': 'Her sleepiness phase changed', '犯困': 'drowsy', '正在睡着': 'falling asleep', '半醒': 'half awake',
   '{0}：{1} → {2}（累积 {3} · 疲倦 {4} · 清醒 {5} · 生物钟 {6} · 心情 {7}）': '{0}: {1} → {2} (A {3} · F {4} · W {5} · clock {6} · mood {7})',
@@ -236,9 +235,10 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '她从应用启动到出现用了这么久': 'Time from app start until she appeared', '这条回复整条都是草稿，被拦掉了': 'This whole reply was a draft and was filtered out', '这条回复整条都是草稿，被拦掉了，她另说了一句': 'This whole reply was a draft and was filtered out; she said a short line instead',
   '这条回复里的草稿被拦掉了一部分': 'Part of a draft in this reply was filtered out', '{0}（英文备注 {1} · 计划 {2} · 格式标记 {3} · 乱码 {4}）': '{0} (English notes {1} · plans {2} · format marks {3} · garbled {4})',
   '；气泡等她开口，第一句 {0} 秒出现': '; the bubble waited for her voice, the first sentence showed at {0} s',
+  '（这句话 {0} 秒才到齐）': ' (the whole sentence had arrived at {0} s)',
   '；发出后 {0} 秒主进程才收到': '; the main process got it {0} s after the send',
   // 2026-11-22 send-dropped (shared/brain/journal-entries.ts)
-  '你打的一句没发出去': 'A line you typed did not go out', '控制窗口': 'the control window', '全屏输入框': 'the full-screen box', '：发出后 {0} 秒': ': {0} s after the send',
+  '你打的一句没发出去': 'A line you typed did not go out', '控制窗口': 'Control window', '全屏输入框': 'the full-screen box', '：发出后 {0} 秒': ': {0} s after the send',
   '她还在回上一句': 'she was still answering', '上一个小指令还没回音': 'an earlier small command had not heard back', '中途开始了别的一轮': 'another turn began meanwhile',
   '，最久的一段是{0} {1} 秒': ', the longest part was {0}: {1} s', '开始发送前（全屏框转交、先停她的回复）': 'before the send began (the full-screen hand-over, stopping her reply)',
   '告诉主进程你在打字': 'telling the main process you typed', '保存这个窗口的设置': 'saving the window\'s settings', '取这一轮的画面': 'taking this turn\'s pictures', '请求送到主进程': 'the request reaching the main process',
@@ -277,7 +277,7 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '今天是你的特别的日子，她得到一次可以说点什么的机会': 'Today is your special day; she got a chance to say something', '她说起了你的特别的日子': 'She spoke of your special day',
   '你的特别的日子过去了，她没碰上机会说': 'Your special day passed; she never got the chance to say anything', '你的特别的日子，你自己先说起了': 'Your special day: you brought it up first',
   // I-066 你现在方便吗
-  '她想开口，先留着没说': 'She wanted to speak and kept it for later', '她想开口，这次没说': 'She wanted to speak and let it pass',
+  '她想开口，先留着没说': 'She wanted to speak and kept it for later', '她想开口，这次没说': 'She wanted to speak and let it pass', '这次没去问她想不想说': 'She was not asked this time',
   '她把留着的话拿出来说': 'She brought up what she had kept', '留着的话作废了': 'What she kept was dropped (too long ago)',
   '留着的话换掉了': 'What she kept was replaced', '你回来了，她想招呼你': 'You came back and she wanted to greet you',
   '你不在': 'you were away', '你在开会': 'you were in a meeting', '拿不准你在不在': 'not sure you were there', '不知道你在不在': 'not known whether you were there',
@@ -312,7 +312,7 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '牵手': 'holding hands', '拉钩': 'pinky promise', '击掌': 'high five',
   '你的鼠标停在她身边': 'your mouse rested near her', '她很想亲近你': 'she wanted to be close to you', '她有点怕、想找你的手': 'she was a little scared and looked for your hand',
   '她自己想': 'she simply wanted to', '还有点害羞': 'still a little shy', '你刚说了一件要做的事': 'you had just mentioned something you plan to do',
-  '猜拳分出了胜负': 'a rock-paper-scissors game was won', '你说做完了一件事': 'you said you finished something',
+  '猜拳分出了胜负': 'a rock-paper-scissors game was won', '你说做完了一件事': 'you said you finished something', '她在回复里自己想的': 'her own idea in her reply',
   // I-098 the mood book (shared/foundation/mood-book.ts)
   '想发表情：{0}，小模型说这会儿不是在玩闹，没发': 'wanted to send an emoji: {0}; the small model said this was not playful, so it was not sent', '想发表情：{0}，小模型没答上来，没发': 'wanted to send an emoji: {0}; the small model gave no answer, so it was not sent',
   '记了一笔心情账': 'Her mood was booked for this message', '这条消息的心情账没记上': 'This message’s mood was not booked',
@@ -329,11 +329,6 @@ export const ENGLISH_JOURNAL_UI_COPY: Readonly<Record<string, string>> = {
   '识别组件没装好': 'the recognition component is not installed', '检查没有启动': 'the checks did not start', '识别进程没能正常运行': 'the recognition process could not run', '摄像头没有给出画面': 'the camera gave no picture', '画面给了，识别没有结果': 'a picture came, recognition gave no result',
   '{0}（{1}，已经 {2} 秒）': '{0} ({1}, for {2} seconds)', '{0}（{1}；相似度 {2}{3}；{4}；正面程度 {5}，检测把握 {6}）': '{0} ({1}; similarity {2}{3}; {4}; frontal {5}, detector sureness {6})',
   '，最像登记的第 {0} 组': ', closest to enrolled set {0}', '脸够清楚': 'the face was clear enough', '脸不够清楚': 'the face was not clear enough',
-  // I-136 touches (shared/behaviors/touch-response/, the 'touch' row and the reaction events)
-  '被点了一下': 'a click', '被拉': 'a pull',
-  '你点了她': 'You clicked her', '你拉了她': 'You pulled her', '你捏了她的脸': 'You pinched her cheek', '你摸了她的头': 'You patted her head',
-  '她没开口': 'she did not say anything', '她想说点什么': 'she wanted to say something', '她想说点什么，这会儿没说成': 'she wanted to say something but could not right now',
-  '小窗': 'the small window', '{0} 下': '{0} times', '拉得力度 {0}/10': 'pulled {0} out of 10',
-  '头': 'head', '头发': 'hair', '脸': 'face', '肩膀': 'shoulder', '胳膊': 'arm', '手': 'hand', '身上': 'body', '腿': 'leg', '脚': 'foot',
-  '眯眼笑': 'a squinting smile', '抿嘴笑': 'a small smile', '愣一下': 'a blank moment', '皱眼躲': 'a wince', '懒懒眯眼': 'a sleepy squint',
+  ...TOUCH_JOURNAL_EN, // the 'touch' row and its reasons (ui-copy.journal-touch.en.ts)
+  ...ACTIONS_JOURNAL_EN, // her actions that did not walk up, were ended or did not start (ui-copy.journal-actions.en.ts)
 };

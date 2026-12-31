@@ -6,14 +6,20 @@
 // stub does not have (every test reaching this page failed to load); only electron/main.ts uses it, directly.
 
 // The companion window: placement, size and recovery, staying on top, dragging, pointer input, the window settings, restoring after a restart.
+export { ModelRelinkRefused, ModelTrials } from './model-trial'; // a picked model is tried until she stands there (electron/wiring/model-trial-wiring.ts)
 export { initialPetPosition } from './pet-placement';
+export { companionStartAt, controlWindowSize, CompanionPlaceStore, placeOf, startingCompanionPosition } from './companion-place'; // I-297: the remembered display and spot no-pet-ok: the existing module names
 export { fittedPetScale, petRecovery, petViewSettings, scaledPetBounds, sizedPetBounds } from './pet-view';
 export { applyPetTopmost, PET_TOPMOST_LEVEL, PetTopmostGuard, raisePet } from './pet-topmost'; // no-pet-ok: the existing module and names (raisePet added for I-199)
+export { bringForward } from './bring-forward'; // the user asked for her: in front, awake, without the focus
+export { createKeepDrawing, type KeepDrawing } from './keep-drawing'; // drawn under a see-through window that Chromium takes for solid
 export { PetWindowDrag } from './pet-window-drag';
+export { watchWindowDpi } from './window-dpi'; // DeepSeek c595: Windows' own word that it rescaled her window, for the drag
 export { floatingWindowOptions, joinEverySpace } from './mac-window'; // I-272: her windows on macOS (panels on every Space); nothing elsewhere
 export { companionWindowOptions } from './companion-window';
 export { PetPointerInput } from './pet-pointer-input';
 export { applyPetWindowSettings, keepPetInWorkArea } from './pet-window-settings';
+export { toTray } from '../../shared/foundation/step-away';
 export { PetPresentation } from './pet-restore';
 export { PetFramingHost } from './pet-framing';
 export { CompanionStepAside, protectedRegion, shownWindowRect } from './companion-step-aside'; // T-253: stepping aside from the control window's input area
@@ -31,6 +37,8 @@ export { PersonalizeBodyStore } from './personalize-body-store';
 export { bodyBindingForProfile } from './personalize-body-tweak';
 export { PersonalizeVisualAuthoring } from './personalize-visual-authoring';
 export { relayExpressionPreview } from './expression-preview-host';
+// I-107: where the things she may look at are.
+export { SightHost, usableWindows } from './real-looking';
 // The single-emoji window.
 export { registerSingleEmojiControls } from './single-emoji-controls-host';
 export { SingleEmojiCues } from './single-emoji-cues';

@@ -13,6 +13,7 @@ import { capsuleEnds, measureBoneCapsules } from '../../src/foundation/body-caps
 import { eyeHeightFor, eyePosition, windowFrustum, type DisplayFacts, type WorldView } from '../../shared/unbound/world';
 import { planPeek, type MoodReading, type PeekCancelReason, type PeekPhase, type PeekReport } from '../../shared/unbound/director';
 import { geneFigure, TRACKED } from './unbound-gene';
+import { findShoes, lowestOf } from './shoe-low';
 
 export const LAPTOP: DisplayFacts = { bounds: { x: 0, y: 0, width: 2560, height: 1600 }, workArea: { x: 0, y: 0, width: 2560, height: 1520 }, scaleFactor: 1.5, internal: true };
 export function laptopView(viewerDistanceM = 0.55): WorldView {
@@ -34,6 +35,10 @@ export interface PeekFrame {
   nearM: number; tiptoe: number;
   /** Planted toes (world m), per foot (null when lifted). */
   toes: (V3 | null)[];
+  /** How much the sole follow (T-761) lifted each foot this frame (m): commanded, so a planted-toe check takes it out. */
+  soleLifts: number[];
+  /** With options.shoes, in lean and hold: each shoe's lowest skinned vertex (mm above the floor; negative: sunk into it). */
+  shoeLowMm: number[] | null;
 }
 
 /** Runs a peek. `cancelAt`: seconds (or a beat) at which a mouse move cancels it. Meters throughout. */
@@ -45,8 +50,13 @@ export async function runPeek(fps: number, seconds: number, options: {
   inspect?: (frame: PeekFrame, mesh: import('three').SkinnedMesh) => void;
   /** A cancel delay after the beat begins (s), when cancelAt is a beat. */
   cancelAfter?: number;
+  /** Measure the real shoes (shoeLowMm) while she leans and holds. */
+  shoes?: boolean;
+  /** Called on the figure before the first frame (a test can switch a part off to show what it does). */
+  setup?: (figure: UnboundFigure) => void;
 } = {}) {
   const { fixture, figure } = await geneFigure({ xM: options.xM ?? 0.25, depthM: options.depthM ?? 1.2 });
+  options.setup?.(figure);
   const lens = laptopLens();
   const reports: PeekReport[] = [];
   const director = new Director([PEEK_LENS], new ProceduralGenerator(), report => reports.push(report));
@@ -58,6 +68,7 @@ export async function runPeek(fps: number, seconds: number, options: {
   try {
     const bones = TRACKED.map(name => fixture.mesh.skeleton.bones.find(b => b.name === name)!);
     const frames: PeekFrame[] = [];
+    let shoes: number[][] | null = null;
     let cancelled = false, phaseSince: { phase: PeekPhase | null; at: number } = { phase: null, at: 0 };
     for (let frame = 0; frame <= Math.round(fps * seconds); frame++) {
       const t = frame / fps, dt = frame ? 1 / fps : 0;
@@ -77,6 +88,8 @@ export async function runPeek(fps: number, seconds: number, options: {
         root: fixture.mesh.position.clone().multiplyScalar(1 / UNITS_PER_M), head: sense.head, eyes: { ...sense.eyes },
         nearM: nearPlaneFor(ends, capsules.map(c => c.r), eyePosition(laptopView()).z * UNITS_PER_M), tiptoe: (figure as unknown as { gait: { tiptoeValue: number } }).gait.tiptoeValue,
         toes: figure.report!.feet.map(f => f.planted && f.toe ? { x: f.toe.x / UNITS_PER_M, y: f.toe.y / UNITS_PER_M, z: f.toe.z / UNITS_PER_M } : null),
+        soleLifts: figure.report!.feet.map(f => f.soleLift / UNITS_PER_M),
+        shoeLowMm: options.shoes && (director.phase === 'lean' || director.phase === 'hold') ? (shoes ??= findShoes(fixture.mesh, figure.report!.feet.map(f => f.ankle))).map(s => lowestOf(fixture.mesh, s).mm) : null,
       });
       options.inspect?.(frames[frames.length - 1], fixture.mesh);
     }

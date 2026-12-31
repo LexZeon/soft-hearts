@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { chromium, type Browser } from 'playwright';
+import { testBrowser } from './helpers/test-browser';
 import { CAPABILITIES, capabilityPatterns } from '../shared/settings/capabilities';
 import { CAPABILITY_NEEDS } from '../shared/settings/capability-parts';
 import { editionHas } from '../shared/foundation/edition.mjs';
@@ -20,13 +20,7 @@ import {
 
 const tests = path.dirname(fileURLToPath(import.meta.url));
 
-async function launch(): Promise<Browser | null> {
-  for (const options of [{ channel: 'msedge' }, {}]) {
-    try { return await chromium.launch({ ...options, headless: true }); } catch { /* try the next one */ }
-  }
-  return null;
-}
-const browser = await launch();
+const browser = await testBrowser();
 after(() => browser?.close());
 const skip = browser ? false : 'neither Edge nor Playwright Chromium could start on this machine';
 
@@ -46,7 +40,7 @@ async function bundle() {
   return { js: file('.js'), css: file('.css') };
 }
 
-interface Scan { mounted: string[]; unfilled: string[]; errors: string[]; controls: ControlDescriptor[]; planted: ControlDescriptor[] }
+interface Scan { mounted: string[]; unfilled: string[]; errors: string[]; controls: ControlDescriptor[]; unreachable: ControlDescriptor[]; unreachablePlanted: ControlDescriptor[]; planted: ControlDescriptor[] }
 let scanned: Promise<Scan> | null = null;
 /** One page for every test: mount, collect, then plant an unregistered switch and collect again. */
 function scan(): Promise<Scan> {
@@ -61,9 +55,9 @@ function scan(): Promise<Scan> {
       return await page.evaluate(async () => {
         const w = window as any;
         const result = await w.mountControlWindow(document.getElementById('app'));
-        const controls = w.collectControls();
+        const controls = w.collectControls(), unreachable = w.unreachableControls(), unreachablePlanted = w.unreachableWithPlant();
         w.plantUnregisteredControl();
-        return { ...result, errors: [...w.harnessErrors], controls, planted: w.collectControls() };
+        return { ...result, errors: [...w.harnessErrors], controls, unreachable, unreachablePlanted, planted: w.collectControls() };
       }).then(result => ({ ...result, errors: [...result.errors, ...errors] }));
     } finally { await page.close(); }
   })();
@@ -79,6 +73,15 @@ test('the harness mounts every panel of the settings window without errors, so t
   for (const panel of ['agent-channel', 'local-asr', 'emotional-voice', 'character-page', 'motion-library', 'user-profile', 'memory'])
     assert.ok(result.mounted.includes(panel), panel);
   assert.ok(result.controls.length > 400, `only ${result.controls.length} controls: a panel did not render`);
+});
+
+test('every control of the settings window is shown by some section of the sidebar (a panel no section lists is put away for good)', { skip }, async () => {
+  const result = await scan();
+  assert.ok(result.controls.length > 400, 'the scan saw the whole window');
+  assert.deepEqual(result.unreachable.map(control => `${control.id || control.label} (${control.within.slice(0, 3).join(' < ')})`), [],
+    '这些控件没有哪一节侧边栏能显示出来：给它们的面板在 src/settings/panel-registry.ts 里加一节，或挂进一节的 show');
+  // The check's own deliberate omission: a switch in a block no section lists is reported, and only it.
+  assert.deepEqual(result.unreachablePlanted.map(control => control.id), ['planted-unreachable-switch']);
 });
 
 test('every control of the settings window is in the capability list or marked 不开放 there', { skip: skip || skipUnlessClaudeCode('chat') }, async () => {

@@ -1,8 +1,11 @@
+import type { PreviewNotice } from '../stage';
 import type { AppSettings, AssetRef } from "../../shared/foundation/settings";
 import type { CatalogMotion, MotionPackId } from "../../shared/actions/motion-library";
 import { getMotionLayerAssets, withMotionLayer, type MotionLayer } from "../../shared/actions/motion-layers";
 
 export interface MotionPreviewState {
+  notice?: PreviewNotice;
+  requested?: string;
   phase: "idle" | "loading" | "playing";
   packId?: MotionPackId;
   motionId?: string;
@@ -12,6 +15,7 @@ export interface MotionPreviewState {
 }
 
 export interface MotionPreviewDependencies {
+  inspect?(asset: AssetRef, layer: MotionLayer): Promise<PreviewNotice | null>;
   getSettings(): AppSettings;
   load(packId: MotionPackId, motionId: string): Promise<AssetRef>;
   apply(settings: AppSettings): Promise<void>;
@@ -31,6 +35,7 @@ function savedLayers(settings: AppSettings): string {
 
 /** A temporary control-window layer. It never saves or broadcasts a model or motion choice. */
 export class MotionPreviewSession {
+  private checking = 0;
   private generation = 0;
   private disposed = false;
   private anchor: PreviewAnchor | null = null;
@@ -48,23 +53,41 @@ export class MotionPreviewSession {
 
   async start(packId: MotionPackId, motion: CatalogMotion, layer: MotionLayer = "pose"): Promise<boolean> {
     if (this.disposed) return false;
-    if(this.localCancel)this.invalidate();
     const initial = this.dependencies.getSettings();
     if (!initial.model) {
       this.invalidate();
       throw new Error("请先载入模型，再预览动作。");
     }
-    const token = ++this.generation;
     const anchor: PreviewAnchor = {
       model: initial.model.path,
       layers: savedLayers(initial),
     };
+    let inspected: AssetRef | undefined;
+    if (this.dependencies.inspect) {
+      const check = ++this.checking;
+      const stale = () => this.disposed || check !== this.checking || !this.matches(this.dependencies.getSettings(), anchor);
+      try {
+        inspected = await this.dependencies.load(packId, motion.id);
+        if (stale()) return false;
+        const notice = await this.dependencies.inspect(inspected, layer);
+        if (stale()) return false;
+        if (notice) {
+          this.dependencies.onState({ ...this.currentState, notice, requested: motion.name });
+          return false;
+        }
+      } catch (error) {
+        if (stale()) return false;
+        throw error;
+      }
+    }
+    if(this.localCancel)this.invalidate();
+    const token = ++this.generation;
     this.anchor = anchor;
     this.layer = layer;
     const selected = { packId, motionId: motion.id, name: motion.name, layer };
     this.publish({ phase: "loading", ...selected });
     try {
-      const loaded = await this.dependencies.load(packId, motion.id);
+      const loaded = inspected ?? await this.dependencies.load(packId, motion.id);
       if (!this.isCurrent(token, anchor)) return this.discard(token);
       await this.enqueue(async () => {
         if (!this.isCurrent(token, anchor)) return;
@@ -97,6 +120,7 @@ export class MotionPreviewSession {
 
   /** Reuse this controls preview owner; local clips do not replace a VMD layer or save settings. */
   async startLocal(start:()=>Promise<boolean>,cancel:()=>void,name='原创惊喜试作'):Promise<boolean>{
+    this.checking++;
     if(this.disposed)return false;
     if(this.currentState.phase!=='idle'||this.anchor||this.asset)await this.stop();
     if(this.disposed)return false;
@@ -115,6 +139,7 @@ export class MotionPreviewSession {
   finishLocal():void {if(this.localCancel)this.invalidate();}
 
   async stop(): Promise<void> {
+    this.checking++;
     if (this.disposed) return;
     if(this.localCancel){this.invalidate();await this.applyQueue;return;}
     if (this.currentState.phase === "idle" && !this.anchor && !this.asset) {

@@ -143,11 +143,11 @@ test('the writer stores the meme from the same single call, and a model that omi
     '{"entry":"大前天问了早安。"}',
   ];
   const writer = new DiaryWriter({ profiles: store, scope: () => scope, messages: (target, start, end) => memory.conversationMessages(target, start, end),
-    character: () => ({ persona: '角色名称：小测', language: '' }), model: () => 'sonnet',
+    character: () => ({ persona: '角色名称：小测', language: '', english: false }), model: () => 'sonnet',
     generate: async request => { calls.push(request.prompt); return answers[calls.length - 1]; }, written: () => {}, now: () => clock.now });
   try {
     writer.tick();
-    const until = Date.now() + 10_000;
+    const until = Date.now() + 60_000;
     while (writer.busy && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 2));
     assert.equal(calls.length, 3, 'one call per day, nothing extra for the meme');
     const entries = store.view().diary;

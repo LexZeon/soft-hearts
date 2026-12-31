@@ -2,12 +2,14 @@
 // Moved out of src/main.ts as it was (overhaul step 5: docs/claude/2026-11-16-src-main-split.md); src/main.ts calls the steps in order.
 // Nothing here runs on import (tests/renderer-golden.test.mjs).
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { sayInitiative } from '../voice/say-initiative'; // 2026-12-22: a soft line at night
+import { uiOriginLabels } from '../foundation/host-line';
 import { cameraRefusalAction, NOTICE_ACTIONS, voiceRefusalAction } from '../settings';
 import type { RuntimeState, RuntimePatch } from "../../shared/contracts";
 import { ScreenSharingOptions, DEFAULT_SCREEN_SHARING_OPTIONS } from '../senses';
-import { LookButton, lookButtonContent } from '../senses';
+import { LookButton, lookButtonContent, whatIsOnWords } from '../senses';
 import { LookOfferPrompt, lookOfferContent } from '../senses';
-import { formatVisionPresentation, type VisionRuntimeState } from '../../shared/senses';
+import { formatVisionPresentation, type VisionRuntimeState, type WhatIsOnFacts } from '../../shared/senses';
 import { prepareVisionDelivery } from '../senses';
 import { SystemAudioInput, switchWatchTogether } from '../senses';
 import { $, isPet, notify, text } from './shell-wiring';
@@ -19,7 +21,7 @@ import { activeChat, activeVisionSpeechId, clearChat, hostVisible, initiativeGen
 import { addMessage, endReplySpeech } from './chat-view-wiring';
 import { characterName } from './cards-wiring';
 import { petUI } from './pet-window-wiring';
-import { clearAfterReply } from '../brain';
+import { boxHoldsDraft, clearAfterReply } from '../brain';
 import { wireSources } from './sources-wiring';
 export let screenSharingOptions: ScreenSharingOptions | null = null;
 export let lookButton: LookButton | null = null, lookMeButton: LookButton | null = null; // I-084: 「让她看看我」
@@ -58,7 +60,7 @@ export async function wireVision(): Promise<void> {
     void window.desktop.setVisionOptions(patch).then(applyVisionRuntime, error => {
       notify(String(error), true); screenSharingOptions?.update({ ...visionRuntime, ...runtime });
     });
-  });
+  }, isPet); // no-pet-ok: the existing flag name; the small window's is a panel over her: titled, closable, and only the user's own press opens it
   // 识图第 1 步: "给她看看屏幕", only while screen sharing is on: sends what is typed (or "你看看我的屏幕。") with the screen (src/senses/LookButton.ts).
   const lookHost = isPet ? document.getElementById('chat-form') : document.querySelector<HTMLElement>('.composer-tools > div');
   if (lookHost) lookButton = new LookButton(lookHost, isPet ? document.getElementById('send-chat') : null, isPet, () => {
@@ -81,21 +83,23 @@ export async function wireVision(): Promise<void> {
   }
   const visionStatus = document.createElement('output'); visionStatus.id = 'vision-runtime-status';
   visionStatus.setAttribute('role', 'status'); sharingMount.append(visionStatus);
-  window.desktop.onVisionRuntime(applyVisionRuntime);
-  applyVisionRuntime(await window.desktop.getVisionRuntime());
+  let visionTold = false; // a change told while the first read is on its way is the newer of the two
+  window.desktop.onVisionRuntime(state => { visionTold = true; applyVisionRuntime(state); });
+  const vision = await window.desktop.getVisionRuntime();
+  if (!visionTold) applyVisionRuntime(vision);
   window.desktop.onVisionContextCleared(value => { clearAfterReply(value, { active: () => activeChat ?? replySpeechQueue.replyId, clear: () => { clearChat(false, false, true); setProvisionalInitiative(null); }, keep: () => setProvisionalInitiative(null) }); }); // the user's own draft snapshots stay (src/senses/look-send.ts draftAfterClear); I-174: a step away keeps her reply; I-221: a sense off keeps the page
   window.desktop.onVisionInitiative(event => {
     if (isPet && heldLines.vision(event)) return;
     if (event.type === 'cancel') {
-      if (activeVisionSpeechId === event.id) { setActiveVisionSpeechId(null); speech.stop(); petUI?.hideAnswer(); }
+      if (activeVisionSpeechId === event.id) { setActiveVisionSpeechId(null); speech.stop('superseded'); petUI?.hideAnswer(); }
       retractInitiative(event.id); return;
     }
     if (!isPet) return;
     const message = event.message, silent = event.silent === true; // I-066: in a meeting her own line is never read aloud
-    if (!petUI || !hostVisible || activeChat || $<HTMLTextAreaElement>('chat-input').value.trim() || shownInitiatives.has(message.id)) {
+    if (!petUI || !hostVisible || activeChat || boxHoldsDraft($<HTMLTextAreaElement>('chat-input')) || shownInitiatives.has(message.id)) {
       void window.desktop.cancelVisionInitiative(); return;
     }
-    speech.stop();
+    speech.stop('new-reply');
     const generation = initiativeGeneration;
     const displayText = formatVisionPresentation(message);
     // Keep the real reply pending while its separate window confirms display.
@@ -106,7 +110,7 @@ export async function wireVision(): Promise<void> {
       publish: () => window.desktop.updatePetReply({ text: displayText, state: 'streaming' }),
       ack: () => window.desktop.ackVisionInitiative(message.id),
       current: () => generation === initiativeGeneration && provisionalInitiative?.id === message.id
-        && hostVisible && !activeChat && !$<HTMLTextAreaElement>('chat-input').value.trim()
+        && hostVisible && !activeChat && !boxHoldsDraft($<HTMLTextAreaElement>('chat-input'))
         && !shownInitiatives.has(message.id),
       retract: () => retractInitiative(message.id),
       commit: () => {
@@ -116,7 +120,7 @@ export async function wireVision(): Promise<void> {
         petUI?.finishAnswer(displayText, message.id, settings.voice.enabled && !silent, true);
         if (settings.voice.enabled && !silent) {
           const ended = () => { if (activeVisionSpeechId === message.id) setActiveVisionSpeechId(null); endReplySpeech(message.id); };
-          void speech.speak(message.text, settings.voice, { replyId: message.id }).then(ended, ended);
+          void sayInitiative(speech, settings.voice, event).then(ended, ended);
         }
       },
     });
@@ -125,25 +129,29 @@ export async function wireVision(): Promise<void> {
     if (isPet || shownInitiatives.has(message.id)) return;
     const body = addMessage('assistant', message.text);
     const label = body.parentElement?.querySelector('.message-label');
-    if (label) label.textContent = uiTemplate`${characterName} · 主动 · ${message.origin.labels.join('、')}`;
+    if (label) label.textContent = uiTemplate`${characterName} · 主动 · ${uiOriginLabels(message.origin.labels)}`;
     rememberInitiative(message);
   });
 }
 /** The input and sharing switches as the host has them. */
 export async function wireRuntimeState(): Promise<void> {
-  window.desktop.onRuntimeState(applyRuntime);
-  applyRuntime(await window.desktop.getRuntimeState());
+  let told = false; // the same as for the vision state above: the privacy lines must not go back to what was
+  window.desktop.onRuntimeState(state => { told = true; applyRuntime(state); });
+  const first = await window.desktop.getRuntimeState();
+  if (!told) applyRuntime(first);
   wireSources(); // I-190: the source menus and the device lists (src/wiring/sources-wiring.ts)
 }
 /** A refused camera request says why, in the window where it was clicked (2026-11-03: the companion button looked dead). */
-export function explainRuntimeReply(reply: RuntimeState): void { const action = cameraRefusalAction(reply) ?? voiceRefusalAction(reply); if (action) notify(uiText(NOTICE_ACTIONS[action]), false, action); }
+export function explainRuntimeReply(reply: RuntimeState): void { if (reply.cameraRefused || (!reply.screenSharing && !reply.cameraSharing)) screenSharingOptions?.expect(false); const action = cameraRefusalAction(reply) ?? voiceRefusalAction(reply); if (action) notify(uiText(NOTICE_ACTIONS[action]), false, action); }
 /** I-187 和她一起看 (the companion toolbar), one switch: the screen and the dialogue on together, or both off (src/senses/watch-together-toggle.ts). */
 export async function toggleWatchTogether(): Promise<void> {
   const dialogue = ambientAudioController?.readingView?.sources['system-audio'].movie.intent === true;
+  screenSharingOptions?.expect(!runtime.screenSharing);
   try { await switchWatchTogether(window.desktop, { screen: runtime.screenSharing, dialogue }, explainRuntimeReply); }
   catch (error) { notify(String(error), true); }
 }
 export async function toggleRuntime(feature: keyof RuntimePatch): Promise<void> {
+  if (feature === 'screenSharing') screenSharingOptions?.expect(!runtime.screenSharing);
   try { explainRuntimeReply(await window.desktop.setRuntimeState({ [feature]: !runtime[feature] })); }
   catch (error) { notify(String(error), true); }
 }
@@ -158,11 +166,20 @@ export function applyRuntime(next: RuntimeState): void {
   for (const [id, feature] of [['runtime-voice','voiceInput'],['runtime-screen','screenSharing'],['runtime-camera','cameraLocal'],['runtime-camera-images','cameraImages']] as const) {
     const input = $<HTMLInputElement>(id); if (input) input.checked = next[feature] === true;
   }
-  const active = [next.voiceInput ? uiText('语音输入') : '', next.screenSharing ? uiText('屏幕共享') : '', next.cameraSharing ? uiText(next.cameraImages ? (next.cameraLocal ? '摄像头发图片 + 姿势识别' : '摄像头发图片') : '摄像头感知') : ''].filter(Boolean);
-  text('privacy-indicator', active.length ? uiTemplate`${active.join(' · ')}已开启` : uiText('输入与共享已关闭'));
-  const senseDot = $<HTMLElement>('header-sense-dot'); // I-264: the header shows a small dot while anything is shared; the words are in the 「…」 menu and on the home 感知 card
-  if (senseDot) { const line = active.length ? uiTemplate`${active.join(' · ')}已开启` : uiText('输入与共享已关闭'); senseDot.hidden = active.length === 0; senseDot.title = line; senseDot.ariaLabel = line; }
-  text('privacy-state', next.screenSharing ? uiText('屏幕共享已开启 · 平时只知道你大概在做什么，叫她看才看清楚') : next.cameraImages ? uiText('摄像头发图片已开启 · 平时发消息不附图，叫她看时发清楚的一张') : next.cameraSharing ? uiText('摄像头感知开启中 · 画面只在本机处理，不保存、不上传') : uiText('屏幕与摄像头：共享关闭'));
+  showWhatIsOn();
+}
+/** What is on now, from the host's own words (nothing is kept here): the runtime switches and the audio capture both count (2026-12-30). */
+export function whatIsOnFacts(): WhatIsOnFacts { return { runtime, ...ambientAudioController?.facts }; }
+const followers = new Set<() => void>();
+/** Called whenever either of them changes; `callback` runs then. */
+export function onWhatIsOn(callback: () => void): void { followers.add(callback); }
+/** The control window's lines of what is on: the header's dot, the 「…」 menu and the privacy card. */
+export function showWhatIsOn(): void {
+  if (isPet) return; // no-pet-ok: the existing flag name
+  const words = whatIsOnWords(whatIsOnFacts()), senseDot = $<HTMLElement>('header-sense-dot'); // I-264: a small dot in the header while anything is shared; the words are in the 「…」 menu and on the home 感知 card
+  text('privacy-indicator', words.line); text('privacy-state', words.card);
+  if (senseDot) { senseDot.hidden = words.on.length === 0; senseDot.title = words.line; senseDot.ariaLabel = words.line; }
+  for (const callback of followers) callback();
 }
 export function applyVisionRuntime(state: VisionRuntimeState): void {
   visionRuntime = state;

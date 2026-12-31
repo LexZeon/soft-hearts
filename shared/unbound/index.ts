@@ -8,3 +8,8 @@ export { sensesFrom } from './senses';
 export type { UnboundControlPatch, UnboundControlView } from './scene';
 // Batches D, F: while she is out, the companion window's facts of her full-screen kinds are not taken (each line once).
 export { companionFactAllowed, type HerFactKind } from './sense-relay';
+// Arm ability per model (arm-gesture-capability): the stage's check-up page asks it, the page that builds her figure reports it.
+export { SPEECH_BEAT_ARM_POSES, armWordHand, armWordsCannot, type ArmAbilityReport, type HandMissingReason } from './arm-ability';
+export { ClickClassifier, CLICK_RULES } from './click'; // the small window's tap uses the same rule (src/mood/tap-watch.ts)
+// I-250: the listening's minimum-jerk value, for her head's tilt in a call (src/unbound/window-mode/window-ear-tilt.ts).
+export { Ease } from '../behaviors/graded-listening/choose';

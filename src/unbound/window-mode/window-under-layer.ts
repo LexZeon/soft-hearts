@@ -65,6 +65,9 @@ export class WindowUnderLayer implements FigureMotionLayer {
 
   beforeUpdate(delta: number): void { this.top?.beforeUpdate(delta); }
 
+  /** The clips' hands on her body (叉腰), after the figure's residuals: passed on to the layer over these. */
+  afterBody(remember: (bone: Bone) => void): void { this.top?.afterBody(remember); }
+
   frame(delta: number): void {
     for (const writer of this.writers) writer.write(this.port, delta);
     this.top?.frame(delta);

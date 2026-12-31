@@ -58,9 +58,10 @@ test('the wire calls: evaluated with electron/main.ts, in their old order, each 
   // Step 5b adds the window order (wireWindowEvents) and the parts' cleanup steps' bindings, each right after the wire call whose provides
   // they bind (wireVoiceCleanup, wireSensesCleanup) or after every part (wireStageCleanup); the quit lists (wireQuit) and the quit steps'
   // bindings (wireMemoryCleanup, wireCardsQuit) where the quit gates were made.
+  // c648-5: wireLastSave right after the quit lists (what the quit does once the windows have closed).
   // Step 7: wireHealth (the part runner) comes first: every part's wiring runs through it.
   assert.deepEqual(order, ['wireHealth', 'wireStage', 'wireUnbound', 'wireIpc', 'wireShell', 'wireLifecycle', 'wireWindowEvents', 'wireCards', 'wireMemory', 'wireVoice',
     'wireVoiceCleanup', 'wireBrain', 'wireInitiative', 'initiative.early', 'wireSafety', 'wireMood', 'moodPart.early', 'wireMemoryCleanup', 'wireCardsQuit', 'wireSenses', 'wireSensesCleanup',
     'wireSettings', 'wireSettingsSync', 'wireSaveSettings', 'wireInitiativePublish', 'wireSensesPublish', 'wireMoodPublish', 'wireActions', 'wireStageCleanup',
-    'wireSurprisePreview', 'wireQuit']);
+    'wireSurprisePreview', 'wireQuit', 'wireLastSave']);
 });

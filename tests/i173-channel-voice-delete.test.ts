@@ -29,7 +29,7 @@ test('her own Drama 3 with no id of its own speaks with the id her binding names
   assert.equal(characterTtsConfig(settings(tts({ styleBindings: [binding('g6_drama')] })), gene('her_own')).fishVoiceId, 'her_own');
   // No id anywhere: still never Drama 3's built-in voice (and the global id, maybe another character's, is never borrowed).
   const none = characterTtsConfig(settings(tts({ fishVoiceId: 'someone_elses' })), gene(''));
-  assert.deepEqual([none.provider, none.voicePlan?.fallback], ['system', 'no-voice-id']);
+  assert.deepEqual([none.provider, none.voicePlan?.fallback], ['instrument', 'no-voice-id']); // I-288 batch 2: the free stand-in is her instrument voice
 });
 
 const registryFor = (world: ReturnType<typeof makeWorld>, options: { interconnect?: boolean; answer?: boolean | ((request: { title: string; detail: string }) => boolean) } = {}) => {

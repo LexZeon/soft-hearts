@@ -6,13 +6,18 @@
  * field a quick tap (under PUSH_TO_TALK_TAP_MS) types the letter; holding it talks. An input method composing (Chinese pinyin)
  * keeps T for itself. Ctrl/Alt/Meta + T are left alone.
  */
+import { eventTime } from '../../shared/foundation/event-time';
+
 export const PUSH_TO_TALK_CODE = 'KeyT';
 export const PUSH_TO_TALK_TAP_MS = 250;
+/** The longest a key's own time is believed to lie back (the microphone keeps no more sound than this for a busy window). */
+export const PUSH_TO_TALK_LATE_MS = 15_000;
 
 export interface PushToTalkMedia {
   /** Voice input is on and its capture is open in this window. */
   readonly canHoldToTalk: boolean;
-  holdToTalk(): void;
+  /** `at`: when T went down (performance.now() time). */
+  holdToTalk(at: number): void;
   /** `send` false: a tap, nothing was said. */
   releaseToTalk(send?: boolean): void;
 }
@@ -27,6 +32,8 @@ export interface TalkKey {
   altKey?: boolean;
   metaKey?: boolean;
   target?: unknown;
+  /** When the key moved (performance.now() time): a busy window handles it later. */
+  timeStamp?: number;
 }
 
 type Field = { kind: 'none' } | { kind: 'empty' | 'text'; element: HTMLInputElement | HTMLTextAreaElement | HTMLElement };
@@ -55,6 +62,11 @@ export class PushToTalk {
   private held: { since: number; field: HTMLElement | null; letter: string } | null = null;
   constructor(private readonly ports: PushToTalkPorts) {}
 
+  /** When this key moved; now, when the event does not say (or says something that cannot be). */
+  private at(event: TalkKey): number {
+    return eventTime(event, this.ports.now(), PUSH_TO_TALK_LATE_MS);
+  }
+
   get holding(): boolean { return this.held !== null; }
 
   /** True: the page must not act on this key (preventDefault). */
@@ -66,15 +78,16 @@ export class PushToTalk {
     if (!media?.canHoldToTalk) return false;
     const field = fieldOf(event.target);
     if (field.kind === 'text') return false;
-    this.held = { since: this.ports.now(), field: field.kind === 'empty' ? field.element as HTMLElement : null, letter: event.shiftKey ? 'T' : 't' };
-    media.holdToTalk();
+    const at = this.at(event);
+    this.held = { since: at, field: field.kind === 'empty' ? field.element as HTMLElement : null, letter: event.shiftKey ? 'T' : 't' };
+    media.holdToTalk(at);
     return true;
   }
 
   up(event: TalkKey): boolean {
     if (event.code !== PUSH_TO_TALK_CODE || !this.held) return false;
     const held = this.held; this.held = null;
-    const tap = this.ports.now() - held.since < PUSH_TO_TALK_TAP_MS;
+    const tap = this.at(event) - held.since < PUSH_TO_TALK_TAP_MS;
     this.ports.media()?.releaseToTalk(!tap);
     if (tap && held.field) this.ports.type(held.field, held.letter);
     return true;

@@ -50,13 +50,17 @@ export const isHandbookDocIdShape = (value: unknown): value is HandbookDocId =>
   typeof value === 'string' && value.length <= 80 && /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)?$/.test(value)
   && !/\.md$/i.test(value) && !value.includes('..');
 
+/** What a page draws rather than says: web tags (also one written over several lines) and pictures, a badge with its link included.
+ *  Removed before a title or a first line is read, so a header of buttons is never a page's description. `https://github.com/LexZeon/soft-hearts` is not a tag. */
+const DRAWN = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>|\[!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])\](?:\([^)]*\)|\[[^\]]*\])|!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])/g;
+
 const plain = (line: string) => line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*_>#|]/g, '').replace(/\s+/g, ' ').trim();
 
 /** A page's title (its first `# ` heading) and one line about it (its first plain line), or null when the file is not a manual. */
 export function handbookDocSpec(file: string, markdown: string, manuals: ReadonlyMap<string, HandbookDocKind> = USER_MANUALS): HandbookDocSpec | null {
   const found = handbookDocFor(file, manuals);
   if (!found) return null;
-  const lines = markdown.replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '').split('\n');
+  const lines = markdown.replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '').replace(DRAWN, '').split('\n');
   const heading = lines.find(line => /^#\s+\S/.test(line));
   const curated = ABOUT[found.id];
   const title = (curated?.title ?? (heading ? plain(heading) : '') ?? '').slice(0, 80) || found.id;

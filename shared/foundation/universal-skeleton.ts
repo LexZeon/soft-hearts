@@ -98,6 +98,36 @@ const TIP_WORDS = new Set(['tip', 'end', 'nub', 'top', '先']);
 const SIDE_WORDS: Readonly<Record<string, 'left' | 'right'>> = Object.freeze({ left: 'left', l: 'left', right: 'right', r: 'right' });
 /** proximal / intermediate / distal / metacarpal: the conventions disagree on which MMD joint they are, so they are never mapped. */
 const JOINT_WORDS = new Set(['proximal', 'intermediate', 'distal', 'metacarpal']);
+/**
+ * DeepSeek c599 #1 (docs/claude/2026-12-15-arm-finger-root-mouth-cover.md): words that mark a helper beside a finger joint, not the joint
+ * (RightMiddle1Twist, Index1_R_roll, LeftThumb1Helper, RightRing2_捩). Unknown words are otherwise ignored, so a twist helper read as the
+ * joint it sits by and, listed first, became the finger's root. A name with one of these is not a finger part at all.
+ */
+// ui-zh-ok: helper words inside model files (MMD Japanese, Chinese), not interface text
+// DeepSeek c601 #7: kana words are written in hiragana and matched on the token with its katakana folded to hiragana (kanaFolded; NFKC has
+// already made half-width katakana full-width), so one entry covers every way Japanese rigs spell it: ねじ is ねじり, ねじれ, ネジリ, ネジレ;
+// ついすと is ツイスト and ﾂｲｽﾄ. Kanji: 捩 and 捻 (both "twist"), 扭 (扭转, 扭轉, 扭曲). ui-zh-ok: helper words inside model files
+const CJK_HELPER_WORDS = ['捩', '捻', 'ねじ', 'ついすと', 'へるぱー', 'ろーる', 'だみー', '補助', '补助', '辅助', '輔助', '補正', '調整', '调整', '扭', '物理'];
+/** Katakana folded to hiragana (ァ..ヶ → ぁ..ゖ), so a helper word matches however the rig writes it. */
+const kanaFolded = (token: string): string => token.replace(/[\u30a1-\u30f6]/gu, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+const HELPER_WORDS = new Set(['twist', 'twst', 'roll', 'helper', 'help', 'aux', 'adj', 'adjust', 'ik', 'fk', 'ctrl', 'control', 'target', 'pole',
+  'dummy', 'null', 'mch', 'offset', 'fix', 'corrective', 'share', 'jiggle', 'phys', 'physics', 'socket', 'collider',
+  ...CJK_HELPER_WORDS]);
+
+/** Suffix words a rig puts behind a helper word in one token (twistbone, ikjoint): they do not make it a joint. */
+const HELPER_SUFFIXES = ['bone', 'joint', 'jnt', 'node', 'obj', 'rig', 'dummy'];
+const ASCII_TOKEN = /^[\x00-\x7f]*$/;
+/**
+ * One token of a name is a helper when it is a helper word. A non-ASCII token (a CJK run such as 捩骨, 補助骨, 辅助骨, ねじり用) is a helper when it
+ * holds a helper word anywhere, since those scripts have no spaces and the word is written together with a suffix. An ASCII token is a helper when
+ * it is a helper word, or one followed by a bone-like suffix (twistbone); a helper-like word inside a longer ordinary word (Controller:, Offsetting:)
+ * is a namespace, not a helper.
+ */
+function isHelperToken(token: string): boolean {
+  if (!ASCII_TOKEN.test(token)) { const folded = kanaFolded(token); return CJK_HELPER_WORDS.some(word => folded.includes(word)); }
+  if (HELPER_WORDS.has(token)) return true;
+  return HELPER_SUFFIXES.some(suffix => token.endsWith(suffix) && HELPER_WORDS.has(token.slice(0, -suffix.length)));
+}
 
 /** A finger bone by its name: side, finger, the written joint number (null: none or a word), and whether it is a tip. */
 export interface FingerPart { side: 'left' | 'right'; finger: Finger; joint: number | null; tip: boolean }
@@ -114,7 +144,7 @@ export function fingerPartOfName(name: string): FingerPart | null {
     .replace(/([\x21-\x7e])([^\x00-\x7f])/gu, '$1 $2').replace(/([^\x00-\x7f])([\x21-\x7e])/gu, '$1 $2')
     .toLowerCase().split(/[\s_.\-:|]+/u).filter(Boolean);
   const sides = new Set(tokens.map(token => SIDE_WORDS[token]).filter(Boolean)), fingers = new Set(tokens.map(token => ENGLISH_FINGERS[token]).filter(Boolean));
-  if (sides.size !== 1 || fingers.size !== 1) return null;
+  if (sides.size !== 1 || fingers.size !== 1 || tokens.some(isHelperToken)) return null;
   const digits = tokens.filter(token => /^\d$/.test(token)), words = tokens.filter(token => JOINT_WORDS.has(token));
   const tip = tokens.some(token => TIP_WORDS.has(token));
   return { side: [...sides][0]!, finger: [...fingers][0]!, joint: digits.length === 1 && !words.length ? Number(digits[0]) : null, tip };
@@ -157,6 +187,31 @@ export const MORPH_ALIASES: Readonly<Record<MorphSlot, readonly string[]>> = Obj
   // shared/stage/model-capability-check.ts FACE_ACTION_HAIKU_SLOTS is where it would go).
   mouthPucker: ['mouthpucker', 'pucker', 'mouth_pucker', 'mouthkiss', 'kiss', '口すぼめ', 'すぼめ', 'ちゅー', 'ちゅ', '嘟嘴', '噘嘴', '撅嘴'],
 });
+
+/** The face part an expression or morph name says it moves; null for a generic name (sad, 笑い, half_closed). */
+export type ExpressionPart = 'brow' | 'eye' | 'mouth' | 'cheek';
+/**
+ * The part words the alias table itself uses, in the three scripts it is written in: MMD Japanese (眉, 目, 口, 頬), Chinese
+ * (眉, 眼, 嘴, 口, 頬) and English, including VRoid's short forms (brow/brw, eye/lid, mouth/mth, cheek).
+ */
+const EXPRESSION_PART_WORDS: Readonly<Record<ExpressionPart, readonly string[]>> = Object.freeze({
+  brow: Object.freeze(['brow', 'brw', '眉', 'まゆ']),
+  eye: Object.freeze(['eye', 'lid', '目', '眼', 'まぶた']),
+  mouth: Object.freeze(['mouth', 'mth', '口', '嘴', 'くち']),
+  cheek: Object.freeze(['cheek', '頬', 'ほお', 'ほっぺ']),
+});
+const EXPRESSION_PARTS: readonly ExpressionPart[] = Object.freeze(['brow', 'eye', 'mouth', 'cheek']);
+/**
+ * C-481: the face part a name names, if it names one. The VRM custom-expression step tries the aliases that say a part
+ * (brow_sad, fcl_eye_joy, 眉上げ, 嘴角上扬) before the generic ones (sad, 笑い): a whole-face custom "sad" must not take
+ * the brow slot ahead of the model's own "brow_sad". A rule, not a per-slot list, so it also covers names the table adds
+ * later in any of its three scripts.
+ */
+export function expressionPartOfName(name: string): ExpressionPart | null {
+  const text = normalizeProfileName(name);
+  for (const part of EXPRESSION_PARTS) if (EXPRESSION_PART_WORDS[part].some(word => text.includes(word))) return part;
+  return null;
+}
 
 /**
  * The ruler for faces: near-max displacement / head size at weight 1, measured on the bundled Gene
@@ -294,6 +349,15 @@ export const NAMED_FACE_SHAPES = Object.freeze({
   mouthCornersDown: Object.freeze(['口角下げ', '口角さげ', 'mouthcornersdown', 'cornersdown', 'mouthfrown', 'frown', '∧', 'へ', '嘴角下垂', '嘴角向下']),
 } as const);
 export type NamedFaceShape = keyof typeof NAMED_FACE_SHAPES;
+/**
+ * Shapes only a VRM's standard face carries beside those (an MMD model's are found by their own names; the cached profile knows none of these).
+ * I-312: VRoid's shut, sulking mouth; its Fcl_MTH_Down moves the whole mouth down instead of its corners. Its angry brows once more, and the
+ * raised ones that lift them back: together a frown, where the angry expression alone is level brows. Only wants-you asks for these.
+ */
+export const VRM_ONLY_FACE_SHAPES = Object.freeze({ mouthSulk: Object.freeze(['mouthsulk', 'fcl_mth_angry']), browFrown: Object.freeze(['browfrown', 'fcl_brw_angry']), browFrownLift: Object.freeze(['browfrownlift', 'fcl_brw_surprised']),
+  /** I-314: VRoid's cross and sorry eyes, its sorry, startled and larger mouth, each without the rest of the face. */
+  eyesCross: Object.freeze(['eyescross', 'fcl_eye_angry']), browSorry: Object.freeze(['browsorry', 'fcl_brw_sorrow']), eyesSad: Object.freeze(['eyessad', 'fcl_eye_sorrow']), mouthSad: Object.freeze(['mouthsad', 'fcl_mth_sorrow']), mouthStartled: Object.freeze(['mouthstartled', 'fcl_mth_surprised']), mouthLarge: Object.freeze(['mouthlarge', 'fcl_mth_large']) } as const);
+export type VrmFaceShape = NamedFaceShape | keyof typeof VRM_ONLY_FACE_SHAPES;
 export const NAMED_FACE_SHAPE_IDS = Object.freeze(Object.keys(NAMED_FACE_SHAPES) as NamedFaceShape[]);
 export const isNamedFaceShape = (value: unknown): value is NamedFaceShape => typeof value === 'string' && Object.prototype.hasOwnProperty.call(NAMED_FACE_SHAPES, value);
 

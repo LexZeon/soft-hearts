@@ -45,7 +45,13 @@ export interface ShowcaseBeat {
   /** wave. */
   size?: 'big' | 'small';
   /** Round 11, hand-sign: a V by her cheek (offered in the prompt); a finger heart and pointing at you exist but are not offered yet (not readable at this framing, round 11 log). */
-  sign?: 'v' | 'heart' | 'point';
+  /** 'hush' and 'pinky': her answer to your signal (shared/behaviors/secret-signal/), never offered in a prompt; the validator does not take them. */
+  sign?: 'v' | 'heart' | 'point' | 'hush' | 'pinky';
+  /**
+   * hand-face: her action (a greeting) held that hand when the beat was played, so the hand stays out of it (one wrist, one owner): its head
+   * still goes, a little tilt toward that hand (Codex T-1810; a V keeps its own tilt anyway).
+   */
+  handHeld?: boolean;
   /** tilt (deg). */
   deg?: number;
   /** expression. */

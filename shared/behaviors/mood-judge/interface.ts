@@ -74,7 +74,7 @@ export type MoodJudgeNote =
 export type MoodJudgeItem =
   | { readonly kind: 'message'; readonly key: string; readonly at: number; readonly voice: boolean; readonly text: string | null;
       readonly local: MoodValues; readonly opus: { readonly applied: MoodValues; readonly context: MoodContext } | null; readonly accepted: boolean }
-  | { readonly kind: 'touch'; readonly key: string; readonly at: number; readonly how: 'pat' | 'pinch'; readonly count: number; readonly ms: number; readonly local: MoodValues }
+  | { readonly kind: 'touch'; readonly key: string; readonly at: number; readonly how: 'pat' | 'pinch' | 'hair'; readonly count: number; readonly ms: number; readonly local: MoodValues }
   | { readonly kind: 'feed'; readonly key: string; readonly at: number; readonly taste: MoodJudgeTaste | null; readonly local: MoodValues }
   | { readonly kind: 'game'; readonly at: number; readonly result: 'her' | 'user' | 'none' | null; readonly rounds: number; readonly local: MoodValues }
   | { readonly kind: 'her-line'; readonly at: number; readonly answered: boolean | null }

@@ -60,7 +60,23 @@ export interface EyeHeadParams {
   releaseHz: number;
   /** How fast the fallback look (where she is going) is followed (Hz, critically damped). */
   fallbackHz: number;
+  /**
+   * How much of the eye limits above this model's eyes really turn (0.2..1; docs/claude/2026-12-15-gaze-follows-real-head.md): the limits
+   * shrink by it and the head takes the rest, so the eyes are never asked for more than they can show. 1: the limits as tuned on Gene.
+   */
+  eyeReach: number;
+  /**
+   * How far the eyes can hold a look and land on it, per direction (her left, her right, up, down), as a share of the limits above (0..1,
+   * after eyeReach), for the head's plan only; null: as the eye limits say (every MMD model; a VRM whose eyes take the whole look).
+   * docs/claude/2026-12-15-vrm-eye-reach-plan.md: a VRM's own range maps can turn its eyes less than the look (One: 90° → 8–12°), so a look
+   * the coordinator leaves to the eyes is shown short. With this the head plans to take everything past what the eyes can hold, and also
+   * the head she has from elsewhere (EyeHeadInput.lag: an idle laid under the look, a posture still on its way), which the eyes would
+   * otherwise have to make up, as far as eyes that reach would (holdLook). The eyes are still given the look as before (the eye limits above); the model's maps are not touched.
+   */
+  holdReach: HoldReach | null;
 }
+/** EyeHeadParams.holdReach: per direction (yaw + = her left: left; pitch + = down: down), 0..1. */
+export interface HoldReach { left: number; right: number; up: number; down: number }
 
 export const EYE_HEAD_DEFAULTS: Readonly<EyeHeadParams> = Object.freeze({
   eyeSoft: Object.freeze({ yaw: 12, up: 9, down: 14 }),
@@ -79,6 +95,8 @@ export const EYE_HEAD_DEFAULTS: Readonly<EyeHeadParams> = Object.freeze({
   releaseDeg: 110,
   releaseHz: 0.8,
   fallbackHz: 1.5,
+  eyeReach: 1,
+  holdReach: null,
 });
 
 export interface Look { yaw: number; pitch: number }
@@ -89,6 +107,12 @@ export interface EyeHeadInput {
   fallback: Look;
   /** The head turn this coordinator asked for, as actually shown now (head + neck + upper body, after the caller's springs). */
   headNow: Look;
+  /**
+   * The part of headNow this coordinator did not plan, taken off it (headNow = its own head as shown − lag; eyes-against.ts: a posture the
+   * look was measured against still on its way, less an idle laid under the look). Read only with params.holdReach; absent: none. Its
+   * `ahead`, when given, is what the head plan reads (the lag as it will be by the time the head gets there).
+   */
+  lag?: Look & { ahead?: Look };
 }
 export interface EyeHeadOutput {
   /** Eye-in-head goal (rad). */
@@ -170,7 +194,7 @@ export class EyeHeadCoordinator {
 
   /** One step of `dt` seconds (call per frame or per sub-step; any rate gives the same goals). */
   step(dt: number, input: EyeHeadInput): EyeHeadOutput {
-    const p = this.params, h = clamp(finite(dt), 0, 0.1);
+    const p = reached(this.params), h = clamp(finite(dt), 0, 0.1);
     this.time += h;
     const target = input.target && Number.isFinite(input.target.yaw) && Number.isFinite(input.target.pitch) ? input.target : null;
     // Let go of a target too far round, gradually: fully kept up to releaseFromDeg, fully let go from releaseDeg (smoothstep between),
@@ -201,25 +225,32 @@ export class EyeHeadCoordinator {
 
     // The look as it was headDelayS ago: the head follows the eyes.
     this.started = true;
-    this.history.push({ t: this.time, yaw: gaze.yaw, pitch: gaze.pitch });
+    // A step of no time (a frame of dt 0): the newest look at this moment replaces the one before it, so the history never grows on them.
+    const n = this.history.length, last = this.history[n - 1];
+    if (n > 1 && last.t === this.time && this.history[n - 2].t === this.time) { last.yaw = gaze.yaw; last.pitch = gaze.pitch; }
+    else this.history.push({ t: this.time, yaw: gaze.yaw, pitch: gaze.pitch });
     const cut = this.time - p.headDelayS;
     while (this.history.length > 1 && this.history[1].t <= cut + 1e-9) this.history.shift();
     const delayed = this.history[0]; // the newest sample at least headDelayS old (the oldest there is, at the start)
 
     // Held: a slow follower of the delayed look; the head's held share counts only as much of the look as it has stayed for (a new
     // look starts from its first share and grows into the held one; a smaller one drops back at once).
-    this.held.yaw = approach(this.held.yaw, delayed.yaw, p.recenterS, h); this.held.pitch = approach(this.held.pitch, delayed.pitch, p.recenterS, h);
+    // With holdReach: the head plans on the look less the head she has from elsewhere (the eyes could not make it up), and with the eyes'
+    // room as far as they can hold a look (holdPlan). Without: the delayed look and the eye limits, as always.
+    const hold = this.params.holdReach, look = hold ? holdLook(p, delayed, input.lag?.ahead ?? input.lag, hold) : delayed;
+    const plan = hold ? holdPlan(p, hold, look) : { p, yaw: 1, pitch: 1 };
+    this.held.yaw = approach(this.held.yaw, look.yaw, p.recenterS, h); this.held.pitch = approach(this.held.pitch, look.pitch, p.recenterS, h);
 
     // The eyes' room along each axis for this look's direction (the ellipse's soft limit, projected): what they cannot hold the
     // head takes at once.
-    const room = eyeLimitsAlong(p, delayed.yaw, delayed.pitch).soft, size = Math.hypot(delayed.yaw, delayed.pitch);
+    const room = eyeLimitsAlong(plan.p, look.yaw, look.pitch).soft, size = Math.hypot(look.yaw, look.pitch);
     const share = (angle: number, axis: 'yaw' | 'pitch') => {
-      const m = Math.abs(angle), soft = size > 1e-12 ? room * m / size : room, stayed = this.held[axis] * Math.sign(angle);
-      const first = Math.max(0, m - soft, p.headShare * (m - p.eyeOnlyDeg * RAD));
-      const held = p.recenterShare * (Math.min(m, Math.max(0, stayed)) - p.recenterFromDeg * RAD);
+      const m = Math.abs(angle), soft = size > 1e-12 ? room * m / size : room, stayed = this.held[axis] * Math.sign(angle), k = plan[axis];
+      const first = Math.max(0, m - soft, p.headShare * (m - p.eyeOnlyDeg * k * RAD));
+      const held = p.recenterShare * (Math.min(m, Math.max(0, stayed)) - p.recenterFromDeg * k * RAD);
       return Math.sign(angle) * Math.max(first, held);
     };
-    const headYawWanted = share(delayed.yaw, 'yaw'), headPitchWanted = share(delayed.pitch, 'pitch');
+    const headYawWanted = share(look.yaw, 'yaw'), headPitchWanted = share(look.pitch, 'pitch');
     const head = { yaw: clamp(headYawWanted, -p.headLimit.yaw * RAD, p.headLimit.yaw * RAD), pitch: clamp(headPitchWanted, -p.headLimit.up * RAD, p.headLimit.down * RAD) };
     const chestYaw = clamp(headYawWanted - head.yaw, -p.chestLimitYawDeg * RAD, p.chestLimitYawDeg * RAD);
 
@@ -229,6 +260,45 @@ export class EyeHeadCoordinator {
     return { eyes: limitAlong(p, want.yaw, want.pitch, this.allow), head, chestYaw, released: this.released, gaze };
   }
 }
+
+/** The params with everything sized by the eyes' turn (their limits, the looks they take alone, where the head starts to recenter) shrunk to the eyes' own reach (the same object when they reach all of it). */
+function reached(p: EyeHeadParams): EyeHeadParams {
+  const k = clamp(finite(p.eyeReach, 1), 0.2, 1);
+  if (k === 1) return p;
+  const scale = (l: EyeHeadParams['eyeSoft']) => ({ yaw: l.yaw * k, up: l.up * k, down: l.down * k });
+  return { ...p, eyeSoft: scale(p.eyeSoft), eyeHard: scale(p.eyeHard), eyeOnlyDeg: p.eyeOnlyDeg * k, recenterFromDeg: p.recenterFromDeg * k };
+}
+
+/**
+ * How much of the lag the head takes over from the eyes, per axis: all of it once the hold reach of the direction the lag turns the eyes is 0.8
+ * or less, none at 1 (continuous). DeepSeek c601 #4: one ramp from the least of all four directions let a model short only downward cancel a
+ * purely sideways idle sway with the head (5.4° of head on a look whose sideways eyes reach it all); each axis now reads its own side.
+ */
+const HOLD_LAG_RAMP = 0.2;
+/** The ramp for one direction's hold reach (0..1). */
+const lagTaken = (reach: number) => clamp((1 - finite(reach, 1)) / HOLD_LAG_RAMP, 0, 1);
+/**
+ * The look the head plans on with holdReach: the delayed look less the head she has from elsewhere (−lag), as much as the eyes cannot hold it,
+ * and no more of the lag than eyes that reach would hold against it (their soft room along it, `p` before the hold reach). Past that a look
+ * rides the lag on every model (an MMD model's eyes stop at the same room), so her idle's big head turns stay hers: unbounded, the head
+ * cancelled all of an idle that turned her head 39° in full screen (docs/claude/2026-12-15-gaze-follows-real-head.md, follow-up 5).
+ */
+function holdLook(p: EyeHeadParams, delayed: Look, lag: Look | undefined, hold: HoldReach): Look {
+  const yaw = finite(lag?.yaw ?? 0), pitch = finite(lag?.pitch ?? 0), size = Math.hypot(yaw, pitch);
+  // The eyes make up a lag by turning toward it (headNow = own − lag; eyes = look − headNow): yaw + her left, pitch + down. A zero component
+  // takes nothing either way, so the side switches without a step (the head reaches its plan through its spring: no kink is drawn).
+  const wYaw = lagTaken(yaw >= 0 ? hold.left : hold.right), wPitch = lagTaken(pitch >= 0 ? hold.down : hold.up);
+  const k = size > 1e-12 ? Math.min(1, eyeLimitsAlong(p, yaw, pitch).soft / size) : 1;
+  return { yaw: delayed.yaw + wYaw * k * yaw, pitch: delayed.pitch + wPitch * k * pitch };
+}
+/** The eye limits the head plans with: each shrunk by the hold reach of the direction this look turns (the shares for the per-axis numbers). */
+function holdPlan(p: EyeHeadParams, hold: HoldReach, look: Look): { p: EyeHeadParams; yaw: number; pitch: number } {
+  const k = (v: number) => clamp(finite(v, 1), HOLD_REACH_MIN, 1);
+  const yaw = k(look.yaw >= 0 ? hold.left : hold.right), up = k(hold.up), down = k(hold.down);
+  return { p: { ...p, eyeSoft: { yaw: p.eyeSoft.yaw * yaw, up: p.eyeSoft.up * up, down: p.eyeSoft.down * down } }, yaw, pitch: look.pitch < 0 ? up : down };
+}
+/** A hold reach is never taken below this (the ellipse divides by the limits). */
+export const HOLD_REACH_MIN = 0.02;
 
 /** -π..π. */
 export function wrap(angle: number): number {

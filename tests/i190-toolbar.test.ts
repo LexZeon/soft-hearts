@@ -108,10 +108,80 @@ test('a mouse click no longer brings the tooltip straight back; every button ren
   button.dispatchEvent(new Event('pointerdown'));
   button.dispatchEvent(new Event('focus')); // the click focuses the button: not keyboard focus
   assert.equal(tip.classList.contains('hidden'), true, 'the click hid it and the mouse focus did not bring it back');
-  c.ui.setSystemAudioState({ active: true }, '');
+  c.ui.setListenState({ on: true, tooltip: '和她一起听：开着，点开面板可以关掉' });
   c.ui.applyRuntime(runtime({ screenSharing: true }));
   assert.equal(c.byId('pet-system-audio-sharing').getAttribute('aria-pressed'), 'true', 'an unrelated update keeps the listening button as it was'); // no-pet-ok: an existing element id
   c.ui.setAudioDanceState(false, '');
   assert.equal(c.byId('pet-system-audio-sharing').getAttribute('aria-pressed'), 'true'); // no-pet-ok: an existing element id
   assert.equal(button.getAttribute('aria-pressed'), 'true');
+});
+
+test('2026-12-30: the note button is lit by its own switch only, not by a capture 「和她一起看」 opened; the words are the same as its panel says', async t => {
+  const c = companion(t), { listenButtonLook } = await import('../shared/senses'), { createAudioReadingView } = await import('../shared/voice/audio-reading-toggles');
+  const note = c.byId('pet-system-audio-sharing'), view = createAudioReadingView('s'); view.sources['system-audio'].movie.intent = true; // no-pet-ok: an existing element id
+  c.ui.setSystemAudioState({ active: true }, ''); c.ui.setListenState(listenButtonLook(view, true));
+  assert.equal(note.getAttribute('aria-pressed'), 'false'); assert.match(note.dataset.tooltip!, /^和她一起听：关着.*和她一起看/u);
+  view.sources['system-audio'].music.intent = true; view.sources['system-audio'].capture.phase = 'ready'; c.ui.setListenState(listenButtonLook(view, true));
+  assert.equal(note.getAttribute('aria-pressed'), 'true'); assert.match(note.dataset.tooltip!, /^和她一起听：开着/u);
+});
+
+test('2026-12-30: Esc hides the tooltip, and a later change of state does not bring it back while the button only keeps the focus', async t => {
+  const c = companion(t), tip = c.byId('pet-tooltip'), button = c.byId('pet-screen-sharing') as FakeElement; // no-pet-ok: existing element ids
+  const shown = () => !tip.classList.contains('hidden'), key = (name: string) => c.document.dispatchEvent(Object.assign(new Event('keydown'), { key: name }));
+  let focused = true, hovered = false;
+  button.matches = (selector: string) => (focused && selector.includes(':focus-visible')) || (hovered && selector.includes(':hover'));
+  key('Tab'); button.dispatchEvent(new Event('focus'));
+  assert.equal(shown(), true, 'reached by keyboard: shown');
+  c.ui.applyRuntime(runtime({ screenSharing: true })); assert.match(tip.textContent, /已开启/u, 'the one showing gets the new words');
+  key('Escape'); assert.equal(shown(), false);
+  c.ui.applyRuntime(runtime()); assert.equal(shown(), false, 'the switch changed: it stays away');
+  button.dispatchEvent(new Event('focus')); assert.equal(shown(), false, 'focus given back when a panel closed is not the user going there');
+  focused = false; hovered = true; c.ui.applyRuntime(runtime({ screenSharing: true })); assert.equal(shown(), true, 'under the pointer: as before');
+});
+
+test('the companion microphone switch keeps the local no-device reason after it turns off, until the next attempt', async t => {
+  const c = companion(t);
+  const { setUiLanguage, currentUiLanguage } = await import('../shared/foundation/ui-language');
+  const { MicrophoneInput } = await import('../src/senses/MicrophoneInput');
+  const { micDescriptor } = await import('./helpers/busy-mic');
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), lang = currentUiLanguage();
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: {
+    getUserMedia: async () => { throw new DOMException('Requested device not found', 'NotFoundError'); }, enumerateDevices: async () => [] } } });
+  try {
+    for (const language of ['zh-CN', 'en'] as const) {
+      setUiLanguage(language);
+      const input = new MicrophoneInput({ owner: 'pet', acknowledge: async () => true, onPcm: () => {}, onError: () => {}, // no-pet-ok: existing names
+        onVoiceStartFailed: line => c.ui.bar.voiceStartFailed(line) });
+      c.ui.applyRuntime(runtime({ voiceInput: true, voiceOwner: 'pet' })); // no-pet-ok: existing names
+      try { await input.apply(micDescriptor({ owner: 'pet' })); } finally { await input.dispose(); } // no-pet-ok: existing names
+      c.ui.applyRuntime(runtime());
+      assert.match(c.byId(MIC).dataset.tooltip ?? '', language === 'en' ? /(?:no microphone|connect a microphone|plug in a microphone|microphone.*not found)/i : /接上麦克风/u);
+      c.ui.applyRuntime(runtime({ voiceInput: true, voiceOwner: 'pet' })); // no-pet-ok: existing names
+      c.ui.applyRuntime(runtime());
+      assert.doesNotMatch(c.byId(MIC).dataset.tooltip ?? '', /接上麦克风|no microphone|connect a microphone/iu);
+    }
+  } finally {
+    setUiLanguage(lang);
+    if (before) Object.defineProperty(globalThis, 'navigator', before); else delete (globalThis as any).navigator;
+  }
+});
+
+test('push to talk describes the owning window and release in both languages', async t => {
+  const c = companion(t);
+  const { setUiLanguage, currentUiLanguage } = await import('../shared/foundation/ui-language');
+  const { renderControlsHtml } = await import('./helpers/settings-layout');
+  const before = currentUiLanguage();
+  try {
+    for (const language of ['zh-CN', 'en'] as const) {
+      setUiLanguage(language);
+      const en = language === 'en';
+      c.ui.applyRuntime(runtime({ voiceInput: true, voiceOwner: 'controls' }));
+      assert.match(c.byId(MIC).dataset.tooltip ?? '', en ? /control window.*hold T.*release/i : /控制窗口.*按住 T.*松开/u);
+      c.ui.applyRuntime(runtime({ voiceInput: true, voiceOwner: 'pet' })); // no-pet-ok: existing names
+      assert.doesNotMatch(c.byId(MIC).dataset.tooltip ?? '', /control window|控制窗口/iu);
+      const html = renderControlsHtml();
+      assert.match(html, en ? /hold T.{1,60}release/i : /按住 T.{1,45}松开/u);
+      assert.doesNotMatch(html, /停顿时自动转写|Transcribe microphone speech after a pause/u);
+    }
+  } finally { setUiLanguage(before); }
 });

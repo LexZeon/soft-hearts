@@ -7,17 +7,18 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { herWritingExists } from '../electron/memory/residue-hint';
 import { forgetRecoverably, PROFILE_EXTRA_ROWS } from '../electron/memory/recoverable-forget';
-import { recycleRegistry } from '../electron/memory/recycle-wiring';
+import { recycleRegistry, profileExtraPorts } from '../electron/memory/recycle-wiring';
 import { HerNoteStore } from '../electron/memory/her-note/store';
 import { userProfileScopeId } from '../electron/memory/user-profile';
 import { memoryTools } from '../electron/safety/agent-channel/tools/memory';
 import { withDirectory, world, type World } from './helpers/i144-world';
 
-const ask = (w: World) => (id: string) => herWritingExists({ profileDirectory: w.directory, providerScopes: x => w.ports().providerScopes(x) }, id);
+const ask = (w: World) => (id: string) => herWritingExists({ profileDirectory: w.directory, providerScopes: x => w.ports().providerScopes(x), recording: () => recording }, id);
+let recording = true;
 function forgetPorts(w: World, withHint: boolean) {
   const registry = recycleRegistry(w.stores);
   return { providerScopes: () => [w.scope(w.kept).providerScope], chat: w.stores.memory as never, profiles: w.stores.profiles!, bin: w.stores.bin,
-    profileExtras: Object.fromEntries(PROFILE_EXTRA_ROWS.map(row => [row, registry[row]])) as never, ...(withHint ? { herWriting: ask(w) } : {}) };
+    profileExtras: profileExtraPorts(registry, w.stores) as never, ...(withHint ? { herWriting: ask(w) } : {}) };
 }
 
 test('herWritingExists: a diary day or her note counts; nothing counts once they are gone; another character\'s writing is not this one\'s (real stores)', async () => withDirectory(async directory => {
@@ -86,7 +87,7 @@ test('delete_memories tells her Claude the same fact, once, only when it is true
     const bridge = { memories: { forget: async () => outcome(herWriting), restore: async () => ({}), days: () => 7, list: () => [] } };
     const tools = memoryTools({ bridge, card: (id: string) => ({ id, name: '小桃' }), targetCardStill: () => {} } as never);
     const tool = tools.find(item => item.name === 'delete_memories')!;
-    return await tool.run({ id: 'a', name: '小桃', parts: ['chat'] }, { check: () => {}, offerUndo: () => {} } as never) as Record<string, unknown>;
+    return await tool.run({ id: 'a', name: '小桃', parts: ['chat'] }, { check: () => {}, offerUndo: () => {}, unchanged: () => {} } as never) as Record<string, unknown>;
   };
   const said = await run(true);
   assert.equal(said.herWritingMayMention, true);

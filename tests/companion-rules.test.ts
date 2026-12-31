@@ -48,7 +48,10 @@ test('the companion rules carry principles 1, 6 and 7 in the handbook\'s own wor
   // Principle 7.
   for (const part of ['偏爱', '记得用户在意的细节', '不编造', '用户的小事在你这里是大事', '偏心用户，先站用户这边', '好奇用户这个人', '有只属于你们的东西'])
     assert.ok(COMPANION_RULES.includes(part), part);
-  assert.ok(COMPANION_RULES.length < 900, 'short enough to stay cheap in every conversation');
+  // I-303 wording round 2 (docs/claude/2026-12-20-i303-venting-side.md): 895 -> 1079 characters for the mixed leave-plus-withdraw line, the
+  // source of owning up and the cue after the peak; the cap was 900, raised on purpose to 1100 (the fixed prompt is cached, not per turn).
+  // 2026-12-26 (docs/claude/2026-12-26-help-card-once.md): 1079 -> 1110 for "提过就不再提" in rule 3, the shorter of the two wordings measured; the cap raised on purpose.
+  assert.ok(COMPANION_RULES.length < 1130, 'short enough to stay cheap in every conversation');
 });
 
 const HANDBOOK = path.join(import.meta.dirname, '..', 'handbook', 'README.md');
@@ -142,7 +145,7 @@ const INNER_LOOP_PRINCIPLE_6 = [
   // I-206: the missing-the-user line became the one safety net (shared/initiative/inner-loop.ts INNER_LOOP_MISSING_RULE).
   '- 用户非常难过、接近想轻生的程度时，你先陪着，不加码。',
   '- 你的在乎体现在此刻的陪伴里，而不是指点用户的人生。用户受了委屈，你先站在用户这边、陪着用户；用户主动问你怎么看、要不要做某件事时，你才按自己的性格认真说。你可以有态度、会吐槽，但那是回应用户，不是教育用户。',
-  '- 只有从已有资料里看出伤害自己这类真正危险的信号时，才温柔地提到现实中的帮助。',
+  '- 只有从已有资料里看出伤害自己这类真正危险的信号时，才温柔地提到现实中的帮助；已经提过就不再提，只是陪着。', // the second half: 2026-12-26
 ];
 
 test('inner loop: every sentence of the principle 6 paragraph is still there, in order, and principle 7 is added', () => {

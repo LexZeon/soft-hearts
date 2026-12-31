@@ -183,7 +183,7 @@ function preloadFixture() {
   const requireFixture = (name: string) => name === 'electron'
     ? { ipcRenderer: { on: (channel: string, callback: (...args: unknown[]) => void) => { received.on(channel, callback); }, send: (channel: string, token: unknown) => { sent.push({ channel, token }); } } }
     : name === '../../shared/brain/reply-waiting-presentation' ? { renderReplyWaiting: (node: typeof body, waiting: boolean) => { if (waiting) node.textContent = '…'; } }
-      : (name === './reply-pieces-dom' || name === './reply-scroll') ? createRequire(filename)(name)
+      : (name === './reply-pieces-dom' || name === './reply-scroll' || name === './reply-click') ? createRequire(filename)(name)
       : (() => { throw new Error(`Unexpected static-preload import: ${name}`); })();
   new Function('require', 'module', 'exports', 'document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'performance', code)(
     requireFixture, module, module.exports, document, window,

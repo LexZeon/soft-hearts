@@ -70,7 +70,11 @@ export type ModelPhysicsStatus =
   | "disposed";
 
 /** Runtime diagnostics only; never persist these as settings or character data. */
+/** I-318: how many strings of each kind the app swings by its own guess on a model that brought no physics (src/stage/mmd-spring/). */
+export interface GuessedSwing { readonly strings: Readonly<Partial<Record<'hair' | 'skirt' | 'cape' | 'tail' | 'ribbon', number>>>; /** Her hair physics is on and has strength: they do swing. */ readonly on: boolean }
 export interface ModelPhysicsState {
+  /** Only on a model whose swing is guessed (also while it is switched off: `on` says which). */
+  readonly guessed?: GuessedSwing;
   readonly support: ModelPhysicsSupport;
   /** Requested switches, including unsupported or temporarily hidden parts. */
   readonly enabled: Readonly<Record<PhysicsPart, boolean>>;

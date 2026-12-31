@@ -16,6 +16,8 @@ import type { UnboundMoodPorts } from '../mood-bridge';
 import type { PeekArbiter, PeekPorts } from '../peek';
 import type { PlaceFilePort } from '../place-keeper';
 import type { FanoutPort } from './ipc-fanout';
+import type { SavedDisplay } from '../../../shared/unbound/life/place-record';
+import { sourceExtras } from '../source';
 
 export interface InstanceLinks {
   /** The first one's ports: the screen, its measurement, the developer switch, the stand pose, the bubble's linger. */
@@ -38,6 +40,9 @@ export interface InstanceLinks {
   places: { last?: PlaceFilePort; fixed?: PlaceFilePort & { clear(): void } };
   /** I-209 step 4: her pull's report, for her own mood (never the desktop companion's touch brain). */
   pull?(report: Record<string, unknown>): void;
+  /** I-297 step 2: her own display: the stage picks it at her entry (she has no small window), and hears when she moves to another. */
+  entryDisplay?(remembered: SavedDisplay | null): number | undefined;
+  displayMoved?(): void;
 }
 
 /** The window made for a host goes to its own ipc port (its requests are its own) for as long as it lives. */
@@ -53,17 +58,18 @@ export function ownedWindow(open: UnboundHostPorts['openWindow'], port: FanoutPo
 
 export function instancePorts(links: InstanceLinks): UnboundHostPorts {
   const base = links.base, breath = () => { try { return base.source().breath; } catch { return 0.5; } };
-  const headRhythm = () => { try { const level = base.source().headRhythm; return level ? { headRhythm: level } : {}; } catch { return {}; } }; // I-269
+  const extras = () => { try { return sourceExtras(base.source()); } catch { return {}; } }; // I-269, 「脚下的影子」
   return {
     ipcMain: links.port.ipcMain,
     // no-pet-ok: the host ports' existing names; she was never in the companion window
     pet: () => null, petWanted: () => false, developerMode: () => base.developerMode(),
-    source: () => ({ modelUrl: links.model.url, motion: { pose: null, gesture: null, expression: null, legacy: false }, breath: breath(), physics: null, ...headRhythm() }),
+    source: () => ({ modelUrl: links.model.url, motion: { pose: null, gesture: null, expression: null, legacy: false }, breath: breath(), physics: null, ...extras() }),
     reviewed: async () => links.model.reviewed, ...(base.restPose ? { restPose: base.restPose } : {}),
-    display: () => base.display(), measure: () => base.measure(), ...(base.preview ? { preview: base.preview } : {}),
+    display: id => base.display(id), ...(base.displays ? { displays: base.displays } : {}), measure: () => base.measure(),
+    ...(links.entryDisplay ? { entryDisplay: links.entryDisplay } : {}), ...(links.displayMoved ? { displayMoved: links.displayMoved } : {}), ...(base.preview ? { preview: base.preview } : {}),
     openWindow: ownedWindow(links.openWindow, links.port, links.opened),
     ...(links.fullscreen ? { fullscreen: links.fullscreen } : {}), ...(links.peek ? { peek: links.peek } : {}), ...(links.life ? { life: links.life } : {}),
-    ...(links.mood ? { mood: links.mood } : {}),
+    ...(links.mood ? { mood: links.mood } : {}), ...(base.cameraStore ? { cameraStore: base.cameraStore, cameraBeside: true as const } : {}), // I-271: one camera for everyone
     ...(links.places.last ? { savedPlace: links.places.last } : {}), ...(links.places.fixed ? { defaultPlace: links.places.fixed } : {}),
     company: { cards: () => [], current: () => links.id, model: async () => null }, // her keeper's records are hers; she manages nobody else
     touch: report => links.touch(report), ...(links.pull ? { pull: links.pull } : {}),
@@ -83,10 +89,10 @@ export function oneCloseAtATime(close: CloseMomentsLink, busy: () => boolean): C
   return {
     own: base => (busy() ? null : close.own(base)),
     pulled: (base, heldMs) => close.pulled(base, heldMs),
-    ...(close.chat ? { chat: (base, kind, active) => (busy() ? 'busy' : close.chat!(base, kind, active)) } : {}),
-    plan: (kind, via) => (busy() ? null : close.plan(kind, via)),
+    ...(close.chat ? { chat: (base, kind, active, body) => (busy() ? 'busy' : close.chat!(base, kind, active, body)) } : {}),
+    waited: base => (busy() ? null : close.waited(base)), // I-278
+    plan: (kind, via, spot) => (busy() ? null : close.plan(kind, via, spot)),
     happened: (kind, via, after, arms) => close.happened(kind, via, after, arms),
-    ...(close.started ? { started: (kind, via) => close.started!(kind, via) } : {}), // 2026-11-25: her hand reach lets go as she walks up
   };
 }
 

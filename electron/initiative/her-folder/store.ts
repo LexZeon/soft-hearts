@@ -39,6 +39,15 @@ export class HerFolderRefused extends Error {
 const refuse = (why: HerFolderRefusal): never => { throw new HerFolderRefused(why); };
 const code = (error: unknown) => error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined;
 
+/** The file's text when it is UTF-8 text; null otherwise (GBK, UTF-16, anything binary): rewriting it from a guess would lose what is in it. */
+function utf8Text(bytes: Uint8Array): string | null {
+  try { const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); return text.includes('\u0000') ? null : text; }
+  catch { return null; }
+}
+
+/** A named file as one turn gets it: its text (`total`: the length of the whole when only the start is given), or why none. */
+export type HerFolderShown = { text: string; total?: number } | { why: 'long' | 'encoding' | 'unreadable' };
+
 export interface HerFolderStoreOptions {
   /** The folder as the user chose it, and its real path at that moment. */
   folder: string;
@@ -74,18 +83,25 @@ export class HerFolderStore {
 
   // ------------------------------------------------------------------ her actions
 
-  /** 'write' replaces (or creates) the whole file; 'append' adds to its end (or creates it). */
-  async write(rawName: unknown, content: string, mode: 'write' | 'append'): Promise<HerFolderOutcome> {
+  /**
+   * 'write' replaces (or creates) the whole file; 'append' adds to its end (or creates it). `shown`: the most of a file its writer can
+   * have read (her chat block): a longer file is never replaced whole, or what she did not see would be gone.
+   */
+  async write(rawName: unknown, content: string, mode: 'write' | 'append', shown?: number): Promise<HerFolderOutcome> {
     return this.guard(async () => {
       const name = this.checkName(rawName);
       const root = await this.root();
       const target = path.join(root, name);
       const existing = await this.inspect(root, target);
       let text = content.replace(/\u0000/gu, '');
-      if (mode === 'append' && existing) {
-        if (existing.size > HER_FOLDER_FILE_MAX_BYTES) refuse('size');
-        const before = await readFile(target, 'utf8');
-        text = before + (before && !before.endsWith('\n') && !text.startsWith('\n') ? '\n' : '') + text;
+      if (existing) {
+        const big = existing.size > HER_FOLDER_FILE_MAX_BYTES;
+        if (big && mode === 'append') refuse('size');
+        if (big && shown !== undefined) refuse('partial');
+        const before = big ? '' : utf8Text(await readFile(target));
+        if (before === null) refuse('encoding');
+        if (mode === 'write' && shown !== undefined && before!.length > shown) refuse('partial');
+        if (mode === 'append') text = before + (before && !before.endsWith('\n') && !text.startsWith('\n') ? '\n' : '') + text;
       }
       const bytes = Buffer.byteLength(text, 'utf8');
       if (bytes > HER_FOLDER_FILE_MAX_BYTES) refuse('size');
@@ -209,16 +225,19 @@ export class HerFolderStore {
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** The text of one top-level file the user named, at most `maxChars`; null when it is not a plain text file inside. */
-  async read(rawName: unknown, maxChars: number): Promise<string | null> {
+  /** One top-level file the user named, as this turn gets it: at most `maxChars` of it. */
+  async read(rawName: unknown, maxChars: number): Promise<HerFolderShown> {
     try {
       const name = this.checkName(rawName);
       const root = await this.root();
       const target = path.join(root, name);
       const info = await this.inspect(root, target);
-      if (!info || info.size > HER_FOLDER_FILE_MAX_BYTES) return null;
-      return (await readFile(target, 'utf8')).slice(0, maxChars);
-    } catch { return null; }
+      if (!info) return { why: 'unreadable' };
+      if (info.size > HER_FOLDER_FILE_MAX_BYTES) return { why: 'long' };
+      const text = utf8Text(await readFile(target));
+      if (text === null) return { why: 'encoding' };
+      return text.length > maxChars ? { text: text.slice(0, maxChars).replace(/[\ud800-\udbff]$/, ''), total: text.length } : { text };
+    } catch { return { why: 'unreadable' }; }
   }
 
   // ------------------------------------------------------------------ upkeep and views

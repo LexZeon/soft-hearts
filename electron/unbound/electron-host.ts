@@ -6,12 +6,15 @@ import { BrowserWindow, ipcMain, screen } from 'electron';
 import type { UnboundControlView, UnboundState } from '../../shared/unbound/scene';
 import type { UnboundTouchReport } from '../../shared/unbound/typing';
 import type { DisplayFacts, Rect } from '../../shared/unbound/world';
+import type { BodyActReport } from '../../shared/unbound/body-acts';
 import { readMonitorSizes } from './display-size';
+import { setBoundsExact } from './display-follow';
 import { WindowsFullscreenProbe } from './fullscreen-watch';
 import type { UnboundMoodPorts } from './mood-bridge';
 import type { UnboundGamesPorts } from './games-bridge';
 import type { PetPort } from './mode';
 import { unboundSource, type UnboundSource } from './source';
+import { herWindowCameUp } from './in-front';
 import { createUnboundWindow, loadUnboundPage, raiseUnboundWindow, type UnboundPageSource } from './window';
 import type { GazeMoodSource } from '../../shared/senses';
 import type { FrameTimeRow } from '../../shared/stage';
@@ -21,6 +24,7 @@ import type { CompanyPorts } from './company/host';
 
 import type { PeekMoodSource, PeekPorts } from './peek';
 import type { CloseMomentPorts } from './close-moments';
+import type { BodyLink } from '../../shared/actions';
 import type { UnboundHost, UnboundWindowLike } from './host';
 import type { UnboundIpcMain } from './host-ports';
 import type { CompanyStage } from './company/stage';
@@ -30,9 +34,10 @@ export type { StageParts } from './company/build';
 
 export { unboundSource };
 
-export function primaryDisplayFacts(): DisplayFacts {
-  const display = screen.getPrimaryDisplay();
-  return { bounds: { ...display.bounds }, workArea: { ...display.workArea }, scaleFactor: display.scaleFactor, internal: display.internal === true };
+/** The facts of the display with this id (I-297: the one she is on); no id, or it is gone: the primary display. */
+export function primaryDisplayFacts(id?: number): DisplayFacts {
+  const display = (id === undefined ? undefined : screen.getAllDisplays().find(d => d.id === id)) ?? screen.getPrimaryDisplay();
+  return { id: display.id, bounds: { ...display.bounds }, workArea: { ...display.workArea }, scaleFactor: display.scaleFactor, internal: display.internal === true };
 }
 
 export function asUnboundWindow(win: BrowserWindow): UnboundWindowLike {
@@ -45,18 +50,26 @@ export function asUnboundWindow(win: BrowserWindow): UnboundWindowLike {
     get webContents() { return win.webContents; },
     isDestroyed: () => win.isDestroyed(),
     isVisible: () => !win.isDestroyed() && win.isVisible(),
-    showInactive: () => { if (!win.isDestroyed()) win.showInactive(); },
+    showInactive: () => { if (!win.isDestroyed()) win.showInactive(); herWindowCameUp(); },
     hide: () => { if (!win.isDestroyed()) win.hide(); },
     raise: () => raiseUnboundWindow(win), // I-199: only on a full-screen program's arrival
     destroy: () => { if (!win.isDestroyed()) win.destroy(); },
     setIgnoreMouseEvents: (ignore, options) => { if (!win.isDestroyed()) win.setIgnoreMouseEvents(ignore, options); },
-    setBounds: (bounds: Rect) => { if (!win.isDestroyed()) win.setBounds({ x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height) }); },
+    setBounds: (bounds: Rect) => { if (!win.isDestroyed()) setBoundsExact(win, { x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height) }); }, // I-297: held at her size across a scale change
+    boundsNow: () => win.isDestroyed() ? null : win.getBounds(),
     onGone: callback => { if (fired) queueMicrotask(callback); else gone.push(callback); },
   };
 }
 
 export interface UnboundWiring {
   page: UnboundPageSource;
+  /** Watches a full-screen window's page from the moment it is made: a stuck one is ended (and so she goes home), an ended one is written down. */
+  watchPage?(win: BrowserWindow): void;
+  /**
+   * I-279: her body's one ledger (electron/wiring/body-hold-wiring.ts): the first one's walks, peeks, kisses and hugs hold it and ask it (with the
+   * hand reach, 猜拳 and 递东西). Each other one on stage gets her own (company/build.ts). Absent: each host keeps its own.
+   */
+  body?: BodyLink;
   pet(): PetPort | null;
   petWanted(): boolean;
   developerMode(): boolean;
@@ -67,15 +80,22 @@ export interface UnboundWiring {
   /** Her default stand when the companion has no pose layer: the bundled stand pose's asset URL (host.ts restPose). */
   restPose?(): Promise<string | null>;
   restored(): void;
+  /** I-297: the hidden companion window went with her to another display (DeepSeek c591 item 6: the next start opens there). */
+  companionPlaced?(bounds: Rect): void;
   /** How long a finished full-screen bubble stays (the companion window's decision; electron/unbound/bubble-linger.ts). */
   lingerMs?(text: string): number;
   publish(view: UnboundControlView): void;
   /** Unbound v1 step 1: every state change (the tray label, the companion window told again, the permission bundle). */
   modeChanged?(state: UnboundState): void;
   /** Unbound v1 step 2: she was clicked (electron/unbound/typing.ts). */
-  touch?(report: UnboundTouchReport): void;
+  touch?(report: UnboundTouchReport, other?: (value: unknown) => unknown): void; // `other`: it was somebody else's page (her mood takes it)
+  /** 「挂断」 in the call strip beside her (electron/unbound/call-line.ts). */
+  hangUp?(): void;
   /** Step 5c: a pull's report (electron/wiring/unbound-wiring.ts: reportTouch with kind 'pull', place 'unbound'). */
   pull?(report: Record<string, unknown>): void;
+  /** I-128: a turn or a point of hers was done, or could not be (electron/unbound/body-acts.ts). */
+  bodyAct?(report: BodyActReport): void;
+  bodyActsChosen?(on: boolean): void;
   /** I-154 follow-up: her mood view and a direct touch's mood input (electron/unbound/mood-bridge.ts). */
   mood?: UnboundMoodPorts;
   /** Batch B: the game hosts' methods for her games out here (electron/unbound/games-bridge.ts), read when a request comes. */
@@ -107,11 +127,13 @@ export interface StageCharacterWiring {
   frames?(id: string | null, row: FrameTimeRow): void;
   /** 2026-11-25 (docs/claude/2026-11-25-stage-mouth-height.md): one page's mouth while she read one reply, as a 'mouth-reading' row under her id (null: not known, nothing written). */
   mouth?(id: string | null, sentences: unknown[]): void;
+  /** 2026-12-26: you touched her with a click (a held press, or one with the box open): her own mood (absent: nothing). */
+  tapped?(id: string, report: unknown): void;
   /** I-209 step 4: a pull of hers ended or holds (her page's report): her own mood moves as the first one's does (absent: nothing). */
   pull?(id: string, report: Record<string, unknown>): void;
 }
 /** I-184: read only, except the mood moment and the turn line's item. */
-export type UnboundCloseWiring = Pick<CloseMomentPorts, 'view' | 'typing' | 'playing' | 'moment' | 'happened'> & Partial<Pick<CloseMomentPorts, 'pulling' | 'arms' | 'dropHand'>>
+export type UnboundCloseWiring = Pick<CloseMomentPorts, 'view' | 'typing' | 'moment' | 'happened' | 'notCome'>
   & Pick<PeekPorts, 'notes' | 'sequence'>; // 2026-11-23: a missed kiss / hug and your interruptions (journal, her next turn); her words after a kiss / hug wait
 /**
  * Step 4: the raw readings her free time may look at (each goes through shared/unbound/life/signals.ts, which keeps only what it
@@ -138,8 +160,6 @@ export interface UnboundLifeWiring {
   noticed?(cue: LifeCue): void;
   /** You talked, not to her (the fact), or you answered her coming closer: for the interaction history. */
   happened?(kind: 'talked' | 'answered' | 'pulled-along'): void;
-  /** Batch B: a game, an offer or her reach for your hand is on (you are playing with her: her own life gives way). */
-  playing?(): boolean;
   /** I-193: one row per go-word of hers and per walk that ended (the journal; closed words and metres). */
   journal?(row: LifeJournalRow): void;
   /** The profile folder (her saved place); null: not kept. */
@@ -151,6 +171,8 @@ export interface UnboundPeekWiring {
   mood(): PeekMoodSource | null;
   asleep(): boolean;
   inCall(): boolean;
+  /** I-309: she sits beside you: no peek, kiss or hug of her own from there. */
+  beside?(): boolean;
   userTalking(): boolean;
   lastInteractionAt(): number | null;
   /** The small O lift when you answered her (mood moments 'peek-answered'). */
@@ -171,8 +193,11 @@ export function createUnboundStage(wiring: UnboundWiring): { host: UnboundHost; 
 
 function electronParts(wiring: UnboundWiring): StageParts {
   return {
-    ipcMain: ipcMain as unknown as UnboundIpcMain, fullscreen: new WindowsFullscreenProbe(), measure: () => readMonitorSizes(), display: primaryDisplayFacts,
-    open: bounds => { const win = createUnboundWindow(bounds, wiring.page); return { window: asUnboundWindow(win), loaded: loadUnboundPage(win, wiring.page) }; },
+    ipcMain: ipcMain as unknown as UnboundIpcMain, fullscreen: new WindowsFullscreenProbe(undefined, process.platform, rect => screen.screenToDipRect(null, rect)), measure: () => readMonitorSizes(), display: primaryDisplayFacts,
+    displays: () => screen.getAllDisplays().map(d => primaryDisplayFacts(d.id)),
+    companionDisplayId: () => { const pet = wiring.pet(); return pet && !pet.isDestroyed() ? screen.getDisplayMatching(pet.getBounds()).id : undefined; }, // no-pet-ok: the port's existing name
+    cursorDisplayId: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id, // I-297 step 2: a newcomer comes out where the mouse is
+    open: bounds => { const win = createUnboundWindow(bounds, wiring.page); wiring.watchPage?.(win); return { window: asUnboundWindow(win), loaded: loadUnboundPage(win, wiring.page) }; },
     displayChanged: changed => { screen.on('display-metrics-changed', changed); screen.on('display-removed', changed); screen.on('display-added', changed); },
   };
 }

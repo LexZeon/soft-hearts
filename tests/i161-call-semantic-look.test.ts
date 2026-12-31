@@ -31,7 +31,10 @@ import { voiceSegmentSenses } from '../electron/senses/sense-router/voice';
 import { ReactionHost, type ReactionHostOptions, type ReactionNowSource } from '../electron/mood/reactions/host';
 import { encodeWav } from '../src/senses/MediaInput';
 
+import { steadyClock } from './helpers/steady-clock';
 import { harness, SCREEN_FACTS, CAMERA_FACTS, LINE, wait, answerWith, SENSE_FRAME, SIX } from './helpers/call-look-harness';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 test('the shipped knobs: semantic look on, and its own judgment call on (the usage is agreed)', () => {
   assert.equal(CALL_LOOK.semanticLook, true);
@@ -109,7 +112,8 @@ test('an indirect "这个怎么样" with the screen on: the rules miss it, the j
   } finally { await h.dispose(); }
 });
 
-test('the switches win: a sense turned off, or "别看", before her next words drops the carried facts; a sense off is never looked at', async () => {
+test('the switches win: a sense turned off, or "别看", before her next words drops the carried facts; a sense off is never looked at', async t => {
+  t.after(steadyClock()); // a look that took a quarter of a minute is not carried: on a busy machine this one did
   const h = await harness({ senses: ['screen'], hold: true });
   try {
     h.media.update({ screenSharing: true }, 'controls');

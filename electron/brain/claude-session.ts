@@ -5,18 +5,21 @@ import type { MemoryScope } from '../../shared/memory';
 import { claudeChatSystemPrompt, claudeInput, simulatedClaudeFailure, streamClaude, type ClaudeTask } from './claude';
 import { chatLaunchOr, launchEnvOption, leadingArguments, type ChatLaunch } from './chat-slot/launch';
 import { ClaudeChatProcess, ClaudeTurnError, type ClaudeProcessOptions } from './claude-process';
-import { claudeSessionSystemPrompt, composePreparedOpening, composeSessionPrompt, explainDivergence, planSessionTurn, sessionText } from './claude-session-prompt';
+import { claudeSessionSystemPrompt, composePreparedOpening, explainDivergence, planSessionTurn, sessionText } from './claude-session-prompt';
+import { SessionRest } from './claude-session-rest';
+import { APP_AGAIN_MARKER } from '../../shared/brain/opening-marker';
+import { lastReplyIn } from './talk-language';
 import { sessionIdleRule } from './claude-session-idle';
 import type { FirstCharReuse, SpareWhy } from '../../shared/brain/journal-entries';
 import { VOICE_CALL_KNOBS } from '../../shared/voice';
-import type { LongChatKnobs } from '../../shared/behaviors/long-chat/knobs';
-import { PREWARM_DELAY_MS, PREWARM_TIMEOUT_MS, warmOpening, type SessionRestartEntry } from './long-chat/prewarm';
+import { PREWARM_DELAY_MS, PREWARM_TIMEOUT_MS, warmOpening } from './long-chat/prewarm';
 import { RestartTelemetry } from './long-chat/restart-telemetry';
-import { StartWarmer, type StartOpeningInput } from './long-chat/start-warm';
-import { planOnceLines, type OnceLine, type OpeningMemory, type RelaxedChat } from './i139-chat';
-import { callGlanceKnobs, glancesMustGo, glanceTag, HeldGlances, keepsGlances, pastGlancesLine, readGlanceMark, type CallGlanceKnobs } from './call-glances';
-import { continuable, extendReply, forgetReplyOutput, recordTurn, regroupTurns, settleShownTurns, type SessionLogTurn } from './claude-session-log';
+import { StartWarmer } from './long-chat/start-warm';
+import { callGlanceKnobs, glancesMustGo, glanceTag, HeldGlances, keepsGlances, readGlanceMark } from './call-glances';
+import { continuable, extendReply, forgetReplyOutput, recordTurn, regroupTurns, settleShownTurns } from './claude-session-log';
 import { adoptToldCut } from './claude-session-cut';
+import type { PersistentClaudeOptions } from './claude-session-options';
+import { composeTurn, EarlyTurns } from './claude-session-early'; // I-257
 
 type Emit = (type: StreamEvent['type'], text: string) => void;
 
@@ -35,8 +38,8 @@ export const CLAUDE_SESSION_IDLE_MS = 10 * 60_000;
 /** Shorter limit while the companion window is hidden or minimised. */
 export const CLAUDE_SESSION_HIDDEN_IDLE_MS = 3 * 60_000;
 /**
- * A session is retired (and a fresh process pre-spawned) after this many turns
- * or characters, keeping each turn's input near today's 24-message window
+ * A session is retired (a fresh one pre-spawned) after this many turns or
+ * characters, keeping each turn's input near today's 24-message window
  * instead of growing without bound.
  */
 export const CLAUDE_SESSION_MAX_TURNS = 12;
@@ -49,90 +52,14 @@ export const CLAUDE_SESSION_MAX_CHARS = 60_000;
  */
 export const CLAUDE_CALL_SESSION_MAX_TURNS = VOICE_CALL_KNOBS.session.maxTurns;
 
-import type { ClaudeTimingInfo, ClaudeTimingObserver, ClaudeTurnControl, ClaudeTurnOutcome, CompanionClaudeTask, CompanionSessionInput } from './claude-session-types';
+import type { ClaudeTimingInfo, ClaudeTurnControl, ClaudeTurnOutcome, CompanionClaudeTask, CompanionSessionInput } from './claude-session-types';
 import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
 import { chatModelTurn } from './chat-model-fallback';
 import type { Prepared, Session } from './claude-session-state';
 import { metered, tellUsage } from './claude-session-usage';
-import type { ChatUsage } from './chat-slot/contract';
 export type { ClaudeTimingInfo, ClaudeTimingObserver, ClaudeTurnControl, ClaudeTurnOutcome, CompanionClaudeTask, CompanionSessionInput, RefusalFallback } from './claude-session-types';
 
-export interface PersistentClaudeOptions {
-  enabled?: boolean;
-  /** Current provider, for pre-warming and for closing when it is no longer Claude. */
-  provider?: () => { kind: string; model: string } | null | undefined;
-  /** Whether this user has chatted before; pre-warming only happens then. */
-  chattedBefore?: () => boolean;
-  /** Free prewarm (docs/claude/2026-11-22-prewarm-free.md): a spare is spawned whenever asked, without the chattedBefore gate (the pool's slots; a plain build keeps it). */
-  prewarmAlways?: boolean;
-  /** Told once for each spare a prewarm trigger spawned and kept (a closed word, no text); not for the spares after a turn or a restart. */
-  onSpare?: (why: SpareWhy) => void;
-  timing?: ClaudeTimingObserver;
-  /**
-   * Told how each chat turn ended, for the "chat is not available" state (electron/brain/chat-availability.ts).
-   * `success` after a turn that finished (also a superseded one); `failure` for a turn that threw, unless
-   * the user stopped it. Both run for the persistent and the per-message path.
-   */
-  availability?: { success(): void; failure(error: unknown): void; quietFailure?<T extends object>(error: T): T };
-  binary?: () => Promise<string>;
-  /** Test seam only: arguments before Claude Code's own, for both paths (tests run a script through node). */
-  binaryArgs?: readonly string[];
-  /**
-   * Model routing seam: which model serves this turn. Today it is always the
-   * user's selected model; automatic routing would go here (a different model
-   * means a different session).
-   */
-  selectModel?: (task: CompanionClaudeTask) => string;
-  perMessage?: (task: ClaudeTask, signal: AbortSignal, emit: Emit, binary?: string, leadingArgs?: readonly string[]) => Promise<void>;
-  /** Evaluation seam only (scripts/lib/fidelity-*.ts A/B): the persistent process's fixed system prompt. The app never sets it. */
-  systemPrompt?: string;
-  startProcess?: (options: ClaudeProcessOptions) => Promise<ClaudeChatProcess>;
-  idleMs?: number;
-  hiddenIdleMs?: number;
-  /** She is on screen though her companion window is hidden (out in full-screen Unbound): the idle limit stays idleMs (claude-session-idle.ts). */
-  seenElsewhere?: () => boolean;
-  interruptGraceMs?: number;
-  turnTimeoutMs?: number;
-  /** X2: see ClaudeProcessOptions.firstResponseTimeoutMs. */
-  firstResponseTimeoutMs?: number;
-  maxTurns?: number;
-  /** I-091 step 4: the cap while a call holds the process warm (default CLAUDE_CALL_SESSION_MAX_TURNS). */
-  callMaxTurns?: number;
-  maxChars?: number;
-  /**
-   * I-134 new chat (shared/behaviors/long-chat/knobs.ts), resolved by the app; unset or `enabled: false` is today's behaviour. On:
-   * ordinary chat has no turn cap (a call keeps callMaxTurns), a session retires at `sessionMaxChars` instead of maxChars and the
-   * next turn reopens with the host's window, a refusal or an empty answer keeps the warm session, and a task's refusalFallback runs.
-   */
-  longChat?: LongChatKnobs | null;
-  /**
-   * Prewarm (docs/claude/2026-11-15-prewarm-restart.md), used only while longChat is on and longChat.restartPrepareAt > 0: her
-   * archive's window at this moment (what the next turn's window would hold before its own message), read while she is idle to
-   * prepare the replacement session's opening. Unset: no preparation, the restart is cold as before.
-   */
-  openingWindow?: () => readonly ChatMessage[] | null | undefined;
-  /** I-139 A3: the opening memory as it is now, read when a replacement's opening is assembled (so a handoff's newer pick is used). Unset: the last turn's. */
-  openingMemory?: () => { date: string; text: string } | null | undefined;
-  /** I-139 A3: a new Claude process for her chat was created (cold start, prepared replacement installed). Fire and forget; never awaited. */
-  onNewProcess?: () => void;
-  /** Prewarm dev telemetry: one entry per restart for the budget (numbers and closed words only). */
-  restartLog?: (entry: SessionRestartEntry) => void;
-  /**
-   * The paid prewarm step (docs/claude/2026-11-23-prewarm-paid.md, longChat on and longChat.startWarmMinGapMs > 0): the opening for the character on stage as it is
-   * now (persona, relationship lines, her note, her archive's window), read when a spare comes up for 'start' or 'switch'. Unset: no warm.
-   */
-  startOpening?: () => StartOpeningInput | null | undefined;
-  /** Test seams: wait after her reply before preparing (PREWARM_DELAY_MS), the hidden request's limit (PREWARM_TIMEOUT_MS), the clock. */
-  prepareDelayMs?: number;
-  warmTimeoutMs?: number;
-  now?: () => number;
-  timers?: { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void };
-  log?: (line: string) => void;
-  /** I-161 A (electron/brain/call-glances.ts): whether a call's small frames stay in the process, and how many. Default: CALL_LOOK. */
-  callGlances?: CallGlanceKnobs;
-  /** I-246 step 4: told once per turn when it ends, what it cost (claude-session-usage.ts); null when not known (stopped, failed). */
-  usage?: (usage: ChatUsage | null) => void;
-}
+export type { PersistentClaudeOptions } from './claude-session-options';
 
 const defaultTimers = {
   set: (callback: () => void, ms: number) => { const timer = setTimeout(callback, ms); timer.unref?.(); return timer; },
@@ -158,16 +85,14 @@ export function companionHasHistory(companion: {
  * - Long sessions, and picture turns whose frames may not stay (call-glances.ts:
  *   I-161 A / I-166 / I-168), retire the session afterwards; a fresh process is
  *   spawned right away so the next turn is still warm.
- * - Two process-level failures in a row switch the rest of this app run back to
- *   the per-message path.
+ * - Two process-level failures in a row: per message for a while (claude-session-rest.ts).
  */
 export class PersistentClaudeChat {
   private session: Session | null = null;
   private spare: ClaudeChatProcess | null = null;
   private spareStarting: Promise<ClaudeChatProcess | null> | null = null;
   private running = false;
-  private degraded = false;
-  private failures = 0;
+  private readonly rest: SessionRest;
   private chatted = false;
   private visible = true;
   private lastActivity = 0;
@@ -185,6 +110,8 @@ export class PersistentClaudeChat {
   private prepared: Prepared | null = null;
   private prepareTimer: unknown = null;
   private readonly telemetry: RestartTelemetry<Session>;
+  /** I-257: the turn of a call being thought before the user has finished (claude-session-early.ts). */
+  private readonly early: EarlyTurns;
   /** The paid prewarm step (see StartWarmer); null without a startOpening. */
   private readonly startWarm: StartWarmer | null = null;
   private readonly timers: NonNullable<PersistentClaudeOptions['timers']>;
@@ -193,7 +120,9 @@ export class PersistentClaudeChat {
   constructor(private readonly options: PersistentClaudeOptions = {}) {
     this.timers = options.timers ?? defaultTimers;
     this.lastActivity = this.now();
+    this.rest = options.rest ?? new SessionRest(() => this.now());
     this.enabled = options.enabled ?? persistentClaudeEnabled();
+    this.early = new EarlyTurns(options);
     this.telemetry = new RestartTelemetry({ log: () => options.restartLog, enabled: () => options.longChat?.enabled === true, now: () => this.now() });
     if (options.startOpening) this.startWarm = new StartWarmer({ input: options.startOpening, minGapMs: () => (options.longChat?.enabled ? options.longChat.startWarmMinGapMs : 0),
       startWarmer: (model, directory, wanted) => this.start(model, directory, wanted), blocked: () => this.running || this.held || this.disposed || !this.active, now: () => this.now(),
@@ -201,13 +130,13 @@ export class PersistentClaudeChat {
   }
 
   /** Whether the next ordinary chat turn would use a persistent process. */
-  get active(): boolean { return this.enabled && !this.degraded && !this.disposed; }
+  get active(): boolean { return this.enabled && !this.rest.on && !this.disposed; }
   /** I-186 (session-pool/pool.ts): it holds a process (its conversation's, a spare, one starting, a prepared replacement); the cap counts it. */
   get warm(): boolean { return !!(this.session?.process.alive || this.spare?.alive || this.spareStarting || this.prepared); }
   /** 2026-11-26: the model id Claude Code reported for the process holding her conversation (diagnostic; null before any turn ran on it, or when none). */
   get reportedModel(): string | null { return this.session?.process.reportedModel ?? this.spare?.reportedModel ?? null; }
   /** I-186: a turn is running on it (the cap never closes it). */
-  get busy(): boolean { return this.running; }
+  get busy(): boolean { return this.running || this.early.open; }
 
   async stream(task: CompanionClaudeTask, signal: AbortSignal, emit: Emit, control?: ClaudeTurnControl): Promise<ClaudeTurnOutcome> {
     try {
@@ -245,12 +174,24 @@ export class PersistentClaudeChat {
     if (!fallback) return this.route(task, signal, emit, control);
     let emitted = '';
     const tracked: Emit = (type, text) => { if (type === 'delta') emitted += text; emit(type, text); };
-    try { return await this.route(task, signal, tracked, control); }
+    // More sentences arriving (a call): the turn is superseded even when it then ends as a refusal, or is already being retried.
+    let superseded = false;
+    const retry = new AbortController();
+    let retrying = false;
+    const inner = control?.started ? { ...control, started: (supersede: () => boolean, early?: boolean) => control.started!(() => {
+      if (retrying) { superseded = true; retry.abort(); return true; }
+      const stopped = supersede();
+      superseded ||= stopped;
+      return stopped;
+    }, early) } : control;
+    try { return await this.route(task, signal, tracked, inner); }
     catch (error) {
       const incident = error && typeof error === 'object' ? (error as { incident?: unknown }).incident : undefined;
       if (signal.aborted || (incident !== 'refusal' && incident !== 'empty')) throw error;
+      if (superseded) return { superseded: true, output: emitted }; // the next leg answers both
       let visible: boolean;
-      try { visible = fallback.visible ? fallback.visible() : !!sessionText(emitted); } catch { visible = !!sessionText(emitted); }
+      const read = () => !!sessionText(emitted, task.session?.messages.at(-1)?.content, task.session?.cardLanguage, lastReplyIn(task.session?.messages ?? []));
+      try { visible = fallback.visible ? fallback.visible() : read(); } catch { visible = read(); }
       if (visible) {
         try { fallback.noted?.('refusal-kept'); } catch { /* The log never changes the turn. */ }
         return { superseded: false, output: emitted };
@@ -266,25 +207,55 @@ export class PersistentClaudeChat {
         session: { value: undefined, enumerable: true },
         replyId: { value: undefined, enumerable: true }, // the latency hooks measured this turn once already
       }) as CompanionClaudeTask;
-      return await this.perMessage(short, signal, emit);
+      emit('delta', APP_AGAIN_MARKER); // what the stopped message left unshown is not the front of the retry
+      retrying = true;
+      try { return await this.perMessage(short, AbortSignal.any([signal, retry.signal]), emit); }
+      catch (failed) {
+        if (superseded && !signal.aborted) return { superseded: true, output: '' };
+        throw failed;
+      }
+      finally { retrying = false; } // the retry is over: a later stop of this turn (her closer look) reaches what really runs
     }
   }
 
   /** The refused turn's partial reply (never shown) leaves the session's record, so the reply that replaces it is sent as new. */
   private forgetReply(replyId: string | undefined): void { forgetReplyOutput(this.session, replyId); }
 
+  private modelOf(task: CompanionClaudeTask): string { return (this.options.selectModel?.(task) ?? task.model).trim().slice(0, 160); }
+  // 2026-11-25 (docs/claude/2026-11-25-first-turn-empty.md): the relationship tag is not in the key. Since I-210 the stage moves on the 3rd round
+  // of a crossing day (day 1 included), and that restarted her process mid-chat; the new lines now ride on the next follow-up instead (below).
+  private keyOf(input: CompanionSessionInput, model: string): string { return createHash('sha256').update(JSON.stringify([input.key, input.basePersona, model])).digest('hex'); }
+
+  /**
+   * I-257: thinks `task` (a call's words so far) on the warm process now; nothing of it is delivered to anyone. The turn that later comes in
+   * with the same `thought` takes it over when it would write exactly this message; every other turn drops it first. False (nothing sent):
+   * outside a call, no warm process with a turn behind it, a turn running, pictures, an unread cut, or a process about to be replaced.
+   */
+  thinkAhead(task: CompanionClaudeTask, unsaid: string): boolean {
+    const session = this.session, input = task.session, current = input?.messages.at(-1);
+    if (!this.active || !this.held || this.running || this.early.open || !session || !input || !task.thought || current?.role !== 'user') return false;
+    if (session.key !== this.keyOf(input, this.modelOf(task)) || !session.process.alive || session.process.busy || !session.process.turnsStarted) return false;
+    if (session.preface !== undefined || session.glances || input.cutTold || (session.relationTag !== undefined && session.relationTag !== (input.openingKey ?? ''))) return false;
+    const { maxTurns, maxChars } = this.budget(); // one dropped and one real turn must still fit: a replacement in the middle would cost more than it saves
+    if (session.turns + 2 >= maxTurns || session.chars >= maxChars * 0.9) return false;
+    this.settleShown(session);
+    try { return this.early.begin(task.thought, session, input, input.messages.slice(0, -1), current, unsaid); } catch { return false; }
+  }
+  dropThought(id?: string): void { this.early.drop(id); }
+
   private async route(task: CompanionClaudeTask, signal: AbortSignal, emit: Emit, control?: ClaudeTurnControl): Promise<ClaudeTurnOutcome> {
+    if (!this.running && !this.early.claim(task.thought, this.session)) this.early.drop(); // I-257: a message of anyone else goes first; the drain is awaited below
     if (!task.session || !this.active || this.running) return this.perMessage(task, signal, emit);
     this.running = true;
     this.chatted = true;
     this.clearIdle();
     try { return await this.persistent(task, task.session, signal, emit, control); }
-    finally { this.running = false; this.touch(); }
+    finally { this.early.drop(); this.running = false; this.touch(); } // I-257: a turn that ended before it could take a thought over leaves none behind
   }
 
-  /** Spawn a spare process now, if this user chats with Claude and none is ready (`why` goes in the journal row of a spare it spawns). */
-  prewarm(why: SpareWhy = 'context'): void {
-    if (!this.active || this.session?.process.alive || this.prepared) return;
+  /** Spawn a spare, if this user chats and none is ready (`why`: its journal row; `beside`: hers is about to be closed). */
+  prewarm(why: SpareWhy = 'context', beside = false): void {
+    if (!this.active || (!beside && (this.session?.process.alive || this.prepared))) return;
     if (this.spare?.alive) { this.startWarm?.begin(why, this.spare); return; } // a spare is up: 'start' / 'switch' may warm it (StartWarmer)
     if (this.spareStarting) return;
     let provider: ReturnType<NonNullable<PersistentClaudeOptions['provider']>>;
@@ -307,10 +278,8 @@ export class PersistentClaudeChat {
   }
 
   /**
-   * Close the conversation's process. On a context change (new conversation,
-   * character, persona, model or provider) a spare that knows nothing is kept
-   * or started for the next message when it still fits the provider; idle,
-   * hidden, quit and degraded close everything.
+   * Close the conversation's process. On a context change (new conversation, character, persona, model or provider) a spare that knows
+   * nothing is kept or started for the next message when it still fits the provider; idle, hidden, quit and degraded close everything.
    */
   close(reason = 'context'): void {
     this.generation++;
@@ -369,6 +338,7 @@ export class PersistentClaudeChat {
    * mark says so (I-168), else retires the process (call-glances.ts); a stopped one is recorded like any stopped turn.
    */
   async continueReply(task: CompanionClaudeTask, signal: AbortSignal, emit: Emit): Promise<ClaudeTurnOutcome | null> {
+    this.early.drop(); // I-257
     const session = this.session;
     if (!this.active || this.running || !session || !session.process.alive || session.process.busy || !continuable(session, task.replyId)
       || glancesMustGo(session.glances, this.held, this.call)) return null;
@@ -392,7 +362,7 @@ export class PersistentClaudeChat {
       return outcome;
     } catch (error) {
       if (this.session === session) {
-        if (signal.aborted && session.process.alive) { extendReply(session, task.replyId, delivered); session.turns++; if (images.length && !kept) this.closeSession('image'); }
+        if (signal.aborted && session.process.alive) { extendReply(session, task.replyId, delivered); session.turns++; session.chars += prompt.length + delivered.length; if (images.length && !kept) this.closeSession('image'); }
         else if (!signal.aborted) this.closeSession('failure:continue');
       }
       tellUsage(this.options, null);
@@ -423,7 +393,7 @@ export class PersistentClaudeChat {
         output += text;
       }
       emit(type, text);
-    }, this.options.binary ? await this.options.binary() : undefined, this.options.binaryArgs);
+    }, this.options.binary ? await this.options.binary() : undefined, this.options.binaryArgs, { firstResponseTimeoutMs: this.options.firstResponseTimeoutMs });
     return metered({ superseded: false, output }, usage); // I-246 step 4
   }
 
@@ -435,10 +405,7 @@ export class PersistentClaudeChat {
     const history = input.messages.slice(0, -1);
     let images = task.imageDataUrls ?? [];
     claudeInput({ prompt: '.', imageDataUrls: images }); // Validate attachments before any process work.
-    const model = (this.options.selectModel?.(task) ?? task.model).trim().slice(0, 160);
-    // 2026-11-25 (docs/claude/2026-11-25-first-turn-empty.md): the relationship tag is not in the key. Since I-210 the stage moves on the 3rd round
-    // of a crossing day (day 1 included), and that restarted her process mid-chat; the new lines now ride on the next follow-up instead (below).
-    const key = createHash('sha256').update(JSON.stringify([input.key, input.basePersona, model])).digest('hex');
+    const model = this.modelOf(task), key = this.keyOf(input, model);
     const generation = this.generation;
     signal.throwIfAborted();
     // A cancelled or superseded turn may still be draining; the next message waits for it.
@@ -449,7 +416,7 @@ export class PersistentClaudeChat {
       let session = this.session;
       // I-161 A: small frames held from earlier sentences that may no longer be seen (hang-up, "别看", a switch off): a new process first.
       if (session && glancesMustGo(session.glances, this.held, this.call)) session = this.closeSession('image');
-      if (session && (session.key !== key || !session.process.alive || session.process.busy))
+      if (session && (session.key !== key || !session.process.alive || (session.process.busy && !this.early.claim(task.thought, session))))
         session = this.closeSession(session.key !== key ? 'context' : 'restart');
       // The previous replies as the app showed them, so a draft the protocol cut does not make the window look different.
       if (session) this.settleShown(session);
@@ -459,7 +426,7 @@ export class PersistentClaudeChat {
         signal.throwIfAborted();
         if (generation !== this.generation) throw new ClaudeTurnError('这轮聊天所属的角色或对话已改变。', 'closed');
       }
-      let plan = session ? planSessionTurn(session.known, history) : null;
+      let plan = session ? planSessionTurn(session.known, history, input.cardLanguage) : null;
       if (session && !plan && session.preface !== undefined && !session.process.turnsStarted) {
         // A prepared opening that does not line up with this window: the blank process opens the usual way instead (nothing lost).
         this.log('prepared opening did not line up; opening with the whole window');
@@ -468,8 +435,11 @@ export class PersistentClaudeChat {
         plan = planSessionTurn(null, history);
       }
       // 2026-12-01: her newest reply was cut (a call's barge-in) and this turn tells her so: the record takes her history's cut form (claude-session-cut.ts).
-      if (session && !plan && input.cutTold && adoptToldCut(session.known, history)) plan = planSessionTurn(session.known, history);
-      if (session && !plan) session = this.closeSession('diverged', `diverged-${explainDivergence(session.known, history)}`);
+      if (session && !plan && input.cutTold && adoptToldCut(session.known, history, input.cardLanguage)) plan = planSessionTurn(session.known, history, input.cardLanguage);
+      if (session && !plan) {
+        session = this.closeSession('diverged', `diverged-${explainDivergence(session.known, history, input.cardLanguage)}`);
+        this.dropPrepared(true); // it was prepared for the session just closed and could never take over: its blank process takes this turn
+      }
       let processKind: ClaudeTimingInfo['process'] = 'warm';
       let reuse: FirstCharReuse = 'warm';
       let openingContext: string | null | undefined = input.openingContext;
@@ -497,17 +467,13 @@ export class PersistentClaudeChat {
         }
         this.noteNewProcess();
       }
-      // I-139: the persona first, then its once-lines (read right after it, so they describe the same frames); a line this process
-      // was told already, unchanged, on a turn without a picture, is left out (electron/brain/i139-chat.ts planOnceLines).
-      // I-161 A: a process holding earlier small frames hears which picture is now (the voice host's line, in her language).
+      session.language = input.cardLanguage;
       const pictured = (task.imageDataUrls ?? []).length > 0;
-      const turnPersona = input.persona + pastGlancesLine(session.glances, task.callGlance, pictured);
-      let onceLines: readonly OnceLine[] = [];
-      if (input.onceLines) { try { onceLines = input.onceLines() ?? []; } catch { onceLines = []; } }
-      const once = onceLines.length ? planOnceLines(session.told ?? new Map(), onceLines, pictured) : null;
-      const prompt = composeSessionPrompt({ plan: plan!, basePersona: input.basePersona, turnPersona, openingContext,
-        current, profileContext: input.data?.(), language: input.language, ...(input.openingNote ? { openingNote: input.openingNote } : {}),
-        ...(input.relaxed ? { relaxed: input.relaxed, openingMemory: input.openingMemory ?? null } : {}), ...(once?.swaps.length ? { onceSwaps: once.swaps } : {}) });
+      const message = (words: ChatMessage) => composeTurn(session!, plan!, input, words, { openingContext, pictured, glance: task.callGlance });
+      // I-257: these words were given to her at the user's pause: taken over only when this turn would write exactly that message.
+      const thinking = this.early.open, taken = this.early.take(task.thought, session, current, pictured, message), adopted = !!taken;
+      if (thinking && !taken) { await session.process.settled(); signal.throwIfAborted(); } // it is being stopped: the message waits, as after any stop
+      const { prompt, tell } = taken ?? message(current);
       // 关掉之后的旧帧: the frames (and `input.persona` above) are read again here, where the message is written, after a process
       // start or a previous turn's drain: electron/main.ts drops a shared frame whose sharing was turned off meanwhile.
       images = task.imageDataUrls ?? [];
@@ -521,23 +487,26 @@ export class PersistentClaudeChat {
       const sent = prompt.length + (preface?.length ?? 0);
       const restart = this.telemetry.forSession(session, preface !== undefined);
       let kept = false;
-      if (task.replyId) this.options.timing?.dispatched(task.replyId, { mode: 'persistent', process: processKind, sessionTurn: session.turns + 1, inputChars: sent, sessionChars: session.chars, reuse, image: images.length > 0 });
+      const heard = session.process.turnsStarted;
+      if (task.replyId) this.options.timing?.dispatched(task.replyId, { mode: 'persistent', process: processKind, sessionTurn: session.turns + 1, inputChars: sent, sessionChars: session.chars, reuse, image: images.length > 0, ...(adopted ? { early: true as const } : {}) });
       try {
         const chatProcess = session.process;
-        const running = chatProcess.runTurn(line, signal, (type, text) => {
+        const deliver: Emit = (type, text) => {
           if (type === 'delta') {
             if (first && task.replyId) { first = false; this.options.timing?.firstDelta(task.replyId, chatProcess.reportedModel ?? undefined); }
             if (restart && restart.firstCharMs === null && restart.dispatchedAt !== null) restart.firstCharMs = Math.max(0, this.now() - restart.dispatchedAt);
             delivered += text;
           }
           emit(type, text);
-        });
+        };
+        const running = adopted ? this.early.adopt(signal, deliver) : chatProcess.runTurn(line, signal, deliver);
+        session.unsaid = undefined; // I-257: told with this message
         session.preface = undefined; // Written: from now on the process knows its opening.
         session.relationTag = input.openingKey ?? ''; // and these relationship lines (the opening, or a follow-up that carried them)
         kept = !!glance && this.keepGlances(session, glance, images.length); // I-161 A: small frames of a call stay; any other picture retires
-        if (once?.tell.length) { const told = session.told ??= new Map(); for (const [key, stable] of once.tell) told.set(key, stable); } // I-139: and these lines
+        if (tell.length) { const told = session.told ??= new Map(); for (const [key, stable] of tell) told.set(key, stable); } // I-139: and these lines
         if (control?.started) {
-          try { control.started(() => { supersedeAsked = true; return chatProcess.supersede(); }); }
+          try { control.started(() => { supersedeAsked = true; return chatProcess.supersede(); }, adopted); }
           catch { /* A hook failure never affects the turn. */ }
         }
         const { output, superseded } = await running;
@@ -547,7 +516,8 @@ export class PersistentClaudeChat {
         this.record(session, task.replyId, plan!.history, current, output, input.shown);
         session.turns++;
         session.chars += sent + output.length;
-        this.failures = 0;
+        session.silent = false;
+        this.rest.worked();
         if (restart) this.telemetry.flush(session);
         const { maxTurns, maxChars } = this.budget();
         const pictures = (images.length > 0 && !kept) || glancesMustGo(session.glances, this.held, this.call);
@@ -560,9 +530,17 @@ export class PersistentClaudeChat {
           // Claude Code keeps the interrupted message and what it streamed so
           // far; record what the user saw so the next window can line up.
           if (this.session === session && session.process.alive) {
+            if (!adopted && session.process.turnsStarted === heard) { // stopped while it waited at the start gate: the process heard nothing, not even who she is
+              if (session.turns) this.closeSession('restart'); else { this.session = null; this.keepBlank(session.process); }
+              throw error;
+            }
             this.record(session, task.replyId, plan!.history, current, delivered, input.shown);
             session.turns++;
+            session.chars += sent + delivered.length;
+            if (delivered) session.silent = false;
+            const { maxTurns, maxChars } = this.budget();
             if ((images.length && !kept) || glancesMustGo(session.glances, this.held, this.call)) this.closeSession('image');
+            else if (session.turns >= maxTurns || session.chars >= maxChars) this.retire(session, 'budget', model); // stopped or not, the process keeps what it read
           }
           throw error;
         }
@@ -570,7 +548,9 @@ export class PersistentClaudeChat {
         // I-134 step 4: a refusal or an empty answer is about this one reply, not the process: the warm session stays, with the
         // turn recorded as Claude Code keeps it (the user message and whatever it streamed), so the next window still lines up.
         const incident = error instanceof ClaudeTurnError ? error.incident : undefined;
-        if (this.options.longChat?.enabled && (incident === 'refusal' || incident === 'empty') && this.session === session && session.process.alive) {
+        const mute = incident === 'empty' && session.silent; // nothing twice in a row: this process may be the reason
+        session.silent = incident === 'empty';
+        if (this.options.longChat?.enabled && (incident === 'refusal' || incident === 'empty') && !mute && this.session === session && session.process.alive) {
           this.record(session, task.replyId, plan!.history, current, delivered, input.shown);
           session.turns++;
           session.chars += sent + delivered.length;
@@ -582,11 +562,12 @@ export class PersistentClaudeChat {
         // Never replay a turn the user has already added to: that would be a hidden second request.
         if (kind === 'crash' && !delivered && attempt === 0 && !supersedeAsked) continue;
         if (kind === 'crash' || kind === 'timeout') {
-          if (++this.failures >= 2) {
-            this.degraded = true;
+          const again = this.rest.trying;
+          if (this.rest.failed()) {
             this.close('degraded');
-            this.log('persistent session failed twice; using one process per message for the rest of this run');
+            this.log('persistent session failed; one process per message for a while');
           }
+          if (again && kind === 'crash' && !delivered && !supersedeAsked && !signal.aborted) return await this.perMessage(task, signal, emit);
         }
         throw error;
       }
@@ -675,7 +656,7 @@ export class PersistentClaudeChat {
     // I-139 A3: whatever the store holds now (a handoff may have moved it since the last turn); the prepare itself waits for nothing.
     let memory = session.opening.openingMemory;
     try { if (this.options.openingMemory) memory = this.options.openingMemory() ?? null; } catch { /* Keep the last turn's. */ }
-    try { opening = composePreparedOpening({ ...session.opening, ...(memory ? { openingMemory: memory } : {}), history: known }); claudeInput({ prompt: opening }); }
+    try { opening = composePreparedOpening({ ...session.opening, openingMemory: memory, history: known }); claudeInput({ prompt: opening }); }
     catch { return; } // Too long or not a window: the restart stays cold.
     const model = session.process.model;
     const prepared: Prepared = { generation: this.generation, key: session.key, model, replaces: session, known, opening,
@@ -775,10 +756,10 @@ export class PersistentClaudeChat {
     const options: ClaudeProcessOptions = { binary: launch.program, model, systemPrompt: this.options.systemPrompt ?? claudeSessionSystemPrompt(),
       ...(directory ? { directory } : {}),
       ...(wanted ? { wanted } : {}),
-      ...(binaryArgs ? { binaryArgs } : {}), ...launchEnvOption(launch),
+      ...(binaryArgs ? { binaryArgs } : {}), ...launchEnvOption(launch), ...(this.options.lead ? { lead: true } : {}),
       ...(this.options.interruptGraceMs !== undefined ? { interruptGraceMs: this.options.interruptGraceMs } : {}),
       ...(this.options.turnTimeoutMs !== undefined ? { turnTimeoutMs: this.options.turnTimeoutMs } : {}),
-      ...(this.options.firstResponseTimeoutMs !== undefined ? { firstResponseTimeoutMs: this.options.firstResponseTimeoutMs } : {}),
+      firstResponseTimeoutMs: this.options.firstResponseTimeoutMs,
       ...(this.options.timers ? { timers: this.options.timers } : {}) };
     return (this.options.startProcess ?? ClaudeChatProcess.start)(options);
   }
@@ -815,6 +796,7 @@ export class PersistentClaudeChat {
   }
 
   private closeSession(reason: string, ended?: FirstCharReuse): null {
+    this.early.drop();
     const session = this.session;
     this.session = null;
     if (session) {
@@ -867,6 +849,7 @@ export class PersistentClaudeChat {
   holdWarm(on: boolean): void {
     if (this.disposed || this.held === on) return;
     this.held = on;
+    if (!on) this.early.drop(); // I-257
     if (on) { this.call++; this.clearIdle(); this.prewarm('call'); }
     else this.forgetFrames(); // I-161 A: hang-up: the call's small frames go (now, or when the running turn ends)
     if (!on && !this.running) {

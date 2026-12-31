@@ -1,0 +1,21 @@
+{
+  "about": "I-312: made-up sentences for the first, instant look at whether the user is not well (shared/behaviors/wants-you/user-low.ts). Written before the words were changed on 2026-12-27 and not changed since; nobody's real chat. low: the user is not well. fine: they are, or it is about somebody else (left to her own quick read).",
+  "low": [
+    "我今天状态不太好", "又搞砸了，我什么都弄不成", "奶奶上个月走了", "我爷爷不在了", "真的快撑不住了", "面试又没过，唉", "妈妈确诊了，我不知道该怎么办", "我们分开了，昨晚的事", "这周每天都加班到两点，人要散架了", "刚跟我爸大吵一架，气得手抖",
+    "我好像把所有人都得罪光了", "心里空落落的", "体检结果不太好", "养了十年的狗昨天走了", "今天在公司躲厕所里哭了", "论文被拒了，三年白干", "没有人记得我生日", "感觉自己好没用", "我有点扛不住了", "胸口闷，喘不上气，明天又要见他",
+    "工资又没发，房租都交不起了", "我把客户的单子搞砸了", "医生说可能要动手术", "他说不想再见到我", "好想消失一会儿", "我不太好，别问了", "昨晚又是一夜没睡", "同学都不跟我说话", "外公没能挺过来", "今天真的很难熬",
+    "it's been a really hard week", "my dog is gone", "I messed everything up again", "I don't think I can do this anymore", "my grandpa passed last night", "I'm so tired of pretending I'm fine", "she left me", "I didn't get the job", "I can't stop thinking about the funeral", "nobody showed up to my birthday",
+    "I'm really not doing great", "today was awful", "I feel so alone lately", "they let me go this morning", "I just want to disappear",
+    "もう疲れちゃった", "試験に落ちた", "今日はほんとにきつかった", "おばあちゃんが亡くなった", "なんか泣けてきた", "全部うまくいかない", "彼女にふられた", "もう限界かも", "ひとりぼっちな気がする", "仕事でやらかした",
+    "眠れない日が続いてる", "猫がいなくなった", "だれも分かってくれない", "面接だめだった", "心が折れそう"
+  ],
+  "fine": [
+    "我弟打鼓打架子鼓都会", "他是老发烧友了，耳机一堆", "我一科都没挂科", "体检完了，没生病", "我同事失恋了，天天请客", "隔壁两口子又吵架了", "累死了但是今天超开心", "这部片子把我看哭了，太好看了", "这个蛋糕好吃到想哭", "笑到肚子痛",
+    "他们公司有人被裁了，听说赔了不少", "我朋友分手了，说终于解脱了", "没失眠，昨晚睡得可香", "我不难过，真的", "他走了以后我们继续打牌", "爸走了吗，还是在楼下抽烟", "妈走了，去买菜了", "这关好难过，卡了一下午", "难受香菇，哈哈", "最近不太好买票",
+    "这家店味道不太好", "天气不太好，改天去吧", "蛋糕搞砸了也挺好吃的", "手机不在了，原来在沙发缝里", "这椅子撑不住我，哈哈哈", "我撑不住了太好笑了", "她昨天生病了，今天好多了", "楼下那只猫生病了，有人送去看了", "新闻里说那边出车祸了", "老板今天没骂人，稀奇",
+    "my phone died", "I'm down for pizza", "I'm sick of this weather", "my battery died in the middle of the game", "the last slice is gone", "my headache is gone!", "I'm dying to see it", "that joke killed me", "my friend got dumped but she's happy about it", "not a bad day at all",
+    "it was a hard week for the team in the show", "had a rough day but dinner fixed everything", "I'm not sad, just hungry", "the plant died, oh well, I'll get a new one", "he got fired in episode three",
+    "疲れたけど楽しかった", "ゲームで死んだ", "つらいカレー食べた", "財布落ちてた", "友達が別れたらしい", "映画で泣いた", "雨が落ちてきた", "全然つらくないよ", "疲れてないよ", "部長が入院したって",
+    "辛いラーメン最高", "もう無理お腹いっぱい", "笑いすぎて苦しい", "葉っぱが落ちたね", "電池が死んだ"
+  ]
+}

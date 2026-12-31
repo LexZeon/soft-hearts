@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { UserProfileStore, type UserProfileKind } from '../electron/memory/user-profile';
 import { UserProfileContext, selectUserProfileContext } from '../electron/memory/user-profile-context';
@@ -14,9 +14,7 @@ import { NO_LISTEN_ASK } from '../electron/senses/listen-together/core';
 import { WIRING_PRELUDE, wiringFunction, wiringSource } from './helpers/wiring-source';
 
 async function fixture(run: (store: UserProfileStore, context: UserProfileContext) => Promise<void>) {
-  const root = fileURLToPath(new URL('./owned-temp/user-profile-context/', import.meta.url));
-  await mkdir(root, { recursive: true });
-  const directory = await mkdtemp(path.join(root, 'case-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-user-profile-context-'));
   let context: UserProfileContext | undefined;
   const store = new UserProfileStore(directory, { now: () => 1000, onInvalidated: () => { context?.invalidate(); } });
   context = new UserProfileContext(store);
@@ -27,8 +25,8 @@ async function fixture(run: (store: UserProfileStore, context: UserProfileContex
   } finally {
     await store.settled().catch(() => undefined); // P-001: the switch saves in the background
     store.dispose();
-    assert.equal(path.dirname(path.resolve(directory)), path.resolve(root));
-    assert.ok(path.basename(directory).startsWith('case-'));
+    assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
+    assert.ok(path.basename(directory).startsWith('soft-hearts-user-profile-context-'));
     await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   }
 }
@@ -60,7 +58,10 @@ test('Claude resolves current host data after preparation instead of retaining a
     if (ts.isGetAccessor(node) && node.name.getText(tree) === 'prompt') getters.push(node);
     ts.forEachChild(node, visitChat);
   };
-  visitChat(chats[0]); assert.equal(getters.length, 1); const getter = getters[0]; assert.ok(getter.body);
+  // The task handed to her chat process is sendToHerProcess's (electron/wiring/brain-chat-send-wiring.ts), which the handler calls.
+  assert.match(chats[0].getText(tree), /await sendToHerProcess\(\{[^}]*\bprofileContextLease,/);
+  const findSender = (node: ts.Node) => { if (ts.isFunctionDeclaration(node) && node.name?.text === 'sendToHerProcess') visitChat(node); else ts.forEachChild(node, findSender); };
+  findSender(tree); assert.equal(getters.length, 1); const getter = getters[0]; assert.ok(getter.body);
   const helper = wiringFunction('chatContextData');
   const body = ts.transpileModule(`${WIRING_PRELUDE}\n${helper}\nfunction resolve() ${getter.body.getText(tree)}`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },

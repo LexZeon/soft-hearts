@@ -215,7 +215,7 @@ test('the long-lived process reports a kind that arrives between turns, where no
   try {
     children[0]!.stdout.write(JSON.stringify({ type: 'system', subtype: 'peer_message', text: 'partner online' }) + '\n');
     children[0]!.stdout.write(JSON.stringify({ type: 'system', subtype: 'peer_message', text: 'partner online' }) + '\n');
-    for (let i = 0; i < 400 && !rows.length; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    for (let i = 0; i < 12_000 && !rows.length; i++) await new Promise(resolve => setTimeout(resolve, 5));
     assert.deepEqual(rows, [{ event: 'system', subtype: 'peer_message' }]);
   } finally { process.close(); }
 });

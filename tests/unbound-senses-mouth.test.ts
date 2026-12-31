@@ -18,6 +18,7 @@ test('the light: what is really in use, from the runtime state and the system so
   assert.equal(sensesFrom({ cameraSharing: true, cameraLocal: false, cameraImages: true, cameraHeld: true }, false).camera, false, '「别看」: no frame is taken, so no light');
   assert.equal(sensesFrom({ cameraSharing: true, cameraLocal: true, cameraImages: true, cameraHeld: true }, false).camera, true, 'but pose sensing still runs');
   assert.equal(sensesFrom({ cameraSharing: false, cameraLocal: true }, false).camera, false, 'sharing off wins');
+  assert.deepEqual(sensesFrom({ voiceInput: true, screenSharing: true, cameraSharing: true, cameraLocal: true, locked: true }, false), { camera: false, microphone: false, screen: true, audio: false }, 'the user locked the screen: both rest');
   const all = sensesFrom({ voiceInput: true, screenSharing: true, cameraSharing: true }, true);
   assert.deepEqual(litSenses(all), ['camera', 'microphone', 'screen', 'audio']);
   assert.deepEqual(litSenses(NO_SENSES), []);
@@ -26,8 +27,8 @@ test('the light: what is really in use, from the runtime state and the system so
 
 test('the hover text names exactly the senses that are on, and says how to turn them off', () => {
   assert.deepEqual(senseLines(NO_SENSES), []);
-  assert.deepEqual(senseLines({ camera: true, microphone: false, screen: true, audio: false }), ['摄像头开着', '屏幕开着', '她在外面时它们一直开着；想关，先回小窗。']);
-  assert.deepEqual(senseLines({ camera: false, microphone: true, screen: false, audio: true }), ['麦克风开着', '电脑的声音开着', '她在外面时它们一直开着；想关，先回小窗。']);
+  assert.deepEqual(senseLines({ camera: true, microphone: false, screen: true, audio: false }), ['摄像头开着', '屏幕开着', '想关哪一样，右键点她。']);
+  assert.deepEqual(senseLines({ camera: false, microphone: true, screen: false, audio: true }), ['麦克风开着', '电脑的声音开着', '想关哪一样，右键点她。']);
 });
 
 test('senses are compared and parsed strictly', () => {
@@ -46,10 +47,12 @@ function mouthSetup(motion = 0) {
 const frames = (mouth: UnboundMouth, seconds: number, hz = 60) => { const peaks: number[] = []; for (let i = 0; i < seconds * hz; i++) { mouth.restore(); mouth.apply(1 / hz); peaks.push(mouth.open); } return peaks; };
 
 test('the mouth is the pet\'s flap: nothing while silent, 0.23 to 0.68 of the open-mouth morph while the voice sounds', () => {
-  assert.equal(mouthTarget({ mouth: false, flap: 1 }, 0.4), 0);
-  assert.ok(Math.abs(mouthTarget({ mouth: true, flap: 1 }, 0) - 0.23) < 1e-9);
-  assert.ok(mouthTarget({ mouth: true, flap: 1 }, Math.PI / 24) > 0.67, 'the open peak of |sin(12 t)|');
-  assert.equal(mouthTarget({ mouth: true, flap: 0 }, 1), 0, 'the last syllable has eased shut');
+  // I-283 (2026-12-06): the opening comes from voice-mouth/ (the voice's levels, or the drifting beat: tests/i283-voice-mouth.test.ts);
+  // without levels it is still the beat between 0.23 and 0.68 of the open-mouth morph.
+  assert.equal(mouthTarget({ mouth: false, flap: 1 }, 0.5), 0);
+  assert.ok(Math.abs(mouthTarget({ mouth: true, flap: 1 }, 0.23) - 0.23) < 1e-9, 'the opening as the drive gives it');
+  assert.ok(Math.abs(mouthTarget({ mouth: true, flap: 1 }, 2) - 0.68) < 1e-9, 'never past the flap peak');
+  assert.equal(mouthTarget({ mouth: true, flap: 0 }, 0.6), 0, 'the last syllable has eased shut');
   const { mouth, influences } = mouthSetup();
   assert.deepEqual(frames(mouth, 0.5).every(v => v === 0), true);
   mouth.speaking(true);

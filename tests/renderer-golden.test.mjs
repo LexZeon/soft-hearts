@@ -29,3 +29,13 @@ test('the golden is not empty where it matters', () => {
   assert.ok(live.startup.pet.includes('call:renderPet') && !live.startup.controls.includes('call:renderPet'));
   assert.ok(live.counts.petSubscriptions > 30 && live.counts.controlSubscriptions > 30);
 });
+
+// 2026-12-22: a cold sound device needs 13 s from the first call, so that call comes first (docs/claude/2026-12-22-sound-device-wait.md).
+test('the wake is the first thing a window does once it has the settings: before her model, her pages and everything it waits for', () => {
+  const { startup } = buildRendererGolden();
+  for (const [name, events] of Object.entries(startup)) {
+    const settings = events.indexOf('call:showTheme'), wake = events.indexOf('call:startSoundInTurn');
+    assert.ok(settings > 0 && wake > settings, `${name}: ${settings} ${wake}`);
+    assert.deepEqual(events.slice(settings, wake).filter(event => event === 'await' || /^(new|timer|api|on):/.test(event)), [], `${name}: nothing is built, asked or waited for between the settings and the wake`);
+  }
+});

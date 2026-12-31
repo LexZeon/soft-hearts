@@ -29,7 +29,7 @@ const makers: [string, () => Promise<Subject>][] = [
     const store = new UpcomingStore(path.join(dir, 'profiles'), { now: () => clock.t, recording: () => recording.on });
     let n = 0;
     return { book: new ProfileUpcomingBook(store, () => 'a'.repeat(64), () => clock.t, () => `id-${++n}`), clock,
-      recording: async on => { recording.on = on; if (!on) await store.purgeAll(); await store.settled(); },
+      recording: async on => { recording.on = on; await store.settled(); },
       close: async () => { await store.settled(); await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); } };
   }],
 ];
@@ -45,6 +45,18 @@ for (const [name, make] of makers) {
     assert.equal(await s.book.clear(), 0);
     assert.equal(await s.book.settle(), 0);
     assert.equal(await s.book.makeDue(), false);
+  }));
+
+  test(`${name}: turned off, nothing kept is read and nothing is deleted; on again, all of it is there; a chat deleted meanwhile still takes its plans`, () => withSubject(async s => {
+    await s.recording(true);
+    await s.book.add({ from: 'a', items: [plan('甲', 5)] }); await s.book.add({ from: 'b', items: [plan('乙', 6)] }); s.clock.t = T + 5 * HOUR + 1;
+    const before = s.book.list(); assert.equal(s.book.due!().length, 1);
+    await s.recording(false);
+    assert.deepEqual([s.book.list(), s.book.due!()], [[], []]);
+    assert.deepEqual([await s.book.remove(before[0].id), await s.book.clear(), await s.book.mark!([before[0].id], 'asked')], [false, 0, 0], 'nobody can change what is not shown');
+    await s.recording(true); assert.deepEqual(s.book.list(), before);
+    await s.recording(false); assert.equal(await s.book.dropSegments(['a']), 1);
+    await s.recording(true); assert.deepEqual(s.book.list().map(item => item.what), ['乙']);
   }));
 
   test(`${name}: add and list: soonest first, a repeat is not added twice, one note gives at most three`, () => withSubject(async s => {

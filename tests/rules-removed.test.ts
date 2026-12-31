@@ -4,7 +4,7 @@
 // pout-and-make-up-first manner, the "not every turn" small-action wording), and the one crisis safety line is still there.
 // One data-driven list: add a short distinctive fragment here when a new rule is deleted. Mutations (scripts/dev/mutations/brain.json,
 // ids rules-removed-*) re-add one sentence each and must fail this test.
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -53,7 +53,7 @@ const input = (extra: Partial<InnerLoopPromptInput> = {}): InnerLoopPromptInput 
 const restQuiet = { asleep: false, drowsy: false, night: true, quiet: true, restReminder: true };
 
 /** Every prompt text the removal touched, built the way the program builds it. Name -> text. */
-export async function builtPrompts(): Promise<Record<string, string>> {
+export async function builtPrompts(t: TestContext): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   // Fixed system prompt (companion rules), every why mode, the I-139 relaxed form in both languages. Refusal rules are a different part (how she declines) and stay out.
   for (const why of [false, true, 'short', 'routed'] as const) {
@@ -88,12 +88,14 @@ export async function builtPrompts(): Promise<Record<string, string>> {
     out[`light ${String(language)} welcome=${welcome} tired=${String(tired)}`] = moodLightLine({ primary: 'longing', companion: 'wistful', context: 'concern', reason: '很久没说话', since: 'hours', tired, welcome }, language);
   // The numeric mood context of the host (the old path), which carried the two directives.
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-rules-removed-'));
-  try {
-    const mood = new MoodHost(directory, () => {}, () => 1_000_000);
-    await mood.load(); mood.activate('gene');
-    out['mood host numeric'] = mood.chatContext();
-    out['mood host light'] = mood.chatContext({ relaxed: true });
-  } finally { await rm(directory, { recursive: true, force: true }); }
+  const mood = new MoodHost(directory, () => {}, () => 1_000_000);
+  t.after(async () => {
+    await mood.flush();
+    await rm(directory, { recursive: true, force: true });
+  });
+  await mood.load(); mood.activate('gene');
+  out['mood host numeric'] = mood.chatContext();
+  out['mood host light'] = mood.chatContext({ relaxed: true });
   // Initiative: every cue, relaxed and not, with a need line, the rest reminder.
   for (const relaxed of [false, true]) for (const [name, extra] of [['speech', {}], ['rest', { quiet: restQuiet, minutesSinceInteraction: 5 }], ['need', { need: herNeedSpeechLine('lonely') }], ['motion', { cue: 'motion' as const, allowSpeech: false }]] as [string, Partial<InnerLoopPromptInput>][])
     out[`inner loop ${name} relaxed=${relaxed}`] = buildInnerLoopPrompt(input({ ...extra, relaxed }));
@@ -105,8 +107,8 @@ export async function builtPrompts(): Promise<Record<string, string>> {
   return out;
 }
 
-test('rules removal: none of the prompts she reads carries a deleted rule (zh and en)', async () => {
-  const prompts = await builtPrompts();
+test('rules removal: none of the prompts she reads carries a deleted rule (zh and en)', async t => {
+  const prompts = await builtPrompts(t);
   assert.ok(Object.keys(prompts).length > 60, 'the list of built prompts is real, not empty');
   for (const [name, text] of Object.entries(prompts)) {
     assert.ok(text.length > 5, name);
@@ -115,8 +117,8 @@ test('rules removal: none of the prompts she reads carries a deleted rule (zh an
   }
 });
 
-test('rules removal: the crisis safety line is still there, in every place that had it, and the help pointer for real danger too', async () => {
-  const prompts = await builtPrompts();
+test('rules removal: the crisis safety line is still there, in every place that had it, and the help pointer for real danger too', async t => {
+  const prompts = await builtPrompts(t);
   assert.ok(COMPANION_RULES.includes(CRISIS_ZH) && COMPANION_RULES.includes('你先陪着，不加码'));
   assert.ok(COMPANION_RULES.includes('伤害自己这类真正危险的信号，才一边陪着用户，一边温柔地提到现实中的帮助'));
   assert.ok(COMPANION_CARE.zh.includes(CRISIS_ZH) && COMPANION_CARE.en.includes(CRISIS_EN));
@@ -129,8 +131,8 @@ test('rules removal: the crisis safety line is still there, in every place that 
   assert.ok(prompts['review week relaxed=false en=false']!.includes('温柔地写到希望用户寻求现实中的帮助'));
 });
 
-test('rules removal: the things that stay are the facts (plain-text bubble, silence as one listed choice, some time passed)', async () => {
-  const prompts = await builtPrompts();
+test('rules removal: the things that stay are the facts (plain-text bubble, silence as one listed choice, some time passed)', async t => {
+  const prompts = await builtPrompts(t);
   assert.ok(COMPANION_RULES.includes('纯文本') && !COMPANION_RULES.includes('不用'), 'the Markdown line says only the fact');
   assert.match(TECH_NOTES.zh, /纯文本/u); assert.match(TECH_NOTES.en, /plain text/u);
   assert.match(prompts['inner loop speech relaxed=false']!, /什么都不做也可以|想说就说一句具体的/u);

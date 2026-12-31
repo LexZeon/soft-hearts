@@ -1,5 +1,5 @@
 // 记忆's wiring, what deleting goes through (split from electron/wiring/memory-wiring.ts,
-// docs/claude/2026-11-17-split-initiative-memory-wiring.md): 数据地图 / I-144 回收站. privacyStores() (what 「允许记录」 off clears),
+// docs/claude/2026-11-17-split-initiative-memory-wiring.md): 数据地图 / I-144 回收站. privacyStores() (what is kept under 「允许记录」),
 // recycleStores() (what deleting a character with her memories and every single deletion take into the bin), recycleSingle, the bin and
 // its host (startRecycleBin, where registerIPC made them: before the card handlers that delete into it), the I-014 recoverable wiring
 // the agent channel finds things back through. The stores those read are registered by the part that owns each one, as the data map
@@ -10,9 +10,10 @@
 import { MemoryRecycleBin, herWritingExists } from '../memory';
 import { followChatDeletions, speechBeatsFor } from '../brain';
 import type { PrivacyStores } from '../memory/privacy-wiring';
-import { createRecycleHost, recycleRegistry, recycleSuspendsProfile, type RecycleHost, type RecycleStores } from '../memory/recycle-wiring';
-import { PROFILE_EXTRA_ROWS } from '../memory/recoverable-forget';
+import { createRecycleHost, profileExtraPorts, recycleRegistry, recycleSuspendsProfile, type RecycleHost, type RecycleStores } from '../memory/recycle-wiring';
+import { binChangedReading, readGone } from '../memory/read-gone';
 import { chatPartPort } from '../memory/recycle/chat-part-wiring';
+import { openNow } from '../memory/recycle/safe-steps';
 import { characterProviderScopes, forgettableProviderScopes } from '../cards';
 import { memoryProviderScope } from '../foundation/memory-provider-scope';
 import { broadcast } from './shell-wiring';
@@ -41,32 +42,35 @@ export type StoreOwner = 'memory' | 'senses' | 'initiative' | 'cards' | 'safety'
 /** The bin's stores (RecycleStores), by owner. A store missing here, or given by no part, does not compile. */
 export const RECYCLE_STORE_OWNERS = {
   memory: 'memory', textInvitations: 'memory', notes: 'memory', keywords: 'memory', semantic: 'memory', profiles: 'memory', upcoming: 'memory', herNote: 'memory',
-  movingMemory: 'memory', relationship: 'memory', speechBeats: 'memory', specialDay: 'memory', textMemorials: 'memory', upcomingStore: 'memory', reviews: 'memory',
+  movingMemory: 'memory', herDay: 'memory', relationship: 'memory', speechBeats: 'memory', specialDay: 'memory', textMemorials: 'memory', upcomingStore: 'memory', reviews: 'memory',
   feeding: 'senses', songs: 'senses', listen: 'senses', watch: 'senses', ambient: 'senses',
-  rps: 'initiative', hands: 'initiative', ourThings: 'initiative', keepsakes: 'initiative',
-  cards: 'cards', responses: 'cards', avatars: 'cards',
+  rps: 'initiative', hands: 'initiative', ourThings: 'initiative', keepsakes: 'initiative', secretSignals: 'initiative',
+  cards: 'cards', responses: 'cards', avatars: 'cards', stickers: 'cards',
+  inStep: 'memory',
   assistant: 'safety',
 } as const satisfies { readonly [K in Exclude<keyof RecycleStores, 'profileDirectory' | 'bin'>]-?: StoreOwner };
-/** What 「允许记录」 off clears (PrivacyStores), by owner. */
+/** What 「允许记录」 reaches (PrivacyStores), by owner. */
 export const RECORDING_OFF_STORE_OWNERS = {
-  memory: 'memory', profiles: 'memory', relationship: 'memory', herNote: 'memory', movingMemory: 'memory', semantic: 'memory', upcoming: 'memory',
-  feeding: 'senses', songMemory: 'senses', listenTogether: 'senses', watchTogether: 'senses', voiceprint: 'senses',
-  rps: 'initiative', hands: 'initiative', reminders: 'initiative',
+  herNote: 'memory', movingMemory: 'memory', plans: 'memory', upcoming: 'memory',
+  feeding: 'senses', voiceprint: 'senses',
+  rps: 'initiative', hands: 'initiative',
 } as const satisfies { readonly [K in Exclude<keyof PrivacyStores, 'recycle'>]-?: StoreOwner };
 /**
  * 隐私失败即关 (overhaul step 7, docs/claude/2026-11-17-isolation-step7.md; plan section 3): the unit whose start makes each store above
  * (null: a core unit, never switched off). While any of them is off, every privacy action refuses as a whole before it touches anything
- * (deleting a character with her memories, 「允许记录」 off, a single deletion, the recycle bin's put back and delete for good, the agent
+ * (deleting a character with her memories, 「把已经记下的也删掉」, a single deletion, the recycle bin's put back and delete for good, the agent
  * channel's delete_memories / restore_memories): never half a deletion. A store missing here does not compile.
  */
 export const PRIVACY_STORE_UNITS = {
   memory: null, relationship: null, textInvitations: ['memory', 'text-memorials'], textMemorials: ['memory', 'text-memorials'], notes: ['memory', 'memory-notes'],
   semantic: ['memory', 'memory-semantic'], profiles: ['memory', 'user-profiles'], upcomingStore: ['memory', 'user-profiles'], reviews: ['memory', 'user-profiles'],
-  upcoming: ['memory', 'upcoming'], speechBeats: null, herNote: ['memory', 'her-note'], movingMemory: ['memory', 'moving-memory'], specialDay: ['initiative', 'special-day'],
-  keywords: ['senses', 'ambient-audio'], listen: ['senses', 'ambient-audio'], listenTogether: ['senses', 'ambient-audio'], watch: ['senses', 'ambient-audio'],
-  watchTogether: ['senses', 'ambient-audio'], ambient: ['senses', 'ambient-audio'], songs: null, songMemory: null, feeding: ['initiative', 'feeding'],
-  rps: ['initiative', 'rps'], hands: ['initiative', 'hands'], ourThings: ['initiative', 'give'], keepsakes: ['initiative', 'keepsake'],
-  cards: null, avatars: null, responses: ['cards', 'responses'], assistant: ['safety', 'agent-channel'], voiceprint: null, reminders: ['initiative', 'moments'],
+  plans: ['memory', 'user-profiles'], upcoming: ['memory', 'upcoming'], speechBeats: null, herNote: ['memory', 'her-note'], movingMemory: ['memory', 'moving-memory'], herDay: null /* I-287: the clock's tick only; a tick that fails never blocks a privacy action */, specialDay: ['initiative', 'special-day'],
+  keywords: ['senses', 'ambient-audio'], listen: ['senses', 'ambient-audio'], watch: ['senses', 'ambient-audio'],
+  ambient: ['senses', 'ambient-audio'], songs: null, feeding: ['initiative', 'feeding'],
+  rps: ['initiative', 'rps'], hands: ['initiative', 'hands'], ourThings: ['initiative', 'give'], keepsakes: ['initiative', 'keepsake'], secretSignals: null /* no unit of its own: its file is read when a deletion needs it */,
+  cards: null, avatars: null, stickers: null /* no delete takes from it: only a found-back picture is written */, responses: ['cards', 'responses'],
+  // Her part of the shared files goes whether or not their stores run (the file itself is changed then), so no unit has to be on.
+  inStep: null, assistant: ['safety', 'agent-channel'], voiceprint: null,
 } as const satisfies { readonly [K in keyof typeof RECYCLE_STORE_OWNERS | keyof typeof RECORDING_OFF_STORE_OWNERS]-?: readonly [string, string] | null };
 /** The refusal while an owner unit is off (null: every owner is on, or the runner is strict). */
 export function privacyRefusal(): Error | null {
@@ -98,7 +102,7 @@ function owned<P extends StoreOwner>(owner: P): OwnedStores<P> {
   if (!stores) throw new Error(`数据地图：${owner} 还没登记它的存储，这一次什么都没删。`);
   return stores;
 }
-/** 数据地图 (electron/foundation/data-map.ts): the stores the privacy actions clear, read at the moment of the action (electron/memory/privacy-wiring.ts). */
+/** 数据地图 (electron/foundation/data-map.ts): the stores 「允许记录」 and 「把已经记下的也删掉」 reach, read at the moment of the action (electron/memory/privacy-wiring.ts). */
 export function privacyStores(): PrivacyStores {
   refuseWhilePartOff(); // step 7: before anything is cleared
   const all: PrivacyStores & Record<Exclude<keyof PrivacyStores, 'recycle'>, unknown> = { ...owned('memory').recordingOff(), ...owned('senses').recordingOff(),
@@ -121,7 +125,7 @@ export const field = (value: unknown, name: string): unknown => value && typeof 
  */
 export function herWritingNow(characterId: string): Promise<boolean> {
   const { store, companion } = needs;
-  return herWritingExists({ profileDirectory: store.directory, providerScopes: id => characterProviderScopes(id, forgettableProviderScopes(store.current.provider, memoryProviderScope), other => companion.memory.providerScopesOf(other)) }, characterId).catch(() => false);
+  return herWritingExists({ profileDirectory: store.directory, providerScopes: id => characterProviderScopes(id, forgettableProviderScopes(store.current.provider, memoryProviderScope), other => companion.memory.providerScopesOf(other)), recording: () => recycleStores().upcomingStore?.recording?.() === true }, characterId).catch(() => false);
 }
 function recycleChanged(): void { const { controls } = needs; /* read when called */ if (recycleHost && controls && !controls.isDestroyed()) controls.webContents.send('desk:recycle-bin', recycleHost.view()); agentChannelRefresh(); }
 
@@ -138,10 +142,12 @@ export function startRecycleBin(): RecoverableMemoryWiring {
     characterName: id => characterCards.publicState().cards.find(card => card.id === id)?.name ?? '', providerScopes: recycleScopes,
     cardExists: id => characterCards.publicState().cards.some(card => card.id === id),
     restoreMemoryPart: id => createMemoryBridge(recycleBin!, recoverable).restore(id, () => {}),
+    changed: () => broadcast('desk:memory-changed', undefined), // after the thing is gone or back: every window's open pages read again
+    gone: (kind, characterId) => { if (kind === 'character') companion.mood.worry.forget(characterId); /* I-313: memory only */ binChangedReading(kind, characterId); }, // and what she already read of it leaves her chat process
     change: (kind, characterId, run) => kind === 'delete-character' ? run() : mutations.run(async () => {
       const previous = characterCards.getActive(), active = previous.id === characterId;
       const suspend = active && recycleSuspendsProfile(kind); // I-144b: plans need the profile open (「允许记录」 is read from it)
-      if (suspend) userProfileManagement?.suspendScope();
+      if (suspend) userProfileManagement?.suspendScope('delete'); // her sentence now goes on to its end
       try { return await run(); }
       finally {
         if (kind === 'character') { await needs.syncCharacter(false, previous).catch(() => undefined); broadcast('desk:character-roster', undefined); }
@@ -157,8 +163,9 @@ export function startRecycleBin(): RecoverableMemoryWiring {
   const recoverable: RecoverableMemoryWiring = {
     providerScopes: () => forgettableProviderScopes(store.current.provider, memoryProviderScope),
     chat: () => companion.memory, profiles: () => userProfiles ?? null, watch: () => watchTogether?.recyclePort(), // I-048: her watch notes ride in the chat entry
-    beats: () => { const beats = recycleStores().speechBeats; return beats ? { capture: scope => beats.copyScope(scope), restore: (scope, part) => beats.restore(scope, part) } : undefined; }, // 边说边演: the beats of those replies ride in it too
-    profileExtras: () => { const registry = recycleRegistry(recycleStores()); return Object.fromEntries(PROFILE_EXTRA_ROWS.map(row => [row, registry[row]])) as RecoverableMemoryWiring extends { profileExtras?(): infer R } ? R : never; }, // I-144: ride in the profile entry
+    beats: () => { const beats = recycleStores().speechBeats; return beats ? { capture: async scope => { await openNow(beats); return beats.copyScope(scope); }, restore: (scope, part) => beats.restore(scope, part) } : undefined; }, // 边说边演: the beats of those replies ride in it too
+    profileExtras: () => { const stores = recycleStores(); return profileExtraPorts(recycleRegistry(stores), stores); }, // I-144: ride in the profile entry (her days and ledger too, not her world page: I-287)
+    recording: () => recycleStores().upcomingStore?.recording?.() !== false, // 「允许记录」: her plans, her note and the moving memory wait in the bin while it is off
     chatExtras: () => chatPartPort(recycleStores), // L-01: the chats' notes, keywords, plans, marks, moving memory and merged names ride in the chat entry
     restoreOther: id => recycleHost!.restore(id), // I-144: a deleted character, a single note
     herWriting: herWritingNow, // 2026-11-26: told once in delete_memories' result, when something of hers may still mention the chat
@@ -169,7 +176,7 @@ export function startRecycleBin(): RecoverableMemoryWiring {
         needs.stopSystemAudio(); needs.proactiveSpeechGate.cancel('delete'); needs.clearVisionContext(); needs.speechRuntime.stop(); needs.clearReplySpeech();
         for (const task of needs.pending.values()) if (task.kind === 'chat') task.controller.abort();
       }
-      if (profile) userProfileManagement?.suspendScope();
+      if (profile) userProfileManagement?.suspendScope('delete');
       const bookmarks = mode === 'forget' && parts.includes('chat') ? characterProviderScopes(characterId, recoverable.providerScopes(), id => companion.memory.providerScopesOf(id)) : []; // I-139 A3: her bookmarks under those connections are re-checked after
       try { return chat ? await companion.forgetCurrentMemories(run) : await run(); }
       finally {
@@ -177,6 +184,7 @@ export function startRecycleBin(): RecoverableMemoryWiring {
         if (chat) { broadcast('desk:chat-reset', undefined); needs.refreshVisionContext(); }
         for (const providerScope of bookmarks) void movingMemory?.prune({ characterId, providerScope });
         broadcast('desk:memory-changed', undefined);
+        readGone(characterId); // the user's own Claude deleted or put back: what she already read of it leaves her too
       }
     }, guard),
   };

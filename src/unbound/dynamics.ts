@@ -71,6 +71,12 @@ export class Spring {
     this.value = this.target = value; this.velocity.v = 0;
     if (this.ease) { this.ease.value = value; this.ease.velocity.v = 0; }
   }
+  /** On its way at `value` with `velocity` (both stages): handed on by something that moved it (arm-handoff.ts), not an appearance. */
+  carry(value: number, velocity: number): void {
+    if (!Number.isFinite(value) || !Number.isFinite(velocity)) return;
+    this.value = this.target = value; this.velocity.v = velocity;
+    if (this.ease) { this.ease.value = value; this.ease.velocity.v = velocity; }
+  }
   /**
    * U2: a new frequency / damping from now on (a tempo: calm, brisk, a little startle). Value and velocity are kept, so a retune
    * changes how she goes on, never where she is.
@@ -86,6 +92,15 @@ export class Spring {
   }
   moving(epsilon = 1e-4): boolean {
     return Math.abs(this.value - this.target) > epsilon || Math.abs(this.velocity.v) > epsilon || Math.abs(this.ease?.velocity.v ?? 0) > epsilon;
+  }
+  /**
+   * The area under the rest of its curve if its target were 0 from now: for a velocity spring, how far she still goes when told to
+   * stop now (the shortest stop her body can make). For the continuous spring (its 1/120 s steps hold the eased stage, about 1% apart): integrating x'' + 2ζωx' + ω²(x − g) = 0 to rest gives
+   * ∫x = ∫g + (x' + 2ζωx)/ω², and the eased stage (critical) gives ∫g = (g' + 2ωg)/ω². A spring at rest at v: 4v/ω.
+   */
+  coast(): number {
+    const w2 = this.omega * this.omega, e = this.ease;
+    return (e ? (e.velocity.v + 2 * this.omega * e.value) / w2 : 0) + (this.velocity.v + 2 * this.zeta * this.omega * this.value) / w2;
   }
 }
 
@@ -169,6 +184,8 @@ export class RotationSpring {
   /** True when the residual is exactly nothing (at rest at zero): callers skip the write, so the bone is left as the motion had it. */
   get idle(): boolean { return this.axes.every(axis => axis.value === 0 && axis.target === 0 && axis.velocity.v === 0); }
   get value(): Vector3 { return this.vector.set(this.axes[0].value, this.axes[1].value, this.axes[2].value); }
+  /** How fast the residual moves now, per axis (rad/s; a fresh object). */
+  get rate(): { x: number; y: number; z: number } { return { x: this.axes[0].velocity.v, y: this.axes[1].velocity.v, z: this.axes[2].velocity.v }; }
   /** exp(v): the rotation by |v| about v / |v|. */
   quaternion(out: Quaternion): Quaternion { return expMap(this.value, out); }
 }

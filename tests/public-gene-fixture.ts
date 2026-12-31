@@ -43,6 +43,7 @@ export async function loadPmxForTargets(file: string | URL) {
   return meshFromPmx(await readFile(file));
 }
 
+export const meshFromBytes = (bytes: Buffer) => meshFromPmx(bytes);
 async function meshFromPmx(bytes: Buffer, edit?: (data: { bones: { name: string; position: number[] }[] }) => void) {
   const parserModule = 'three/examples/jsm/libs/mmdparser.module.js';
   const { MMDParser } = await import(parserModule) as ParserModule;

@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { makeFolder } from '../../foundation/at-once';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { appendBounded } from '../../brain';
+import type { HeldFile } from '../../foundation/held-file';
 import type { FatiguePhase } from '../../../shared/mood';
+import { QUIET_LOOK_KNOBS } from '../../../shared/mood';
+import { moveTimes } from '../../../shared/foundation/mood-clock';
 import { DEFAULT_MOOD_PARAMETERS, type MoodParameters, type MoodPhase } from '../../../shared/foundation/mood';
 import {
   HER_LIFE_LINE_TTL_MS, HER_LIFE_LOG_KEEP_MS, HER_LIFE_LOG_MAX, herLifeChatLine, herLifeDiaryLine, herLifeIdleAfterMs, herLifeSwitchOffer,
@@ -30,6 +34,8 @@ export interface HerLifeTickInput {
   busy?: HerLifeBusy;
   /** I-006 step 3: what the user is watching or playing on the shared screen (screen sharing on, the rough look says so); absent = nothing she follows. */
   watch?: HerLifeWatchKind;
+  /** I-309: she sits beside the user (her own mark, electron/initiative/said-words/): she turns to her own things soon, with the user right there. */
+  beside?: boolean;
 }
 
 /** One developer diagnostic line: state names and times only. */
@@ -52,6 +58,8 @@ interface Character {
   line: { text: string; at: number } | null;
   /** `since` of a state a developer test command started: its time never reaches the diary material. */
   testSince: number | null;
+  /** When the clock last ticked her: an earlier time now means the computer's clock was put back. */
+  tickedAt?: number;
   /** I-006 step 3 (memory only): what she follows as of the last tick, and the kind she last had the chance to turn to. */
   watchNow: HerLifeWatchKind | null;
   watchSeen: HerLifeWatchKind | null;
@@ -104,7 +112,7 @@ export class HerLifeHost {
       const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
       const rows = value?.characters;
       if (!value || value.version !== 1 || !rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error('Invalid her-life file');
-      for (const [id, row] of Object.entries(rows as Record<string, unknown>).slice(0, 128)) {
+      for (const [id, row] of Object.entries(rows as Record<string, unknown>)) {
         if (!validId(id) || !row || typeof row !== 'object' || Array.isArray(row) || this.characters.has(id)) continue;
         const record = readHerLifeRecord((row as Record<string, unknown>).record);
         // Reopened: she carries on with what she was doing; the tick replaces it once its time is up.
@@ -131,11 +139,12 @@ export class HerLifeHost {
   tick(characterId: string, input: HerLifeTickInput): void {
     if (!validId(characterId) || !Number.isFinite(input.now)) return;
     const entry = this.character(characterId, input.now);
-    entry.idleAfterMs = herLifeIdleAfterMs(input.parameters); entry.mood = input.mood; entry.weights = input.parameters.weights ?? null;
+    this.comeAlong(entry, input.now);
+    entry.idleAfterMs = input.beside ? QUIET_LOOK_KNOBS.settleSeconds * 1000 : herLifeIdleAfterMs(input.parameters); entry.mood = input.mood; entry.weights = input.parameters.weights ?? null;
     if (!entry.primed) { entry.primed = true; entry.lastSeen = input.lastInteractionAt; }
     // Any interaction the mood model saw (a pat, feeding, a chat) counts, even one no caller reported directly.
     if (input.phase !== 'idle') this.interact(characterId, input.now);
-    else if (input.lastInteractionAt !== null && Number.isFinite(input.lastInteractionAt) && (entry.lastSeen === null || input.lastInteractionAt > entry.lastSeen))
+    else if (input.lastInteractionAt !== null && Number.isFinite(input.lastInteractionAt) && input.lastInteractionAt <= input.now && (entry.lastSeen === null || input.lastInteractionAt > entry.lastSeen))
       this.interact(characterId, input.lastInteractionAt);
     // I-006 step 3: she may turn to a new kind of watching at once (once per kind); the stage hears when it starts or ends.
     const watching = input.watch ?? null, watch = watching ? { kind: watching, ...(entry.watchSeen !== watching ? { fresh: true as const } : {}) } : undefined;
@@ -145,10 +154,22 @@ export class HerLifeHost {
     entry.userFocus = focus;
     const { record, reason } = stepHerLife(entry.record, { now: input.now, expressions: input.expressions, idle: this.idle(entry, input),
       fatigue: input.fatigue, parameters: input.parameters, mood: input.mood, localMinute: input.localMinute, ...(input.busy ? { busy: input.busy } : {}),
-      ...(watch ? { watch } : {}) }, () => this.random());
+      ...(watch ? { watch } : {}), beside: input.beside }, () => this.random());
     if (reason !== 'frozen' && reason !== 'busy') entry.watchSeen = watching;
     if (record !== entry.record) this.commit(characterId, entry, record, input.now);
     else if (focusChanged || watchChanged && (entry.record.activity === 'watching' || !watching)) { try { this.options.changed(characterId); } catch { /* A closed window just misses this update. */ } }
+  }
+
+  /** The clock was put back while nobody told us (the app was closed; clockMoved has moved tickedAt otherwise): what she is doing comes along, so "how long since" and "until" go on from here instead of waiting for the jump. */
+  private comeAlong(entry: Character, now: number): void {
+    const back = Math.max(entry.tickedAt ?? 0, entry.record.since, entry.lastSeen ?? 0) - now;
+    entry.tickedAt = now;
+    if (back <= 0) return;
+    const { record } = entry;
+    entry.record = { ...record, since: record.since - back, until: record.until >= Number.MAX_SAFE_INTEGER ? record.until : record.until - back };
+    if (entry.lastSeen !== null) entry.lastSeen = Math.min(entry.lastSeen, now);
+    if (entry.line) entry.line = { ...entry.line, at: entry.line.at - back };
+    if (entry.lookUp) entry.lookUp = { ...entry.lookUp, at: entry.lookUp.at - back };
   }
 
   private idle(entry: Character, input: Pick<HerLifeTickInput, 'now' | 'canExpress' | 'phase'>): boolean {
@@ -178,6 +199,17 @@ export class HerLifeHost {
     return result.lookUp;
   }
 
+  /** The computer's clock was moved (electron/mood/mood-clock.ts): what she is at goes on for as long as it had left, and you were here as long ago as before. */
+  clockMoved(by: number): void {
+    for (const entry of this.characters.values()) {
+      const record = { ...entry.record };
+      moveTimes(by, entry, 'lastSeen', 'testSince', 'tickedAt'); /* tickedAt too: the next tick must not take the same jump for a second one (comeAlong) */ moveTimes(by, entry.lookUp, 'at'); moveTimes(by, entry.line, 'at');
+      moveTimes(by, record, 'since'); if (record.until < Number.MAX_SAFE_INTEGER) moveTimes(by, record, 'until'); // the largest: no end of its own
+      entry.record = record;
+    }
+    if (this.characters.size) this.scheduleSave();
+  }
+
   /** One chat turn: notes the interaction and returns its one-turn line ('' when there is none). Taken once. */
   chatTurn(characterId: string, now = this.now()): string {
     this.interact(characterId, now);
@@ -185,6 +217,15 @@ export class HerLifeHost {
     if (!entry || !line) return '';
     entry.line = null;
     return now - line.at <= HER_LIFE_LINE_TTL_MS ? line.text : '';
+  }
+
+  /** Someone other than the user speaks to her: she looks up as for anyone; no line says the user interrupted her, and one already waiting for the user stays. */
+  visitorTurn(characterId: string, now = this.now()): string {
+    const waiting = this.characters.get(characterId)?.line ?? null;
+    this.interact(characterId, now);
+    const entry = this.characters.get(characterId);
+    if (entry) entry.line = waiting;
+    return '';
   }
 
   /** "换件事做" for the inner loop's motion opportunity, or null. */
@@ -244,6 +285,15 @@ export class HerLifeHost {
     return [herLifeDiaryLine([...entry.log, current], start, end, localMinute), moments].filter(Boolean).join('\n');
   }
 
+  /** 她的一天: the finished stretches of her own states kept for this character, plus the one going on, as copies (nothing here changes). Following the shared screen is not in it. */
+  recentLog(characterId: string): HerLifeLogEntry[] {
+    const entry = this.characters.get(characterId);
+    if (!entry) return [];
+    const now = this.now(), rows = entry.log.map(row => ({ ...row }));
+    if (entry.record.activity !== 'watching' && now > entry.record.since) rows.push({ activity: entry.record.activity, from: entry.record.since, to: now });
+    return rows;
+  }
+
   /** Developer panel: newest last. */
   recent(): HerLifeDiagnostic[] { return this.recentDiagnostics.map(entry => ({ ...entry })); }
 
@@ -286,18 +336,38 @@ export class HerLifeHost {
     const file = this.options.file();
     // Never write before the stored file was read (or found missing), and never over an unreadable one.
     if (!file || this.loaded !== 'ready') return;
+    const write = this.options.write ?? atomicWriteFile;
+    this.queue = this.queue.then(async () => { await makeFolder(path.dirname(file)); await write(file, this.text()); }).catch(() => {});
+    await this.queue;
+  }
+
+  /** What the file holds, made when its turn in the queue comes: a character taken out meanwhile (the recycle bin) is not written back. */
+  private text(): string {
     const characters: Record<string, { record: HerLifeRecord; log: HerLifeLogEntry[] }> = {};
     // "跟着看" is not saved: reopened, she simply starts with her own things (the record would otherwise say what the user was watching).
     for (const [id, entry] of this.characters) characters[id] = { record: entry.record.activity === 'watching' ? { activity: 'company', since: entry.record.since, until: entry.record.since, source: 'start' } : { ...entry.record },
       log: entry.log.map(row => ({ ...row })) };
-    const data = JSON.stringify({ version: 1, characters });
-    const write = this.options.write ?? atomicWriteFile;
-    this.queue = this.queue.then(async () => { await mkdir(path.dirname(file), { recursive: true }); await write(file, data); }).catch(() => {});
-    await this.queue;
+    return JSON.stringify({ version: 1, characters });
   }
 
   /** A pending save is written now and a write in flight is awaited; unchanged state writes nothing (CompanionService.flush). */
   settle(): Promise<void> { return this.saveTimer ? this.flush() : this.queue; }
+
+  /** Deleting a character (foundation/held-file.ts): her record leaves the file and comes back with her. */
+  get recyclable(): HeldFile {
+    return {
+      hold: async run => {
+        await this.settle();
+        const result = this.queue.then(run);
+        this.queue = result.then(() => undefined, () => undefined);
+        return result;
+      },
+      held: (id, value) => {
+        const row = value as Record<string, unknown> | undefined, record = row ? readHerLifeRecord(row.record) : null;
+        if (record) this.characters.set(id, this.fresh(record, readHerLifeLog(row!.log))); else this.characters.delete(id);
+      },
+    };
+  }
 
   dispose(): void { if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; } }
 }

@@ -64,7 +64,7 @@ async function undoOffers(w: ReturnType<typeof world>, args: unknown): Promise<s
   const tool = createAppTools(w.bridge).find(item => item.name === 'set_setting')!;
   const offers: string[] = [];
   // T-239: the request's target is taken in prepare.
-  await tool.run(await tool.prepare!(tool.validate(args)), { signal: new AbortController().signal, check: () => {}, offerUndo: offer => offers.push(offer.label) });
+  await tool.run(await tool.prepare!(tool.validate(args)), { signal: new AbortController().signal, check: () => {}, unchanged: () => {}, partly: () => {}, offerUndo: offer => offers.push(offer.label) });
   return offers;
 }
 
@@ -309,9 +309,7 @@ test('the host bridge reuses the control window\'s own download button and retur
     loadModel: async () => { throw new Error('x'); }, commitPetBoolean: async () => { throw new Error('x'); }, commitReadoutVolume: async () => { throw new Error('x'); },
     commitBreath: async () => { throw new Error('x'); }, replyLatency: () => [], broadcast: () => {} });
   assert.equal(bridge.localAsr!()!.phase, 'not-installed');
-  const started = Date.now();
-  await bridge.downloadLocalAsr!(() => { guards.push('guard'); });
-  assert.ok(Date.now() - started < 2000, 'does not wait for the whole download');
+  await bridge.downloadLocalAsr!(() => { guards.push('guard'); }); // the download above never settles: waiting for it would never come back
   assert.deepEqual(senders, [11], 'as the control window, like the user\'s click');
   assert.ok(guards.includes('guard') && guards.includes('admit'));
 });

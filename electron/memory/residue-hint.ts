@@ -10,6 +10,8 @@ export interface HerWritingPorts {
   profileDirectory: string;
   /** Every connection her memories may sit under (the data map's: the current one, the usual model names, the ones the chat archive learned). */
   providerScopes(characterId: string): readonly string[];
+  /** 「允许记录」 now: off, her note is not looked at (its page does not say whether there is one). */
+  recording(): boolean;
 }
 
 /** One scope's look-back file (`review-<scopeId>.json`) holds at least one look-back; a file that does not read counts as none. */
@@ -28,11 +30,11 @@ async function hasHerNote(directory: string, scopeId: string): Promise<boolean> 
   } catch { return false; }
 }
 
-/** Whether this character has a look-back, a diary day or a note of hers under any of her connections. False when nothing can be read. */
+/** Whether this character has a look-back, a diary day or (while 「允许记录」 is on) a note of hers under any of her connections. False when nothing can be read. */
 export async function herWritingExists(ports: HerWritingPorts, characterId: string): Promise<boolean> {
   for (const providerScope of new Set(ports.providerScopes(characterId))) {
     const scopeId = userProfileScopeId({ characterId, providerScope });
-    if (await hasReview(ports.profileDirectory, scopeId) || await hasHerNote(ports.profileDirectory, scopeId)) return true;
+    if (await hasReview(ports.profileDirectory, scopeId) || (ports.recording() && await hasHerNote(ports.profileDirectory, scopeId))) return true;
     if ((await readSourceProfile(ports.profileDirectory, characterId, providerScope))?.diary.length) return true;
   }
   return false;

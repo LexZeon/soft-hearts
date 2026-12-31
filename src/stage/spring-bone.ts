@@ -24,6 +24,8 @@ const MAX_DT = 0.05;
 const CHAIN_DAMPING_FLOOR = 0.75;
 /** Below the first joint, a bone lags only this share of its own animated motion (the joints above already lag and carry it). */
 const CHAIN_LAG = 0.15;
+/** A push of one gravity bends a joint about this far (rad), whatever its spring. */
+const PUSH = 0.3;
 
 interface Collider { bone: Bone; offset: Vector3; rotation: Quaternion; radius: number; half: number }
 
@@ -110,7 +112,7 @@ export class SpringBoneChain {
    * One rendered frame. Bones must hold the final animated pose (their matrixWorld is refreshed here). Fills `output` with
    * base⁻¹ · solved per bone; writes no bone.
    */
-  step(dt: number, settings: SpringBoneTuning): void {
+  step(dt: number, settings: SpringBoneTuning, push: Readonly<Vector3> | null = null): void {
     const started = performance.now();
     const delta = Math.min(MAX_DT, Math.max(0, dt));
     this.mesh.updateMatrixWorld(true);
@@ -119,6 +121,8 @@ export class SpringBoneChain {
     const limit = settings.angleLimit * Math.PI / 180, inertia = settings.inertia;
     // At 1, a level bone settles about 27° below its direction.
     const gravityPerLength = 0.5 * settings.gravity * stiffness;
+    // Her window dragged (LocalModelPhysics.setPush): the same kind of pull, turned from the world into model space. Not there: nothing is added.
+    const wind = push && push.lengthSq() > 0 ? new Vector3().copy(push).transformDirection(this.inverse).multiplyScalar(push.length() * PUSH * stiffness) : null;
     const substeps = delta > 0 ? Math.max(1, Math.ceil(delta / MAX_SUBSTEP)) : 0, h = substeps ? delta / substeps : 0;
     const frame = new Matrix4(), relative = new Matrix4(), position = new Vector3(), rotation = new Quaternion(), scale = new Vector3();
     const head = new Vector3(), rest = new Vector3(), carried = new Vector3(), lag = new Vector3(), move = new Matrix4();
@@ -147,6 +151,7 @@ export class SpringBoneChain {
           before.copy(joint.position);
           joint.velocity.addScaledVector(to.copy(rest).sub(joint.position), stiffness * h);
           joint.velocity.y -= gravityPerLength * length * h;
+          if (wind) joint.velocity.addScaledVector(wind, length * h);
           joint.velocity.multiplyScalar(Math.exp(-damping * h));
           joint.position.addScaledVector(joint.velocity, h);
           this.constrain(joint, head, rest, length, limit);

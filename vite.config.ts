@@ -11,6 +11,7 @@ export default defineConfig({
       unboundInput: fileURLToPath(new URL("./src/unbound/input.html", import.meta.url)),
       // I-159 C: the card beside her (electron/unbound/card-window.ts).
       unboundCard: fileURLToPath(new URL("./src/unbound/card.html", import.meta.url)),
+      unboundHelpCard: fileURLToPath(new URL("./src/unbound/help-card.html", import.meta.url)),
       // R01 物理调参台 (electron/stage/physics-lab-window.ts): developer only.
       physicsLab: fileURLToPath(new URL("./src/stage/physics-lab/index.html", import.meta.url)) } },
   },

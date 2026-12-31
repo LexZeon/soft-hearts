@@ -4,15 +4,21 @@
  *  - 拉她 (I-136 step 5; src/stage/pull/), which dents the jelly where she is held, unless the soft layer took the press (one touch is one layer's);
  *  - the soft layer (I-238 + I-256; src/stage/deform/): only the drawn shape, after everything else has written the pose. Created when the
  *    settings first switch it on (off in every channel until then) and kept for the model's life; while off it does nothing at all.
- * A VRM's drawn model is posed after the figure's frame (StandardBody.present), so its soft layer runs then (src/stage/deform/models.ts).
+ * A VRM's drawn model is posed after the figure's frame (StandardBody.present), so what moves its skin (the jelly's layer 3, the soft layer)
+ * runs then (src/stage/deform/models.ts).
  */
 import { Vector3, type Bone, type Camera, type SkinnedMesh } from 'three';
-import { JellyMaterialPatch, STILL_FACE, SoftLayer, StageJelly, StagePull, TrialTurn, createJellyUniforms, deformOff, findSoftParts, onSoftModelPosed, resolveDeform, type BoxFace, type PinchNow, type PullNow, type SoftLayerState, type SoftSnapshot, type StagePullHit, type StageView } from '../stage/model-physics';
+import { STILL_FACE, SoftLayer, StageJelly, StagePull, TrialTurn, deformOff, drawnApart, findSoftParts, jellyCopies, onSoftModelPosed, resolveDeform, type BoxFace, type PinchNow, type PullNow, type SoftLayerState, type SoftSnapshot, type StagePullHit, type StageView } from '../stage/model-physics';
 import { MMD_UNIT_M } from '../../shared/unbound/world';
 import { DEFORM_TOOLS, type DeformReason, type DeformToolName, type DeformToolStatus, type ModelPhysicsSettings } from '../../shared/stage';
-export type { LocalModelPhysics, PinchNow, StagePullHit, StageView } from '../stage/model-physics'; // figure.ts's types, through the one door
-import { composePuff, type FacePuff, type PuffInput } from '../stage/model-physics';
+export type { PinchNow, StagePullHit, StageView } from '../stage/model-physics'; // figure.ts's types, through the one door
+import type { LocalModelPhysics } from '../stage/model-physics';
+import { composePuff, guessedBones, type FacePuff, type PuffInput } from '../stage/model-physics';
+import { applyPartPicks, partPicksOn } from '../stage';
 import { JellyProgramWarmer } from './jelly-warm'; // step 6: the jelly's programs compiled ahead, not at the first touch
+
+/** The hair and cloth physics the figure runs in its frame: the model's own rigid bodies, or guessed springs (../stage/mmd-spring/). */
+export type FigurePhysics = Pick<LocalModelPhysics, 'restore' | 'frame' | 'setVisible' | 'configure' | 'dispose'>;
 
 export class FigureSoft {
   /** I-147 全身果冻 layers 2 and 3 (src/stage/jelly/stage-jelly.ts, the companion's own class); null unless a lab tuning turns one on. */
@@ -34,20 +40,36 @@ export class FigureSoft {
   private puffAction = 0;
   private poutAction = 0;
   private delta = 0;
+  /** Time the jelly on a VRM's own meshes has not had yet: a pose put on twice in a frame is one step. */
+  private owed = 0;
   private face: BoxFace | null = null;
   /** Her body's breath and how far her hop has her off the ground (m), as her frame has them. */
   private body: { breath: number; hopM: number } = { breath: 0, hopM: 0 };
   private readonly turn = new TrialTurn();
+  /** The press (贴): how much closer than usual a close moment brought her face now (world units) and the camera; and the lean of its 「试一下」. */
+  private closer: { depth: number; camera: Camera | null } | null = null;
+  private readonly leanIn = new TrialTurn();
 
-  constructor(private readonly mesh: SkinnedMesh) {}
+  private guessed: ReadonlySet<Bone>;
+
+  constructor(private readonly mesh: SkinnedMesh) { this.guessed = guessedBones(mesh); }
 
   /** The physics switches with the app's soft-layer settings and the model's lab tuning (exactly as before while they turn nothing on). */
   configure(settings: ModelPhysicsSettings): void {
+    if (applyPartPicks(this.mesh, partPicksOn(), settings.tuning?.parts)) this.lookAgain(); // I-268
+    if (this.guessed !== guessedBones(this.mesh)) { this.guessed = guessedBones(this.mesh); this.lookAgain(); } // I-318: what the guessed springs swing is theirs
     this.jelly = StageJelly.next(this.jelly, settings.tuning, settings.touchSoft); // step 5d: 碰了才软 as on the companion
+    if (this.jelly) this.onPosed();
     if (!deformOff(settings.deform)) this.look();
     this.layer?.configure(resolveDeform(settings.deform, settings.tuning?.deform));
     this.touch = settings.touchSoft?.enabled ? settings.touchSoft.strength : 0;
     this.warm();
+  }
+
+  /** Its bones read otherwise now: the parts are found again, and a hold on the old reading is let go. */
+  private lookAgain(): void {
+    this.pulling.bind(null);
+    this.layer?.dispose(); this.layer = null; this.said = null; this.looked = false; this.warmedFor = [];
   }
 
   /** A model without the parts is looked at once: when the settings switch the layer on, or when the settings page asks (nothing is attached or drawn by looking). */
@@ -57,8 +79,10 @@ export class FigureSoft {
     const found = findSoftParts(this.mesh);
     const layer = found && new SoftLayer(found);
     this.said = layer ? layer.state().status : null; // what each tool could not find, kept for the page when the layer as a whole cannot work
-    if (layer?.supported) { this.layer = layer; onSoftModelPosed(this.mesh, () => this.frameLayer()); } else layer?.dispose();
+    if (layer?.supported) { this.layer = layer; this.onPosed(); } else layer?.dispose();
   }
+  /** A VRM: what works on its own meshes runs once they are posed (nothing to ask for on an MMD model). */
+  private onPosed(): void { onSoftModelPosed(this.mesh, () => { this.jelly?.posed(this.owed); this.owed = 0; this.frameLayer(); }); }
   /** What the settings page shows of this model (shared/stage/deform-page.ts SoftReport): not looked at yet, or which tool works and which cannot, with the reason. */
   report(): SoftSnapshot {
     if (this.layer) { const state = this.layer.state(); return { looked: true, supported: state.supported, status: state.status }; }
@@ -69,7 +93,7 @@ export class FigureSoft {
   }
 
   /** Nothing is drawn (hidden): every soft layer clears (nothing on screen to jump from). */
-  hide(): void { this.jelly?.hide(); this.layer?.hide(); this.turn.reset(); }
+  hide(): void { this.jelly?.hide(); this.layer?.hide(); this.turn.reset(); this.leanIn.reset(); }
 
   /** The pinch the touch input reports, and the view it was made in (null: none). Read only: what it means is judged elsewhere. */
   setPinch(pinch: PinchNow | null, view: { camera: Camera; width: number; height: number } | null): void { this.pinch = pinch; if (view) this.view = view; }
@@ -85,15 +109,35 @@ export class FigureSoft {
   }
   /** The head turn of a 「试一下」 (rad, + her left), eased: 0 unless one is on. Before her pose is final. */
   trialTurn(delta: number): number { return this.turn.step(delta, this.layer?.trialTurn ?? 0); }
+  /** The lean of the press's 「试一下」 (rad, her upper body toward the screen), eased: 0 unless one is on. */
+  trialLean(delta: number): number { return this.leanIn.step(delta, this.layer?.trialLean ?? 0); }
+
+  /**
+   * The press (贴, src/stage/deform/press/): how much closer than usual the director brings her face now (m; 0: not at all) and the camera that
+   * sees her. Read only: what it is judged by is the director's (close-target.ts asks `pressReachM` first).
+   */
+  setPress(closerM: number, camera: Camera | null): void {
+    const depth = Number.isFinite(closerM) && closerM > 0 ? closerM / MMD_UNIT_M : 0;
+    this.closer = depth > 0 || camera ? { depth, camera } : null;
+  }
+  /** Cut only the old character's press spring, even during a return. */
+  cutPress(): void {
+    this.closer = null;
+    this.layer?.tools.find(tool => tool.name === 'press')?.cut(true);
+  }
+  /** How much closer than usual her face may come (m): 0 unless the soft layer and its press are on and her face was found here. */
+  pressReachM(): number { const reach = this.layer?.pressReach() ?? 0; return Number.isFinite(reach) && reach > 0 ? reach * MMD_UNIT_M : 0; }
+  /** The press's glass fog (src/stage/deform/press/press-fog.ts): where it forms now, null when the layer or the press is off. Read only. */
+  pressFog(): ReturnType<SoftLayer['pressFog']> { return this.layer?.pressFog() ?? null; }
   /** After the final pose, before physics; her body's breath now and her hop's height (m). */
   frame(delta: number, breath = 0, hopM = 0): void {
     this.body = { breath, hopM };
     if (this.jelly) { this.jelly.yieldCheeks(this.layer?.hasCheeks === true); this.jelly.yieldBox(this.layer?.usable('box') === true); this.jelly.frame(this.mesh, delta); if (this.jelly.idle) { this.jelly.dispose(); this.jelly = null; this.warm(); } }
-    this.delta = delta;
+    this.delta = delta; this.owed = this.jelly && Number.isFinite(delta) ? this.owed + delta : 0;
     if (this.layer && this.layer.meshes.includes(this.mesh)) this.frameLayer(); // an MMD model is drawn as posed now; a VRM when its body is
   }
   private frameLayer(): void { this.layer?.update({ dt: this.delta, view: this.view, pinch: this.pinch, pull: this.pull, puff: this.puffInput(),
-    breath: this.body.breath, box: this.face || this.body.hopM ? { ...(this.face ?? STILL_FACE), lift: this.body.hopM / MMD_UNIT_M } : null }); }
+    breath: this.body.breath, box: this.face || this.body.hopM ? { ...(this.face ?? STILL_FACE), lift: this.body.hopM / MMD_UNIT_M } : null, press: this.closer }); }
 
   // ---- 拉她 ---------------------------------------------------------------------------------------------------------------------
   pullHit(view: StageView, x: number, y: number, heightUnits: number): StagePullHit | null { this.pulling.bind(this.mesh); return this.pulling.hit(view, x, y, heightUnits); }
@@ -117,8 +161,9 @@ export class FigureSoft {
   letGo(): void { this.pull = null; }
 
   /** 「试一下」: she does one of the soft layer's tools by herself once ('any': the first that can); false: not now (off, or not on this model). */
-  tryOut(tool: DeformToolName | 'any', side: 1 | -1 = 1): boolean {
+  tryOut(tool: DeformToolName | 'any' | 'poke', side: 1 | -1 = 1): boolean {
     const layer = this.layer;
+    if (tool === 'poke') return layer?.poke(side) === true; // a tap on that cheek (src/stage/deform/grab/): a small give
     return !!layer && (tool === 'any' ? DEFORM_TOOLS.some(name => layer.tryOut(name, side)) : layer.tryOut(tool, side));
   }
 
@@ -145,25 +190,23 @@ export class FigureSoft {
   }
 
   /**
-   * The programs each layer needs, compiled ahead: the jelly's, the soft layer's, and (an MMD mesh, where a pinch can start while the last
-   * pull still rings) both together. Made when first wanted; a layer that is off keeps what is compiled and asks for nothing more.
+   * The programs each layer needs, compiled ahead: the jelly's, the soft layer's, and (where a pinch can start while the last pull still
+   * rings) both together. Made when first wanted; a layer that is off keeps what is compiled and asks for nothing more.
    */
   private warm(): void {
     const jelly = !!this.jelly, deform = !!this.layer && !this.layer.idle, layer = this.layer;
-    const add = (needs: 'jelly' | 'deform' | 'both', mesh: SkinnedMesh, patch: ConstructorParameters<typeof JellyProgramWarmer>[1]) => {
-      if (!this.warmers.some(entry => entry.needs === needs)) return void this.warmers.push({ needs, warmer: new JellyProgramWarmer(mesh, patch) });
-    };
-    const jellyOn = (materials: Parameters<JellyMaterialPatch['ensure']>[0]) => new JellyMaterialPatch(createJellyUniforms()).ensure(materials);
-    if (jelly) add('jelly', this.mesh, jellyOn);
+    const has = (needs: 'jelly' | 'deform' | 'both') => this.warmers.some(entry => entry.needs === needs);
+    const add = (needs: 'jelly' | 'deform' | 'both', mesh: SkinnedMesh, patch: ConstructorParameters<typeof JellyProgramWarmer>[1]) => { this.warmers.push({ needs, warmer: new JellyProgramWarmer(mesh, patch) }); };
+    const touched = jelly ? jellyCopies(this.mesh) : []; // which of her meshes a touch may dent (a VRM is read for it here, while she loads, not at the first touch)
+    if (!has('jelly')) for (const { mesh, patch } of touched) add('jelly', mesh, patch);
     const meshes = deform && layer ? layer.warmMeshes : this.warmedFor;
     if (meshes.length !== this.warmedFor.length || meshes.some((mesh, i) => mesh !== this.warmedFor[i])) { // another tool is on now: its materials too
       for (const entry of this.warmers) if (entry.needs !== 'jelly') entry.warmer.dispose();
       this.warmers = this.warmers.filter(entry => entry.needs === 'jelly');
     }
     this.warmedFor = meshes;
-    if (deform && layer && !this.warmers.some(entry => entry.needs === 'deform'))
-      for (const mesh of meshes) this.warmers.push({ needs: 'deform', warmer: new JellyProgramWarmer(mesh, copies => layer.patchCopies(mesh, copies)) });
-    if (jelly && deform && meshes.includes(this.mesh)) add('both', this.mesh, copies => { jellyOn(copies); layer!.patchCopies(this.mesh, copies); });
+    if (deform && layer && !has('deform')) for (const mesh of meshes) add('deform', mesh, copies => layer.patchCopies(mesh, copies));
+    if (deform && layer && !has('both')) for (const { mesh, patch } of touched) if (meshes.includes(mesh)) add('both', mesh, copies => { patch(copies); layer.patchCopies(mesh, copies); });
     for (const { warmer, needs } of this.warmers) warmer.setWanted(needs === 'jelly' ? jelly : needs === 'deform' ? deform : jelly && deform);
   }
 }

@@ -2,6 +2,7 @@
 // voice plays), the 「戴耳机」 reminder switch, and 「重新看看建议」 (the same card the call bar shows). Names are the user's own devices on their own
 // screen; the lists live in this profile's local storage (src/voice/voice-call/call-mic.ts), which both windows share and read fresh (batch 2).
 // An empty list = the system default, as always. Batch 2: the output list takes effect where the window can route its audio (`routed`).
+import { suggestionLine, type Suggestion } from '../../shared/voice';
 import { registerUiMessages } from '../../shared/foundation/ui-language';
 import { uiText } from '../foundation/ui-language';
 
@@ -11,7 +12,7 @@ export interface CallDevicesAdvisor {
   setHintOff(off: boolean): void;
   setOrders(inputOrder: string[], outputOrder: string[]): void;
   deviceNames(): Promise<{ inputs: string[]; outputs: string[] }>;
-  suggestionNow(): Promise<{ text: string } | null>;
+  suggestionNow(): Promise<Pick<Suggestion, 'line' | 'names'> | null>;
   answer(suggestion: any, value: 'yes' | 'no' | 'later'): void;
 }
 
@@ -53,16 +54,16 @@ export function mountCallDevicesPanel(host: HTMLElement | null, advisor: CallDev
       const rows = doc.createElement('ol');
       if (!order.length) { const li = doc.createElement('li'); li.textContent = uiText('按系统默认'); rows.append(li); }
       order.forEach((name, i) => {
-        const li = doc.createElement('li'); li.textContent = name + (available.includes(name) ? '' : '（未接入）') + ' ';
+        const li = doc.createElement('li'); li.textContent = name + (available.includes(name) ? '' : uiText('（未接入）')) + ' ';
         const up = doc.createElement('button'); up.type = 'button'; up.textContent = uiText('上移'); up.disabled = i === 0;
         up.onclick = () => { const next = order.slice(); [next[i - 1], next[i]] = [next[i], next[i - 1]]; save(next); };
         const del = doc.createElement('button'); del.type = 'button'; del.textContent = uiText('删除');
         del.onclick = () => save(order.filter((_, j) => j !== i));
         li.append(up, ' ', del); rows.append(li);
       });
-      const select = doc.createElement('select');
+      const select = doc.createElement('select'); select.setAttribute('aria-label', uiText(title));
       for (const name of available.filter(n => !order.includes(n))) { const o = doc.createElement('option'); o.value = name; o.textContent = name; select.append(o); }
-      const add = doc.createElement('button'); add.type = 'button'; add.textContent = uiText('加入'); add.disabled = !select.options.length;
+      const add = doc.createElement('button'); add.type = 'button'; add.textContent = uiText('加入'); add.setAttribute('aria-label', `${uiText('加入')} · ${uiText(title)}`); add.disabled = !select.options.length;
       add.onclick = () => { if (select.value) save([...order, select.value]); };
       box.replaceChildren(heading, rows, select, ' ', add);
     };
@@ -73,7 +74,7 @@ export function mountCallDevicesPanel(host: HTMLElement | null, advisor: CallDev
     card.replaceChildren();
     const suggestion = await advisor.suggestionNow();
     if (!suggestion) { card.textContent = uiText('现在没有可以换的建议。'); return; }
-    card.textContent = uiText(suggestion.text) + ' ';
+    card.textContent = suggestionLine(suggestion) + ' ';
     for (const [value, text] of [['yes', '换'], ['no', '不换'], ['later', '以后再说']] as const) {
       const b = doc.createElement('button'); b.type = 'button'; b.textContent = uiText(text);
       b.onclick = () => { advisor.answer(suggestion, value); card.replaceChildren(); if (value === 'yes') say('已换。'); void draw(); };

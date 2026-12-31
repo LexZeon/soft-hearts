@@ -341,7 +341,7 @@ export class LookAttachments {
     // first (I-085 第 3 步): only when the message points at the screen, or she very much wants a closer look herself.
     if (!look.screen && state.screen && !this.turns.refusedIn(state) && this.safeWatching()) {
       if (!textFirst) look = { ...look, screen: true };
-      else if (scanWatchPointing(validateLookHint(hint).text)) { look = { ...look, screen: true }; screenVia = 'words'; }
+      else if (!state.guest && scanWatchPointing(validateLookHint(hint).text)) { look = { ...look, screen: true }; screenVia = 'words'; }
       else if (look.via === null && this.safeCurious()) { look = { ...look, screen: true }; screenVia = 'curious'; }
     }
     // I-036: a no to looking stops the small frames right away (before anything below), a request to look lifts it.

@@ -61,7 +61,7 @@ const ready = (provider: TtsConfig['provider'], fishApiKey = ''): VoiceSettings 
 
 test('both Genes carry the Drama 3 voice id the user picked, and it is a valid one', () => {
   for (const card of [zh, en]) {
-    assert.deepEqual(card.voice, { provider: 'fish', voiceId: DRAMA3_VOICE });
+    assert.deepEqual(card.voice, { provider: 'fish', voiceId: DRAMA3_VOICE, instrument: 'square' }); // I-288 batch 2: Gene's instrument is the square wave
     assert.equal(cleanVoiceId('fish', DRAMA3_VOICE), DRAMA3_VOICE, 'a valid Drama 3 reference id');
     assert.deepEqual(normalizeCharacterVoice(card.voice), card.voice, 'it survives normalization unchanged');
   }

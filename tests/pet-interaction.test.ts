@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_PET_INTERACTION_CONFIG, PetInteraction, PetInteractionTracker, isSnackImage, validatePetInteractionConfig, type PetHeadRegion, type PetInteractionEvent, type PetInteractionFeedback, type PetInteractionState } from "../src/mood/PetInteraction";
+import { stamped } from './helpers/stamped';
 
 const head: PetHeadRegion = { x: 100, y: 100, radius: 50 };
 type InputTrace = { kind: 'state'; state: PetInteractionState } | { kind: 'event'; event: PetInteractionEvent };
@@ -276,7 +277,7 @@ test("DOM adapter cancels on blur, host hide and dispose without reading or repl
   const states: PetInteractionState[] = [], events: PetInteractionEvent[] = [];
   const input = new PetInteraction(surface as unknown as HTMLElement, { getHeadRegion: () => head, onState: state => states.push(state), onFeedback() {}, onEvent: event => { events.push(event); } });
   t.after(() => input.dispose());
-  const move = () => { const event = new Event("pointermove"); Object.assign(event, { clientX: 110, clientY: 120, buttons: 0, pointerType: "mouse", isPrimary: true }); surface.dispatchEvent(event); };
+  const move = () => { const event = stamped(new Event("pointermove"), clock); Object.assign(event, { clientX: 110, clientY: 120, buttons: 0, pointerType: "mouse", isPrimary: true }); surface.dispatchEvent(event); };
   move(); assert.equal(input.state.phase, "rua");
   view.dispatchEvent(new Event("blur")); assert.equal(input.state.phase, "idle");
   clock = 100; move(); input.setHostVisible(false); assert.equal(input.state.phase, "idle");
@@ -306,7 +307,7 @@ test('resize, blur and reserved UI clear old movement origins and reentry cannot
     child.after(() => input.dispose());
     const move = (x: number, at: number) => {
       clock = at;
-      const event = new Event('pointermove');
+      const event = stamped(new Event('pointermove'), clock);
       Object.assign(event, { clientX: rect.left + x, clientY: rect.top + 100, buttons: 0, pointerType: 'mouse', isPrimary: true });
       surface.dispatchEvent(event);
     };
@@ -358,7 +359,7 @@ test('DOM polling rechecks actual contact without creating movement or restartin
   });
   t.after(() => input.dispose());
   const point = (type = 'pointermove') => {
-    const event = new Event(type); Object.assign(event, { clientX: 110, clientY: 120, buttons: 0, pointerType: 'mouse', isPrimary: true });
+    const event = stamped(new Event(type), clock); Object.assign(event, { clientX: 110, clientY: 120, buttons: 0, pointerType: 'mouse', isPrimary: true });
     surface.dispatchEvent(event);
   };
   const advance = (to: number) => { while (clock < to) { clock = Math.min(clock + 100, to); timer(); } };

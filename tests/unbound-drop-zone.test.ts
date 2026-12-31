@@ -6,6 +6,7 @@ import { TouchInput } from '../src/mood';
 import { HerOutTouch } from '../src/unbound/her/out-touch';
 import type { MoodView } from '../shared/mood';
 import { DROP_MARGIN_PX, atHerBody, dropZoneOf } from '../src/unbound/her/drop-zone';
+import { stamped } from './helpers/stamped';
 
 class Node extends EventTarget {
   children: Node[] = []; style: Record<string, unknown> = { getPropertyValue: () => '', getPropertyPriority: () => '', setProperty() {}, removeProperty: () => '' };
@@ -39,7 +40,7 @@ function fixture(t: TestContext, zone: ((x: number, y: number) => boolean) | und
   const drag = (type: 'dragover' | 'drop', x: number, y: number, at: number) => {
     clock = at;
     const dataTransfer = { types: ['Files'], dropEffect: 'copy', files: [{ name: 'snack.png', type: 'image/png', size: 100 }] };
-    const event = Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, dataTransfer });
+    const event = Object.assign(stamped(new Event(type, { cancelable: true }), clock), { clientX: x, clientY: y, dataTransfer });
     surface.dispatchEvent(event);
     return event as Event & { dataTransfer: { dropEffect: string } };
   };

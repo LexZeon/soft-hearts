@@ -11,6 +11,8 @@ export { HER_ACTION_KNOBS, type HerActionKnobs } from './knobs';
 export { HER_ACTION_HOWS, HER_ACTION_WAITED_MS_MAX, readHerActionHow, type HerActionHow } from '../foundation/her-action-how';
 export { fingerSide, HER_ACTION_DETAILS, HER_ACTION_PART_NAMES, HER_ACTION_SPECS, HER_ACTIONS, herActionMissing, herActionSupport, isHerActionCue } from './her-actions';
 export type { HerActionCue, HerActionId, HerActionMode, HerActionOutcome, HerActionPlayResult, HerActionResource, HerActionSpec, HerActionStatus, HerActionSupport, HerBodyMode, HerFaceMorph, HerFaceScope, HerFaceSoft, HerFaceSpec, HerSoftSupport } from './her-actions';
+export { EITHER_HAND_ACTIONS, herActionOnBody, mirroredBoneName, mirrorVmdSides } from './her-action-side';
+export type { HerActionOnBody } from './her-action-side';
 // Behaviour motion (faces and their bindings), recipes, body motion, idle motion.
 export { BEHAVIOR_SEMANTICS, expressionStrength, isBehaviorFaceBindingId, isBehaviorSemantic, MAX_BEHAVIOR_CUE_AGE_MS, MAX_BEHAVIOR_CUE_LIFETIME_MS, MAX_BEHAVIOR_FACE_STRENGTH, selectBehaviorState } from './behavior-motion';
 export type { BehaviorFaceBindingId, BehaviorMotionCue, BehaviorMotionPlan, BehaviorMotionResource, BehaviorSemantic } from './behavior-motion';
@@ -22,7 +24,7 @@ export type { IdleMotionCandidate } from './idle-motion';
 export { editExpressionRecipe, EXPRESSION_GENE_SHA, EXPRESSION_MASK, EXPRESSION_MORPHS, expressionRecord, expressionResearchPrompt, generateExpressionRecipe, isExpressionPreview, parseExpressionStudy, validateExpressionRecipe, validateExpressionResource } from './expression-composition';
 export type { AuthoringPreview, ExpressionDraftView, ExpressionEditRequest, ExpressionPatch, ExpressionPreview, ExpressionRecipe, ExpressionResearchRequest, ExpressionResource, ExpressionStudy } from './expression-composition';
 // Gestures while chatting; requests in chat to breathe or dance.
-export { isChatGestureIntent, selectChatGesture } from './chat-gesture';
+export { CHAT_GESTURE_BASE, chatGestureStrengthFor, isChatGestureIntent, selectChatGesture } from './chat-gesture';
 export type { ChatGestureAppraisal, ChatGestureCue, ChatGestureIntent, ChatGestureResource } from './chat-gesture';
 export { scanBreathRequest } from './breath-request';
 export { scanDanceRequest } from './dance-request';
@@ -42,9 +44,13 @@ export type { MotionFit, MotionFitStatus } from './motion-fit';
 export { buildRetargetRig, LINEAR_INTERPOLATION, morphSlotRoute, planRetarget, RETARGET_ALGORITHM_VERSION, RETARGET_VERSION, retargetVmd, STANDARD_SOURCE_RIG } from './motion-retarget';
 export type { RetargetPlan, RetargetRig, RigBone, VmdLike } from './motion-retarget';
 export { contactFor } from './motion-contact';
+export { BODY_CONTACTS, bodyContactFor, bodyContactWeight } from './body-contact';
+export type { BodyAnchor, BodyContact, BodyContactHand } from './body-contact';
 export { canonicalVmdClipDuration, vmdDurationSeconds } from './vmd-duration';
 // The collision proxy (her body's rough shape for contact).
 export { acceptCollisionProxy, fitCollisionProxy, summarizeCollisionProxy } from '../foundation/collision-proxy';
 export type { CollisionProxy, CollisionProxySummary, ProxySegment } from '../foundation/collision-proxy';
 // Reading PMX text encodings (the asset protocol prepares models for the parser).
 export { describePmxPreparation, PMX_HEADER_SNIFF_BYTES, pmxMayNeedPreparation, preparePmxForMmdParser, readPmxHeader } from '../foundation/pmx-text-encoding';
+// I-279 her body: who has it now and what may start over it (one table, one ledger; shared/behaviors/body-hold/README.md).
+export * from '../behaviors/body-hold';

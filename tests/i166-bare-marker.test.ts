@@ -15,7 +15,7 @@ import { fakeClaudeStream } from './helpers/fake-claude-stream';
 
 async function kit(over: { on: boolean; capture?: () => Promise<{ dataUrls(): string[] } | null> }) {
   const claude = await fakeClaudeStream();
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: line => { if (process.env.DBG) console.log(line); } });
   const messages: ChatMessage[] = [], shownBy = new Map<number, string>();
   let n = 0;

@@ -100,9 +100,12 @@ for (const fps of [60, 30]) {
     assert.ok(armDown(last.rotations[7], 1) > 50 && armDown(last.rotations[8], -1) > 50, `arms down (${armDown(last.rotations[7], 1).toFixed(1)}°, ${armDown(last.rotations[8], -1).toFixed(1)}°)`);
     // Blinks: the VRM's own blink expression reaches 1 (fully shut) and goes back to 0.
     const blink = frames.map(f => f.morphs.Fcl_EYE_Close);
-    const shut = frames.findIndex(f => f.t < 2 && f.morphs.Fcl_EYE_Close > 0.999);
+    // Away from the pat (its lids rest half down, then ease back): the first blink comes 1.2–2.8 s after she appears (I-301), so on some
+    // random draws it falls in the pat and waits until after it; look for one anywhere outside.
+    const unpatted = (t: number) => t < 2 || t > 5;
+    const shut = frames.findIndex(f => unpatted(f.t) && f.morphs.Fcl_EYE_Close > 0.999);
     assert.ok(shut > 0, 'a natural blink closes her eyes fully');
-    assert.ok(frames.slice(shut).some(f => f.t < 2 && f.morphs.Fcl_EYE_Close === 0), 'and opens them again');
+    assert.ok(frames.slice(shut).some(f => unpatted(f.t) && f.morphs.Fcl_EYE_Close === 0), 'and opens them again');
     // A pat: a small smile (happy), lids eased half down, never a jump; gone after.
     const patted = frames.filter(f => f.t > 3 && f.t < 4.5);
     assert.ok(Math.min(...patted.map(f => f.morphs.Fcl_EYE_Joy)) > 0.2, 'she smiles while patted');
@@ -139,7 +142,12 @@ test('VRM: her head follows where she looks (two runs alike but for the cursor: 
   const run = (x: number) => runVrmWindowBody(60, 8, t => ({ pointer: t < 3 ? { x: 0, y: 0 } : { x, y: 0 } }));
   const left = (await run(0.9)).frames.at(-1)!, right = (await run(-0.9)).frames.at(-1)!;
   const head = yawOf(left.rotations[4]) - yawOf(right.rotations[4]);
-  assert.ok(left.look.yaw > 3 && right.look.yaw < -3, 'the eyes look each way');
+  // Where she looks is her head plus her eyes in it. Not the eyes alone: her idle turns her head the same way in both runs (+9.5° to her
+  // left by 8 s) and her eyes hold the look through it (eyes-against.ts EYES_UNDER), so on her left the eyes turn back a little.
+  const aim = (f: typeof left) => yawOf(f.rotations[4]) + f.look.yaw;
+  assert.ok(aim(left) > 3 && aim(right) < -3, `she looks each way (${aim(left).toFixed(1)}° / ${aim(right).toFixed(1)}°)`);
+  // On her left her eyes have room for it: she looks where the window asks (0.9 × 0.48 rad); riding the idle she was 9.5° past it.
+  assert.ok(Math.abs(aim(left) - 0.9 * 0.48 * DEG) < 2, `on her left she looks at the cursor (${aim(left).toFixed(1)}°)`);
   assert.ok(head > 5, `her head turned ${head.toFixed(1)}° further toward the cursor on her left than on her right`);
 });
 

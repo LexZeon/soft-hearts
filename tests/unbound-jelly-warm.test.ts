@@ -16,12 +16,15 @@ class JellyProgramWarmer extends Warmer {
   constructor(mesh: SkinnedMesh, later?: (run: () => void) => void) { super(mesh, materials => new JellyMaterialPatch(createJellyUniforms()).ensure(materials), later); }
 }
 import { GENE_PMX, loadPmxMesh } from './helpers/physics-lab-run';
+import { until } from './helpers/until';
 
 const listOf = (m: Material | Material[]) => (Array.isArray(m) ? m : [m]);
 function fakeRenderer() {
   const calls: { scene: Object3D; camera: unknown; target: Scene | null | undefined }[] = [];
-  const renderer: WarmRenderer = { compileAsync: async (scene, camera, target) => { calls.push({ scene, camera, target }); return scene; } };
-  return { renderer, calls };
+  const state = { ready: true, lost: false };
+  const renderer: WarmRenderer = { compile: (scene, camera, target) => { calls.push({ scene, camera, target }); return new Set(listOf((scene as SkinnedMesh).material)); },
+    properties: { get: () => state.lost ? {} : { currentProgram: { isReady: () => state.ready } } } };
+  return { renderer, calls, state };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 /** Runs her mesh's onBeforeRender the way three does for one draw. */
@@ -143,4 +146,22 @@ test('dispose puts her render hook back (a layer that wrapped it meanwhile keeps
   second.dispose();
   drawOnce(mesh, renderer, new Scene(), new PerspectiveCamera());
   assert.equal(called, 1);
+});
+
+test('the renderer is let go while the programs are being made: no error, and when she is drawn again they are made again', async () => {
+  const mesh = await loadPmxMesh(GENE_PMX), scene = new Scene(), camera = new PerspectiveCamera();
+  const warmer = new JellyProgramWarmer(mesh), { renderer, calls, state } = fakeRenderer();
+  warmer.setWanted(true); state.ready = false;
+  drawOnce(mesh, renderer, scene, camera);
+  await until(() => calls.length === 1);
+  drawOnce(mesh, renderer, scene, camera);
+  state.lost = true;
+  await until(() => warmer.stats.failed + warmer.stats.warms === 1);
+  assert.equal(warmer.stats.failed, 1, 'what is gone is not taken for ready');
+  state.lost = false; state.ready = true;
+  await settle();
+  drawOnce(mesh, renderer, scene, camera);
+  await until(() => warmer.stats.warms === 1);
+  assert.equal(calls.length, 2);
+  warmer.dispose();
 });

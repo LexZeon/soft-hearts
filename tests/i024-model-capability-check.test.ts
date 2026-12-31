@@ -82,7 +82,7 @@ test('the real Three adapter: the stage profile tells listeners, gives its own n
   try {
     const stage = new StageModelProfile(mesh, { reviewed: false });
     assert.deepEqual(built, [stage]);
-    assert.deepEqual(stage.identity(), { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: data.morphs.map(morph => morph.name) });
+    assert.deepEqual(stage.identity(), { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: data.morphs.map(morph => morph.name), parents: data.bones.map(bone => bone.parent) }); // parents: c610 §3
     assert.ok(stage.checkNames()!.morphs.includes('めとじ'));
     const matches = stage.verifyHaikuCandidates({ morphs: { blink: ['めとじ2', 'めとじ'] }, bones: { neck: ['くび'] } });
     assert.deepEqual(matches, { morphs: { blink: indexOf(data, 'めとじ') }, bones: { neck: boneIndex(data, 'くび') } });

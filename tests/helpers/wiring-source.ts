@@ -128,7 +128,8 @@ function initializerCall(variable: string, root: string): { call: ts.CallExpress
 export function wiringOption(variable: string, property: string, root = ROOT): string {
   const { call, ast } = initializerCall(variable, root);
   const found: string[] = [];
-  for (const argument of call.arguments ?? []) {
+  // An options object handed through one function first (`createInnerLoopHost(seriousLoop(mood, { … }))`) is still that call's.
+  for (const argument of (call.arguments ?? []).flatMap(one => ts.isCallExpression(one) ? [...one.arguments] : [one])) {
     if (!ts.isObjectLiteralExpression(argument)) continue;
     for (const member of argument.properties) {
       if (!member.name || !ts.isIdentifier(member.name) || member.name.text !== property) continue;
@@ -219,11 +220,15 @@ export const WIRING_PRELUDE = [
   // 2026-11-25 (only the user cutting in interrupts her): the quiet gate (electron/wiring/quiet-wiring.ts) and the interrupt rule (shared/voice/interrupt-policy.ts) are imports the sandbox does not have; she is never busy here
   // (var and ??=, so a test that passes its own `waitsForHer` or the like in its sandbox keeps it)
   'var flushSettled, settleWhenQuiet, waitsForHer, settingsSaveCutsReading; flushSettled ??= async () => {}; settleWhenQuiet ??= (_what, run) => run(); waitsForHer ??= () => false;',
+  // 2026-12-21: the words a gone page misses (electron/wiring/page-life-wiring.ts; tests/page-comes-back.test.ts)
+  "var tellChatStarted, noteChatStream, noteVoiceEvent, tellMissed; tellChatStarted ??= (started) => { for (const win of windows()) win.webContents.send('desk:chat-started', started); }; " + 'noteChatStream ??= () => {}; noteVoiceEvent ??= () => {}; tellMissed ??= () => {};',
   'var noteContextChatModel; noteContextChatModel ??= () => false;', // I-222: electron/brain/chat-model-fallback.ts (an import the sandbox does not have)
   // I-222: the save steps' connection rule (shared/foundation/memory-connection.ts, electron/senses/vision-context.ts; tested in tests/i222-memory-pin.test.ts)
   'var memoryConnectionChanged, saveResetsVision; memoryConnectionChanged ??= (a, b) => JSON.stringify([a.kind, a.baseUrl, a.memoryModel ?? a.model]) !== JSON.stringify([b.kind, b.baseUrl, b.memoryModel ?? a.memoryModel ?? b.model]);',
   'saveResetsVision ??= (a, b) => memoryConnectionChanged(a.provider, b.provider) || a.persona !== b.persona;',
   'settingsSaveCutsReading ??= (previous, next) => (previous.model?.path ?? null) !== (next.model?.path ?? null);', // 2026-11-24: senses-listen-wiring notes why 一起看 ends (electron/senses/watch-off-notice.ts); the fixtures do not need it
+  // 2026-12-24 (minimized, she reads on): whether she is here, an import of 声音's wiring; the real one runs in tests/read-on-minimized.test.ts
+  'var herHereNow; herHereNow ??= () => { const her = sandboxed(() => pet), out = sandboxed(() => unbound.readAloud); return !!sandboxed(() => !her.isDestroyed() && (her.isVisible() || her.isMinimized())) || !!sandboxed(() => out.isHere ? out.isHere() : out.canShow()); };', // no-pet-ok: the sandbox's name for the companion window
   `const needs = { ${NEEDS_NAMES.map(name => `get ${name}() { return sandboxed(() => ${name}); }`
     + (NEEDS_SETTABLE.includes(name) ? `, set ${name}(value) { ${name} = value; }` : '')).join(', ')} };`,
 ].join('\n');

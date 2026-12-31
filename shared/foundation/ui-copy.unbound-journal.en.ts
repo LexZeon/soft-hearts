@@ -10,6 +10,19 @@ export const ENGLISH_UNBOUND_JOURNAL_UI_COPY: Readonly<Record<string, string>> =
   '你朝她挥了挥手，她心里暖了一下': 'You waved to her and it warmed her a little', '你朝她挥了挥手': 'you waved to her',
   '她凑过来亲了你一下，心里甜甜的': 'She came close and kissed you, and felt sweet inside', '她凑过来亲了你一下': 'she came close and kissed you',
   '她凑过来抱了抱你，心里暖暖的': 'She came close and hugged you, and felt warm inside', '她凑过来抱了抱你': 'she came close and hugged you',
+  '她和你额头抵着额头待了一会儿，心里静下来了': 'She rested her forehead against yours for a while, and felt calm', '她和你额头抵着额头待了一会儿': 'she rested her forehead against yours for a while',
+  // What a voice call does to her mood (2026-12-22, shared/foundation/mood-moments.ts)
+  '你们打起了电话，她挺开心': 'You two got on a call, and she was happy about it', '你们打起了电话': 'you two got on a call',
+  '你们在电话里聊了好一会儿，觉得更近了些': 'You two talked for a good while on a call, and she felt closer', '你们在电话里聊了好一会儿': 'you two talked for a good while on a call',
+  '她说到一半你开口了，她一下子精神起来听你说': 'You spoke up while she was talking, and she perked up to listen', '她说到一半，你开口了': 'you spoke up while she was talking',
+  '她还在说，电话挂了，有一点失落': 'The call ended while she was still talking, and she was a little let down', '她还在说，电话挂了': 'the call ended while she was still talking',
+  // I-128: her body words
+  '她转了一圈给你看，挺开心': 'She turned round once for you, quite happy', '她转了一圈给你看': 'she turned round once for you',
+  '她指给你看了一处，觉得亲近了些': 'She pointed something out to you and felt a little closer', '她指给你看了一处': 'she pointed something out to you',
+  '她想动一下没做成，有点窘': 'She wanted to move and could not, a little embarrassed', '她想动一下，没做成': 'she wanted to move and could not',
+  '她做给你看，你夸了她，心里甜甜的': 'She did something for you to see, you praised her, and she felt sweet inside', '她做给你看，你夸了她': 'she did something for you to see and you praised her',
+  '她做给你看，你接了话，她挺开心': 'She did something for you to see, you answered, and she was quite happy', '她做给你看，你接了话': 'she did something for you to see and you answered',
+  '她做给你看，你没说什么，有一点点失落': 'She did something for you to see, you said nothing, and she was a tiny bit let down', '她做给你看，你没说什么': 'she did something for you to see and you said nothing',
   // I-209 step 4: three on stage, one chime-in decision or line (shared/brain/journal-entries.ts 'chime-in').
   '三人同框：她判断要不要接话（一次 haiku）': 'Three on stage: she decided whether to answer (one haiku call)', '三人同框：她接话（一次聊天模型）': 'Three on stage: she answered (one chat-model call)',
   '想接': 'wanted to', '不接': 'did not', '没等到结果（别人先接了，或有了新的话）': 'dropped (someone answered first, or a newer line came)', '没判断成': 'could not decide',

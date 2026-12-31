@@ -11,10 +11,11 @@ import assert from 'node:assert/strict';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { MemoryRecycleBin, recycleCharacterFolder } from '../electron/memory/memory-recycle-bin';
-import { createRecycleHost, recycleRegistry, songsThroughBin, type RecycleHost } from '../electron/memory/recycle-wiring';
+import { createRecycleHost, recycleRegistry, songsThroughBin, type RecycleHost, profileExtraPorts } from '../electron/memory/recycle-wiring';
 import { forgetRecoverably, restoreRecoverably, PROFILE_EXTRA_ROWS, type RecoverableForgetPorts } from '../electron/memory/recoverable-forget';
 import { takeAssistantChat, takeCardMilestone, takeChatRecord, takeNickname } from '../electron/memory/recycle/items-wiring';
-import type { RecyclePort, RecycleRegistry } from '../electron/memory/recycle/ports';
+import type { ExchangePort } from '../electron/memory/recycle/one-step';
+import type { RecycleRegistry } from '../electron/memory/recycle/ports';
 import { userProfileScopeId } from '../electron/memory/user-profile';
 import { characterKey } from '../electron/memory/memory-keywords/store';
 import { AssistantStore } from '../electron/safety/assistant/store';
@@ -68,18 +69,19 @@ async function plansAndReview(w: World, from = 'seg-1'): Promise<void> {
 function agentPorts(w: World, registry: RecycleRegistry = recycleRegistry(w.stores), bin: MemoryRecycleBin = w.stores.bin): RecoverableForgetPorts {
   return { providerScopes: () => [w.scope(w.kept).providerScope], chat: w.stores.memory as never, profiles: w.stores.profiles!, bin,
     beats: { capture: scope => w.speechBeats.copyScope(scope), restore: (scope, part) => w.speechBeats.restore(scope, part) },
-    profileExtras: Object.fromEntries(PROFILE_EXTRA_ROWS.map(row => [row, registry[row]])) as RecoverableForgetPorts['profileExtras'] };
+    profileExtras: profileExtraPorts(registry, w.stores) as RecoverableForgetPorts['profileExtras'] };
 }
 /** The registry with `id`'s restore failing while `failing()` says so: before writing, after writing, or doing nothing at all. */
 function failingRow(w: World, id: 'upcoming-plans' | 'period-reviews' | 'her-note' | 'moving-memory', failing: () => boolean, how: 'before' | 'after' | 'silent'): RecycleRegistry {
   const registry = recycleRegistry(w.stores), port = registry[id]!;
-  const restore = port.restore as (target: unknown, captured: unknown) => Promise<void>;
-  return { ...registry, [id]: { ...port, restore: async (target: unknown, captured: unknown) => {
-    if (!failing()) return restore(target, captured);
+  // The profile part puts each row back through `exchange` (recycle/one-step.ts, 2026-12-11).
+  const exchange: ExchangePort['exchange'] = async (scope, expected, put) => {
+    if (!failing()) return port.exchange(scope, expected, put);
     if (how === 'before') throw new Error(DISK_FULL);
-    if (how === 'silent') return;
-    await restore(target, captured); throw new Error(DISK_FULL);
-  } } as RecyclePort } as RecycleRegistry;
+    if (how === 'silent') return { done: true, now: await port.look(scope) };
+    await port.exchange(scope, expected, put); throw new Error(DISK_FULL);
+  };
+  return { ...registry, [id]: { ...port, exchange } };
 }
 /** Her folder in the bin cannot be made (a plain file sits where it goes); her earlier entry is taken out first. */
 async function blockBin(w: World): Promise<() => Promise<void>> {
@@ -283,7 +285,7 @@ for (const piece of ['keyword', 'plans', 'beats'] as Piece[]) {
   }));
 }
 
-test('T-615 I4 · plans come back with a chat only while 「允许记录」 is on: off, the chat comes back without them (as before)', async () => withDirectory(async directory => {
+test('T-615 I4 · a chat found back while 「允许记录」 is off: its plans and the thing that moved her that quoted it come back with it, unread until it is on', async () => withDirectory(async directory => {
   const w = await prepared(directory);
   try {
     const host = hostFor(w), scope = w.scope(w.kept), id = w.stores.memory.recordIds(scope)[0]!;
@@ -291,9 +293,16 @@ test('T-615 I4 · plans come back with a chat only while 「允许记录」 is o
     const earlier = new Set(w.stores.bin.summaries(w.kept).map(entry => entry.id));
     await host.recycled(() => takeChatRecord(w.stores, scope, id, 'conversation'), () => w.stores.memory.delete(scope, id), deleted => deleted);
     const [entry] = w.stores.bin.summaries(w.kept).filter(item => !earlier.has(item.id));
-    const upcoming = w.stores.profiles!.companionStores().upcoming as unknown as { options: { recording: () => boolean } };
-    upcoming.options.recording = () => false;
-    await host.restore(entry!.id);
+    const upcoming = w.stores.profiles!.companionStores().upcoming!, options = (upcoming as unknown as { options: { recording: () => boolean } }).options, sid = userProfileScopeId(scope);
+    const moving = path.join(directory, 'user-profiles', `moving-memory-${sid}.json`), quoted = JSON.parse(await readFile(moving, 'utf8')) as { versions: unknown[] };
+    // What the deletion does to them (the wiring's cascades): the plans and the version that quoted it are gone.
+    await upcomingOf(w).change(sid, state => ({ ...state, items: [] })); await writeFile(moving, JSON.stringify({ ...quoted, versions: [] }) + '\n');
+    options.recording = () => false;
+    await assert.doesNotReject(() => host.restore(entry!.id));
+    assert.deepEqual(upcoming.shown(sid, Date.now()), [], 'off: nobody is given them');
+    assert.deepEqual((JSON.parse(await readFile(moving, 'utf8')) as { versions: unknown[] }).versions, quoted.versions);
+    options.recording = () => true;
+    assert.ok(upcoming.shown(sid, Date.now()).length > 0, 'on: they are back');
     assert.ok(w.stores.memory.recordIds(scope).includes(id));
     assert.equal(w.stores.bin.summaries(w.kept).some(item => item.id === entry!.id), false);
   } finally { await w.dispose(); }

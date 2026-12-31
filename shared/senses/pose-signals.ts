@@ -36,7 +36,9 @@ export interface PosePoint { x: number; y: number }
  * question before the first download, the internal channel's handbook entry and confirmation).
  */
 export const POSE_RECOGNISES = '你在不在、朝向、坐着还是站着、动作幅度、挥手、点头摇头、画面里有几个人，以及你在画面里的位置、离屏幕大概多远和身体各个点的坐标';
-export const POSE_LOCAL_ONLY = '只在这台电脑上算，不保存、不上传';
+export const POSE_LOCAL_ONLY = '画面和坐标只在这台电脑上算，不保存、不上传';
+/** What leaves: the result, as the app's own words in the chat turn (poseInnerLoopLine, twoPeopleNote, gestureTurnNote), and a closed word in 体验记录 ('pose-use'). */
+export const POSE_TOLD = '认出来的结果会用一句话告诉她，跟着聊天发出去（比如你挥手了、旁边还有别人；她问你时你点头或摇头，会当成你的回答发出去）；体验记录开着时，也会在这台电脑上记一个词';
 
 export interface PoseSignal {
   /** Somebody is in front of the camera (with hysteresis). */
@@ -219,12 +221,14 @@ export interface PoseSensingView {
   fallback?: boolean;
   /** How many camera requests were refused so far (absent = none): each new one brings the question into view again. */
   asked?: number;
+  /** The switch is on and the user has the screen locked: nothing is sensed until it is unlocked. */
+  locked?: true;
 }
 
 export function samePoseView(a: PoseSensingView, b: PoseSensingView): boolean {
   return a.phase === b.phase && a.prompt === b.prompt && a.downloadBytes === b.downloadBytes && a.installedBytes === b.installedBytes
     && a.progress === b.progress && a.route === b.route && a.level === b.level && a.componentVersion === b.componentVersion && a.notice === b.notice
-    && !!a.fallback === !!b.fallback && (a.asked ?? 0) === (b.asked ?? 0);
+    && !!a.fallback === !!b.fallback && (a.asked ?? 0) === (b.asked ?? 0) && !!a.locked === !!b.locked;
 }
 
 /** Renderer-side guard for the state broadcast (the preload hands it through unchanged). */
@@ -238,11 +242,12 @@ export function parsePoseView(value: unknown): PoseSensingView | null {
   if (v.level !== null && !member(POSE_LEVELS, v.level)) return null;
   if (!bytes(v.componentVersion) || !member(POSE_NOTICES, v.notice)) return null;
   if (v.fallback !== undefined && typeof v.fallback !== 'boolean') return null;
+  if (v.locked !== undefined && v.locked !== true) return null;
   if (v.asked !== undefined && !(bytes(v.asked) && (v.asked as number) > 0)) return null;
   return { phase: v.phase, prompt: v.prompt, downloadBytes: v.downloadBytes as number, installedBytes: v.installedBytes as number,
     progress: v.progress as number | null, route: v.route as 'gpu' | 'cpu' | null, level: v.level as PoseLevel | null,
     componentVersion: v.componentVersion as number, notice: v.notice, ...(v.fallback ? { fallback: true } : {}),
-    ...(v.asked ? { asked: v.asked as number } : {}) };
+    ...(v.asked ? { asked: v.asked as number } : {}), ...(v.locked ? { locked: true as const } : {}) };
 }
 
 /** Megabytes the way the question says it ("约 85 MB"): decimal, rounded to a whole number. */

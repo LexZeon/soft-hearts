@@ -40,13 +40,13 @@ const PLAIN = '今天也在忙呀，记得喝水。';
 async function rig(label: string, profile = temp(`${label}-profile`), desktop = temp(`${label}-desktop`)) {
   const documents = temp(`${label}-documents`);
   const state = { character: 'c1' as string | null, name: '小满', days: 1 as number | null, now: local(2026, 10, 27, 15, 0), unbound: false,
-    userState: null as string | null, owner: 7 as number | null, picked: null as string | null, language: 'zh-CN' as 'zh-CN' | 'en' };
+    userState: null as string | null, upset: false, owner: 7 as number | null, picked: null as string | null, language: 'zh-CN' as 'zh-CN' | 'en' };
   const cards: Array<{ owner: number; view: HerOwnFolderCardView }> = [], journal: HerFolderJournalInput[] = [], opened: string[] = [];
   const host = new HerFolderHost({ profileDirectory: () => profile, pickFolder: async () => null, openPath: async folder => { opened.push(folder); return ''; },
     broadcast: () => {}, sendNote: () => {}, sendCard: (owner, view) => cards.push({ owner, view }), journal: input => journal.push(input),
     characterId: () => state.character, now: () => state.now,
     own: { characterName: () => state.name, language: () => state.language, desktop: () => desktop, documents: () => documents, pickParent: async () => state.picked,
-      openPath: async folder => { opened.push(folder); return ''; }, owner: () => state.owner, days: () => state.days, userState: () => state.userState,
+      openPath: async folder => { opened.push(folder); return ''; }, owner: () => state.owner, days: () => state.days, userState: () => state.userState, upset: () => state.upset,
       unbound: () => state.unbound, dayKey: now => momentDayKey(now, minuteOf(now)), night: now => herOwnFolderLateNight(minuteOf(now)) } });
   await host.load();
   const card = () => cards.at(-1)?.view ?? null;
@@ -100,6 +100,37 @@ test('the ask floor: switch, never asked, one day, once a day, the retry spacing
   assert.equal(herOwnFolderAskHold({ ...open, userState: 'annoyed' }), 'user-low');
   assert.equal(herOwnFolderAskHold({ ...open, unbound: true }), 'unbound');
   assert.equal(herOwnFolderAskHold({ ...open, cardOpen: true }), 'card');
+});
+
+// I-307: with hurt feelings and her asking for a folder both on, she must not be handed the folder while she is still upset with the user.
+test('while she is still upset (I-263) she is not handed the folder, neither the ask nor the line after 「不用」', async () => {
+  const r = await rig('upset');
+  await on(r);
+  r.state.upset = true;
+  assert.equal(r.host.own.askMoment('c1', r.state.now), null, 'no ask while she is upset');
+  assert.equal(r.host.own.live('own-folder', 'c1'), false, 'an ask already waiting is dropped');
+  r.state.upset = false;
+  assert.ok(r.moment('可以给我一个文件夹吗？'), 'made up: she is handed it as before');
+  await r.host.own.answer(7, { noteId: r.card()!.cardId, answer: 'no' });
+  r.state.upset = true;
+  assert.equal(r.host.own.againHint('c1', '帮我把这个记下来', ), null);
+  assert.equal(r.host.own.stateOf('c1').again.hints, 0, 'the chance is not spent');
+});
+
+// Review c625: upset is asked before she is handed the folder. Once she has asked in words the user reads, the card is how to answer them.
+test('a question she already asked gets its card, also when she turned upset in the meantime', async () => {
+  const r = await rig('upset-asked');
+  await on(r);
+  assert.ok(r.host.own.askMoment('c1', r.state.now), 'handed to her while calm');
+  r.state.upset = true;
+  r.host.own.ended('own-folder', 'c1', 'spoke', undefined, ASKED);
+  assert.equal(r.card()?.state, 'open');
+  await r.host.own.answer(7, { noteId: r.card()!.cardId, answer: 'no' });
+  r.state.upset = false;
+  assert.ok(r.host.own.againHint('c1', '帮我把这个记下来'), 'the line is given while calm');
+  r.state.upset = true;
+  assert.equal(r.host.own.againDone('c1', ASKED, 7), true);
+  assert.equal(r.card()?.state, 'open');
 });
 
 test('the facts say what is true and that the choice is hers; never a line for her to say', () => {

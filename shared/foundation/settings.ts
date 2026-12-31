@@ -3,6 +3,9 @@
 // Types and fixed data only; it imports no part, so every part, the contract (shared/contracts.ts) and the wiring may use it.
 
 import type { TtsConfig } from './tts-config';
+import type { InstrumentPlayChoice } from './instrument-voice';
+import type { InstrumentVoiceMigration } from './instrument-migration';
+import type { CardVoiceChoices } from './card-voice-choice';
 
 /** 设置里「她主动找你说话」的三档；缺省、认不出的值都当作 'normal'。 (shared/behaviors/inner-rhythm/knobs.ts reads it) */
 export type ProactiveTalk = 'less' | 'normal' | 'more';
@@ -107,10 +110,11 @@ export interface AppSettings {
    * `moodInfluence`: 0–100 % (default 50) of the reply mood's small rate/pitch nudge on the system voice (R02).
    * `firstChunk` (I-029): where a streaming Claude reply's first read-aloud piece ends: 'sentence' (default, the first whole
    * sentence) or 'comma' (may end at a comma inside the first sentence; shared/voice/first-speech-chunk.ts). Both voices.
+   * `instrumentStyle` (I-299): how her instrument voice plays; absent = letters (the default, shared/foundation/instrument-voice.ts).
    * `pauseTalk` (F7 停停说说, default off = absent): haiku decides, from her mood and character, where her bubbles after the first
    * pause and whether she stops to wait for the user (shared/behaviors/pause-talk/); the first sentence never waits.
    */
-  voice: { enabled: boolean; voiceURI: string; rate: number; volume: number; moodInfluence?: number; firstChunk?: 'sentence' | 'comma'; pauseTalk?: boolean };
+  voice: { enabled: boolean; voiceURI: string; rate: number; volume: number; moodInfluence?: number; firstChunk?: 'sentence' | 'comma'; pauseTalk?: boolean; instrumentStyle?: InstrumentPlayChoice };
   tts?: TtsConfig;
   voiceInput?: VoiceInputConfig;
   agent: { workingDirectory: string; model: string; writable: boolean };
@@ -122,10 +126,37 @@ export interface AppSettings {
    */
   proactiveTalk?: ProactiveTalk;
   /**
+   * I-298 通话多久没人说话就挂断: minutes, one of the choices in shared/foundation/call-hang-up.ts (VOICE_CALL_KNOBS.hangUp.choicesMin);
+   * 0, absent or anything else is 永不 (the default: older files read as never).
+   */
+  callHangUpMin?: number;
+  /** I-257 「停顿时先想」: in a call she begins to think at the user's first short pause and still speaks only when they have finished. Default off (it uses more of the Claude quota). */
+  callEarlyThink?: boolean;
+  /**
    * I-085 她自己看一眼: with 「发图片」 on, she may take a look at the user herself when her mood makes
    * her want to (electron/initiative/self-look/): one haiku call each, at most 4 an hour. Default on; it never turns a sense on. Absent: on.
    */
   selfLook?: boolean;
+  /**
+   * T-956 (12-19 answer "按推荐"): 她回头看你时，笑眼先松一点 — when she smiles with her eyes shut while looking aside and your pointer comes back,
+   * her smiling eyes ease open a little first, head and chest a beat later (PERFORMANCE_KNOBS.reaction). Default off; absent: off. Applied at run time
+   * by the small window's stage (src/unbound/window-mode/window-stage.ts applySettings -> setReactionStudyEnabled).
+   */
+  smileEyesOnReturn?: boolean;
+  /**
+   * I-292 (12-21 answer "按推荐"): 她站着时松一点 — her weight rests on one leg and every change of it has a reason (shared/behaviors/stance/).
+   * Default on; absent: on. Applied at run time by the small window's stage (applySettings -> setStanceOn); off, she eases back to the old stand.
+   */
+  easyStand?: boolean;
+  /** 「脚下的影子」: a small soft shadow under her feet while she stands or walks (src/unbound/ground-shadow/). Default off; absent: off. Takes effect at once. */
+  groundShadow?: boolean;
+  /** 「关掉屏幕共享就马上删截图」: screenshots of watching together go the moment sharing is off, or at a 「别看」. Default off; absent: off (they keep their half hour). */
+  deleteShotsOnShareOff?: boolean;
+  /**
+   * I-304: 她会等你回答 — she may decide after a line to wait for the user's answer, and is told once when none came (electron/initiative/moments/
+   * wait-answer.ts). Default off; absent: off. With it off nothing about it is in her prompt and nothing waits.
+   */
+  waitForAnswer?: boolean;
   /**
    * 体验记录 (E2, "保留体验记录（只存本机）"): default off; host-owned intent (setExperienceJournal), never a stale form field.
    * On: `<profile>/journal/<local date>.jsonl` (electron/memory/journal/writer.ts).
@@ -143,4 +174,15 @@ export interface AppSettings {
    * headRhythmDefault). What the windows are handed always has it, worked out (electron/foundation/head-rhythm.ts).
    */
   headRhythm?: HeadRhythmLevel;
+  /**
+   * I-288 batch 2: the record of the one move from the system voice to her own instrument voice (shared/foundation/instrument-migration.ts):
+   * what 「换回系统语音」 puts back. Host-owned: read from the file, carried by every save, never set by a window. Absent: the move has not run.
+   */
+  instrumentVoiceMigration?: InstrumentVoiceMigration;
+  /**
+   * Codex T-1773, T-1775: per card, the latest voice chosen for her in the settings, with the card as it was then (shared/foundation/card-voice-choice.ts).
+   * Written by the same save as the choice, so it is there exactly when the choice was saved; her card takes it up (shared/voice/card-voice-owed.ts).
+   * Host-owned like instrumentVoiceMigration. Absent: nothing chosen that a card has not dealt with.
+   */
+  cardVoiceChoices?: CardVoiceChoices;
 }

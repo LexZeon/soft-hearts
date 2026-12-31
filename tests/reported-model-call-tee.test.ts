@@ -74,7 +74,7 @@ async function turn(chat: PersistentClaudeChat, c: ReturnType<typeof chain>, id:
   c.probe.delta(id, output); c.probe.complete(id); c.probe.end(id, false);
 }
 
-const newChat = (script: string, c: ReturnType<typeof chain>) => new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [script, MODEL],
+const newChat = (script: string, c: ReturnType<typeof chain>) => new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script, MODEL],
   provider: () => ({ kind: 'claude', model: 'haiku' }), chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, timing: c.timing });
 
 for (const callOn of [false, true]) {
@@ -125,7 +125,7 @@ test('the call-timing tee passes the model to the observer it wraps (a unit chec
 
 test('the pool tells the model of her current chat process for get_diagnostics: null before a turn, the id after', () => withFake(async script => {
   const c = chain(false);
-  const pool = new ClaudeSessionPool({ enabled: true, binary: async () => process.execPath, binaryArgs: [script, MODEL], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const pool = new ClaudeSessionPool({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script, MODEL], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, timing: c.timing });
   try {
     assert.equal(pool.reportedModel(), null);

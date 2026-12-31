@@ -1,0 +1,21 @@
+{
+  "home": { "name": "Screen corner", "note": "Against the wall, main light off" },
+  "places": [
+    { "name": "The balcony", "note": "Shady, a little row of cucumbers" },
+    { "name": "Beside the taskbar", "note": "She finds it the quietest" },
+    { "name": "Unread mail", "note": "She never dares to open it" },
+    { "name": "Window gap", "note": "For peeking at what the user does" }
+  ],
+  "beings": [
+    { "name": "The cucumber", "note": "The one nobody looks at" },
+    { "name": "Little fan", "note": "Always spinning; she feels for it" }
+  ],
+  "habits": [
+    { "name": "Watering cucumbers", "note": "A little each day, afraid of too much" },
+    { "name": "Keeping small things", "note": "Whatever the user mentioned" }
+  ],
+  "likes": [
+    { "name": "Goodnight", "note": "Being around for it is enough" },
+    { "name": "Warm milk", "note": "Imagined, for her hands" }
+  ]
+}

@@ -285,3 +285,24 @@ test('the developer line feed: only while the line shows, one request at a time,
   resolve = null;
   feed.tick(); assert.equal(shown.at(-1), '');
 });
+
+test('ListenKindSource: the clock set back while a kind was on its way does not hold the old kind for the jump', () => {
+  let now = T0;
+  const stage = new StageStateHost(() => now);
+  const source = new ListenKindSource({ stage, hearing: () => true, now: () => now });
+  let seq = 0;
+  const report = (music: StageMusicState, beat: number) => stage.accept({ instance: 'pet-page-listen-3', seq: ++seq, music, always: false, beat }); // no-pet-ok: the stage instance id's existing shape
+  for (let i = 0; i < 11; i++) { now += 1000; report('dance', 0.9); source.tick(); } // music is on its way (ticks 10 to 12), not settled yet
+  assert.equal(source.host.current().kind, 'unsure');
+  now -= 3_600_000;
+  for (let i = 0; i < 40; i++) { now += 1000; report('dance', 0.9); source.tick(); }
+  assert.equal(source.host.current().kind, 'music');
+});
+
+test('the clock set back: the song heard before the jump does not stay on through the quiet after it', () => {
+  const judge = new ListenKindJudge();
+  drive(judge, [quiet(3), song(60)]);
+  assert.equal(judge.current().kind, 'music');
+  const run = drive(judge, [quiet(90)], [], T0 - 3_600_000);
+  assert.equal(run.last, 'quiet');
+});

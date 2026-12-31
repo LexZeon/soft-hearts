@@ -12,13 +12,12 @@ import { createTestCommands, type TestCommandPorts } from '../electron/safety/te
 import { CUE_BLOCKERS, cueBlocker, type CueGateState } from '../electron/safety/test-commands/cue-gate';
 import type { TestCommandNote, TestEffect } from '../shared/safety/test-command';
 import { rendererSource as readRendererSource } from './helpers/renderer-source'; // overhaul step 5: src/main.ts and src/wiring/*.ts
+import { steadyClock } from './helpers/steady-clock';
+import { until } from './helpers/until';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 20));
-/** Waits for something that needs real time (the waiting entry's poll, the log file's appends); a busy machine just waits longer. */
-async function until(check: () => boolean | Promise<boolean>, ms = 5_000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!await check()) { if (Date.now() > end) assert.fail('timed out waiting'); await new Promise(resolve => setTimeout(resolve, 20)); }
-}
 const open: CueGateState = { petVisible: true, dragging: false, userTyping: false, speaking: false, chatting: false, playing: false, claudeAvailable: true, idle: true };
 
 async function withWiring(run: (h: {
@@ -63,7 +62,7 @@ test('normal mode: a "测试：…" message is not a command and nothing at all 
 test('developer mode: each message changes what its entry says, through the real objects', async () => withWiring(async ({ service, commands, notes, effects, calls, directory }) => {
   service.mood.activate('gene');
   service.mood.setDeveloperMode(true);
-  const ask = async (text: string) => { const outcome = commands.accept(7, text); assert.equal(outcome.handled, true, text); await settle(); return last(notes); };
+  const ask = async (text: string) => { const before = notes.length, outcome = commands.accept(7, text); assert.equal(outcome.handled, true, text); await until(() => notes.length > before, text); return last(notes); };
 
   assert.match(await ask('测试：发呆'), /已让她开始发呆/u);
   assert.equal(service.herLife.view('gene')!.activity, 'daydream');
@@ -93,6 +92,9 @@ test('developer mode: each message changes what its entry says, through the real
   assert.equal(service.herNeeds.view('gene')?.usedToday, 0, 'the day\'s counts are untouched');
   assert.match(await ask('测试：想不想跳'), /重新判一次/u);
   assert.deepEqual(effects, ['music-rejudge']);
+  assert.match(await ask('测试：待机定格'), /已请她的待机定格/u);
+  assert.match(await ask('测试：恢复待机'), /已请她的待机恢复/u);
+  assert.deepEqual(effects, ['music-rejudge', 'idle-hold', 'idle-free'], 'the closed-set effects, nothing else');
   assert.match(await ask('测试：邀请猜拳'), /递出了猜拳邀请/u);
   assert.match(await ask('测试：猜拳'), /现在不行/u);
   assert.match(await ask('测试：写日记'), /先打开“允许记录”/u);
@@ -100,9 +102,9 @@ test('developer mode: each message changes what its entry says, through the real
 
   const logFile = path.join(directory, 'dev', 'test-commands.jsonl');
   const lines = async () => (await readFile(logFile, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean);
-  await until(async () => (await lines()).length >= 14);
+  await until(async () => (await lines()).length >= 16);
   const diagnostics = (await lines()).map(line => JSON.parse(line));
-  assert.equal(diagnostics.length, 14, 'one line per command');
+  assert.equal(diagnostics.length, 16, 'one line per command');
   for (const line of diagnostics) {
     assert.deepEqual(Object.keys(line).sort(), ['at', 'entry', 'via']);
     assert.equal(line.via, 'local');
@@ -110,12 +112,22 @@ test('developer mode: each message changes what its entry says, through the real
   }
 }));
 
+test('developer mode: 乐器声 asks every window for the instrument said by name (square without one); normal mode asks nothing', async () => withWiring(async ({ service, commands, notes, effects }) => {
+  service.mood.activate('gene');
+  assert.deepEqual(commands.accept(7, '测试：乐器声'), { handled: false, id: '' }, 'normal mode: an ordinary message');
+  service.mood.setDeveloperMode(true);
+  for (const text of ['测试：乐器声', '测试：乐器声陶笛', '测试：乐器声哼哼', '测试：乐器声方波']) assert.equal(commands.accept(7, text).handled, true, text);
+  await until(() => effects.length >= 4 && notes.length >= 4);
+  assert.deepEqual(effects, ['instrument-square', 'instrument-ocarina', 'instrument-hum', 'instrument-square']);
+  assert.match(notes.map(note => note.text).join('\n'), /用陶笛说一句固定的话/u);
+}));
+
 test('developer mode: the inner loop entries wait for the gate, then force the cue in the mood model and reset the loop\'s pacing', async () => withWiring(async ({ service, commands, notes, calls, gate, settings }) => {
   service.mood.activate('gene');
   service.mood.setDeveloperMode(true);
   gate.state = { ...open, userTyping: true };
   commands.accept(7, '测试：小动作');
-  await settle();
+  await until(() => notes.length >= 1);
   assert.match(notes.map(note => note.text).join('\n'), /现在不方便（你刚刚还在和她聊天）/u);
   assert.equal(service.mood.get().snapshot.cue, null, 'nothing is forced while she is not free');
   gate.state = { ...open };
@@ -125,8 +137,7 @@ test('developer mode: the inner loop entries wait for the gate, then force the c
   assert.ok(calls.includes('innerLoop.resetPacing'));
   settings.innerLoopOn = false;
   commands.accept(7, '测试：说话时机');
-  await settle();
-  assert.match(last(notes), /“内心循环”开关是关的/u);
+  await until(() => /“内心循环”开关是关的/u.test(last(notes)), 'it says the switch is off');
 }));
 
 test('before the companion exists, or before any character is active, nothing is handled and nothing throws', async () => {
@@ -174,7 +185,7 @@ async function sendWith(options: { developer: boolean; content: string; handled?
   const input = { value: options.content };
   const wrapper = `const claudeTasksOffered=()=>false;let activeChat=null,attachments=initialAttachments,history=[],reply='',activeUser=null,assistantNode=null;`
     + `const isPet=false,settings={provider:{kind:'claude'},voice:{}},characterState=null;const replyPresentation={interrupt(){return null}};const crypto={randomUUID:()=>'guard-id'};const $=()=>input;const speech={stop(){},prewarm(){}};`
-    + `const greetingHold={flush(){}};const syncBodyInputGate=()=>{},setChatBusy=()=>{},renderAttachments=()=>{};const userProfilePanel={messageExpectation:()=>null};const saveBeforeSend=async()=>true;`
+    + `const greetingHold={flush(){}},activeGreeting=()=>'';const syncBodyInputGate=()=>{},setChatBusy=()=>{},renderAttachments=()=>{};const userProfilePanel={messageExpectation:()=>null};const saveBeforeSend=async()=>true;`
     + `const onStream=event=>log.push('stream:'+event.type);const window={desktop:{noteUserInput:async()=>{log.push('noteUserInput')},sharedAttachments:async()=>[],`
     + `runTestCommand:async text=>{log.push('runTestCommand');if(rejects)throw new Error('ipc down');return {handled,id:'cmd-1'}},chat:async value=>{requests.push(value)}}};${js};return {send:()=>sendChat(true),pending:()=>sendGuard.pending};`;
   const api = new Function('input', 'log', 'requests', 'initialAttachments', 'handled', 'rejects', 'immersiveDeveloperMode', 'asksTestCommand', 'testNotes', 'notify',

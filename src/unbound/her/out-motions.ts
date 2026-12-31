@@ -28,6 +28,7 @@ import { WindowMotions, type WindowMotionEnv } from '../window-mode/window-motio
 import { WindowUnderLayer, type UnderWriter } from '../window-mode/window-under-layer';
 import { NO_MOTION_BLOCKS, motionBlocks, type FaceBlocks, type MotionBlocks } from '../window-mode/window-face-rig';
 import type { WindowStageHost } from '../window-mode/host-ports';
+import { ownStyleOf } from '../body-acts/character';
 import { WalkMask } from './walk-mask';
 
 /** The page's requests her motions use (electron/unbound/preload-api.ts); absent: none of them plays (the page without a host). */
@@ -71,6 +72,10 @@ export interface HerMotionState {
   mouthOff: boolean; eyesOff: boolean;
   /** Batches D, F: a 惊喜 / 害羞 show is asked for or plays, a reaction to your pose plays, she dances (each a declared owner of the window's gates). */
   showing?: boolean; reacting?: boolean; music?: boolean;
+  /** The hand her wave back at you moves, asked each time and never kept: it starts after this state is made, and a point her words reach before the next frame's state must already find it taken (window-turn-hands.ts). */
+  waving?: () => WindowMotionEnv['waving'];
+  /** How open her mouth was when last drawn (0..1): her hands follow her voice (shared/behaviors/talk-moves/voice.ts). */
+  voice?: number;
   /** I-175: read-aloud off and her bubble is in the middle of a sentence (a closed-mouth shape waits for its end). */
   sentenceOpen?: boolean;
 }
@@ -81,9 +86,9 @@ export function fullMotionEnv(state: HerMotionState, view: MoodView | null, bloc
   return { shown: state.shown, typing: false, behaviorBlocked: false, inputBlocked: false, adjusting: state.adjusting,
     pat: contact?.contact === true, feeding: contact?.feeding === true, hover: (contact?.hover ?? 0) > 0, pinch: contact?.pinch?.pinching === true,
     pulled: state.pulled, asleep: view?.fatigue?.sleeping === true, rps: false, give: false, hands: false,
-    speaking: state.speaking, preparing: state.preparing, thinking: state.thinking, view, blocks, showing: state.showing === true, reacting: state.reacting === true,
+    speaking: state.speaking, preparing: state.preparing, thinking: state.thinking, view, blocks, showing: state.showing === true, reacting: state.reacting === true, waving: state.waving?.() ?? null,
     lidsHeld: state.lidsHeld, blink: state.blink, mouthOff: state.mouthOff, eyesOff: state.eyesOff, walking: state.walking, music: state.music === true,
-    sentenceOpen: state.sentenceOpen === true };
+    voice: state.voice ?? 0, sentenceOpen: state.sentenceOpen === true };
 }
 
 export interface HerMotionModel {
@@ -104,11 +109,12 @@ export class HerOutMotions {
   private blocks: MotionBlocks = NO_MOTION_BLOCKS;
   private state: HerMotionState = CLOSED_STATE;
   private wasShown = false;
+  private readonly unsubscribe: (() => void) | undefined;
 
   constructor(api: HerMotionApi | null, now: () => number = Date.now, under: readonly UnderWriter[] = []) {
     this.under = new WindowUnderLayer([...under]);
     this.motions = new WindowMotions(herMotionHost(api, () => this.model?.reviewed === true), () => fullMotionEnv(this.state, this.view, this.blocks), now);
-    api?.onHerAction?.(cue => { void this.motions.playHerAction(cue); }); // her answer goes back through the same port (reportHerAction)
+    this.unsubscribe = api?.onHerAction?.(cue => { void this.motions.playHerAction(cue); }); // her answer goes back through the same port (reportHerAction)
   }
 
   /** A model (still at rest) or none: the old one's clips stop at once (it is going away); this one gets the window's players, one writer at the mixer. */
@@ -129,7 +135,10 @@ export class HerOutMotions {
     this.blocks = motionBlocks(clips, rest, face, isChatGestureTrack);
     this.motions.gatesChanged(true, this.blocks.chatGesture); // a motion change: an automatic one hands back, as in the window
   }
-  setMood(view: MoodView | null): void { this.view = view; this.motions.setMood(view); }
+  setMood(view: MoodView | null): void {
+    if (view && view.parameters !== this.view?.parameters) this.motions.talk.style = ownStyleOf(view).own; // no motion style reaches this page by itself
+    this.view = view; this.motions.setMood(view);
+  }
 
   /** Each frame, before her body's frame: what holds her now; the walk mask follows her gait; the gates of what plays. */
   frame(state: HerMotionState): void {
@@ -150,5 +159,5 @@ export class HerOutMotions {
   /** 0..1: how much of her arms her clips hold now. */
   get armsHeld(): number { return this.mask.armsHeld; }
 
-  dispose(): void { this.attach(null); this.motions.dispose(); }
+  dispose(): void { this.unsubscribe?.(); this.attach(null); this.motions.dispose(); }
 }

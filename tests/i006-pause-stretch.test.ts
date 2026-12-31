@@ -31,6 +31,10 @@ import type { LifeActivity } from '../src/stage/procedural-life';
 import { HER_ACTION_CUE_MS } from '../shared/actions/her-actions';
 import { seeded } from './helpers/seeded';
 import { TRACKED_BONES } from './helpers/frame-stats';
+import { steadyClock } from './helpers/steady-clock';
+import { until as waitFor } from './helpers/until';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const MINUTE = 60_000, SECOND = 1_000, HOUR = 60 * MINUTE;
 const T0 = Date.UTC(2026, 10, 6, 1, 0, 0);
@@ -268,6 +272,21 @@ test('through CompanionService: the user-activity source gives the breather; the
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('I-313: while you are in danger she begins no yawn and no stretch; one she was about to do is let go', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-i313-still-'));
+  try {
+    const service = new CompanionService(directory, () => {}, { pose: { random: () => 0 } }), activity = createUserActivity({ directory: () => null, idleSeconds: () => 0, windowFocused: () => false });
+    service.mood.activate('gene'); service.setUserActivitySource(() => activity.view());
+    service.mood.worry.feel({ kind: 'danger', acted: true, visitor: false, characterId: 'gene', nth: 1 } as never);
+    assert.equal(service.mood.get().worry?.stage, 'urgent');
+    activity.pretend('pause'); service.herLifeTick(true);
+    assert.equal(service.pose.view('gene'), null);
+    await service.flush().catch(() => {});
+    const r = rig(); assert.equal(r.tick({ activity: pause(T0) })?.cue?.kind, 'stretch'); r.at(T0 + 100);
+    assert.equal(r.tick({ activity: pause(T0), canExpress: false, still: true }), null, 'queued, not begun');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test('the her-action host issues a live 哈欠捂嘴 cue without sending it; a window resolves it as any other; no pet window: none', async () => {
   const sent: unknown[] = [];
   let visible = true;
@@ -344,4 +363,3 @@ const START = 2;
 const floor = (fps: number) => fps >= 60 ? 0.15 : 0.6;
 const ALL = TRACKED_BONES.map((_, i) => i);
 const worst = (series: number[][], idx: readonly number[]) => Math.max(0, ...idx.map(i => Math.max(0, ...series[i])));
-const waitFor = async (check: () => boolean, ms = 3_000) => { for (const end = Date.now() + ms; !check() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 5)); };

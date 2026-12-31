@@ -1,3 +1,5 @@
+import * as preloadActivity from '../electron/safety/preload-activity';
+import * as preloadSubscribe from '../electron/safety/preload-subscribe';
 import test from 'node:test';import assert from 'node:assert/strict';import ts from 'typescript';
 import { readFile } from 'node:fs/promises';import { createHash,randomUUID } from 'node:crypto';import path from 'node:path';
 import { PersonalizeAuthoring } from '../electron/cards/personalize-authoring';import { emptyLanguageRules } from '../shared/cards/personalize-language';
@@ -38,8 +40,8 @@ test('actual Main controls-only authoring IPC owns sender, denies pet/foreign fr
 test('actual preload fixed authoring ports forward data only; shared context and window destruction revoke sessions',async()=>{
  const raw=await readFile(new URL('../electron/safety/preload.ts',import.meta.url),'utf8'),ast=ts.createSourceFile('preload.ts',raw,ts.ScriptTarget.Latest,true);
  const vars=(name:string)=>{const rows=ast.statements.filter((n):n is ts.VariableStatement=>ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(ast)===name));assert.equal(rows.length,1);return rows[0].getText(ast);};
- const sub=ast.statements.find((n):n is ts.FunctionDeclaration=>ts.isFunctionDeclaration(n)&&n.name?.text==='subscribe');assert.ok(sub);
- const calls:any[][]=[];const api=evaluate<any>(`${vars('invoke')}\n${sub.getText(ast)}\n${vars('api')}\nreturn api;`,{ipcRenderer:{invoke:(...args:any[])=>{calls.push(args);return Promise.resolve(null);}}});
+ const sub=vars('subscribe');
+ const calls:any[][]=[];const api=evaluate<any>(`${vars('invoke')}\n${sub}\n${vars('api')}\nreturn api;`,{createSubscriber:preloadSubscribe.createSubscriber, activityApi: preloadActivity.activityApi, profileApi: preloadActivity.profileApi,ipcRenderer:{invoke:(...args:any[])=>{calls.push(args);return Promise.resolve(null);}}});
  const data={sessionId:randomUUID(),revision:0,materials:'合成',refinement:'',rules:emptyLanguageRules()};
  await api.openLanguageAuthoring('card',0);await api.researchLanguage(data);await api.cancelLanguageAuthoring('session');await api.closeLanguageAuthoring('session');
  assert.deepEqual(calls.map(v=>v[0]),['desk:openLanguageAuthoring','desk:researchLanguage','desk:cancelLanguageAuthoring','desk:closeLanguageAuthoring']);assert.equal(calls[1][1],data);

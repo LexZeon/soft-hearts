@@ -8,6 +8,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { openCallMicrophone } from '../electron/voice/voice-call/open-microphone';
+import { MediaRuntime } from '../electron/senses/media-runtime';
 import { EXIT_GRACE_MS, IDLE_STOP_MS, LocalAsrError, LocalAsrHost, RECOGNIZE_TIMEOUT_MS, type AsrWorkerHandle } from '../electron/senses/asr/host';
 import { startAsrWorker } from '../electron/senses/asr/worker';
 import { asrLanguage, type AsrOrtLike, type AsrOrtSession } from '../electron/senses/asr/engine';
@@ -15,6 +17,7 @@ import type { LocalAsrView } from '../shared/senses/local-asr';
 import { encodeWav } from '../src/senses/MediaInput';
 import { onnxWithMetadata, senseVoiceMetadata } from './helpers/onnx-proto';
 import { ASR_MODEL_FILES } from '../electron/foundation/asr-manifest';
+import { until } from './helpers/until.js';
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
@@ -79,6 +82,40 @@ test('component missing: voice input is refused with a reason, the question show
   const none = new LocalAsrHost({ store: null, fork: () => assert.fail(), publish() {}, promptRaised() {} });
   assert.equal(none.voiceBlocked('controls'), 'unavailable');
   assert.equal(none.view().phase, 'unsupported');
+});
+
+test('at start, before the installed check has answered: nobody is told it is missing and no download is offered; what waits gets the real answer', async () => {
+  for (const installed of [true, false]) {
+    const h = host(false); let answer!: () => void;
+    h.store.refresh = () => new Promise<boolean>(resolve => { answer = () => { h.store.installed = installed; resolve(installed); }; });
+    void h.value.init();
+    assert.equal(h.value.voiceBlocked('controls'), 'preparing');
+    assert.deepEqual(h.prompts, []); assert.equal(h.value.view().prompt, false, 'no question while it may be there');
+    let known = false; const waited = h.value.whenKnown().then(() => { known = true; });
+    await flush(); assert.equal(known, false, 'it waits for the check');
+    answer(); await waited;
+    assert.equal(h.value.voiceBlocked('controls'), installed ? null : 'needs-component');
+    assert.equal(h.value.view().prompt, !installed, 'then the question is asked when it is really missing');
+    await h.value.whenKnown();
+  }
+});
+
+test('a call pressed right after start waits for that check, then opens the microphone or says the recogniser\'s own reason', async () => {
+  for (const [installed, expected] of [[true, true], [false, 'needs-component']] as const) {
+    const h = host(false); let answer!: () => void; const changed: boolean[] = [];
+    h.store.refresh = () => new Promise<boolean>(resolve => { answer = () => { h.store.installed = installed; resolve(installed); }; });
+    void h.value.init();
+    const media = new MediaRuntime(undefined, undefined, { blocked: owner => h.value.voiceBlocked(owner) });
+    let result: unknown = 'waiting';
+    const opened = openCallMicrophone({ media, audioCapture: { selectChatOwner: () => 'controls' }, localAsr: h.value }, 'pet', previous => changed.push(previous.voiceInput)) // no-pet-ok: MediaOwner value
+      .then(value => { result = value; });
+    await flush(); assert.equal(result, 'waiting'); assert.equal(media.state.voiceInput, false);
+    answer(); await opened;
+    assert.equal(result, expected); assert.equal(media.state.voiceInput, installed); assert.deepEqual(changed, [false]);
+    if (installed) assert.equal(media.state.voiceOwner, 'controls', 'the window the capture lives in');
+  }
+  const broken = { state: new MediaRuntime().state, update: () => { throw Error('x'); } };
+  assert.equal(await openCallMicrophone({ media: broken, audioCapture: null, localAsr: null }, 'controls', () => assert.fail()), false);
 });
 
 test('installed: voice on loads the model; one utterance goes to the process and its words come back', async () => {
@@ -168,9 +205,7 @@ test('the inference process: checks the files, answers one request with the word
   const init = { type: 'init', runtimeEntry: path.join(dir, 'ort'), model: path.join(dir, 'model.onnx'), modelSize: model.length, modelSha256: hash(model),
     tokens: path.join(dir, 'tokens.txt'), tokensSha256: hash(tokens), threads: 2 };
   // Hashing the files takes longer when the whole suite runs at once: wait for the answer, not a fixed time.
-  const answered = async (count: number, check: () => number = () => sent.length) => {
-    for (const end = Date.now() + 3000; check() <= count && Date.now() < end; ) await new Promise(resolve => setTimeout(resolve, 5));
-  };
+  const answered = (count: number, check: () => number = () => sent.length) => until(() => check() > count, `answer ${count + 1} of the speech process`);
   listener({ data: { ...init, modelSha256: '0'.repeat(64) } });
   await answered(0);
   assert.deepEqual(sent.at(-1), { type: 'failed', reason: 'model' }, 'a changed model file is refused');

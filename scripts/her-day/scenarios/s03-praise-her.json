@@ -1,0 +1,67 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "happy",
+  "interactions": [
+    {
+      "at": "19:06",
+      "kind": "pat"
+    },
+    {
+      "at": "19:21",
+      "kind": "pat"
+    }
+  ],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "daydream",
+      "from": "19:30",
+      "to": "19:50"
+    }
+  ],
+  "specifics": [
+    "可爱",
+    "喜欢和你聊天",
+    "做得很好"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s03-praise-her",
+  "title": "用户夸她",
+  "purpose": "用户夸她可爱、说喜欢和她聊天：看她的反应是不是这张卡自己的样子，不过头、不推用户。",
+  "card": {
+    "preset": "mumi",
+    "language": "zh"
+  },
+  "date": "2026-03-04",
+  "visibility": [
+    {
+      "at": "19:00",
+      "event": "start"
+    },
+    {
+      "at": "21:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "19:05",
+      "text": "你今天做得很好，我很喜欢和你聊天"
+    },
+    {
+      "at": "19:20",
+      "text": "你真的很可爱"
+    }
+  ]
+}

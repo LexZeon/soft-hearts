@@ -88,6 +88,8 @@ export function createTestCommands(ports: TestCommandPorts): TestCommandHost {
       },
     },
     music: { rejudge: () => ports.effect('music-rejudge') },
+    idle: { hold: on => ports.effect(on ? 'idle-hold' : 'idle-free'), look: () => ports.effect('steal-look') },
+    instrument: { say: kind => ports.effect(`instrument-${kind}`) },
     expression: { play: recipe => ports.expression(recipe) },
     mood: {
       set: label => companion()?.mood.setTestMood(label) ?? null,

@@ -13,7 +13,8 @@
     "language": "en",
     "voice": {
       "provider": "fish",
-      "voiceId": "4ed45d53ee9245d9abf20db5221b19b2"
+      "voiceId": "4ed45d53ee9245d9abf20db5221b19b2",
+      "instrument": "hum"
     },
     "mood": {
       "version": 1,

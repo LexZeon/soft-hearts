@@ -28,7 +28,7 @@ export function pickTouchFace(event: TouchFaceEvent, now: ReactionNow, options: 
 }
 
 /** The view the stages read (MoodView.touchFace). */
-export function touchFaceView(id: string, event: TouchFaceEvent, face: TouchFaceId, at: number, holdMs: number, part?: TouchPart | null): TouchFaceView {
+export function touchFaceView(id: string, event: TouchFaceEvent, face: TouchFaceId, at: number, holdMs: number, part?: TouchPart | null, session?: string): TouchFaceView {
   const row = TOUCH_FACES[face];
-  return Object.freeze({ id, kind: event, face, smile: row.smile, eyelids: row.eyelids, at, until: at + Math.max(0, holdMs), ...(part ? { part } : {}) });
+  return Object.freeze({ id, kind: event, face, smile: row.smile, eyelids: row.eyelids, at, until: at + Math.max(0, holdMs), ...(part ? { part } : {}), ...(session ? { session } : {}) });
 }

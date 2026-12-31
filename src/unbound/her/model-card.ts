@@ -5,10 +5,10 @@
  * from the host's record, and haiku's checked matches only once the record is matched to this model. Unlike the companion window this page
  * never asks haiku anything (the companion window's check does that, once per model); it only reads the record and its updates.
  */
-import { acceptCachedProfile, deriveModelCapabilities, type ModelCapabilities, type ModelCapabilityView, type ModelProfile } from '../../../shared/stage';
+import { acceptCachedProfile, deriveModelCapabilities, type ModelCapabilities, type ModelCapabilityView, type ModelProfile, type ProfileIdentity } from '../../../shared/stage';
 
 /** What the card reads of this load's profile (src/stage/model-profile.ts StageModelProfile). */
-export interface CardProfile { readonly namedProfile: ModelProfile | null; identity(): { vertices: number; bones: readonly string[]; morphs: readonly string[] } | null }
+export interface CardProfile { readonly namedProfile: ModelProfile | null; identity(): ProfileIdentity | null }
 
 /** The record this page holds for the model shown: which model it belongs to and whether it is matched to this load. */
 export interface HeldRecord { modelKey: string | null; matched: boolean; record: ModelCapabilityView['record'] }

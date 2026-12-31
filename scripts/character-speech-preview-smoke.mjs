@@ -259,7 +259,7 @@ try {
     });
   }
   await controls.bringToFront(); await navigateControlPage(controls, 'providers');
-  assert.equal(await controls.locator('#tts-preview').textContent(), '试听当前角色');
+  assert.equal(await controls.locator('#tts-preview').textContent(), '保存并试听百炼');
   assert.equal(await controls.locator('#tts-preview-panel').textContent(), '仅试听面板风格');
   checked.push('explicit-packaged-candidate-physical-temporary-profile-and-deny-external-network');
   for (const card of cards) {

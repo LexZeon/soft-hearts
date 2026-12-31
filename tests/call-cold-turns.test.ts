@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { CALL_TEST, callWorld, until, type CallWorld } from './helpers/call-add-on-harness';
 import type { ClaudeTimingInfo } from '../electron/brain/claude-session';
@@ -36,6 +36,20 @@ async function plainTurn(w: CallWorld, text: string): Promise<string> {
   await w.host.drain(); await w.service.flush();
   return replyId;
 }
+
+test('a cold call opens with the confirmed form of address, like text chat', CALL_TEST, async t => {
+  await callWorld(async w => {
+    await w.service.relationship.setNickname('fixture-character', '小满');
+    await plainTurn(w, '你怎么称呼我？');
+    const first = (await w.claude.inputs()).find(row => row.user !== undefined)?.prompt ?? '';
+    t.diagnostic(JSON.stringify(first.split('\n').filter(line => line.includes('小满'))));
+    assert.ok(first.includes('用户同意你这样称呼用户：“小满”。自然地用，不必每句都叫。'));
+    await plainTurn(w, '再聊一句');
+    const prompts = (await w.claude.inputs()).filter(row => row.user !== undefined);
+    assert.equal((await w.claude.spawns()).length, 1);
+    assert.ok(prompts[1]?.prompt && !prompts[1].prompt.includes('用户同意你这样称呼用户'));
+  });
+});
 
 /** The 12-01 shape: a line, an add-on before her voice (I-197), her reply, a barge-in over it, then plain turns. */
 async function theCall(w: CallWorld, cut: () => void): Promise<void> {
@@ -158,6 +172,25 @@ test('her archive holds a stage line (and the call starts 4 h later): every new 
     assert.deepEqual(users.slice(1), ['你（用户）：第二句', '你（用户）：第三句', '你（用户）：第四句']);
     const archived = w.service.memory.chatWindowSource(w.service.currentScope()).filter(message => message.role === 'user').map(message => message.content);
     assert.deepEqual(archived, ['大家好呀', '第一句', '第二句', '第三句', '第四句'], 'the archive keeps the words only (the label and marker are the window\'s)');
+  }, p.options);
+});
+
+test('a call over midnight: she answers after it what was said before it; the next lines stay on the one warm process', CALL_TEST, async () => {
+  const p = probe(() => '');
+  await callWorld(async w => {
+    let now = new Date().setHours(23, 59, 0, 0); // the clock of this call: a millisecond a look
+    const faked = mock.method(Date, 'now', () => ++now);
+    const begin = w.service.memory.beginTurn.bind(w.service.memory);
+    try {
+      await plainTurn(w, '第一句');
+      w.service.memory.beginTurn = async (...args) => { const turn = await begin(...args); now += 120_000; return turn; }; // filed before midnight; her first word comes after it
+      await plainTurn(w, '第二句');
+      w.service.memory.beginTurn = begin;
+      await plainTurn(w, '第三句'); await plainTurn(w, '第四句');
+    } finally { faked.mock.restore(); }
+    assert.deepEqual(p.turns.map(info => info.reuse), ['first', 'warm', 'warm', 'warm'], JSON.stringify(p.lines));
+    const users = await w.claude.users();
+    assert.deepEqual([users[1], users[3]], ['第二句', '第四句']); assert.match(users[2], /^【\d+月\d+日 00:01】第三句$/u, 'the first line after midnight says the new day');
   }, p.options);
 });
 

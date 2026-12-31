@@ -5,13 +5,14 @@
 // Pure functions: no Electron, so the tests import them directly.
 import type { AppSettings } from '../../shared/foundation/settings';
 import type { AgentSettingId, AgentSettingValue, SettingVia } from '../../shared/safety';
+import type { SettingsStore } from './settings';
 
 /** How a click-through change happened (the journal row's `via`; 'agent' and 'chat' are written by the channel's own row). */
 export type ClickThroughVia = Extract<SettingVia, 'settings' | 'tray' | 'recover' | 'reset'>;
 
-/** Tray 隐藏桌宠/显示桌宠, Ctrl+Alt+P and the companion window's close: only whether she is shown flips. */
-export function toggledVisibility(current: AppSettings): AppSettings {
-  return { ...current, pet: { ...current.pet, visible: !current.pet.visible } };
+/** Tray 隐藏桌宠, Ctrl+Alt+P and the companion window's close: only whether she is shown changes, to what the press asked for (never a flip of whatever is stored by then). */
+export function shownOrHidden(current: AppSettings, visible: boolean): AppSettings {
+  return { ...current, pet: { ...current.pet, visible } };
 }
 
 /** The tray's 恢复鼠标交互: the user's explicit rescue; she is shown and click-through goes off. */
@@ -20,10 +21,10 @@ export function trayRescue(current: AppSettings): AppSettings {
 }
 
 /** The tray's 恢复鼠标交互 as one step: write the rescue, then the journal row that says it came from the tray. */
-export async function rescueFromTray(store: { current: AppSettings; persist(next: AppSettings): Promise<unknown> }, journal: ClickThroughJournal | null | undefined, characterId: string | null): Promise<void> {
-  const previous = store.current;
-  await store.persist(trayRescue(previous));
-  noteClickThrough(journal, characterId, previous, store.current, 'tray');
+export async function rescueFromTray(store: Pick<SettingsStore, 'update'>, journal: ClickThroughJournal | null | undefined, characterId: string | null): Promise<void> {
+  let previous!: AppSettings, next!: AppSettings;
+  await store.update(current => next = trayRescue(previous = current));
+  noteClickThrough(journal, characterId, previous, next, 'tray');
 }
 
 /** What a journal row needs when click-through differs between two settings; null when it did not change. */

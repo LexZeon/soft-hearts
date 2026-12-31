@@ -84,7 +84,7 @@ function rig(stations: NearStations | null, start = { x: 0, z: -8 }) {
   const root = { ...start };
   const figure: UnboundPullFigure = {
     pullHit: () => ({ part: 'torso', side: null, group: 'torso', heightPx: 300 } as StagePullHit), pullStart: () => true, pullTo: () => {}, pullEnd: () => {},
-    setPullStance: () => {}, pullShownM: () => ({ x: 0, z: 0 }), rootM: root, followTo: p => { goals.push({ ...p }); }, setStance: () => {}, heightM: 1.5,
+    setPullStance: () => {}, pullShownM: () => ({ x: 0, z: 0 }), rootM: root, followTo: p => { goals.push({ ...p }); }, holdStance: () => {}, heightM: 1.5,
     get report() { return { steps }; },
   };
   const camera = laptopCamera(), view = { camera, width: DIP.w, height: DIP.h };

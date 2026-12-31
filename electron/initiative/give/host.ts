@@ -1,31 +1,36 @@
 /**
  * I-086 她也照顾你, host side (docs/claude/2026-11-11-i086-give-and-keep.md).
  *
- *   her opening choice weighs "递给你点东西" (peek: today's offers left, the reasons from her hormones and mood values)
+ *   her opening choice weighs "递给你点东西" (peek: is she up to it after what she already handed you, the reasons from her hormones and mood values)
  *   ─▶ chosen: the inner loop asks for her own line (focus 'give'; promptLine says what she is about to hand over and why)
  *   ─▶ her line was shown (delivered) ─▶ the companion window's stage hands it over (desk:give offer)
  *   ─▶ taken: a small O and D lift (mood moment 'gave-taken', with its cooldown) · not taken: nothing at all (no guilt)
  *   ─▶ one record in 我们的小东西 and one journal line (the item, how it ended, the reasons only)
- *   special moments (≤ 1 a day): the stage renders one frame of her holding it, which becomes a picture card she leaves you.
+ *   special moments: the same question tells her a picture is possible and how many she left today (pictureAsk); her answer says whether
+ *   (answered), and then the stage renders one frame of her holding it, which becomes a picture card she leaves you. I-309 B20.
  * Also keeps the snacks you fed her (feed recognition hands over the recognised name, her line and the shrunk picture; only while
  * the profile's "允许记录" is on). Never a camera, a screen, a model call of its own or a network request.
  */
 import { randomBytes } from 'node:crypto';
 import {
-  giveAllowed, giveLean, noteGiveOffer, notePicture, pictureAllowed, pictureMoment, pickGiveItem, type FedSnackPicture, type GiveMood,
+  giveFeelsLike, giveLean, noteGiveOffer, notePicture, pictureAllowed, pictureMoment, picturesToday, pickGiveItem, type FedSnackPicture, type GiveMood,
   type GivePick, type GiveUserMoment, type PictureReason,
 } from '../../../shared/behaviors/give/choose';
 import { GIVE_ITEMS, GIVE_KNOBS, type GiveItemId } from '../../../shared/behaviors/give/knobs';
+import { givePictureText, splitPictureAnswer } from '../../../shared/behaviors/give/picture-choice';
+import type { CardLanguage } from '../../../shared/foundation/character-card';
+import { moveTimes } from '../../../shared/foundation/mood-clock';
 import { readGiveAnswer, readGivePicture, type GiveEvent, type GiveOutcome } from '../../../shared/behaviors/give/interface';
 import { ourThing, ourThingView, type OurThing, type OurThingsView } from '../../../shared/initiative/our-things'; // direct, not via shared/memory: the page would pull this host-only module into the renderer bundle (docs/claude/2026-11-16-overhaul-parts-2.md)
 import type { OurThingsStore } from './store';
+import type { BodyLink } from '../../../shared/actions';
 
 export interface GiveJournalInput {
   type: 'give'; characterId: string; event: GiveOutcome | 'picture'; item: GiveItemId; why: GivePick['why'][number][]; fromFed?: boolean; picture?: PictureReason;
 }
 
 export interface GiveHostOptions {
-  store: Pick<OurThingsStore, 'load' | 'loaded' | 'list' | 'ledger' | 'setLedger' | 'add' | 'remove' | 'mark' | 'picture'>;
+  store: Pick<OurThingsStore, 'load' | 'loaded' | 'list' | 'ledger' | 'setLedger' | 'add' | 'remove' | 'mark' | 'picture'> & Partial<Pick<OurThingsStore, 'clockMoved'>>;
   /** The app's 内心循环 setting and 自动表现 (off: she offers nothing; #13 no fixed lines either). */
   enabled(): boolean;
   /** Her mood now, relative to her card (values, baseline, evidence, M longing, A sleep pressure); null when not known. */
@@ -34,6 +39,8 @@ export interface GiveHostOptions {
   user(): GiveUserMoment;
   /** Today is a special day the user told her about (I-059). */
   specialDay(characterId: string): boolean;
+  /** Where she is now, the stage can take her picture (out in full-screen Unbound it cannot: she is not asked). */
+  pictureHere(): boolean;
   /** To the companion window (desk:give); false when it could not be sent. */
   send(event: GiveEvent): boolean;
   /** The mood moment 'gave-taken' (electron/mood/mood-moments.ts; its own cooldown and day count). */
@@ -50,12 +57,18 @@ export interface GiveHostOptions {
   clock?: () => number;
   random?: () => number;
   timers?: { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void };
+  /**
+   * I-279: her body's one ledger (shared/behaviors/body-hold): what she holds out asks column give.own, at her opening choice (peek, quietly) and
+   * again when the stage would hand it over (delivered: a refusal is journaled). Absent: nothing holds her.
+   */
+  body?: BodyLink;
 }
 
-interface Plan { readonly at: number; readonly pick: GivePick; readonly lean: ReturnType<typeof giveLean> }
+/** `picture`: why she was asked whether to leave one, and what she answered (null: not asked). */
+interface Plan { readonly at: number; readonly pick: GivePick; readonly lean: ReturnType<typeof giveLean>; picture: { readonly reason: PictureReason; leave: boolean } | null }
 interface Offer {
   readonly id: string; readonly characterId: string; readonly pick: GivePick; readonly line: string; readonly at: number;
-  readonly pictureReason: PictureReason | null; timer: unknown; picture: OurThing | null; answered: boolean;
+  readonly pictureReason: PictureReason | null; timer: unknown; picture: OurThing | null; takingPicture: boolean; answered: boolean;
 }
 
 const newId = (prefix: string) => `${prefix}-${randomBytes(9).toString('base64url').replace(/[^A-Za-z0-9_-]/g, '')}`;
@@ -75,6 +88,19 @@ export class GiveHost {
       clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
   }
   private safe<T>(read: () => T, fallback: T): T { try { return read(); } catch { return fallback; } }
+  /** The computer's clock was set (electron/mood/mood-clock.ts): what she meant to hand over, what is out and how long since keep their age. */
+  clockMoved(by: number): void {
+    for (const plan of this.plans.values()) moveTimes(by, plan, 'at');
+    moveTimes(by, this.offer, 'at'); moveTimes(by, this.recent, 'at');
+    this.options.store.clockMoved?.(by);
+  }
+  /** I-279: may what she holds out start over what holds her body now (the table's give.own)? `note`: a refusal is journaled. */
+  private mayGive(note: boolean): boolean {
+    const body = this.options.body;
+    if (!body) return true;
+    const verdict = this.safe(() => (note ? body.claim('give', 'own', true) : body.ask('give', 'own')).verdict, 'refuse' as const);
+    return verdict === 'start' || verdict === 'yield';
+  }
 
   /**
    * Look, don't take (the opening choice): null when she would not offer anything now; else the reasons from her hormones and mood
@@ -82,15 +108,18 @@ export class GiveHost {
    */
   peek(characterId: string): { readonly leans: readonly { readonly text: string; readonly factor: number }[] } | null {
     if (this.disposed || !characterId || this.offer || !this.safe(() => this.options.enabled(), false)) return null;
+    if (!this.mayGive(false)) return null; // I-279: a game, a walk of hers, a hand reach, a kiss / hug, asleep, a pull: not now
     if (!this.options.store.loaded(characterId)) { void this.options.store.load(characterId).catch(() => {}); return null; }
     const ledger = this.options.store.ledger(characterId), now = this.now();
-    if (!ledger || !giveAllowed(ledger, now)) return null;
+    if (!ledger) return null;
     const mood = this.safe(() => this.options.mood(characterId), null);
     if (!mood) return null;
-    const lean = giveLean(mood), user = this.safe(() => this.options.user(), { localMinute: NaN, tired: false, stillMinutes: null });
+    const lean = giveLean(mood);
+    if (!giveFeelsLike(ledger, now, lean.factor)) return null; // the soft limit: after what she already handed you, not now (her own idea only)
+    const user = this.safe(() => this.options.user(), { localMinute: NaN, tired: false, stillMinutes: null });
     const pictures = this.fedPictures(characterId);
     const pick = pickGiveItem({ mood, user, playful: lean.playful, pictures, now, random: this.options.random ?? Math.random });
-    this.plans.set(characterId, { at: now, pick, lean });
+    this.plans.set(characterId, { at: now, pick, lean, picture: null });
     while (this.plans.size > 16) this.plans.delete(this.plans.keys().next().value!);
     return { leans: lean.reasons.filter(reason => reason.factor !== 1) };
   }
@@ -107,19 +136,41 @@ export class GiveHost {
     return `这次你想主动照顾一下用户：${what}。${why.length ? `（因为${why.join('、')}。）` : ''}${pick.playful && pick.item === 'snack' ? '可以俏皮一点，比如假装要自己吃又递给用户。' : ''}`;
   }
 
+  /**
+   * On a special moment, the part of that same question that lets her leave a picture: what it is, how many she left today and when, and the
+   * field that says yes (shared/behaviors/give/picture-choice.ts). '' otherwise: nothing is asked, none is taken.
+   */
+  pictureAsk(characterId: string, language: CardLanguage = 'zh-CN'): string {
+    const plan = this.freshPlan(characterId), ledger = this.options.store.ledger(characterId), now = this.now();
+    if (!plan) return '';
+    plan.picture = null;
+    if (!ledger || !pictureAllowed(ledger, now) || !this.safe(() => this.options.pictureHere() === true, false)) return '';
+    const reason = pictureMoment({ localMinute: this.safe(() => this.options.user().localMinute, NaN), longing: this.safe(() => this.options.mood(characterId)?.longing ?? 0, 0),
+      specialDay: this.safe(() => this.options.specialDay(characterId), false) });
+    if (!reason) return '';
+    plan.picture = { reason, leave: false };
+    return givePictureText({ reason, today: picturesToday(ledger, now), lastAt: ledger.pictureAt, now }, language);
+  }
+
+  /** Her answer to a question that carried pictureAsk: whether she leaves one is kept with the plan; the rest goes to the usual reading. */
+  answered(characterId: string, raw: string): string {
+    const { decision, leave } = splitPictureAnswer(raw), plan = this.freshPlan(characterId);
+    if (plan?.picture) plan.picture.leave = leave;
+    return decision;
+  }
+
   /** Her line for focus 'give' was shown and committed: the stage hands it over now. */
   delivered(characterId: string, _claimId: string, text: string): void {
     const plan = this.freshPlan(characterId);
     if (!plan || this.offer || this.disposed) return;
+    if (!this.mayGive(true)) return; // I-279: her body is held since she chose it (the plan goes stale)
     const now = this.now(), ledger = this.options.store.ledger(characterId);
-    if (!ledger || !giveAllowed(ledger, now)) return;
+    if (!ledger) return; // whether she feels like it was settled at peek (the plan is that yes)
     this.plans.delete(characterId);
-    const special = this.safe(() => this.options.specialDay(characterId), false);
-    const mood = this.safe(() => this.options.mood(characterId), null), user = this.safe(() => this.options.user(), { localMinute: NaN, tired: false, stillMinutes: null });
-    const reason = pictureAllowed(ledger, now) ? pictureMoment({ localMinute: user.localMinute, longing: mood?.longing ?? 0, specialDay: special }) : null;
-    const offer: Offer = { id: newId('give'), characterId, pick: plan.pick, line: String(text ?? '').slice(0, 120), at: now, pictureReason: reason, timer: null, picture: null, answered: false };
+    const reason = plan.picture?.leave ? plan.picture.reason : null; // hers: she was asked, and said yes
+    const offer: Offer = { id: newId('give'), characterId, pick: plan.pick, line: String(text ?? '').slice(0, 120), at: now, pictureReason: reason, timer: null, picture: null, takingPicture: false, answered: false };
     this.offer = offer;
-    void this.options.store.setLedger(characterId, noteGiveOffer(ledger, now)).catch(() => false);
+    void this.options.store.setLedger(characterId, noteGiveOffer(ledger, now, this.options.random ?? Math.random)).catch(() => false);
     void this.start(offer);
   }
 
@@ -146,16 +197,18 @@ export class GiveHost {
     return true;
   }
 
-  /** The companion window: her picture for this (or the just-answered) offer; kept once, at most one a day. */
+  /** The companion window: her picture for this (or the just-answered) offer: one she said yes to, kept once. */
   async picture(fromPet: boolean, value: unknown): Promise<boolean> {
     const input = readGivePicture(value);
     const offer = [this.offer, this.recent].find(item => item && input && item.id === input.id) ?? null;
-    if (fromPet !== true || !input || !offer || offer.picture || !offer.pictureReason || this.now() - offer.at > 120_000) return false;
+    if (fromPet !== true || !input || !offer || offer.picture || offer.takingPicture || !offer.pictureReason || this.now() - offer.at > 120_000) return false;
     const ledger = this.options.store.ledger(offer.characterId), now = this.now();
     if (!ledger || !pictureAllowed(ledger, now)) return false;
     const thing = ourThing({ id: newId('pic'), at: now, dir: 'gave', kind: 'picture', line: offer.line });
     if (!thing) return false;
+    offer.takingPicture = true; // two copies of one message are still one picture
     const kept = await this.options.store.add(offer.characterId, thing, input.png).catch(() => null);
+    offer.takingPicture = false;
     if (!kept) return false;
     offer.picture = kept;
     this.stats.pictures++;
@@ -194,7 +247,7 @@ export class GiveHost {
     const thing = ourThing({ id: newId('fed'), at: input.at, dir: 'fed', kind: 'snack', name: input.name, line: input.line ?? '', loved: input.loved });
     if (!thing) return false;
     const thumb = this.safe(() => this.options.thumb(input.image), null);
-    const kept = await this.options.store.add(input.characterId, thing, thumb).catch(() => null);
+    const kept = await this.options.store.add(input.characterId, thing, thumb, () => !this.disposed && this.safe(() => this.options.recording(), false)).catch(() => null);
     if (!kept) return false;
     this.stats.fed++;
     this.changed(input.characterId);
@@ -214,6 +267,18 @@ export class GiveHost {
     if (!kept) return false;
     this.changed(characterId);
     return true;
+  }
+
+  /** 半个暗号: the gesture the two of you came to have (`gesture`: hold / pinky / high-five); its record's id, or null when it was not kept. No picture, no words, no count. */
+  async keepOurGesture(characterId: string, gesture: string, at: number): Promise<string | null> {
+    if (this.disposed || !characterId) return null;
+    const thing = ourThing({ id: newId('ours'), at, dir: 'gave', kind: 'our-gesture', name: gesture });
+    if (!thing) return null;
+    await this.options.store.load(characterId).catch(() => {});
+    const kept = await this.options.store.add(characterId, thing).catch(() => null);
+    if (!kept) return null;
+    this.changed(characterId);
+    return kept.id;
   }
 
   /** The character changed, her switch went off, she was hidden: an offer on the stage goes back quietly (nothing is written). */

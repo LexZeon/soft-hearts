@@ -30,6 +30,7 @@ import { watchDirection, watchGaze, type ScreenRect } from '../../shared/behavio
 import { WATCH_ALONG_KNOBS } from '../../shared/senses';
 import { createVmdParser, type VmdDataTransform } from '../foundation/vmd';
 import { withKeyframeInterpolation } from './keyframe-interpolation';
+import { bonesByOwnName } from '../../shared/foundation/hand-ownership';
 
 export interface HerLifeStageGates {
   /** "自动表现" on. */
@@ -42,6 +43,8 @@ export interface HerLifeStageGates {
   asleep: boolean;
   /** Card posture intensity (0..100): 0 means no held pose. */
   posture: number;
+  /** The hands her words have now (window-turn-hands.ts raised): only her wave back reads it. */
+  handsRaised?: readonly ('left' | 'right')[];
 }
 export interface HerLifeStageInput {
   /** The mesh: a new owner starts from neutral and drops its clips. */
@@ -308,8 +311,9 @@ export class HerLifeStage {
   private bind(motion: HerLifeMotion): PoseSlot | null {
     const entry = this.clips.get(motion.id), mesh = this.owner as SkinnedMesh | null;
     if (entry?.state !== 'ready' || !entry.clip || !mesh?.skeleton) return null;
-    const bones = new Map<string, Bone>(), ambiguous = new Set<string>();
-    for (const bone of mesh.skeleton.bones) { if (bones.has(bone.name)) ambiguous.add(bone.name); else bones.set(bone.name, bone); }
+    // A name two bones share binds to neither; a finger name to the bone of that name in its own hand (finger ownership round 2,
+    // shared/foundation/hand-ownership.ts): never a helper under her chest, and a finger whose name a helper also has still moves.
+    const bones = bonesByOwnName(mesh.skeleton.bones);
     const allowed = new RegExp(motion.bones, 'u'), tracks: BoundTrack[] = [];
     const sample = (interpolant: Interpolant, frame: number, out: Quaternion): boolean => {
       const values = interpolant.evaluate(frame / FRAME_RATE);
@@ -318,7 +322,7 @@ export class HerLifeStage {
     };
     for (const track of entry.clip.tracks) {
       const match = /^\.bones\[([^\]]+)\]\.quaternion$/u.exec(track.name);
-      if (!match || !allowed.test(match[1]) || ambiguous.has(match[1]) || track.getValueSize() !== 4) continue;
+      if (!match || !allowed.test(match[1]) || track.getValueSize() !== 4) continue;
       const bone = bones.get(match[1]);
       if (!bone || tracks.some(value => value.bone === bone)) continue;
       // The two keyframe poses, sampled once with MMDLoader's own interpolant (its Bezier curves); the track is never rebuilt.

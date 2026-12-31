@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ReplyLatencyProbe, type ReplyLatencyRecord } from '../electron/brain/reply-latency';
+import { until as waitUntil } from './helpers/until';
 
 function fixture(enabled = true, file: string | null = null) {
   let now = 0, wall = 1_800_000_000_000;
@@ -75,7 +76,7 @@ test('R27 latency: the default writer keeps a bounded JSON-lines log in the give
     const file = path.join(directory, 'dev', 'reply-latency.jsonl');
     const probe = new ReplyLatencyProbe({ enabled: () => true, file: () => file, log: () => {} });
     probe.begin('x', 'claude'); probe.delta('x', '好。'); probe.complete('x'); probe.end('x', false); probe.painted('好。');
-    for (let attempt = 0; attempt < 50; attempt++) { try { if ((await readFile(file, 'utf8')).trim()) break; } catch { /* not yet */ } await new Promise(resolve => setTimeout(resolve, 10)); }
+    await waitUntil(async () => (await readFile(file, 'utf8').catch(() => '')).trim());
     const [line] = (await readFile(file, 'utf8')).trim().split('\n');
     assert.equal(JSON.parse(line).status, 'complete');
   } finally { await rm(directory, { recursive: true, force: true }); }

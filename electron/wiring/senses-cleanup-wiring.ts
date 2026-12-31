@@ -8,9 +8,12 @@
 // No module-level side effects: nothing here runs before electron/main.ts has set the profile folder (app.setPath('userData')).
 import { app, screen, type BrowserWindow } from 'electron';
 import type { MediaOwner } from '../../shared/foundation/runtime-state';
+import { apart } from '../foundation/quit-wait/apart';
 import { createPoseQuitGate } from '../senses';
-import { ambientAudio, ambientComments, asrTask, audioCapture, faceCheck, localAsr, poseSensing, userActivity, watchTogether, type SensesProvides } from './senses-wiring';
+import { windowPlacesHandle } from './window-places-handle-wiring';
+import { ambientAudio, ambientComments, asrTask, audioCapture, faceCheck, listenTogether, localAsr, poseSensing, userActivity, watchTogether, type SensesProvides } from './senses-wiring';
 import { onScreen } from './stage-wiring';
+import { feeding } from './initiative-wiring';
 
 let ambientSpeakingOwners!: SensesProvides['ambientSpeakingOwners'];
 let suspendAmbientSpeech!: SensesProvides['suspendAmbientSpeech'];
@@ -39,7 +42,7 @@ export function wireSensesCleanup(provides: SensesProvides): void {
 
 /** Window helper (听): the window no longer speaks through the old ambient listening; on the companion window her comments stop. */
 export function revokeAmbientOwner(win: BrowserWindow, owner: MediaOwner, windowId: number): void {
-  ambientSpeakingOwners.delete(windowId); ambientAudio?.dropOwner(windowId);
+  ambientSpeakingOwners.gone(windowId); ambientAudio?.dropOwner(windowId);
   if (owner === 'pet') ambientComments?.clear();
   queueMicrotask(suspendAmbientSpeech);
 }
@@ -49,14 +52,14 @@ export function releaseAmbientOwner(win: BrowserWindow, owner: MediaOwner, windo
 }
 /** Window helper (看): the look's context is cleared and the window's camera or screen sharing ends (a new page, its page gone). */
 export function revokeVisionOwner(win: BrowserWindow, owner: MediaOwner, windowId: number): void {
-  clearVisionContext();
+  clearVisionContext(false, true); // what she was shown goes; her conversation stays: the other window used to clear itself here and stop the reply being written (2026-12-21)
   const previous = { ...media.state };
   media.dropOwner(owner);
   mediaChanged(previous);
 }
 /** Window step (听): voice input this window started ends (a new page, its page gone). */
 export function revokeWindowVoiceInput(win: BrowserWindow, owner: MediaOwner, windowId: number): void {
-  if (voiceHost.capture?.sender === windowId) revokeVoice('scope-change');
+  if (voiceHost.capture?.sender === windowId) revokeVoice('voice-off', false, 'page-gone'); // a call ends for what happened, not as "voice input off"
 }
 /** New-document step (听): the window's audio capture is revoked, then revokeAmbientOwner. */
 export function revokeAudioOwner(win: BrowserWindow, owner: MediaOwner, windowId: number): void {
@@ -122,11 +125,23 @@ export function disposeLook(): void {
   visualSelfRuntime.dispose();
   cameraSamples.cancel();
 }
-/** Quit step: the user's activity is written. */
+/** Quit step: the user's activity is written; the window helper ends (2026-12-24). */
 export function flushUserActivity(): void {
+  windowPlacesHandle.host?.dispose();
+  void windowPlacesHandle.host?.flush();
   void userActivity?.flush();
 }
-/** Flush step: watching together ends; its pending work stops. */
+/**
+ * Flush step: the user's last choice of the activity switch, of whether what she is fed is recognised (on, the picture goes out), and of
+ * 「认出是不是你」 is on the disk (tried once more when the file was held: docs/claude/2026-12-25-privacy-promises.md); listening together ends (its clock and the
+ * now-playing reader stop, what it kept in its last second and a half is written: it saves after a pause); watching together ends, its screenshots go and its pending work stops.
+ */
 export async function stopWatching(): Promise<void> {
-  await watchTogether?.dispose(); // I-048: nothing keeps watching; pending work stops
+  await apart([
+    () => userActivity?.flush(),
+    () => feeding?.store.flush(),
+    () => faceCheck?.host.flush(),
+    () => listenTogether?.dispose(),
+    () => watchTogether?.dispose(), // I-048: nothing keeps watching; begun at once, whatever the two above wait for (Windows ending the session)
+  ]);
 }

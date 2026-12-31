@@ -79,6 +79,34 @@ export function testHelpLines(entries: readonly TestEntryMeta[], translate: (key
   return entries.map(entry => `${entry.id} · ${translate(entry.name)}：${translate(entry.summary)}`);
 }
 
+/**
+ * The help list as notes no longer than `max` characters each, split between lines; the first starts with `header`. A line longer than
+ * `max` is split over several notes, never cut (the list outgrew one note on 2026-12-08: 88 entries, the last ones were cut off). The
+ * notes share the command's id, so they show as one row.
+ */
+export function testHelpNotes(header: string, lines: readonly string[], max: number): string[] {
+  const cap = Math.max(1, Math.floor(Number.isFinite(max) ? max : 1));
+  const size = (text: string) => [...text].length;
+  const notes: string[] = [];
+  let current = header;
+  for (const line of lines) {
+    let rest = line;
+    for (;;) {
+      if (!current) {
+        // A line that does not fit a note on its own: fill notes with its pieces, so nothing is lost.
+        if (size(rest) > cap) { notes.push([...rest].slice(0, cap).join('')); rest = [...rest].slice(cap).join(''); continue; }
+        current = rest;
+        break;
+      }
+      if (size(current) + 1 + size(rest) <= cap) { current = `${current}\n${rest}`; break; }
+      notes.push(current);
+      current = '';
+    }
+  }
+  if (current) notes.push(current);
+  return notes;
+}
+
 /** Cheap guard on anything a late timer or a model hands back: a closed set of ids. */
 export function entryById<E extends TestEntryMeta>(entries: readonly E[], id: unknown): E | null {
   return typeof id === 'string' ? entries.find(entry => entry.id === id) ?? null : null;

@@ -61,6 +61,18 @@ test('wake (pure): the first request on a cold output holds her first sound for 
   assert.equal(p.wake.readyAt({} as AudioContext), -Infinity, 'another context is never held by this tone');
 });
 
+test('wake (pure): a tone that only keeps a cold output open holds nothing by itself; whoever speaks right after waits for what is left of the lead', () => {
+  const p = pure();
+  p.wake.keep(true); p.wake.request(false, false); p.wake.running(p.context);
+  assert.deepEqual([p.wake.readyAt(p.context), p.wake.holdMs()], [-Infinity, 0]);
+  p.advance(300); p.wake.request(true);
+  assert.equal(p.wake.readyAt(p.context), p.tones[0].startedAt + WAKE_LEAD_MS / 1000);
+  assert.equal(p.wake.holdMs(), WAKE_LEAD_MS - 300);
+  const q = pure();
+  q.wake.request(false, false); q.wake.request(false); q.wake.running(q.context); // she speaks before the output is up
+  assert.equal(q.wake.readyAt(q.context), q.tones[0].startedAt + WAKE_LEAD_MS / 1000);
+});
+
 test('wake (pure): an output that had sound within the cold window is warm and never holds', () => {
   const p = pure();
   p.wake.use(true); p.advance(4000); p.wake.use(false); // a reading played and ended
@@ -225,6 +237,19 @@ test('wake: her own line on a cold output starts with the tone already running a
   assert.deepEqual(validateSpeechDiagnosticRecord(record), record, 'the host accepts the record with its hold');
 });
 
+// I-283 (C-477 review, 2026-12-06): this file's harness is the one that runs VoiceOutput with the real player and records speech-face cues.
+test('speech face: one sentence spoken on its own sends its start and its levels under one key, the sentence\'s own', LIMIT, async t => {
+  const h = harness(t);
+  const done = h.output.speak('我在这里。', h.voice, { replyId: 'held-1', segmentIndex: 3 });
+  await h.synthesize(300);
+  await h.w.advance(2000);
+  await done;
+  assert.ok(h.faces.some(cue => cue.kind === 'levels'), 'the cloud voice reports its loudness');
+  assert.ok(h.faces.some(cue => cue.kind === 'start'), 'and when it is heard');
+  const keys = [...new Set(h.faces.flatMap(cue => 'key' in cue ? [cue.key] : []))];
+  assert.deepEqual(keys, ['held-1#3'], 'the mouth and the face accents find its loudness under the key its start names');
+});
+
 test('wake: a reply after the user sends a message starts with no extra wait', LIMIT, async t => {
   const h = harness(t);
   await h.w.advance(COLD + 500);
@@ -311,6 +336,30 @@ test('wake: read-aloud off or volume 0 starts nothing; without a built context n
   await cold.w.advance(200);
   assert.equal(cold.w.contexts.length, 0);
   assert.equal(cold.audio.builds, 0);
+});
+
+// 2026-12-09 (DeepSeek AKIMBO4 F20): read-aloud turned on (or the system voice raised from volume 0) only after startup left
+// the window without a context. The user's send builds it then, before her reply, so the wake reaches the sleeping device.
+test('wake: a send builds the system voice\'s context when startup left it none, and her reply is woken on it', LIMIT, async t => {
+  const h = harness(t, { provider: 'system', warm: false });
+  assert.equal(h.w.contexts.length, 0, 'startup built nothing (read-aloud was off then)');
+  h.output.prewarm(); // the user sends a message after turning read-aloud on
+  await h.w.advance(200);
+  assert.equal(h.audio.builds, 1, 'the send built this window\'s context');
+  h.output.prewarm(); // a second send keeps the context it has
+  await h.w.advance(200);
+  assert.equal(h.audio.builds, 1);
+  const one = h.output.speak('你好。', h.voice);
+  await h.w.advance(1200);
+  assert.ok(h.tones.length >= 1, 'the wake tone ran on the built context');
+  assert.equal(h.spokenAt.length, 1);
+  await one;
+  // Read-aloud off at the send: still nothing built.
+  const off = harness(t, { provider: 'system', warm: false });
+  off.voice.enabled = false;
+  off.output.prewarm();
+  await off.w.advance(200);
+  assert.equal(off.audio.builds, 0);
 });
 
 test('wake: the system voice waits for the lead on a cold output and starts at once on a warm one', LIMIT, async t => {

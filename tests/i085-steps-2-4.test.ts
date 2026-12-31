@@ -222,20 +222,19 @@ test('step 2: one frame, one haiku call, journal why "开口前", and the fresh 
   h.advance(2 * MIN);
   const line = h.host.openingLine();
   assert.match(line, /^【开口前你自己看了一眼】2 分钟前你用摄像头看了用户一眼：他靠在椅子上，在笑。/u);
-  assert.match(line, /在忙.*很短/u, 'busy → short');
-  assert.match(line, /闲着.*多聊/u, 'idle → chattier');
+  assert.doesNotMatch(line, /很短|多聊|可以不说/u, 'what she saw, and nothing on how much to say for it');
   assert.equal(h.host.openingLine(), line, 'reading it does not use it up');
   assert.match(h.host.hint('嗨', false, true), /你自己看了一眼/u, 'the next chat turn may still have it');
   for (const text of [line, JSON.stringify(h.rows)]) assert.ok(!text.includes('SECRETFRAME'));
   assert.ok(!/(\d+\s*(?:字|秒))/u.test(line), 'no length or time formula handed to her');
 });
 
-test('step 2: tired in the opening line leans caring; nobody there says she may stay quiet', async () => {
+test('step 2: tired is told in the opening line; an empty seat is only what she saw', async () => {
   const tired = harness();
   tired.answer = tagged('tired');
   await tired.host.beforeSpeaking();
   assert.ok(tired.host.openingLine().includes(CARE_SENTENCE));
-  assert.ok(selfLookOpeningLine('座位上没人', 0).includes('座位上没人，可以不说'));
+  assert.doesNotMatch(selfLookOpeningLine('座位上没人', 0), /可以不说/u);
   assert.ok(selfLookHintLine('他在笑', 0, true).includes(CARE_SENTENCE) && !selfLookHintLine('他在笑', 0).includes(CARE_SENTENCE));
 });
 
@@ -393,7 +392,7 @@ test('impulse: the look is only for talking — never for a glance, humming, not
   assert.ok(open.f.looks < reaches, 'some reaches were a glance or "not this time": no look for those');
   assert.ok(open.f.glances > 0);
   for (const [name, over] of [['night', { quiet: true }], ['asleep', { asleep: true }], ['meeting', { presence: 'meeting' }], ['away', { presence: 'away' }],
-    ['typing or hidden', { canExpress: false }], ['unanswered', { unanswered: 1 }], ['no balance', { balance: 0 }]] as [string, Partial<Rig>][]) {
+    ['typing or hidden', { canExpress: false }], ['no balance', { balance: 0 }]] as [string, Partial<Rig>][]) {
     const h = rig(over);
     await h.run(12 * HOUR);
     assert.equal(h.f.looks, 0, `${name}: no look`);

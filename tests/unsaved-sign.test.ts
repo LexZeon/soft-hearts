@@ -112,6 +112,6 @@ test('only pages with an explicit save button use the sign; a page that applies 
   walk(join(process.cwd(), 'src'));
   assert.deepEqual(used.sort(), [
     'src/cards/CharacterCards.ts', 'src/cards/CharacterResponseControls.ts', 'src/cards/CharacterVoiceControls.ts', 'src/cards/PersonalizeLanguageControls.ts',
-    'src/mood/BlushCalibrationControls.ts', 'src/mood/MoodPanel.ts', 'src/stage/SingleEmojiControls.ts', 'src/voice/EmotionalVoice.ts',
+    'src/mood/BlushCalibrationControls.ts', 'src/mood/MoodPanel.ts', 'src/stage/PersonalizeBodyControls.ts', 'src/stage/SingleEmojiControls.ts', 'src/voice/EmotionalVoice.ts',
   ]);
 });

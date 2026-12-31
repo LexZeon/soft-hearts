@@ -157,7 +157,7 @@ function prefixProof(options: { swapSurface?: boolean; bubbleCurrent?: boolean }
   current = first;
   const completedReplySpeech = { fullPresentationText: () => full, presentationSignal: () => new AbortController().signal, prefixMode: () => true,
     presentationRemaining: () => 0, ownsLease: () => true, approvePresentation: () => true, proofEnd: (_o: number, _i: string, _s: string, lease: { visibleText: string }) => lease.visibleText.length };
-  const env = { needs: { store: { current: { voice: { enabled: true } } } }, completedReplySpeech, replySurface: () => current, speechScope: () => 'scope' };
+  const env = { needs: { store: { current: { voice: { enabled: true } } } }, completedReplySpeech, replySurface: () => current, speechScope: () => 'scope', readingMayMove: () => false }; // the shipped way: she does not read on at another bubble
   const proof = evaluate(`${wiringFunction('withCompletedPrefixProof')}\nreturn withCompletedPrefixProof;`, env) as
     (owner: number, id: string, scope: string, segment: typeof SEGMENT, commit: () => boolean) => Promise<boolean>;
   return { calls, run: () => proof(8, 'reply', 'scope', SEGMENT, () => { calls.push('commit'); return true; }) };

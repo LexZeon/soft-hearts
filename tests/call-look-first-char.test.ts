@@ -15,22 +15,29 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 // The order is stated, not timed: a look's frame resolves only after the segment it belongs to has been dispatched and its message written
 // (the persona read below), so "the facts reach her next segment" is produced the same way under any load. (Before, a 10 ms judge plus an 8 ms
 // look raced the dispatch of her reply, and on a loaded machine the look sometimes landed in the same segment.)
-function deps(counts: { judge: number; look: number }, overrides: Partial<GroupDeps> = {}): GroupDeps {
+// `holdForLooks` (the groups that look): her next segment is not dispatched until the look that belongs to the segment before it has come back, so "the
+// facts are waiting when the next segment is written" is a stated order too, not a race between a 120 ms gap and a chain of fake timers (a loaded machine
+// stretched that chain past the gap, the facts then waited for a segment that never came: 'never'; docs/claude/2026-12-14-test-flakes-edition-proof.md).
+function deps(counts: { judge: number; look: number }, overrides: Partial<GroupDeps> = {}, holdForLooks = false): GroupDeps {
   const lookSegments = MEASURE_LINES.map((line, index) => (line.look ? index : -1)).filter(index => index >= 0);
   const dispatched: Array<() => void> = [];
   const written = MEASURE_LINES.map((_line, index) => new Promise<void>(resolve => { dispatched[index] = resolve; }));
+  const lookBack = MEASURE_LINES.map(() => { let done!: () => void; const promise = new Promise<void>(resolve => { done = resolve; }); return { promise, done }; });
   let streams = 0, looks = 0;
   return {
     claude: { stream: async (task, _signal, emit) => {
+      const segment = Math.min(streams++, dispatched.length - 1);
+      if (holdForLooks && segment > 0 && lookSegments.includes(segment - 1)) { await lookBack[segment - 1].promise; for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); } // the look's facts reach the router's store
       void task.session?.persona; // read where the message is written, as the real chat does (this is where a call's carried facts are claimed)
-      dispatched[Math.min(streams++, dispatched.length - 1)]();
+      dispatched[segment]();
       await wait(3); emit('delta', '嗯嗯。'); return { superseded: false, output: '嗯嗯。' };
     } },
     ask: async (prompt, system) => {
       await wait(8);
       if (system.includes('感知判定员')) { counts.judge++; return JSON.stringify({ senses: MEASURE_LINES.some(line => line.look && prompt.includes(line.text)) ? ['screen'] : [] }); }
-      await written[lookSegments[Math.min(looks++, lookSegments.length - 1)]]; // ready only once its own segment is already on its way
-      counts.look++; return FACTS;
+      const own = lookSegments[Math.min(looks++, lookSegments.length - 1)];
+      await written[own]; // ready only once its own segment is already on its way
+      counts.look++; lookBack[own].done(); return FACTS;
     },
     frame: n => `data:image/png;base64,AAAA${n}`, gapMs: 120, judgeDelayMs: 10, ...overrides,
   };
@@ -53,10 +60,10 @@ test('medianDifference: a real shift is found, no shift is spanned by the interv
   assert.equal(medianDifference([], base), null);
 });
 
-test('the three groups through the real voice host: who asks haiku, and when the facts reach her words', async () => {
+test('the three groups through the real voice host: who asks haiku, and when the facts reach her words', { timeout: 120_000 }, async () => {
   const results = [];
   const counts = { off: { judge: 0, look: 0 }, carry: { judge: 0, look: 0 }, own: { judge: 0, look: 0 } };
-  for (const group of GROUPS) results.push(await runGroup(group, deps(counts[group])));
+  for (const group of GROUPS) results.push(await runGroup(group, deps(counts[group], {}, group !== 'off')));
   const [off, carry, own] = results;
   for (const result of results) assert.equal(result.rows.length, MEASURE_LINES.length, `${result.group}: every line was answered`);
   for (const result of results) for (const row of result.rows) { assert.notEqual(row.firstMs, null, `${result.group} ${row.segment}: her first character was timed`); assert.ok(row.reply.length > 0); }

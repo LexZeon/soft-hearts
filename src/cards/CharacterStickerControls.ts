@@ -191,7 +191,7 @@ export class CharacterStickerControls {
     this.connection.textContent = current ? current.connected ? uiText('已连接你自己的 Claude 角色贴图生成通道。')
       : uiText('当前未连接：') + (fixedReason ? uiText(current.reason) : uiText('生成通道暂不可用，请查看连接详情。')) : uiText('连接状态尚未确认。');
     this.connectionDetails.hidden = !current?.reason;
-    this.connectionDetailText.textContent = current?.reason ?? '';
+    this.connectionDetailText.textContent = uiText(current?.reason ?? ''); // the host's own fixed lines
     this.prepare.disabled = !!this.busy || generating;
     this.intent.disabled = !!this.busy || generating;
     this.cancel.disabled = this.busy === 'cancel' || !this.busy && !current?.reference && !current?.result && !generating;

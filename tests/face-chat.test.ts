@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { faceTurnFor, NO_FACE_TURN, type FaceChatPort } from '../electron/senses/face/chat-turn';
+import { USER_SPEAKING, VISITOR_SPEAKING } from '../shared/senses/visitor-turn';
 import { buildLongChatWindow } from '../electron/brain/long-chat/window';
 import { MemoryStore } from '../electron/memory/memory';
 import { FACE_STRANGER_LINE } from '../shared/senses/face-check';
@@ -23,9 +24,9 @@ test('face turn: the line and the visitor mark exist only while it is clearly no
   assert.deepEqual(await faceTurnFor(null, null), NO_FACE_TURN);
   assert.deepEqual(await faceTurnFor(undefined, 'data:image/jpeg;base64,AA=='), NO_FACE_TURN);
   const you = port('you');
-  assert.deepEqual(await faceTurnFor(you, null), { visitor: false, line: null });
+  assert.deepEqual(await faceTurnFor(you, null), { ...USER_SPEAKING, line: null });
   const stranger = port('not-you');
-  assert.deepEqual(await faceTurnFor(stranger, null), { visitor: true, line: '现在坐在电脑前的不是他。你不认识这个人。' });
+  assert.deepEqual(await faceTurnFor(stranger, null), { ...VISITOR_SPEAKING, line: '现在坐在电脑前的不是他。你不认识这个人。' });
   assert.deepEqual(stranger.photos, [], 'no photo, no photo check (first-token speed)');
   assert.deepEqual(await faceTurnFor(port('not-you', 'throw'), 'data:image/jpeg;base64,AA=='), NO_FACE_TURN);
 });
@@ -33,7 +34,7 @@ test('face turn: the line and the visitor mark exist only while it is clearly no
 test('face turn: a photo turn uses the photo check, both ways', async () => {
   const photo = 'data:image/jpeg;base64,AAAA';
   const a = port('you', 'not-you');
-  assert.deepEqual(await faceTurnFor(a, photo), { visitor: true, line: FACE_STRANGER_LINE });
+  assert.deepEqual(await faceTurnFor(a, photo), { ...VISITOR_SPEAKING, line: FACE_STRANGER_LINE });
   assert.deepEqual(a.photos, [photo]);
   const b = port('not-you', 'you');
   assert.deepEqual(await faceTurnFor(b, photo), NO_FACE_TURN);

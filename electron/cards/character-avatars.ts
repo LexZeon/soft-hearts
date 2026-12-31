@@ -2,17 +2,12 @@
 // an exported card. The picture is a half-body shot the control window's preview takes when a card is linked to the
 // model on stage; without one, a preview image that ships in the model's folder; without that, the name's first
 // letter (drawn by the page). Host only: the renderer sends PNG bytes and a card id, never a path.
-import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { flushFile } from '../foundation/atomic-file';
-
-/** PNG bytes beside the destination, flushed (L-02), then one rename (the text-only atomic writer cannot carry binary). */
-export async function writeBinaryAtomic(file: string, bytes: Uint8Array): Promise<void> {
-  const temporary = file + '.' + randomUUID() + '.tmp';
-  try { await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 }); await flushFile(temporary); await rename(temporary, file); }
-  catch (error) { await rm(temporary, { force: true }).catch(() => {}); throw error; }
-}
+import { crc32 } from 'node:zlib';
+import { makeFolder } from '../foundation/at-once';
+import { atomicWriteFile } from '../foundation/atomic-file';
+import type { ForgetAround } from '../foundation/keyed-part';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const AVATAR_LIMITS = Object.freeze({ bytes: 400_000, side: 512, previewBytes: 4_000_000 });
@@ -26,7 +21,20 @@ export function validateAvatarPng(bytes: Uint8Array): { width: number; height: n
   if (String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR') throw Error('头像必须是 PNG 图片。');
   const width = view.getUint32(16), height = view.getUint32(20);
   if (!width || !height || width > AVATAR_LIMITS.side || height > AVATAR_LIMITS.side) throw Error('头像尺寸不正确。');
+  if (!wholePng(bytes, view)) throw Error('头像图片不完整或已损坏。');
   return { width, height };
+}
+/** Every chunk is there with its checksum, from a 13-byte IHDR over some image data to IEND (DeepSeek review c638 item 10): a cut or damaged file is no picture. */
+function wholePng(bytes: Uint8Array, view: DataView): boolean {
+  let data = false;
+  for (let at = 8; at + 12 <= bytes.length;) {
+    const length = view.getUint32(at), end = at + 8 + length, type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    if (end + 4 > bytes.length || (type === 'IHDR') !== (at === 8 && length === 13) || crc32(bytes.subarray(at + 4, end)) !== view.getUint32(end)) return false;
+    if (type === 'IEND') return data && length === 0;
+    data ||= type === 'IDAT' && length > 0;
+    at = end + 4;
+  }
+  return false;
 }
 
 /** `data:image/png;base64,...` from the renderer → bytes (or an error); nothing else is accepted. */
@@ -41,7 +49,7 @@ export function avatarBytesFromDataUrl(value: unknown): Uint8Array {
 
 export class CharacterAvatarStore {
   private readonly directory: string;
-  constructor(profileDirectory: string, private readonly write: (file: string, bytes: Uint8Array) => Promise<void> = writeBinaryAtomic) {
+  constructor(profileDirectory: string, private readonly write: (file: string, bytes: Uint8Array) => Promise<void> = atomicWriteFile) {
     this.directory = path.join(profileDirectory, 'character-avatars');
   }
   private file(id: string): string {
@@ -51,7 +59,7 @@ export class CharacterAvatarStore {
   async save(id: string, bytes: Uint8Array): Promise<void> {
     validateAvatarPng(bytes);
     const file = this.file(id);
-    await mkdir(this.directory, { recursive: true });
+    await makeFolder(this.directory);
     await this.write(file, bytes);
   }
   /** The saved picture as a data URL, or null (none, unreadable or no longer valid). */
@@ -67,8 +75,8 @@ export class CharacterAvatarStore {
   async has(id: string): Promise<boolean> {
     try { return (await stat(this.file(id))).isFile(); } catch { return false; }
   }
-  async remove(id: string): Promise<void> {
-    await rm(this.file(id), { force: true });
+  async remove(id: string, around?: ForgetAround): Promise<void> {
+    await around?.before?.(); await rm(this.file(id), { force: true }); await around?.after?.();
   }
 }
 
@@ -87,7 +95,7 @@ export async function findModelPreview(modelPath: string): Promise<string | null
     .sort((a, b) => a.localeCompare(b));
   for (const name of candidates) {
     const file = path.join(folder, name);
-    try { const info = await stat(file); if (info.isFile() && info.size <= AVATAR_LIMITS.previewBytes) return file; } catch { /* Next one. */ }
+    try { const info = await lstat(file); if (info.isFile() && info.size <= AVATAR_LIMITS.previewBytes) return file; } catch { /* Next one. */ }
   }
   return null;
 }

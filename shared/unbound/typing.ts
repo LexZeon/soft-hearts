@@ -4,6 +4,7 @@
  * the page only call it.
  */
 import type { Rect } from './world';
+import type { PastedMarks } from '../foundation/pasted-marks';
 import { TOUCH_PARTS } from '../mood/touch';
 import type { TouchPart } from '../mood';
 
@@ -12,7 +13,8 @@ export interface HeadSpot { x: number; y: number; r: number }
 
 /** What the page says when she was clicked: where on her (part, side) and where her head is, so the box can go beside it. */
 export interface UnboundTouchReport { part: TouchPart; side: 'left' | 'right' | null; head: HeadSpot | null; /** I-190: a right click: open the box with the senses panel, no touch. */ menu?: true;
-  /** I-194: a press held still on her: a touch, and it does not open the box. A plain click only opens the box; it is a touch only while the box is already open. */ hold?: true }
+  /** I-194: a press held still on her: a touch, and it does not open the box. A plain click only opens the box; it is a touch only while the box is already open. */ hold?: true;
+  /** The second click of a double click, as far as her own page can tell: it counts only when somebody else was clicked in between (electron/unbound/company/last-clicked.ts). */ again?: true }
 
 const num = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const OFF = 100_000;
@@ -33,12 +35,15 @@ export function parseUnboundTouch(value: unknown): UnboundTouchReport | null {
   if (side === undefined) return null;
   if (raw.menu !== undefined && raw.menu !== true) return null;
   if (raw.hold !== undefined && raw.hold !== true) return null;
-  if (raw.hold === true && raw.menu === true) return null;
-  return { part: raw.part as TouchPart, side, head: parseHeadSpot(raw.head), ...(raw.menu === true ? { menu: true as const } : {}), ...(raw.hold === true ? { hold: true as const } : {}) };
+  if (raw.again !== undefined && raw.again !== true) return null;
+  if ([raw.hold, raw.menu, raw.again].filter(value => value === true).length > 1) return null;
+  return { part: raw.part as TouchPart, side, head: parseHeadSpot(raw.head), ...(raw.menu === true ? { menu: true as const } : {}), ...(raw.hold === true ? { hold: true as const } : {}), ...(raw.again === true ? { again: true as const } : {}) };
 }
 
 /** The page's answer to "where is your head now" (the shortcut has no click to read it from). */
 export interface UnboundAnchorReport { id: string; head: HeadSpot | null }
+/** What the host sends her page on the typing channel: "where is your head", and where the help card (`beside`: the card next to her) stands (window px; null: gone). */
+export type HostAsk = { type: 'where'; id: string } | { type: 'card'; rect: { x: number; y: number; width: number; height: number } | null; beside?: boolean; /** T-1991: it is the box you type in. */ box?: true; /** T-2057: the card beside her is settled: nothing on it to tap, it goes by itself. */ leaving?: true };
 export function parseUnboundAnchor(value: unknown): UnboundAnchorReport | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
@@ -67,7 +72,8 @@ export function rectHitsHead(rect: Rect, head: HeadSpot): boolean {
  * window, or the page did not answer) the box goes to the lower right of the work area, where it covers nobody.
  */
 export function placeInputBox(head: HeadSpot | null, area: Rect, size: BoxSize = INPUT_BOX_SIZE): Rect & { side: 'right' | 'left' | 'below' | 'corner' } {
-  const { width, height } = size;
+  // T-1991: a work area lower than the box (the senses panel on a small laptop): as tall as the room there is; the panel scrolls.
+  const width = Math.min(size.width, area.width - 2 * EDGE), height = Math.min(size.height, area.height - 2 * EDGE);
   const inside = (x: number, y: number) => ({ x: clamp(x, area.x + EDGE, area.x + area.width - width - EDGE), y: clamp(y, area.y + EDGE, area.y + area.height - height - EDGE) });
   if (!head) return { ...inside(area.x + area.width, area.y + area.height), width, height, side: 'corner' };
   const top = head.y - height / 2;
@@ -75,14 +81,17 @@ export function placeInputBox(head: HeadSpot | null, area: Rect, size: BoxSize =
   if (right.x >= head.x + head.r + BOX_GAP - 0.5) return { ...right, width, height, side: 'right' };
   const left = inside(head.x - head.r - BOX_GAP - width, top);
   if (left.x + width <= head.x - head.r - BOX_GAP + 0.5) return { ...left, width, height, side: 'left' };
-  return { ...inside(head.x - width / 2, head.y + head.r + BOX_GAP), width, height, side: 'below' };
+  const under = inside(head.x - width / 2, head.y + head.r + BOX_GAP), over = head.y - head.r - BOX_GAP - height;
+  // T-1991: no room under her chin, and pushed up it would lie on her face: over her head when it fits there.
+  if (rectHitsHead({ ...under, width, height }, head) && over >= area.y + EDGE) return { x: under.x, y: over, width, height, side: 'below' };
+  return { ...under, width, height, side: 'below' };
 }
 
 /**
  * Where her reply bubble goes, in window pixels (top-left): above her head when it fits there, else to the right of her head, else
- * to the left, else clamped (a very tall reply). It always stays inside the window.
+ * to the left, else under her chin, else clamped (a very tall reply). It always stays inside the window.
  */
-export function placeBubble(head: HeadSpot, size: BoxSize, window: BoxSize): { x: number; y: number; side: 'above' | 'right' | 'left' | 'clamped' } {
+export function placeBubble(head: HeadSpot, size: BoxSize, window: BoxSize): { x: number; y: number; side: 'above' | 'right' | 'left' | 'below' | 'clamped' } {
   const gap = 10, { width, height } = size;
   const fit = (x: number, y: number) => x >= EDGE - 0.5 && y >= EDGE - 0.5 && x + width <= window.width - EDGE + 0.5 && y + height <= window.height - EDGE + 0.5;
   const aboveX = clamp(head.x - width / 2, EDGE, window.width - width - EDGE), aboveY = head.y - head.r - gap - height;
@@ -92,6 +101,8 @@ export function placeBubble(head: HeadSpot, size: BoxSize, window: BoxSize): { x
   if (fit(rightX, sideY)) return { x: rightX, y: sideY, side: 'right' };
   const leftX = head.x - head.r - gap - width;
   if (fit(leftX, sideY)) return { x: leftX, y: sideY, side: 'left' };
+  const belowY = head.y + head.r + gap;
+  if (fit(aboveX, belowY)) return { x: aboveX, y: belowY, side: 'below' };
   return { x: clamp(aboveX, EDGE, window.width - width - EDGE), y: clamp(aboveY, EDGE, window.height - height - EDGE), side: 'clamped' };
 }
 
@@ -99,3 +110,6 @@ export function placeBubble(head: HeadSpot, size: BoxSize, window: BoxSize): { x
 export function enterSends(event: { key: string; isComposing?: boolean; keyCode?: number; shiftKey?: boolean }): boolean {
   return event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && !event.shiftKey;
 }
+
+/** 「回到小窗」: something half typed in her box, on its way to the small window's (electron/unbound/draft-home.ts). `who`: the character it was written to; `meant`: that one's name, when the box already knows it was for someone else. */
+export interface HalfLine { text: string; who?: string; meant?: string; pasted?: PastedMarks }

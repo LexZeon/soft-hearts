@@ -57,6 +57,11 @@ test('"pet name" (a nickname), petal, carpet, repetition, competent, petition ar
   assert.deepEqual(petMatches('pet name pet-name pets name a pet').map((m: { index: number }) => m.index), [30]);
 });
 
+test("this check's own name (no-pet, no-pet-check) is not counted; a pet right after another word's 'no-' part still is", () => {
+  assert.deepEqual(hits('docs/claude/x.md', 'Ran find-index, no-pet, no-pet-check and tests/no-pet-check.test.ts: pass.'), []);
+  assert.deepEqual(petMatches('casino-pet no-pets a pet').map((m: { index: number }) => m.index), [7, 21]);
+});
+
 test('a no-pet-ok comment on the line or the line above exempts it, and says why', () => {
   const same = "const a = 'show_pet'; // no-pet-ok: tool name Claude already has saved";
   assert.deepEqual(hits('src/x.ts', same), []);

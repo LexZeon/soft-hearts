@@ -9,7 +9,7 @@
  * entering failing) the bundle puts back what it turned on. The developer panel's own switch enters without the bundle.
  */
 import type { UnboundState } from '../../shared/unbound/scene';
-import { BUNDLE_SIGNATURE, bundleDialog, type BundleDialog, type BundleFacts, type BundleOutcome, type FaceReadiness, type PermissionBundle } from './permission-bundle';
+import { BUNDLE_SIGNATURE, BUNDLE_SIGNATURE_AWAY, askedBefore, bundleDialog, type BundleDialog, type BundleFacts, type BundleItem, type BundleOutcome, type FaceReadiness, type PermissionBundle } from './permission-bundle';
 
 export interface UnboundEntryPorts {
   state(): UnboundState;
@@ -23,11 +23,15 @@ export interface UnboundEntryPorts {
   bundle: PermissionBundle;
   read(): BundleFacts | null;
   face(): FaceReadiness;
+  /** What the user says goes to a recognition address they filled in (not recognised on this computer). Throws: taken as so. */
+  voiceAway?(): boolean;
   translate?(text: string, params?: Record<string, string>): string;
   /** After the bundle turned on: what did not open (shown to the user, never silently). */
   outcome?(outcome: BundleOutcome): void;
   /** An entry confirmed here ended before she was out (the reason is in the host's view). */
   failed?(): void;
+  /** That reason; null: nothing went wrong, she was called off (by whatever way: this toggle, the tray, the developer switch). */
+  error?(): string | null;
   log?(line: string): void;
   /** The way in is on (shared/foundation/channel-defaults.ts: on in every channel since 2026-11-25; the user may switch it off). Coming back is never held. */
   allowed?(): boolean;
@@ -47,20 +51,29 @@ export class UnboundEntry {
     if (this.ports.state() !== 'normal') { this.wanted = false; this.ports.exit(); return 'back'; }
     if (this.ports.allowed && !this.ports.allowed()) return 'unavailable';
     if (this.asking) return 'busy';
-    if (this.ports.skipAsk() !== BUNDLE_SIGNATURE) {
+    // 2026-12-25: what the user had turned off could not be read so far: read again first; still not, it is not turned on for them.
+    let notKnown: BundleItem[] = [];
+    if (this.ports.bundle.undecided) {
+      this.asking = true;
+      try { notKnown = await this.ports.bundle.decide(); } finally { this.asking = false; }
+      if (this.ports.state() !== 'normal') return 'busy';
+    }
+    let away = true;
+    try { away = this.ports.voiceAway?.() === true; } catch { /* not known: the page does not say it stays here */ }
+    if (!askedBefore(this.ports.skipAsk(), away)) {
       this.asking = true;
       let answer: { confirmed: boolean; remember: boolean };
       try {
         let facts: BundleFacts | null = null, face: FaceReadiness = { supported: false, installed: false, enrolled: 0 };
         try { facts = this.ports.read(); } catch { facts = null; }
         try { face = this.ports.face(); } catch { /* not offered */ }
-        answer = await this.ports.ask(bundleDialog(facts, face, this.ports.translate));
+        answer = await this.ports.ask(bundleDialog(facts, face, this.ports.translate, this.ports.bundle.turnedOff ?? [], notKnown, away));
       } catch (error) {
         this.ports.log?.(`unbound entry: the page failed (${error instanceof Error ? error.message : 'unknown'})`);
         answer = { confirmed: false, remember: false };
       } finally { this.asking = false; }
       if (!answer.confirmed) return 'cancelled';
-      if (answer.remember) await this.ports.setSkipAsk(BUNDLE_SIGNATURE).catch(() => undefined);
+      if (answer.remember) await this.ports.setSkipAsk(away ? BUNDLE_SIGNATURE_AWAY : BUNDLE_SIGNATURE).catch(() => undefined);
     }
     if (this.ports.state() !== 'normal') return 'busy'; // something else took her out while the page was open
     this.wanted = true;
@@ -77,7 +90,7 @@ export class UnboundEntry {
       void this.ports.bundle.apply().then(outcome => { try { this.ports.outcome?.(outcome); } catch { /* a notice only */ } },
         error => this.ports.log?.(`unbound bundle: ${error instanceof Error ? error.message : 'unknown'}`));
     } else if (state === 'normal') {
-      const failed = this.wanted;
+      const failed = this.wanted && this.ports.error?.() !== null;
       this.wanted = false;
       if (failed) { try { this.ports.failed?.(); } catch { /* a notice only */ } }
       void this.ports.bundle.restore('exit').catch(error => this.ports.log?.(`unbound bundle: ${error instanceof Error ? error.message : 'unknown'}`));

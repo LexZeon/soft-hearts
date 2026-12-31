@@ -4,6 +4,8 @@ import { validateCardSlips } from './card-slips';
 import { normalizeCharacterVoice } from '../foundation/character-voice';
 import { validateCardMilestone } from './card-milestone';
 import { validateCardObject } from './card-objects';
+import { CARD_DRAFT_FIELDS } from './card-fields'; // the one list of a card's fields
+import { fillCardMacros } from './card-macros'; // {{user}} / {{char}} of a card from elsewhere: filled where the model reads it
 // The card types live in shared/foundation/character-card.ts (2026-11-16); re-exported here so existing importers keep working.
 import { CARD_LANGUAGES, cardLanguageOf, type CardMilestone, type CharacterTextDraft, type CharacterTextField, type CharacterMoodTemplate, type CardLanguage, type CharacterDraft, type CharacterCard, type CharacterCardState } from '../foundation/character-card';
 export { CARD_LANGUAGES, cardLanguageOf, type CardMilestone, type CharacterTextDraft, type CharacterTextField, type CharacterMoodTemplate, type CardLanguage, type CharacterDraft, type CharacterCard, type CharacterCardState };
@@ -21,6 +23,10 @@ export const CHARACTER_TEXT_LIMITS: Record<CharacterTextField, number> = {
   greeting: 4000,
   examples: 8000,
   systemPrompt: 12000,
+};
+/** The text fields by the names the user knows them by, for why a card was refused. */
+const CHARACTER_TEXT_NAMES: Record<CharacterTextField, string> = {
+  name: '名字', description: '描述', personality: '性格', scenario: '情境', greeting: '开场白', examples: '对话示例', systemPrompt: '系统提示词',
 };
 export const CHARACTER_CARD_FORMAT = "soft-hearts-character-card";
 export const CHARACTER_CARD_VERSION = 2;
@@ -47,7 +53,7 @@ export function validateCharacterDraft(value: unknown): CharacterDraft {
     throw new Error("角色卡格式不正确。");
   const input = value as Record<string, unknown>;
   if (
-    Object.keys(input).some((key) => key !== 'mood' && key !== 'slowWarmUp' && key !== 'realerEmotions' && key !== 'understandingNotes' && key !== 'language' && key !== 'sleepHabit' && key !== 'musicTaste' && key !== 'slips' && key !== 'voice' && key !== 'milestone' && key !== 'object' && !Object.hasOwn(CHARACTER_TEXT_LIMITS, key))
+    Object.keys(input).some(key => !(CARD_DRAFT_FIELDS as readonly string[]).includes(key))
   )
     throw new Error("角色卡只允许包含人设文字与版本化心情模板。");
   const result = {} as CharacterDraft;
@@ -56,12 +62,9 @@ export function validateCharacterDraft(value: unknown): CharacterDraft {
     number,
   ][]) {
     const field = input[key] === undefined ? "" : input[key];
-    if (
-      typeof field !== "string" ||
-      field.length > limit ||
-      field.includes("\0")
-    )
-      throw new Error(`角色卡 ${key} 必须为 ${limit} 字以内的文字。`);
+    if (typeof field !== "string") throw new Error(`角色卡的${CHARACTER_TEXT_NAMES[key]}必须是文字。`);
+    if (field.includes("\0")) throw new Error(`角色卡的${CHARACTER_TEXT_NAMES[key]}里有不能用的字符。`);
+    if (field.length > limit) throw new Error(`${CHARACTER_TEXT_NAMES[key]}最多 ${limit} 字，这张有 ${field.length} 字。`);
     result[key] = key === "name" ? field.trim() : field;
   }
   if (!result.name) throw new Error("请填写角色名称。");
@@ -162,5 +165,7 @@ export function compileCharacterPersona(card: CharacterTextDraft & Pick<Characte
     throw new Error(
       `角色卡组合后的人设超过 ${MAX_CHARACTER_PERSONA} 字，请缩短文字。`,
     );
-  return text;
+  // The limit is judged on the card's own words; filled in (a long name) it may pass it, and is then handed over as written.
+  const filled = fillCardMacros(text, card);
+  return filled.length > MAX_CHARACTER_PERSONA ? text : filled;
 }

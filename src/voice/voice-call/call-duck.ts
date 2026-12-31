@@ -70,6 +70,14 @@ export class CallDuck {
   /** Her reading was stopped (a clear sentence or a stop word reached her): the level goes back for whatever she says next. */
   stopped(): void { if (this.since !== null) this.end('stop'); }
 
+  /**
+   * The user's sentence reached this window as a turn of the call (the host kept it as a clear sentence: a held clip never gets here).
+   * Her old reading is cut by the host without any stop message to the windows (host.bargeIn → cancelReading; 2026-12-14: only a spoken stop word
+   * or a typed line sends one), so without this her NEXT reply, which starts a second or two later, began at the ducked level and came
+   * back only when the timer ran out (3 to 6 s of "still quiet after I interrupted"). A new turn is a new reading: it is never ducked.
+   */
+  delivered(): void { if (this.since !== null) this.end('stop'); }
+
   /** The call ended in this window: back to normal, not counted. */
   reset(): void {
     this.clear();
@@ -100,5 +108,5 @@ export class CallDuck {
  */
 export function callKnobsFor(output: 'headphones' | 'speakers' | 'unknown' | null | undefined, knobs: CallDuckKnobs = CALL_DUCK_KNOBS): VoiceCallKnobs {
   if (output !== 'headphones') return VOICE_CALL_KNOBS;
-  return { ...VOICE_CALL_KNOBS, bargeIn: { ...VOICE_CALL_KNOBS.bargeIn, floor: knobs.headphonesFloor, gateFactor: knobs.headphonesGateFactor } };
+  return { ...VOICE_CALL_KNOBS, bargeIn: { ...VOICE_CALL_KNOBS.bargeIn, floor: knobs.headphonesFloor, gateFactor: knobs.headphonesGateFactor }, onWay: { ...VOICE_CALL_KNOBS.onWay, noEcho: true } };
 }

@@ -79,11 +79,14 @@ test('T-213 the finger reader: MMD, Chinese and English names; tips, words and o
 
 test('T-213 profile version 4: a cached profile keeps its finger joints, duplicates and parents, and an older one is computed again', () => {
   const data = geneVariant(duplicateRightWrist), profile = buildModelProfile(profileInput(data));
-  const identity = { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: [] as string[] };
+  const identity = { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: [] as string[], parents: data.bones.map(bone => bone.parent) };
   const cached = acceptCachedProfile(JSON.parse(JSON.stringify(profile)), identity)!;
-  assert.deepEqual([cached.bones.duplicates, Object.keys(cached.bones.fingers).length, cached.bones.parents.head], [['wristRight'], 30, 'neck']);
+  // Finger ownership round 2 (hand-ownership.ts wristPick): the twin hangs on the same twist bone as the real wrist, so the right wrist is
+  // unclear: no right wrist is mapped and no right finger; the left hand's 15 joints stay. Version 10: the unclear wrist is listed as a duplicate
+  // (unmapped), so the card says "右手腕（有重名骨骼）" as it did before round 2 (tests/finger-ownership-unclear-wrist-said.test.ts).
+  assert.deepEqual([cached.bones.duplicates, cached.bones.map.wristRight, Object.keys(cached.bones.fingers).length, cached.bones.parents.head], [['wristRight'], undefined, 15, 'neck']);
   assert.equal(acceptCachedProfile({ ...JSON.parse(JSON.stringify(profile)), version: 3 }, identity), null, 'an older profile has no finger joints: recomputed');
-  const wrongFinger = JSON.parse(JSON.stringify(profile)); wrongFinger.bones.fingers.index1Right.name = 'RightIndex1';
+  const wrongFinger = JSON.parse(JSON.stringify(profile)); wrongFinger.bones.fingers.index1Left.name = 'LeftIndex1';
   assert.equal(acceptCachedProfile(wrongFinger, identity), null, 'every finger joint must be this model\'s own bone');
   const wrongParent = JSON.parse(JSON.stringify(profile)); wrongParent.bones.parents.head = 'tail';
   assert.equal(acceptCachedProfile(wrongParent, identity), null);

@@ -81,8 +81,8 @@ test('her history writes the suffix back as she wrote it, round-trips, and shows
   assert.equal(speechBeatShownText(history).text, '哼。好吧。');
   assert.equal(withSpeechBeatMarkers('哼', [{ word: 'pout', at: 0, how: 'never' as never }]), '⟦pout⟧哼', 'a how outside the closed list is not written');
   const performed = filterSpeechBeats('⟦shy once⟧⟦hand-cheek line⟧');
-  assert.equal(describeBeats(performed.beats), '（害羞地笑了，手放到脸边）');
-  assert.deepEqual(speechBeatShownText('⟦shy once⟧⟦hand-cheek line⟧'), { text: '', performed: '（害羞地笑了，手放到脸边）' });
+  assert.equal(describeBeats(performed.beats), '（害羞地笑了，想把手放到脸边）');
+  assert.deepEqual(speechBeatShownText('⟦shy once⟧⟦hand-cheek line⟧'), { text: '', performed: '（害羞地笑了，想把手放到脸边）' });
 });
 
 test('the prompt sentence: one short clause about once / line (≤ 40 Chinese characters added), the call form too', () => {

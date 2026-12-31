@@ -1,4 +1,4 @@
-// 认出是不是你（Beta）: the live picture shown while the user enrols their face. It shows the camera's picture the host sends to this window only while enrolling, a frame around the found
+// 认出是不是你: the live picture shown while the user enrols their face. It shows the camera's picture the host sends to this window only while enrolling, a frame around the found
 // face, one line of advice about the current frame (too dark, too small, ...) and how many of the sets are taken. Nothing is stored here;
 // the picture is a data URL put into one <img> and is dropped when enrolment ends. Everything shown is fixed copy chosen by closed words.
 import { uiText, uiTemplate } from '../foundation/ui-language';

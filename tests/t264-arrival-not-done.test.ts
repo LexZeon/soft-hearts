@@ -27,7 +27,7 @@ function rig(kind: 'kiss' | 'hug') {
   const sent: PeekCommand[] = [], moments: string[] = [], happened: CloseHappened[] = [], notReached: { kind: string }[] = [];
   const closePorts: CloseMomentPorts = {
     clock: () => now, random: () => 0.4, day: () => 'today', mood: () => ({ ...WARM }), view: () => null,
-    typing: () => false, playing: () => false, moment: k => { moments.push(k); return true; }, happened: item => happened.push(item),
+    typing: () => false, moment: k => { moments.push(k); return true; }, happened: item => happened.push(item),
   };
   const close = new CloseMomentsHost(closePorts);
   const ports: PeekPorts = {

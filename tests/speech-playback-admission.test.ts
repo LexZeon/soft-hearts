@@ -11,6 +11,7 @@ import { CompletedReplySpeechQueue } from '../src/voice/completed-reply-speech-q
 import { VoiceOutput } from '../src/voice/VoiceOutput';
 import { DEFAULT_TTS_CONFIG } from '../shared/voice/tts';
 import { formatReplyBubbles } from '../shared/voice/reply-segments';
+import { herHere, minimizedAway, toTray, windowPresenceFacts } from '../shared/foundation/step-away';
 import { WIRING_PRELUDE, wiringFunction, wiringHandler } from './helpers/wiring-source';
 import { rendererSource as readRendererSource } from './helpers/renderer-source'; // overhaul step 5: src/main.ts and src/wiring/*.ts
 // Reads as text (test-affected selects this test when they change): 'electron/main.ts', 'electron/wiring/voice-wiring.ts'.
@@ -23,7 +24,7 @@ function declaration(name: string): string { return wiringFunction(name); }
 function callback(name: string): string { return wiringHandler(name); }
 const rendererSpeech = renderer.statements.flatMap(n => ts.isVariableStatement(n) ? [...n.declarationList.declarations] : [])
   .find(n => n.name.getText(renderer) === 'speech')!.initializer!.getText(renderer);
-const extracted = [WIRING_PRELUDE, declaration('canBeginSpeechPlaybackActivity'), declaration('replySurface'), declaration('herOnScreen'), declaration('heldLineSpeakable'),
+const extracted = [WIRING_PRELUDE, declaration('canBeginSpeechPlaybackActivity'), declaration('replySurface'), declaration('herHereNow'), declaration('heldLineSpeakable'),
   `var begin=${callback('beginSpeechPlaybackActivity')};`, `var end=${callback('endSpeechPlaybackActivity')};`,
   `var cancel=${callback('cancelReplySpeech')};`].join('\n');
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
@@ -41,7 +42,7 @@ function fixture() {
   const settings = { get enabled() { return voiceEnabled; }, voiceURI: '', rate: 1, volume: 0 };
   const ctx: Record<string, any> = { controls, pet, unbound: null, windows: () => [controls, pet],
     store: { current: { voice: settings } }, completedReplySpeech: plan, speechPlaybackActivity: leases,
-    speechScope: () => scope, formatReplyBubbles, windowCancelCause,
+    speechScope: () => scope, formatReplyBubbles, windowCancelCause, minimizedAway, herHere, windowPresenceFacts,
     petReply: { isPresentationCurrent: (text: string) => text === bubble },
     syncFatigueActivity() { leases.setScope(scope); }, cancelReplyStyle(replyId: string) { order.push('cancel'); plan.cancelReply(replyId); },
   };
@@ -57,7 +58,8 @@ function fixture() {
       return segment;
     },
   };
-  const output = new VoiceOutput({ api, getTtsConfig: () => ({ ...DEFAULT_TTS_CONFIG }), getVoiceConfig: () => settings,
+  // I-288 batch 2: the default is her instrument voice now; this is about the system voice, so it is named.
+  const output = new VoiceOutput({ api, getTtsConfig: () => ({ ...DEFAULT_TTS_CONFIG, provider: 'system' as const }), getVoiceConfig: () => settings,
     createId: () => `playback-${++id}`, onSpeaking() {}, onError: message => errors.push(message),
     createSystem: () => ({ voices: () => [], stop() {}, speak(text) {
       const done = deferred<void>(); calls.push({ text, finish: () => done.resolve() }); return done.promise;
@@ -68,7 +70,8 @@ function fixture() {
     bubble = plan.fullPresentationText(owner, 'reply-a', scope, segment)!; assert.ok(bubble); assert.ok(plan.approvePresentation(owner, 'reply-a', scope, segment)); return segment; }
   return { owner, ctx, plan, leases, api, output, calls, order, errors, settings, record, approve,
     hide: () => { visible = false; }, show: () => { visible = true; }, minimize: () => { minimized = true; },
-    petHide: () => { petVisible = false; }, petMinimize: () => { petMinimized = true; }, petDestroy: () => { petDestroyed = true; },
+    petHide: () => { petVisible = false; }, petMinimize: () => { petMinimized = true; petVisible = false; }, petTray: () => toTray(Object.assign(pet, { hide: () => { petVisible = false; } })), // no-pet-ok: the fixture's existing names
+    petDestroy: () => { petDestroyed = true; },
     voiceOff: () => { voiceEnabled = false; }, staleBubble: () => { bubble = 'different approved presentation'; },
     changeScope: () => { scope = 'scope-b'; }, expire: () => { now = 15 * 60_000; },
   };
@@ -92,7 +95,7 @@ test('the hidden-owner exception requires the current approved ordinary presenta
   const denials: [string, (f: ReturnType<typeof fixture>) => void][] = [
     ['not approved', f => { f.plan.record(f.owner, 'new-reply', 'scope-a', '未确认。'); }],
     ['wrong scope', f => f.changeScope()], ['expired', f => f.expire()], ['voice off', f => f.voiceOff()],
-    ['pet hidden', f => f.petHide()], ['pet minimized', f => f.petMinimize()], ['pet destroyed', f => f.petDestroy()],
+    ['pet hidden', f => f.petHide()], ['pet minimized, then put away in the tray', f => { f.petMinimize(); f.petTray(); }], ['pet destroyed', f => f.petDestroy()],
     ['stale native presentation', f => f.staleBubble()], ['cancelled', f => { f.plan.cancelReply('reply-a'); }],
   ];
   for (const [name, deny] of denials) {
@@ -123,4 +126,13 @@ test('actual renderer preview wrappers cancel the ordinary plan before a hidden-
       playing.resolve(); await ordinary;
     } finally { playing.resolve(); queue.cancel(); f.output.dispose(); }
   }
+});
+
+// Review c630 4: Windows still calls her window minimized after it was put in the tray from minimized; she reads on only while it is a step away.
+test('her companion window minimized reads on; put in the tray after that, it does not', async () => {
+  const f = fixture(); try {
+    f.petMinimize(); assert.equal(typeof await f.ctx.begin(8, 'step-away'), 'string', 'minimized: a step away'); // no-pet-ok: the fixture's existing names
+    toTray(Object.assign(f.ctx.pet, { hide: f.petHide })); // no-pet-ok: the fixture's existing names
+    assert.equal(await f.ctx.begin(8, 'in-tray'), null, 'put away: nothing is read');
+  } finally { f.output.dispose(); }
 });

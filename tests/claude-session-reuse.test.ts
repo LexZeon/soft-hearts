@@ -55,7 +55,7 @@ async function withChat(run: (h: { chat: PersistentClaudeChat; reuses: () => str
   const script = path.join(root, 'fake-claude.cjs');
   await writeFile(script, fakeSource);
   const infos: ClaudeTimingInfo[] = [];
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, timing: { dispatched: (_id, info) => infos.push(info), firstDelta: () => {} }, ...extra });
   const send = async (history: ChatMessage[], text: string, options: Parameters<typeof task>[1] = {}) => {
     const user: ChatMessage = { role: 'user', content: text };

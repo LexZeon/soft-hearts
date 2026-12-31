@@ -6,8 +6,9 @@
 import type { BrowserWindow } from 'electron';
 import type { MediaOwner } from '../../shared/foundation/runtime-state';
 import { chatOutage, claudeChat, companion, moduleRouter, pauseTalk, pending } from './brain-wiring';
-import { herOnScreen } from './stage-wiring';
+import { herHereNow } from './stage-wiring';
 import { abortsWithClosedWindow } from '../../shared/foundation/step-away';
+import { runMs } from '../../shared/foundation/run-clock';
 import { claudeLaunchesSettled } from '../brain';
 
 // ---- window steps
@@ -15,7 +16,7 @@ import { claudeLaunchesSettled } from '../brain';
 /** Destroyed step: every task in flight that the closed window owns is aborted; a chat's entry goes now, authoring's when its adapter settles. */
 export function abortWindowTasks(win: BrowserWindow, owner: MediaOwner, windowId: number): void {
   for (const [id, task] of pending)
-    if (task.owner === windowId && abortsWithClosedWindow(task, { owner }, herOnScreen())) { // I-171: a closed control window does not cut off her reply while she is on screen
+    if (task.owner === windowId && abortsWithClosedWindow(task, { owner }, herHereNow())) { // I-171: a closed control window does not cut off her reply while she is here (shown, or only minimized)
       task.controller.abort();
       // Authoring keeps the shared chat lease until its adapter actually settles.
       if (task.source !== 'language-authoring' && task.source !== 'visual-authoring') pending.delete(id);
@@ -44,10 +45,10 @@ export function disposeRouting(): void {
  * outlives the app because the quit came before the worker got to it.
  */
 export async function waitForChats(): Promise<void> {
-  const deadline = Date.now() + 3_000;
-  while ([...pending.values()].some(task => task.kind === 'chat') && Date.now() < deadline)
+  const deadline = runMs() + 3_000; // the computer's clock being put back must not hold the quit (c643-22)
+  while ([...pending.values()].some(task => task.kind === 'chat') && runMs() < deadline)
     await new Promise(resolve => setTimeout(resolve, 25));
-  await claudeLaunchesSettled(Math.max(250, deadline - Date.now()));
+  await claudeLaunchesSettled(Math.max(250, deadline - runMs()));
 }
 /** Flush step: her conversation is written. */
 export async function flushCompanion(): Promise<void> {

@@ -5,9 +5,10 @@
 // No module-level side effects.
 import { chatModelFallbackSettled, followClaudeCodeAfterRefusal, observeChatModelFallback } from '../brain/chat-model-fallback'; // the brain part's own wiring piece (called from the settings part's register)
 import type { AppSettings } from '../../shared/foundation/settings';
+import type { SettingsStore } from '../settings';
 
 export interface ChatModelFallbackNeeds {
-  store(): { current: AppSettings; persist(next: AppSettings): Promise<unknown> } | undefined;
+  store(): Pick<SettingsStore, 'current' | 'update'> | undefined;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
   /** The settings now in the store, to every window. */
   published(settings: AppSettings): void;
@@ -18,10 +19,12 @@ export function wireChatModelFallback(needs: ChatModelFallbackNeeds): void {
   observeChatModelFallback(() => {
     void needs.mutate(async () => {
       const store = needs.store();
-      const next = store ? followClaudeCodeAfterRefusal(store.current) : null;
-      if (!store || !next) { chatModelFallbackSettled(false); return; }
-      await store.persist(next);
-      chatModelFallbackSettled(true);
+      let followed = !!store && followClaudeCodeAfterRefusal(store.current) !== null;
+      if (store && followed) await store.update(current => { // a model picked just before this turn stays the choice
+        const next = followClaudeCodeAfterRefusal(current); followed = next !== null; return next ?? current;
+      });
+      chatModelFallbackSettled(followed);
+      if (!store || !followed) return;
       needs.published(store.current);
       needs.log('chat model: the implied Opus was refused; saved as follow-default (I-222)');
     }).catch(() => { needs.log('chat model: the follow choice could not be saved; this run leaves --model out'); });

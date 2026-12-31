@@ -11,6 +11,7 @@ import { CharacterCardStore } from '../electron/cards/character-cards';
 import { buildCodexChatPrompt } from '../electron/brain/conversation-context';
 import { composeSessionPrompt } from '../electron/brain/claude-session-prompt';
 import { DiaryWriter, generateDiaryWithClaude, type DiaryWriterOptions } from '../electron/memory/diary/diary-writer';
+import { DIARY_CALLS_PER_DAY, createDiaryCalls } from '../electron/memory/diary/diary-calls';
 import { DIARY_CONTEXT_NOTE, DIARY_LIMITS, diaryPoints, isConversationOpening } from '../electron/memory/diary/diary-data';
 import { localDateKey, localDayRange, recentDiaryDates, shiftDate } from '../electron/memory/diary/diary-dates';
 import { DIARY_OMITTED, buildDiaryPrompt, diaryMaterial, parseDiaryOutput } from '../electron/memory/diary/diary-prompt';
@@ -47,7 +48,7 @@ async function fixture(run: (f: {
       writer: (options = {}) => {
         const writer = new DiaryWriter({ profiles: store, scope: () => scope,
           messages: (target, start, end) => memory.conversationMessages(target, start, end),
-          character: target => target.characterId === scope.characterId ? { persona: '角色名称：小测', language: '' } : null,
+          character: target => target.characterId === scope.characterId ? { persona: '角色名称：小测', language: '', english: false } : null,
           model: () => 'sonnet', generate: async request => { calls.push(request); return respond.fn(request.prompt); },
           written: () => {}, now: () => clock.now, retryDelayMs: 60_000, ...options });
         writers.push(writer); return writer;
@@ -58,7 +59,7 @@ async function fixture(run: (f: {
         await memory.appendAssistant(target, id, reply, at(day, hour, 1));
         await memory.finishTurn(target, id, 'complete', at(day, hour, 1));
       },
-      settle: async writer => { const until = Date.now() + 10_000; while (writer.busy && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 2)); assert.equal(writer.busy, false); },
+      settle: async writer => { const until = Date.now() + 60_000; while (writer.busy && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 2)); assert.equal(writer.busy, false); },
     });
   } finally {
     for (const writer of writers) writer.dispose();
@@ -194,7 +195,9 @@ test('a malformed answer is not written; each day gets at most three attempts, e
   assert.equal(parseDiaryOutput(' {"entry":"  今天你说要早睡。 "}\n'), '今天你说要早睡。');
 }));
 
-test('a quota or login failure stops the pass and is retried later, within the same cap', async () => fixture(async ({ store, chat, writer, calls, settle, respond, clock }) => {
+// The old behaviour: a failed call used one of the day's three tries (the count was written before the call, so that a restart could not ask
+// again; 2026-11-02-diary.md). An hour or so of trouble then lost those days for good. Restarts are now held by the day's count of calls.
+test('a quota or login failure stops the pass and is retried later, using none of the day\'s tries', async () => fixture(async ({ store, chat, writer, calls, settle, respond, clock }) => {
   await chat(D1, 'a', 'b'); await chat(D2, 'c', 'd');
   await store.activate(scope); store.setEnabled(true);
   respond.fn = () => { throw Error('Claude 暂时不可用（额度已用完或服务繁忙），请稍后再试。'); };
@@ -205,6 +208,72 @@ test('a quota or login failure stops the pass and is retried later, within the s
   assert.deepEqual(days(store), [D1, D2]);
 }));
 
+// weak-2 (2026-12-26): offline or out of quota for a few hours used up all three tries of each of the last three days, for good.
+test('hours of failing calls use up no day: once calls work again the last three days are all written', async () => fixture(async ({ store, chat, writer, calls, settle, respond, clock }) => {
+  await chat(D1, 'a', 'b'); await chat(D2, 'c', 'd'); await chat(D3, 'e', 'f');
+  await store.activate(scope); store.setEnabled(true);
+  respond.fn = () => { throw Error('fetch failed'); };
+  const diary = writer({ retryDelayMs: 30 * 60_000 });
+  const pass = async (minutes: number) => { for (let i = 0; i < minutes; i++) { diary.tick(); await settle(diary); clock.now += 60_000; } };
+  await pass(6 * 60);
+  assert.ok(calls.length <= 5, `the pause grows while calls keep failing (${calls.length} calls in six hours)`);
+  respond.fn = prompt => entryFor(prompt);
+  await pass(4 * 60 + 1);
+  assert.deepEqual(days(store), [D1, D2, D3]);
+}));
+
+test('failing calls stay within one day\'s count, across restarts; a count that cannot be kept means no call', async () => fixture(async ({ store, directory, chat, writer, calls, settle, respond, clock }) => {
+  await chat(D1, 'a', 'b'); await chat(D2, 'c', 'd'); await chat(D3, 'e', 'f');
+  await store.activate(scope); store.setEnabled(true);
+  respond.fn = () => { throw Error('Request timed out'); };
+  const file = path.join(directory, 'diary-calls.json');
+  const restart = async (options: Partial<DiaryWriterOptions> = {}) => { const diary = writer({ calls: createDiaryCalls(file), ...options }); diary.tick(); await settle(diary); diary.dispose(); };
+  assert.equal(DIARY_CALLS_PER_DAY, DIARY_LIMITS.attemptsPerDay * DIARY_LIMITS.backfillDays, 'no more than a day could cost before');
+  for (let i = 0; i < 20; i++) await restart();
+  assert.equal(calls.length, DIARY_CALLS_PER_DAY);
+  await restart({ calls: createDiaryCalls(file, async () => { throw Error('disk full'); }), now: () => clock.now + 24 * 3_600_000 });
+  assert.equal(calls.length, DIARY_CALLS_PER_DAY, 'no call that could not be counted');
+  clock.now += 24 * 3_600_000; respond.fn = prompt => entryFor(prompt);
+  await restart();
+  assert.equal(calls.length, DIARY_CALLS_PER_DAY + 2, 'the next day has its own count; what is still within the three days is written');
+  assert.deepEqual(days(store), [D1, D2]);
+}));
+
+// A refusal or an empty reply is the model answering: it was asked (and it cost something), so it is one of the day's three tries like an unusable answer.
+test('a refused or empty answer is one of the day\'s three tries, and the other days of the pass are still asked for', async () => fixture(async ({ store, chat, writer, calls, settle, respond, clock }) => {
+  await chat(D1, 'a', 'b'); await chat(D2, 'c', 'd');
+  await store.activate(scope); store.setEnabled(true);
+  respond.fn = prompt => {
+    if (prompt.includes(`写一篇${D1}`)) throw Object.assign(Error('refused'), { incident: 'refusal' });
+    return entryFor(prompt);
+  };
+  const diary = writer({ retryDelayMs: 60_000 });
+  for (let i = 0; i < 10; i++) { diary.tick(); await settle(diary); clock.now += 60_000; }
+  assert.equal(calls.length, 4, 'three refused tries of one day, one for the other');
+  assert.deepEqual(days(store), [D2]);
+}));
+
+// An error that only one day's material gets (no answer, so it uses no try) must not stand in front of the older days until they are too old.
+test('a day whose calls keep failing goes behind the others: it does not keep the older days from being written', async () => fixture(async ({ store, chat, writer, settle, respond, clock }) => {
+  await chat(D1, 'a', 'b'); await chat(D2, 'c', 'd'); await chat(D3, 'e', 'f');
+  await store.activate(scope); store.setEnabled(true);
+  respond.fn = prompt => {
+    if (prompt.includes(`写一篇${D1}`)) throw Error('something only this day gets');
+    return entryFor(prompt);
+  };
+  const diary = writer({ retryDelayMs: 60_000 });
+  for (let i = 0; i < 30; i++) { diary.tick(); await settle(diary); clock.now += 60_000; }
+  assert.deepEqual(days(store), [D2, D3]);
+}));
+
+test('recording turned off while the call is being counted: no call', async () => fixture(async ({ store, chat, writer, calls, settle }) => {
+  await chat(D1, 'a', 'b');
+  await store.activate(scope); store.setEnabled(true);
+  const diary = writer({ calls: { take: async () => { store.setEnabled(false); return true; } } });
+  diary.tick(); await settle(diary);
+  assert.equal(calls.length, 0);
+}));
+
 test('turning recording off mid-call: the late answer is never written', async () => fixture(async ({ store, chat, writer, calls, settle }) => {
   await chat(D1, '昨天的事', '嗯');
   await store.activate(scope); store.setEnabled(true);
@@ -212,7 +281,7 @@ test('turning recording off mid-call: the late answer is never written', async (
   const diary = writer({ generate: (request, signal) => { calls.push(request); signal.addEventListener('abort', () => { aborted = true; });
     return new Promise(resolve => { release = resolve; }); } });
   diary.tick();
-  for (const until = Date.now() + 10_000; !calls.length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 2));
+  for (const until = Date.now() + 60_000; !calls.length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 2));
   assert.equal(calls.length, 1);
   store.setEnabled(false); diary.tick();
   assert.equal(aborted, true);
@@ -232,7 +301,8 @@ test('material: ordinary chat only (no screen/camera/audio observations), capped
   assert.deepEqual(memory.conversationMessages(scope, localDayRange(D1).start, localDayRange(D1).end), []);
   assert.deepEqual(memory.conversationMessages(otherCharacter, localDayRange(D2).start, localDayRange(D2).end), []);
   const material = diaryMaterial(lines);
-  assert.equal(Array.from(material).length, DIARY_LIMITS.materialChars); assert.ok(material.endsWith(DIARY_OMITTED));
+  assert.equal(Array.from(material).length, DIARY_LIMITS.materialChars); assert.ok(material.includes(`\n${DIARY_OMITTED}\n`));
+  assert.ok(material.startsWith('20:00 用户：长'), 'its beginning'); assert.ok(material.endsWith('我都看完啦'), 'and its end: the evening is not lost');
   assert.equal(diaryMaterial([]), '');
   await store.activate(scope); store.setEnabled(true);
   const diary = writer(); diary.tick(); await settle(diary);

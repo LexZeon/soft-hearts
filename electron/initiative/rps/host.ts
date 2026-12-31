@@ -10,6 +10,9 @@ import type { RouterDecision, RouterVerdict } from '../../../shared/brain';
 import { RPS_VOICE_LATE_MS, rpsSayHoldMs, type RpsMoment } from '../../../shared/initiative/rps-voice';
 import { rpsDiaryLine, rpsHabits } from '../../../shared/initiative/rps-memory';
 import type { RpsStore } from './store';
+import { moveTimes } from '../../../shared/foundation/mood-clock';
+import { RpsLastMatches } from './last-match';
+import type { Invite, Pending, Prepared, Routed, Saying, Sent, Starting, Waiting } from './host-parts';
 import type { CardLanguage } from '../../../shared/foundation/character-card';
 import { RpsVoice, type RpsLine, type RpsVoiceOptions } from './voice';
 import type { InteractionBudget } from '../../../shared/behaviors/interaction-budget/interface';
@@ -37,28 +40,9 @@ const START_GIVE_UP_MS = 5_000;
 const START_TALK_MS = 20_000;
 /** After her line was read, a short breath before the game goes on. */
 const SAID_BREATH_MS = 450;
+const SENT_KEPT = 16;
 /** The developer panel's words for her answer (I-023 "最后谁说了算"). */
 const RPS_ANSWER_ACTION: Readonly<Record<RpsAnswer, string>> = { accept: '答应，回复说完开局', sleepy: '困了，推一推，不开局', busy: '在忙自己的事，推一推，不开局' };
-
-interface Invite { id: string; characterId: string; at: number }
-/** `first`: her round-one throw, decided when she agreed (before the user's input) and told to her; the match seals it as its first hand. */
-interface Pending { requestId: string; characterId: string; answer: RpsAnswer; first?: RpsFirstThrow }
-/**
- * I-023: a message the local words did not recognise, waiting for its reply to finish, then for haiku's verdict. `invited`:
- * her invitation was open when it came (she asked first, so a yes from haiku is an accept).
- */
-interface Routed { requestId: string; invited: boolean; characterId: string | null }
-/** The accepted request's start, owned by its timer: any newer message, a cancel or disposal revokes it. */
-interface Starting { characterId: string; until: number; talkUntil: number; handle: unknown; first?: RpsFirstThrow }
-/** Her line for the round in play, asked as soon as both hands were in (host only until the reveal). */
-interface Prepared { matchId: string; round: number; moment: RpsMoment; line: RpsLine | null }
-/** The moment on show waits for its line (until `until`, then it is dropped). */
-interface Waiting { line: RpsLine; key: string; until: number }
-/** Her line on show: the window reads it, then answers `said` (or `skipped` when it could not show it). */
-interface Saying { id: string; text: string; key: string; tease: RpsHand | null; teaseUntil: number }
-/** A line handed to the window and not answered yet: counted as said only when the window says it showed it. */
-interface Sent { line: RpsLine; matchId: string | null; round: number }
-const SENT_KEPT = 16;
 
 /**
  * G1 猜拳, host side: one match at a time, owned here so the window never sees her hand before the reveal.
@@ -69,10 +53,14 @@ const SENT_KEPT = 16;
  */
 export class RpsHost {
   private match: RpsMatch | null = null;
+  private readonly lastMatches = new RpsLastMatches();
   private matchCharacter = '';
+  private matchClears = 0;
+  /** 「允许记录」 was on when the match began: one begun while it was off is not counted, also when it ends after it came on. */
+  private matchRecorded = false;
   private invite: Invite | null = null;
   /** Her answer to "下次吧", outside a match: shown only once its line is there. */
-  private aside: { id: string; until: number } | null = null;
+  private aside: { id: string; characterId: string; until: number } | null = null;
   private pending: Pending | null = null;
   /** I-023: the message whose reply is still running (slow path). */
   private routed: Routed | null = null;
@@ -118,6 +106,14 @@ export class RpsHost {
   private safe<T>(read: () => T, fallback: T): T { try { return read(); } catch { return fallback; } }
 
   get active(): boolean { return this.match !== null && !this.match.over; }
+  /** The computer's clock was set (electron/mood/mood-clock.ts): what is under way goes on for as long as it had left. */
+  clockMoved(by: number): void {
+    this.match?.clockMoved(by);
+    this.lastMatches.clockMoved(by);
+    moveTimes(by, this.invite, 'at'); moveTimes(by, this.aside, 'until'); moveTimes(by, this.waiting, 'until'); moveTimes(by, this.saying, 'teaseUntil');
+    moveTimes(by, this.moodQueue, 'until'); moveTimes(by, this.starting, 'until', 'talkUntil');
+    this.options.store.clockMoved(by);
+  }
   /** The voice's counts (tests, the record). */
   get voiceStats(): Readonly<RpsVoice['stats']> { return this.voice.stats; }
   /** The window's current view (desk:rpsGet after a reload). */
@@ -233,7 +229,7 @@ export class RpsHost {
         if (scanRpsRefusal(text)) this.decide(requestId, { by: 'refusal', action: '你说了不玩，不开局' });
         else this.routed = { requestId, invited, characterId: this.safe(() => this.options.character()?.id ?? null, null) };
       }
-      return null;
+      return this.lastTold(); // after leave(): a match this message cut short is told in this same turn
     }
     if (this.active) { this.decide(requestId, { by: 'local', action: '正在玩，不变' }); return null; } // Typing the game's name mid-match changes nothing.
     const character = this.safe(() => this.options.character(), null);
@@ -244,7 +240,15 @@ export class RpsHost {
     const first = answer === 'accept' ? this.sealFirst(character) : undefined; // her round-one throw is decided now, before any input, and told to her
     this.pending = { requestId, characterId: character.id, answer, ...(first ? { first } : {}) };
     this.decide(requestId, { by: 'local', action: RPS_ANSWER_ACTION[answer] });
-    return rpsChatContext(answer, character.herLifeChat, { first: first?.hand, language: this.safe(() => this.options.speechLanguage?.() ?? 'zh-CN', 'zh-CN') });
+    const context = rpsChatContext(answer, character.herLifeChat, { first: first?.hand, language: this.language() }), last = this.lastTold();
+    return last ? `${last}\n${context}` : context;
+  }
+
+  private language(): CardLanguage { return this.safe(() => this.options.speechLanguage?.() ?? 'zh-CN', 'zh-CN'); }
+  /** How her last match went, once (memory only). */
+  private lastTold(): string | null {
+    const id = this.safe(() => this.options.character()?.id, undefined);
+    return id ? this.lastMatches.take(id, this.options.store.clears(id), this.now(), this.language()) : null;
   }
 
   /**
@@ -342,18 +346,24 @@ export class RpsHost {
   private sealFirst(character: RpsCharacterState): RpsFirstThrow {
     return chooseRpsHand({ random: this.random, style: resolveRpsStyle(null, character.parameters), habits: this.habitsOf(character.id), round: 1, readUsed: false });
   }
-  private habitsOf(characterId: string) { return this.safe(() => this.options.recording(), false) ? rpsHabits(this.options.store.games(characterId)) : null; }
+  private recording(): boolean { return this.safe(() => this.options.recording(), false); }
+  private habitsOf(characterId: string) { return this.recording() ? rpsHabits(this.options.store.games(characterId)) : null; }
 
   private start(origin: 'her' | 'user', characterId: string, first?: RpsFirstThrow): boolean {
     const character = this.safe(() => this.options.character(), null);
     if (this.active || !character || character.id !== characterId || !this.safe(() => this.options.visible(), false)) return false;
+    const body = this.options.body; // I-279: her body's table (asleep, a pull, a rub: not now; a hand reach, a walk she wrote, a peek: give way)
+    const verdict = body ? this.safe(() => body.claim('game', 'user', true).verdict, 'refuse' as const) : 'start';
+    if (verdict !== 'start' && verdict !== 'yield') return false;
     this.revokeStart(); // One match at a time: an earlier start still waiting is not played after this one.
-    const habits = this.habitsOf(character.id);
+    const habits = this.habitsOf(character.id), clears = this.options.store.clears(character.id), store = this.options.store;
+    const remembered = () => (this.recording() && store.clears(character.id) === clears ? habits : null); // turned off in the middle: the next rounds are played without them
     const now = this.now();
     this.dropAside(); this.invite = null;
     this.match = new RpsMatch({ id: this.id(), origin, random: this.random, nonce: () => this.nonce(),
-      style: resolveRpsStyle(null, character.parameters), habits, timing: this.options.timing, ...(first ? { first } : {}) }, now);
-    this.matchCharacter = character.id;
+      style: resolveRpsStyle(null, character.parameters), get habits() { return remembered(); }, timing: this.options.timing, ...(first ? { first } : {}) }, now);
+    this.lastMatches.drop(character.id);
+    this.matchCharacter = character.id; this.matchClears = this.options.store.clears(character.id); this.matchRecorded = this.recording();
     this.stats.matches++;
     this.saidThisMatch = 0; this.spokeAtRound = 0; this.cueKey = ''; this.prepared = null;
     this.note(character.id, { event: 'start', origin });
@@ -387,7 +397,7 @@ export class RpsHost {
   sweep(): void {
     if (this.disposed || (!this.match && !this.invite && !this.aside)) return;
     const visible = this.safe(() => this.options.visible(), false), character = this.safe(() => this.options.character(), null);
-    const owner = this.match && !this.match.over ? this.matchCharacter : this.invite?.characterId;
+    const owner = this.match && !this.match.over ? this.matchCharacter : this.invite?.characterId ?? this.aside?.characterId;
     if (!visible || (owner !== undefined && character?.id !== owner)) this.cancel();
   }
 
@@ -455,7 +465,7 @@ export class RpsHost {
     line.onSettled(() => {
       if (this.waiting !== waiting || this.disposed) return; // That moment is over.
       this.waiting = null;
-      if (this.now() > until || this.cueKey !== key) return;
+      if (this.now() > waiting.until || this.cueKey !== key) return;
       this.startSaying(line, key);
       this.publish();
     });
@@ -521,7 +531,7 @@ export class RpsHost {
     if (!character || character.id !== characterId) return;
     const line = this.voice.plan({ character, moment: { kind: 'decline', earlier: [], score: { her: 0, user: 0 } }, saidThisMatch: 0, spokeLastRound: false, room: this.lineRoom(character) });
     if (!line) return;
-    this.aside = { id: this.id(), until: this.now() };
+    this.aside = { id: this.id(), characterId, until: this.now() };
     this.cueKey = `aside:${this.aside.id}`;
     this.endMoment();
     this.lineAt(line, this.cueKey);
@@ -559,8 +569,9 @@ export class RpsHost {
     this.match = null; this.cueKey = '';
     this.prepared?.line?.abort(); this.prepared = null;
     this.endMoment();
-    const recording = this.safe(() => this.options.recording(), false);
+    const recording = this.matchRecorded && this.recording() && this.matchClears === this.options.store.clears(characterId); // turned off and on again during it: not counted
     this.options.store.finish(characterId, record, recording);
+    this.lastMatches.note(characterId, record, match.end, now, this.matchClears);
     const wins = (who: string) => record.rounds.filter(round => round.outcome === who).length;
     this.note(characterId, { event: 'result', origin: record.origin, rounds: record.rounds.length, herWins: wins('her'), userWins: wins('user'), draws: wins('draw'),
       result: record.result, ...(match.end ? { end: match.end } : {}), spoke: this.saidThisMatch });
@@ -641,7 +652,7 @@ export class RpsHost {
 
   /** The day's diary material ('' while nothing was recorded or they did not play). */
   diaryLine(characterId: string, start: number, end: number): string {
-    const games = this.options.store.games(characterId);
+    const games = this.recording() ? this.options.store.games(characterId) : [];
     return rpsDiaryLine(games.filter(game => game.at >= start && game.at < end), rpsHabits(games));
   }
 

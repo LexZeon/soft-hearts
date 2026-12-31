@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import { open, rename, rm, writeFile } from 'node:fs/promises';
+import { lastWrites, replaceAtOnce, type LastWrites } from './at-once';
 
 export type AtomicFileWriter = (file: string, data: string) => Promise<void>;
+/** The same for a file that is not text (a picture). */
+export type AtomicBytesWriter = (file: string, data: string | Uint8Array) => Promise<void>;
 export interface AtomicFileDependencies {
   platform?: NodeJS.Platform;
   rename?: typeof rename;
@@ -10,6 +14,10 @@ export interface AtomicFileDependencies {
   wait?: (ms: number) => Promise<void>;
   /** Flushes the written temporary to the disk before the rename (default: flushFile). */
   flush?: (file: string) => Promise<unknown>;
+  /** Whether Windows is ending the session: then the file is written at once (at-once.ts). */
+  last?: LastWrites;
+  /** For a write the caller may still call off (its `rename` refuses it then): asked before the file is written at once. */
+  stillWanted?: () => boolean;
 }
 
 const renameDelays = [25, 50, 100, 200, 400] as const;
@@ -40,40 +48,52 @@ export async function flushFile(file: string): Promise<boolean> {
 }
 
 /** Write once beside the destination; Windows sharing locks may delay only rename. */
-export function createAtomicFileWriter(dependencies: AtomicFileDependencies = {}): AtomicFileWriter {
+export function createAtomicFileWriter(dependencies: AtomicFileDependencies = {}): AtomicBytesWriter {
   const platform = dependencies.platform ?? process.platform;
   const write = dependencies.writeFile ?? writeFile;
   const move = dependencies.rename ?? rename;
   const remove = dependencies.rm ?? rm;
   const flush = dependencies.flush ?? flushFile;
   const wait: (ms: number) => Promise<void> = dependencies.wait ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
-  return async (file, data) => {
+  const last = dependencies.last ?? lastWrites;
+  return (file, data) => {
     const temporary = `${file}.${randomUUID()}.tmp`;
-    let written = false;
-    try {
-      await write(temporary, data, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
-      written = true;
-      await flush(temporary); // L-02: on the disk before its name can replace the good copy
-      for (let attempt = 0; ; attempt++) {
-        try {
-          await move(temporary, file);
-          return;
-        } catch (error) {
-          const code = errorCode(error);
-          if (platform !== 'win32' || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')
-            || attempt >= renameDelays.length) throw error;
-          await wait(renameDelays[attempt]);
+    let written = false, moving = false;
+    return last.run(async () => {
+      try {
+        await write(temporary, data, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+        written = true;
+        await flush(temporary); // L-02: on the disk before its name can replace the good copy
+        for (let attempt = 0; ; attempt++) {
+          if (last.ending) { await remove(temporary, { force: true }); return; } // written at once instead; this older copy must not land on it
+          try {
+            moving = true;
+            await move(temporary, file);
+            return;
+          } catch (error) {
+            moving = false;
+            const code = errorCode(error);
+            if (platform !== 'win32' || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')
+              || attempt >= renameDelays.length) throw error;
+            await wait(renameDelays[attempt]);
+          }
         }
+      } catch (error) {
+        // A failed write may leave partial bytes. An exclusive-open collision,
+        // however, never grants ownership of an already existing temporary file.
+        if (written || errorCode(error) !== 'EEXIST') {
+          try { await remove(temporary, { force: true }); }
+          catch { /* Cleanup must not replace the original persistence error. */ }
+        }
+        throw error;
       }
-    } catch (error) {
-      // A failed write may leave partial bytes. An exclusive-open collision,
-      // however, never grants ownership of an already existing temporary file.
-      if (written || errorCode(error) !== 'EEXIST') {
-        try { await remove(temporary, { force: true }); }
-        catch { /* Cleanup must not replace the original persistence error. */ }
+    }, () => {
+      if (!moving && dependencies.stillWanted?.() === false) {
+        try { rmSync(temporary, { force: true }); } catch { /* still held by the write that was cut off */ }
+        throw new Error('This write was called off.');
       }
-      throw error;
-    }
+      replaceAtOnce(file, data, { temporary, moving });
+    });
   };
 }
 

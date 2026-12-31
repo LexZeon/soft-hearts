@@ -15,8 +15,8 @@ import assert from 'node:assert/strict';
 const output = path.resolve('.local/look-smoke');
 await mkdir(output, { recursive: true });
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'soft-look-e2e-'));
-const profile = path.join(temporary, 'profile'), localAppData = path.join(temporary, 'local');
-await mkdir(profile); await mkdir(localAppData);
+const profile = path.join(temporary, 'profile');
+await mkdir(profile);
 const turns = [];
 const checks = [];
 const errors = [];
@@ -55,7 +55,7 @@ const captures = () => instance.evaluate(() => globalThis.__lookSmokeCaptures);
 const visible = (page, selector) => page.locator(selector).evaluate(node => !node.hidden && getComputedStyle(node).display !== 'none');
 
 try {
-  const env = claude.environment({ ...process.env, MMD_DESK_USER_DATA: profile, LOCALAPPDATA: localAppData, SOFT_HEARTS_TEST_PET_CORNER: 'top-left' });
+  const env = claude.environment({ ...process.env, MMD_DESK_USER_DATA: profile, SOFT_HEARTS_TEST_PET_CORNER: 'top-left' });
   delete env.ELECTRON_RUN_AS_NODE;
   instance = await electron.launch({ args: ['.'], env, timeout: 30000 });
   await claude.install(instance);

@@ -60,16 +60,16 @@ export function userStateAgo(ageMs: number): string {
 
 interface LineEntry { state: ActiveUserState; confidence: number; reason: string; at: number }
 
-/** One private line for the next chat turns (principle 6: it shapes how she is, never what she says about the user). */
+/** One private line for the next chat turns: what she judged, when and why. I-309: what she does with it is hers. */
 export function userStateChatLine(entry: LineEntry, now: number): string {
   const detail = [userStateAgo(now - entry.at), `把握${entry.confidence}`, ...(entry.reason ? [entry.reason] : [])].join('，');
-  return `你对用户此刻状态的判断：${USER_STATE_LABELS[entry.state]}（${detail}）。按性格自然体现，别说出这个判断，别因此说教或劝用户找别人；以用户这轮的话为准。`;
+  return `你对用户此刻状态的判断：${USER_STATE_LABELS[entry.state]}（${detail}）。这是你自己心里的判断。`;
 }
 
 /** The same judgment for the inner loop's decision input. */
 export function userStateInnerLoopLine(entry: LineEntry, now: number): string {
   const detail = [userStateAgo(now - entry.at), ...(entry.reason ? [entry.reason] : [])].join('，');
-  return `你对用户此刻状态的判断：${USER_STATE_LABELS[entry.state]}（${detail}）。只是参考，按你的性格自然对待，不必说出这个判断。`;
+  return `你对用户此刻状态的判断：${USER_STATE_LABELS[entry.state]}（${detail}）。这是你自己心里的判断。`;
 }
 
 /**

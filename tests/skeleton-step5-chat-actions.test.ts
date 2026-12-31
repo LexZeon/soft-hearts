@@ -20,6 +20,9 @@ import type { ProviderConfig } from '../shared/foundation/settings';
 import { readGene } from './helpers/bundled-motions';
 import { profileInput, type ModelData } from './helpers/model-fixtures';
 import { hideBones } from './helpers/hand-variants';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const GENE = readGene();
 const geneData = (edit?: (data: ModelData) => ModelData): ModelData => {

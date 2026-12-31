@@ -35,7 +35,7 @@ export function formatInnerLoopRecent(view: InnerLoopView): string {
 export function formatOpeningWhy(entry: OpeningWhy): string {
   const time = new Date(entry.at).toLocaleTimeString();
   const from = entry.from === 'pause' ? uiText('一起听的停顿点') : uiText('说话时机');
-  return [time, from, uiTemplate`这次：${entry.label}`, uiTemplate`为什么：${entry.why.join('；')}`, ...(entry.weights ? [uiTemplate`分量：${entry.weights}`] : [])].join(' · ');
+  return [time, from, uiTemplate`这次：${entry.label}`, uiTemplate`为什么：${entry.why.join(uiText('；'))}`, ...(entry.weights ? [uiTemplate`分量：${entry.weights}`] : [])].join(' · ');
 }
 
 export function formatOpeningRecent(view: InnerLoopView): string {
@@ -69,7 +69,7 @@ export class InnerLoopSection {
     const text = doc.createElement('span'); text.textContent = uiText('让她自己决定做什么（内心循环）');
     label.append(this.checkbox, text);
     const hint = doc.createElement('p'); hint.className = 'hint';
-    hint.textContent = uiText('说话时机来了，她先按性格和心情挑这次说什么（屏幕、刚听完的、她的小情绪、邀你玩，或者这次不说；屏幕和声音只在你开着时才有），挑中自己的小情绪或邀你玩时，再用小模型想怎么说。频率和上限沿用角色卡，困了或深夜只做小动作。关掉后她不再说自己的小情绪、也不邀你玩，只剩固定的小动作；屏幕和一起听照常。');
+    hint.textContent = uiText('说话时机来了，她先按性格和心情挑这次说什么（屏幕、刚听完的、她的小情绪、邀你玩，或者这次不说；屏幕和声音只在你开着时才有），挑中自己的小情绪或邀你玩时，再用小模型想怎么说。频率和上限沿用角色卡，困了或深夜只做小动作。关掉后她不再说自己的小情绪、也不邀你玩，只剩固定的小动作；你定的提醒照样到点说，屏幕和一起听照常。');
     const details = doc.createElement('details'); details.className = 'mood-inner-loop-log';
     const summary = doc.createElement('summary'); summary.textContent = uiText('最近 20 次（只读诊断，不含原文）');
     this.log = doc.createElement('pre'); this.log.id = 'mood-inner-loop-log';

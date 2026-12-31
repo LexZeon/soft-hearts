@@ -1,0 +1,81 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 2,
+  "realerEmotions": false,
+  "userMood": "tired",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "thinking",
+      "from": "21:30",
+      "to": "22:10"
+    },
+    {
+      "activity": "drowsy",
+      "from": "23:00",
+      "to": "23:35"
+    },
+    {
+      "activity": "company",
+      "from": "32:00",
+      "to": "32:40"
+    }
+  ],
+  "specifics": [
+    "加班",
+    "晚安",
+    "关机",
+    "早"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s07-closed-overnight",
+  "title": "整夜关着，早上才开",
+  "purpose": "晚上关机，第二天早上才开，跨午夜：看她知不知道整夜没见（时间对不对），她那一夜过的日子是她自己的。",
+  "card": {
+    "preset": "one",
+    "language": "zh"
+  },
+  "date": "2026-03-10",
+  "visibility": [
+    {
+      "at": "21:00",
+      "event": "start"
+    },
+    {
+      "at": "23:40",
+      "event": "quit"
+    },
+    {
+      "at": "31:50",
+      "event": "start"
+    },
+    {
+      "at": "35:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "21:10",
+      "text": "今天加班到好晚，头都要炸了"
+    },
+    {
+      "at": "23:35",
+      "text": "晚安，我关机了"
+    },
+    {
+      "at": "31:55",
+      "text": "早，睡得还行"
+    }
+  ]
+}

@@ -25,3 +25,10 @@ export const VRM_SLOT_MIXES: Readonly<Partial<Record<MorphSlot, readonly VrmFace
 export const VRM_SHAPE_MIXES: Readonly<Partial<Record<NamedFaceShape, readonly VrmFaceMix[]>>> = Object.freeze({
   mouthCornersDown: Object.freeze([{ target: 'Fcl_MTH_Down', weight: 1 }]),
 });
+
+/**
+ * I-313: her upper lids drawn back and nothing else (a VRM has no preset for it, and `surprised` also shrinks the iris and flattens the brow: worried, it
+ * read as cold). A VRM body offers it under this name; the first whose targets the model all has.
+ */
+export const EYES_SPREAD = 'eyesSpread';
+export const VRM_EYES_SPREAD: readonly (readonly VrmFaceMix[])[] = Object.freeze([Object.freeze([{ target: 'Fcl_EYE_Spread', weight: 1 }]), Object.freeze([{ target: 'eyeWideLeft', weight: 1 }, { target: 'eyeWideRight', weight: 1 }])]);

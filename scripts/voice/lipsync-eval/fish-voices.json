@@ -1,0 +1,21 @@
+{
+  "note": "I-286 general calibration: public Fish library voices picked as ordinary original voices (no real-person clones, no known anime or game characters). `key` is what the audio files are called; ids are public library ids. The user's own character voices are NOT here: they live only in .local/lipsync-eval-fish/work/exam-voices.json and are never fitted.",
+  "fit": [
+    { "key": "en-f-young-soft", "id": "933563129e564b19a115bedd57b7406a", "lang": "en", "gender": "female", "age": "young", "style": "soft, breathy" },
+    { "key": "en-m-mid-calm", "id": "536d3a5e000945adb7038665781a4aca", "lang": "en", "gender": "male", "age": "middle-aged", "style": "calm, documentary" },
+    { "key": "en-m-old-deep", "id": "9032b5f2e2554b5a957ad655c052af16", "lang": "en", "gender": "male", "age": "old", "style": "deep, calm narration" },
+    { "key": "en-child-high", "id": "4fcb3a423c61415fb35604eba567d95f", "lang": "en", "gender": "neutral", "age": "child", "style": "high, energetic" },
+    { "key": "en-f-mid-lively", "id": "e9b134e4c0b547a3894793be502314f1", "lang": "en", "gender": "female", "age": "middle-aged", "style": "energetic, playful" },
+    { "key": "zh-f-young-calm", "id": "faccba1a8ac54016bcfc02761285e67f", "lang": "zh", "gender": "female", "age": "young", "style": "soft, calm" },
+    { "key": "zh-f-young-bright", "id": "5c353fdb312f4888836a9a5680099ef0", "lang": "zh", "gender": "female", "age": "young", "style": "bright, cheerful" },
+    { "key": "zh-m-mid-calm", "id": "bbfff76fd7c74f35a04a33366574f2d6", "lang": "zh", "gender": "male", "age": "middle-aged", "style": "calm, smooth" },
+    { "key": "zh-m-mid-deep", "id": "dd43b30d04d9446a94ebe41f301229b5", "lang": "zh", "gender": "male", "age": "middle-aged", "style": "deep, narration" },
+    { "key": "zh-f-old-calm", "id": "b2e7d827cc8249919463a5f72b98924f", "lang": "zh", "gender": "female", "age": "old", "style": "calm, measured" },
+    { "key": "ja-f-young-bright", "id": "5161d41404314212af1254556477c17d", "lang": "ja", "gender": "female", "age": "young", "style": "bright, friendly" },
+    { "key": "ja-m-young-calm", "id": "45c5d3723c9c42f598e4776dcfd5f02d", "lang": "ja", "gender": "male", "age": "young", "style": "calm, smooth" },
+    { "key": "ja-f-old-warm", "id": "702e924a7d20448baf1fbe0d225e9f69", "lang": "ja", "gender": "female", "age": "old", "style": "calm, slow, warm" },
+    { "key": "es-m-old-deep", "id": "3f45a7fd7a614655a61eb7027b955783", "lang": "es", "gender": "male", "age": "old", "style": "deep, announcer" },
+    { "key": "es-f-young-smooth", "id": "bfed5c0810a347dbb62e8ccce7f59c48", "lang": "es", "gender": "female", "age": "young", "style": "smooth, calm" },
+    { "key": "ko-f-mid-soft", "id": "773c8796d726413bb9273821fdc1a5f9", "lang": "ko", "gender": "female", "age": "middle-aged", "style": "soft, conversational" }
+  ]
+}

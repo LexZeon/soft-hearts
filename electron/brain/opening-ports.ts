@@ -38,8 +38,12 @@ export interface OpeningClaimants {
    * I-188 (electron/initiative/moments/host.ts claims): this speech cue is the one a recognised moment just asked for (a late night, something
    * on the screen, a promised reminder, out of a full-screen program, today's first meeting, her goodnight). It goes to the inner loop with
    * focus 'moment'; `budget` rolls the interaction budget first (a promised reminder does not); `put` says how it went. Null: not a moment's cue.
+   * `still` (I-304, she waited for an answer): the user not moving is the very thing she is told, so "the app would first look at the screen" does not
+   * hold it (no look is taken for it either); away, a meeting and "not known" still do.
+   * `ring`: the user's reminder with someone else at the computer; it is said without its words, so `visitor` does not hold it.
+   * `film`: the user's reminder during a film they watch together; still keys alone do not hold it, all else that says nobody is there does.
    */
-  moment?(cue: MoodCue): { readonly budget: boolean; put(outcome: 'inner' | 'quiet' | 'budget' | 'held'): void } | null;
+  moment?(cue: MoodCue): { readonly budget: boolean; readonly still?: boolean; readonly ring?: boolean; readonly film?: boolean; readonly asked?: boolean; put(outcome: 'inner' | 'quiet' | 'budget' | 'held'): void } | null;
 }
 
 /** I-010 互动余额, as the opening choice uses it (electron/initiative/interaction-budget/host.ts through electron/main.ts). */
@@ -60,10 +64,22 @@ export interface OpeningHostOptions {
   random?: () => number;
   /** Replaceable as a whole (tests inject a seeded random or the fixed-order fake). */
   chooser?: OpeningChoiceHost;
+  /** MoodHost.asOf: when she last chose, as her mood's times stand now (the computer's clock may have been moved since). */
+  asOf?: (at: number) => number;
   /** App setting `innerLoop` and "自动表现": off, there is no small-feeling or invite candidate (#13: no fixed lines either). */
   innerOn(): boolean;
   /** Look, don't take (G1 RpsHost.inviteEligible): an invite to play would be offered now. */
   play?(characterId: string, quiet: boolean): boolean;
+  /**
+   * I-309 (electron/wiring/said-words-wiring.ts ownAskHeld): the time she wrote herself (`ask=`) has not come. Only "nothing is going on, she thought of you by
+   * herself" waits for it: then no model is asked. A touch, a moment, a reminder, you coming back never read this. Omitted: never.
+   */
+  askHeld?(characterId: string): boolean;
+  /**
+   * Someone other than the user is clearly at the computer (the face check that is already on). Before she speaks first: nothing of her own is said, what
+   * she wanted to bring up waits for the user as when they are away. Omitted: never.
+   */
+  visitor?(): boolean;
   /** I-006: the user is absorbed in something now (UserActivityView.state === 'busy'); she leans toward 这次不说. Omitted: never. */
   busy?(): boolean;
   /** Look, don't take (HerNeedsHost.hasSpeechChance): she has a small need she could speak about now. */

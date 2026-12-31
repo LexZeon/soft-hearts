@@ -103,7 +103,7 @@ function environment(t: TestContext) {
     async openControls() { opened++; },
   };
   const companions: MoodCompanion[] = [], owners: Owner[] = [];
-  const make = async (isPet: boolean) => {
+  const make = async (isPet: boolean, tap?: ConstructorParameters<typeof MoodCompanion>[0]['tap']) => {
     const owner = new Owner(); owners.push(owner);
     Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: owner });
     const stage = owner.createElement('section'); stage.id = 'stage'; stage.rect = { left: 0, top: 0, right: 400, bottom: 560, width: 400, height: 560 };
@@ -117,11 +117,11 @@ function environment(t: TestContext) {
     let head: PetHeadRegion = { x: 195, y: 80, radius: 30 };
     const interaction: boolean[] = [];
     const companion = new MoodCompanion({ isPet, surface: stage as unknown as HTMLElement, api,
-      getHeadRegion: () => head, canInteract: () => true, onFeedback() {}, onInteraction: value => interaction.push(value), onView() {} });
+      getHeadRegion: () => head, canInteract: () => true, onFeedback() {}, onInteraction: value => interaction.push(value), onView() {}, ...(tap ? { tap } : {}) });
     companions.push(companion); await companion.init();
-    function pointer(type: string, x = 180, y = 120, options: { at?: number; buttons?: number; pointerId?: number; button?: number } = {}) {
+    function pointer(type: string, x = 180, y = 120, options: { at?: number; /** The page gets the event so much later than the button moved. */ late?: number; buttons?: number; pointerId?: number; button?: number } = {}) {
       if (options.at !== undefined) {
-        clock = options.at;
+        clock = options.at + (options.late ?? 0);
         for (const current of owners) current.clock = clock;
       }
       const event = Object.assign(new Event(type, { cancelable: true }), {
@@ -129,6 +129,7 @@ function environment(t: TestContext) {
         buttons: options.buttons ?? (type === 'pointerdown' ? 1 : 0), pointerId: options.pointerId ?? 7,
         pointerType: 'mouse', isPrimary: true,
       });
+      Object.defineProperty(event, 'timeStamp', { value: clock - (options.late ?? 0) });
       stage.dispatchEvent(event); return event;
     }
     return { owner, stage, content, tab, draft, companion, interaction, pointer,
@@ -151,6 +152,8 @@ function environment(t: TestContext) {
       for (const [id, timer] of [...timeouts.entries()]) if (timer.dueAt <= to) { timeouts.delete(id); timer.callback(); }
     },
     changeToken(token: string) { stored.token = token; return publish(); },
+    changeConversation(conversation: string) { stored.conversation = conversation; return publish(); },
+    changeCharacter(characterId: string, token: string) { stored.characterId = characterId; stored.token = token; return publish(); },
     holdNextInteraction() {
       let resolve!: () => void;
       const promise = new Promise<void>(yes => { resolve = yes; });
@@ -266,6 +269,27 @@ test('a real companion queues cheek press, one release event and delayed idle in
   assert.equal(env.inputs.some(input => input.type === 'rua' || input.type === 'food' || (input.type === 'phase' && input.phase === 'food-eating')), false);
 });
 
+test('a tap on her cheek closes the pinch its press opened at once: the tap is the one touch', async t => {
+  const env = environment(t);
+  let taps = 0;
+  const pet = await env.make(true, { hit: () => ({ part: 'face', side: null }), send: () => { taps++; } }); addCheeks(pet); // no-pet-ok: existing harness name
+  pet.pointer('pointerdown', 180, 120, { at: 0 }); await flush(); // no-pet-ok: existing harness name
+  assert.deepEqual(env.inputs.map(input => input.type === 'phase' ? input.phase : input.type), ['cheek'], 'the pinch starts at the press');
+  pet.pointer('pointerup', 180, 120, { at: 90 }); await flush(); // no-pet-ok: existing harness name
+  assert.equal(taps, 1);
+  assert.deepEqual(env.inputs.map(input => input.type === 'phase' ? input.phase : input.type), ['cheek', 'idle'], 'no timer has run');
+});
+
+test('a short tap stays one when the page stood still before it saw the release; one held long does not', async t => {
+  const env = environment(t);
+  let taps = 0;
+  const small = await env.make(true, { hit: () => ({ part: 'face', side: null }), send: () => { taps++; } }); addCheeks(small);
+  small.pointer('pointerdown', 180, 120, { at: 100 }); small.pointer('pointerup', 180, 120, { at: 190, late: 800 }); await flush();
+  assert.equal(taps, 1);
+  small.pointer('pointerdown', 180, 120, { at: 3000, late: 800 }); small.pointer('pointerup', 180, 120, { at: 3900 }); await flush();
+  assert.equal(taps, 1, 'seen for 100 ms, held for 900');
+});
+
 test('explicit cancellation removes a queued cheek reward and only closes the in-flight session', async t => {
   const env = environment(t), pet = await env.make(true); addCheeks(pet);
   const pending = env.holdNextInteraction();
@@ -295,4 +319,35 @@ test('a new token invalidates queued cheek input and late old replies cannot rep
   assert.equal(env.inputs[1].token, 'gene-model-two'); assert.notEqual(env.inputs[1].sessionId, oldSession);
   assert.equal(env.inputs[1].type, 'phase');
   if (env.inputs[1].type === 'phase') assert.equal(env.inputs[1].phase, 'cheek');
+});
+
+test('a new conversation while the small window is being patted: the toolbar stays faded and the hand goes on as a new pat (DeepSeek c614 §3)', async t => {
+  const env = environment(t), small = await env.make(true);
+  env.changeConversation('conv-1');
+  const pat = (from: number, to: number) => { for (let at = from; at <= to; at += 50) { small.pointer('pointermove', 195 + 8 * Math.sin(at / 80), 80, { at }); env.advance(at); } };
+  pat(0, 600); await flush();
+  const [old] = env.inputs.map(input => input.sessionId), interactions = small.interaction.length;
+  const pending = env.holdNextInteraction();
+  pat(650, 1000); await flush(); // one dose is on its way, the next ones wait in the queue
+  const before = env.inputs.length;
+  env.changeConversation('conv-2');
+  // no-pet-ok: the existing css class of the faded toolbar
+  const faded = () => [small.field('mood-local-feedback').dataset.phase, small.owner.body.classList.contains('pet-ui-faded'), small.interaction.slice(interactions).includes(false)];
+  assert.deepEqual(faded(), ['rua', true, false], 'nothing on screen lets go');
+  pending.resolve(); await flush(); pat(1050, 1600); await flush();
+  const after = env.inputs.slice(before);
+  assert.deepEqual(faded(), ['rua', true, false]);
+  assert.equal(after.some(input => input.sessionId === old), false, 'nothing of the old pat is sent any more');
+  assert.equal(after[0]?.type === 'phase' && after[0].phase, 'rua', 'a new pat begins'); assert.ok(after.some(input => input.type === 'rua'), 'and counts');
+  assert.ok(after.every(input => input.conversation === 'conv-2'), 'each input names the conversation it was made in');
+  env.changeCharacter('aoi', 'aoi-token');
+  assert.deepEqual([small.field('mood-local-feedback').dataset.phase, small.interaction.at(-1)], ['idle', false], 'the control: another character is not under the hand');
+});
+
+test('暗号: two taps on her are counted by the companion window also where no pull starts (she sleeps); another character in between ends them', async t => {
+  const env = environment(t), knocks: number[] = [], sent: unknown[] = [];
+  const one = await env.make(true, { hit: () => ({ part: 'torso', side: null }), send: report => { sent.push(report); }, knocks: count => { knocks.push(count); } });
+  const tap = () => { one.pointer('pointerdown', 200, 300); one.pointer('pointerup', 200, 300); };
+  tap(); tap(); env.advance(2_000); assert.deepEqual([knocks, sent.length], [[2], 1]);
+  tap(); env.changeCharacter('other', 'other-model'); await flush(); tap(); env.advance(4_000); assert.deepEqual(knocks, [2]);
 });

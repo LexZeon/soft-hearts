@@ -13,7 +13,7 @@ test("input bridge sends phases and acceptance in exact order through asynchrono
   const waiting = deferred<MoodView>();
   const sent: MoodInput[] = [], received: MoodView[] = [];
   const queue = new MoodInputQueue(async input => { sent.push(input); return sent.length === 1 ? waiting.promise : view("one", sent.length); }, result => received.push(result), error => assert.fail(error));
-  queue.setToken("one");
+  queue.setContext({ characterId: "a", token: "one" });
   void queue.push({ type: "phase", phase: "food-ready", sessionId: "s" });
   void queue.push({ type: "food", id: "food-1", sessionId: "s" });
   void queue.push({ type: "phase", phase: "food-eating", sessionId: "s" });
@@ -26,9 +26,9 @@ test("input bridge sends phases and acceptance in exact order through asynchrono
 test("token change rejects a late result and all pending events from the old role or model", async () => {
   const waiting = deferred<MoodView>(); const sent: MoodInput[] = [], received: MoodView[] = [], errors: string[] = [];
   const queue = new MoodInputQueue(async input => { sent.push(input); return input.token === "old" ? waiting.promise : view("new", 3); }, result => received.push(result), error => errors.push(error));
-  queue.setToken("old"); void queue.push({ type: "phase", phase: "rua", sessionId: "s-old" });
+  queue.setContext({ characterId: "a", token: "old" }); void queue.push({ type: "phase", phase: "rua", sessionId: "s-old" });
   void queue.push({ type: "rua", id: "dose-old", sessionId: "s-old", activeMs: 200 });
-  await flush(); queue.setToken("new");
+  await flush(); queue.setContext({ characterId: "a", token: "new" });
   void queue.push({ type: "phase", phase: "rua", sessionId: "s-new" });
   waiting.resolve(view("old", 2)); await queue.settled();
   assert.deepEqual(sent.map(input => input.sessionId), ["s-old", "s-new"]);
@@ -39,7 +39,7 @@ test("token change rejects a late result and all pending events from the old rol
 test("explicit reset invalidates same-token pending work but permits the cancellation phase", async () => {
   const waiting = deferred<MoodView>(); const sent: MoodInput[] = [], received: MoodView[] = [];
   const queue = new MoodInputQueue(async input => { sent.push(input); return sent.length === 1 ? waiting.promise : view("one", 4); }, result => received.push(result), error => assert.fail(error));
-  queue.setToken("one"); void queue.push({ type: "phase", phase: "rua", sessionId: "s" });
+  queue.setContext({ characterId: "a", token: "one" }); void queue.push({ type: "phase", phase: "rua", sessionId: "s" });
   void queue.push({ type: "rua", id: "stale", sessionId: "s", activeMs: 200 });
   await flush(); queue.invalidate();
   void queue.push({ type: "phase", phase: "idle", sessionId: "s" });
@@ -51,7 +51,7 @@ test("explicit reset invalidates same-token pending work but permits the cancell
 test("failed input does not stall following cancellations and disposed queues ignore late work", async () => {
   const errors: string[] = [], sent: MoodInput[] = [];
   const queue = new MoodInputQueue(async input => { sent.push(input); if (sent.length === 1) throw new Error("expired input"); return view("one"); }, () => {}, message => errors.push(message));
-  queue.setToken("one"); void queue.push({ type: "food", id: "bad", sessionId: "s" }); await queue.push({ type: "phase", phase: "idle", sessionId: "s" });
+  queue.setContext({ characterId: "a", token: "one" }); void queue.push({ type: "food", id: "bad", sessionId: "s" }); await queue.push({ type: "phase", phase: "idle", sessionId: "s" });
   assert.equal(errors.length, 1); assert.equal(sent.length, 2);
   queue.dispose(); await queue.push({ type: "phase", phase: "rua", sessionId: "no" }); assert.equal(sent.length, 2);
 });

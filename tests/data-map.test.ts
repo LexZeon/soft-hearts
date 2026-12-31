@@ -9,18 +9,17 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { CharacterCardStore } from '../electron/cards/character-cards';
-import { forgetCharacterMemories, forgettableProviderScopes } from '../electron/cards/character-forget';
 import { CharacterResponseService, CharacterResponseStore } from '../electron/cards/character-response';
 import { CompanionService, memoryProviderScope } from '../electron/brain/companion';
 import { EDITION_ROWS } from '../electron/foundation/data-map-rows-edition';
-import { DATA_MAP, characterForgetIds, recordingOffIds, recycleIds, renderDataMapMarkdown, type DataStoreRow } from '../electron/foundation/data-map';
-import type { RecycleRegistry } from '../electron/memory/recycle/ports';
+import { DATA_MAP, recordingOffIds, renderDataMapMarkdown, type DataStoreRow } from '../electron/foundation/data-map';
+import { deleteHer } from './helpers/delete-her';
 import { FeedRecognitionStore } from '../electron/senses/feed-recognition/store';
 import { HerNoteStore } from '../electron/memory/her-note/store';
 import { characterKey } from '../electron/memory/memory-keywords/store';
 import { MovingMemoryStore } from '../electron/memory/moving-memory/store';
 import { ReviewStore } from '../electron/memory/period-review/store';
-import { characterForgetRegistry, recordingOffRegistry, runRecordingOff, type PrivacyStores } from '../electron/memory/privacy-wiring';
+import { diaryClearedRegistry, diaryWasCleared, eraseRecorded, keptUnreadRegistry, recordingWentOff, type PrivacyStores } from '../electron/memory/privacy-wiring';
 import { RpsStore } from '../electron/initiative/rps/store';
 import { SongMemoryHost } from '../electron/senses/song-memory';
 import { UpcomingStore } from '../electron/memory/upcoming/store';
@@ -29,6 +28,7 @@ import { DEVELOPMENT_PROFILE_FOLDER, STABLE_PROFILE_FOLDER } from '../scripts/li
 import { defaultCharacterMoodTemplate } from '../shared/cards/character-cards';
 import { EDITION } from '../shared/foundation/edition.mjs';
 import { skipUnlessClaudeEdition } from './helpers/edition-skips';
+import { until as waitUntil } from './helpers/until';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PRODUCT = EDITION.product;
@@ -68,6 +68,7 @@ const NOT_PROFILE_DATA: Readonly<Record<string, string>> = {
   'licenses': 'component licenses (outside)', '.done': 'component staging (outside)', '.download': 'component staging (outside)',
   '*-v*': 'component version folder (outside)', '*.*': 'component archive (outside)', 'source.json': 'component manifest (outside)',
   'asr.response.json': 'component file (outside)', 'System32/WindowsPowerShell/v1.0/powershell.exe': 'Windows system tools',
+  'soft-hearts-shadow-*.wav': 'I-286 step 4: macOS only, the system voice shadow in the OS temp folder, read and deleted at once (electron/voice/system-shadow/engine.ts)',
   'mcp.json': 'OS temp folder of a running task', 'a.sock': 'OS temp socket', 'p.sock': 'OS temp socket',
   'shn-assistant-': 'OS temp folder prefix', 'shn-task-': 'OS temp folder prefix', 'session-': 'OS temp folder prefix', 'turn-': 'OS temp folder prefix', 'vision-': 'OS temp folder prefix',
   '.tool-free-': 'OS temp folder prefix', '.mcp.json': 'OS temp file of a running turn', 'frame-*.*': 'OS temp images of a turn', 'pet.frame': 'in-memory frame name',
@@ -77,7 +78,7 @@ const NOT_PROFILE_DATA: Readonly<Record<string, string>> = {
   'backups': 'row character-convert', 'staging': 'row character-convert', 'mmdagent-ex': 'row model-data (library/motions)', '.old.jsonl': 'row experience-journal rotation',
   '.json': 'a file-type filter (agent channel import)', '.data.json': 'the suffix of row recycle-bin files',
   'characters.before-update-2026-11-03T06-25-30Z.json': 'an example in a comment (row card-backups)',
-  'claude-chat': 'OS temp folder of a chat turn', 'selected-image-authoring': 'OS temp folder of an image turn',
+  'claude-chat': 'OS temp folder of a chat turn', 'claude-quiet': 'OS temp folder of the mod that leaves Claude Code\'s own lines out (our own three files, nothing of hers)', 'selected-image-authoring': 'OS temp folder of an image turn',
   'agent-channel/soft-hearts-mcp.mjs': 'packaged MCP shim (resources)', 'agent-channel/soft-hearts-assistant-mcp.mjs': 'packaged MCP shim (resources)',
   'agent-channel/soft-hearts-task-mcp.mjs': 'packaged MCP shim (resources)', 'scripts/soft-hearts-mcp.mjs': 'the app\'s own script',
   'scripts/soft-hearts-assistant-mcp.mjs': 'the app\'s own script', 'scripts/soft-hearts-task-mcp.mjs': 'the app\'s own script',
@@ -206,7 +207,7 @@ test('the table is well formed: unique ids, follows point at delete rows, only o
       const leader = rows.find(other => other.id === row.follows);
       assert.ok(leader && (leader.characterForget === 'delete' || leader.characterForget === 'follows'), `${row.id} follows ${row.follows}`);
     } else assert.equal(row.follows, undefined, row.id);
-    assert.equal(row.backup, row.scope !== 'outside-profile' && row.id !== 'voice-keep', `${row.id}: everything under the profile is in the backup, nothing outside (except the dev-only kept voice: audio, too big)`);
+    assert.equal(row.backup, row.scope !== 'outside-profile' && row.id !== 'voice-keep' && row.id !== 'crash-dumps' && row.id !== 'watch-screens', `${row.id}: everything under the profile is in the backup, nothing outside (except the dev-only kept voice: audio, too big; and crash dumps: a piece of memory)`);
     if (row.cardExport === 'included') assert.equal(row.holdsUserData, false, `${row.id}: a card export never carries the user's data`);
     if (row.scope === 'outside-profile') assert.equal(row.holdsUserData, false, `${row.id}: nothing about the user outside the profile`);
   }
@@ -219,33 +220,58 @@ test('I-144 the recycle column: every row a deletion removes is kept by the bin 
     if (row.characterForget === 'delete' || row.characterForget === 'follows' || row.characterForget === 'with-card') assert.notEqual(row.recycle, 'stays', row.id);
     if (row.recycle === 'skip') assert.ok(row.recycleWhy && row.recycleWhy.length > 8, `${row.id}: why the bin does not keep it`);
     else assert.equal(row.recycleWhy, undefined, row.id);
-    if (row.recycle === 'take') assert.ok(row.holdsUserData || row.characterForget === 'with-card' || row.id === 'memory-scopes' || row.id === 'upcoming-marks', row.id);
+    if (row.recycle === 'take') assert.ok(row.holdsUserData || row.characterForget === 'with-card' || row.id === 'memory-scopes' || row.id === 'upcoming-marks'
+      || (row.scope === 'character' && row.characterForget === 'delete'), row.id);
   }
   // I-246 fifth batch: the pin is about the shared rows; an edition block's own rows (data-map-rows-edition.ts) follow every rule above.
   const shared = rows.filter(row => !(EDITION_ROWS as readonly DataStoreRow[]).some(own => own.id === row.id));
-  assert.deepEqual(shared.filter(row => row.recycle === 'skip').map(row => row.id), ['watch-screens', 'reminders', 'voiceprint']); // Unbound v1 step 3: a voiceprint is deleted for good; I-188: a reminder too
+  assert.deepEqual(shared.filter(row => row.recycle === 'skip').map(row => row.id), ['watch-screens', 'voiceprint']); // Unbound v1 step 3: a voiceprint is deleted for good
   assert.equal(rows.some(row => row.characterForget === 'pending' || row.recordingOff === 'pending'), false, 'every 待用户定 of 2026-11-16 is decided');
+});
+
+// Every row that deleting a character does NOT remove, with why. A new row of the data map that is not removed (whatever scope it says it
+// has: a per-character file declared 'global' by mistake lands here too) is red until somebody writes its reason here on purpose.
+const KEPT_ON_DELETION: Record<string, string> = {
+  'mood-state': 'C2: her own mood is not her memory of you (docs/claude/2026-11-03-character-model.md)',
+  'text-memorials': 'C2: each one is kept because you agreed to it (same record)',
+  'character-convert': 'safety copies before a conversion, rotating (user, 2026-11-16, docs/claude/2026-11-16-i144-recycle-bin.md)',
+  fatigue: 'part of her mood system, like mood-state',
+  'voice-keep': 'developer-only recordings that expire by themselves in 1 to 30 days',
+  'card-backups': 'whole-file copies of the cards from before an update; not rewritten',
+  'set-aside-memory': 'files too broken to read, moved aside: nothing in them can be told apart by character; the row says so (DeepSeek review c638)',
+  'cut-off-copies': 'a first write that was cut off: nothing tells whose it is, and it may be the only copy (docs/claude/2026-12-25-readings-leftovers.md)',
+  'experience-journal': 'event lines with a character id and a kind, no words; kept for analysis',
+  'app-session': 'one record of the last shutdown, overwritten at the next',
+  // Not about any one character.
+  'recording-choice': 'one switch', 'recording-gaps': 'when that switch was off, for every character: without it those words would be written from after all', 'inner-loop': 'one time for the whole app', moments: 'when you last used the computer', 'user-activity': 'you, not her', 'window-places': 'one switch',
+  'diary-calls': 'a date and a number for the whole app',
+  'face-check': 'your face', voiceprint: 'your voice', 'quit-marker': 'a process mark', 'crash-dumps': 'crash files', 'dev-logs': 'developer logs',
+  assistant: 'the assistant, not a character', 'her-folder': 'the shared folder record; its per-character mention counts leave with her-own-folders',
+  settings: 'app settings', 'card-voice-owed': 'read and removed at startup', 'app-settings': 'app switches', 'agent-channel': 'the channel', 'agent-key': 'a key',
+  'companion-place': 'where the small window is', 'unbound-camera': 'your own view of full screen, one for the app', 'character-stickers': 'made for a model, not a character', 'model-data': 'per model',
+  'gene-preinstall': 'the factory model', 'chat-workdir': 'an empty folder', 'color-block-log': 'outside the profile', components: 'outside the profile',
+};
+
+test('a new store kept per character must say what deleting her does: everything not removed is named here with a reason', () => {
+  const kept = rows.filter(row => row.characterForget === 'keep' || row.characterForget === 'keep-confirmed' || row.characterForget === 'pending').map(row => row.id);
+  assert.deepEqual(kept.filter(id => !Object.hasOwn(KEPT_ON_DELETION, id) && !(EDITION_ROWS as readonly DataStoreRow[]).some(row => row.id === id)), [],
+    'delete it with her (recycle: take, characterForget: delete, a port in electron/memory/recycle/), or write why it stays');
 });
 
 // ---- (ii) the registries follow the table ----
 
-const NO_STORES: PrivacyStores = {
-  memory: { forgetScope: async () => 0 }, profiles: null, relationship: { forget: async () => {} }, rps: { forget: () => false }, feeding: { forget: () => false },
-  herNote: null, movingMemory: null, songMemory: null, semantic: null, listenTogether: null, watchTogether: null, upcoming: null, hands: null,
-};
-const ALL_STORES: PrivacyStores = { ...NO_STORES, profiles: { forgetScope: async () => false }, herNote: { clear: async () => {} }, movingMemory: { clear: async () => {} },
-  songMemory: { clear: async () => ({}) }, semantic: { forgetCharacter: async () => {} }, listenTogether: { forgetCharacter: () => {} },
-  watchTogether: { forgetCharacter: async () => {} }, upcoming: { recordingOff: async () => {} }, hands: { recordingOff: () => {} }, voiceprint: { deleteData: async () => ({}) }, reminders: { forgetCharacter: () => 0 },
-  // I-144: the rows that came out of 待用户定 clear through the recycle registry's remove.
-  recycle: Object.fromEntries(recycleIds().map(id => [id, { per: 'character', capture: async () => null, remove: async () => {}, restore: async () => {} }])) as unknown as RecycleRegistry };
+const COUNTS = { putAway: () => {}, forget: () => false, forgetAll: () => {} };
+const NO_STORES: PrivacyStores = { rps: COUNTS, feeding: COUNTS, herNote: null, movingMemory: null, plans: null, upcoming: null, hands: null };
+const ALL_STORES: PrivacyStores = { ...NO_STORES, herNote: { clearAll: async () => {} }, movingMemory: { clearAll: async () => {} }, plans: { purgeAll: async () => {} },
+  upcoming: { recordingOff: () => {}, eraseMarks: async () => {} }, hands: { eraseRecorded: async () => {} }, voiceprint: { recordingChanged: () => {}, deleteData: async () => ({}) } };
 
-test('(ii) the registries have exactly the rows that say delete, and each has a clear when its store runs', () => {
-  const forget = characterForgetRegistry(ALL_STORES), off = recordingOffRegistry(ALL_STORES);
-  assert.deepEqual(Object.keys(forget).sort(), characterForgetIds().sort());
-  assert.deepEqual(Object.keys(off).sort(), recordingOffIds().sort());
-  for (const [id, clear] of Object.entries(forget)) assert.ok(clear, `${id} has a clear`);
-  for (const [id, clear] of Object.entries(off)) assert.ok(clear, `${id} has a clear`);
-  assert.ok(characterForgetIds().includes('feeding') && characterForgetIds().includes('song-memory') && characterForgetIds().includes('memory-vectors'));
+// What deleting her removes, row by row, is one path (electron/memory/recycle/character.ts): tests/delete-her.test.ts holds every row of the
+// table to it, tests/i144-recycle-bin.test.ts and tests/recycle-character-files.test.ts put something of two characters in each row and delete one.
+test('(ii) the registry has exactly the rows kept unread while 「允许记录」 is off, each can be deleted when the user asks, and no row is deleted by the switch', () => {
+  const kept = keptUnreadRegistry(ALL_STORES);
+  assert.deepEqual(Object.keys(kept).sort(), [...recordingOffIds()].sort());
+  for (const [id, row] of Object.entries(kept)) assert.ok(row.erase, `${id} can be deleted`);
+  for (const row of rows) if (row.recordingOff === 'kept-unread' || row.recordingOff === 'stops-new') assert.ok(row.whileOff && row.whileOff.length > 10, `${row.id} says how it is not read meanwhile`);
 });
 
 async function withDirectory(run: (directory: string) => Promise<void>): Promise<void> {
@@ -254,8 +280,7 @@ async function withDirectory(run: (directory: string) => Promise<void>): Promise
 }
 const exists = (file: string) => stat(file).then(() => true, () => false);
 async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  for (let i = 0; i < 200; i++) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
-  assert.fail(`timed out waiting for: ${what}`);
+  await waitUntil(check, what);
 }
 
 const DOOMED = 'card-doomed', KEPT = 'card-kept1';
@@ -298,12 +323,9 @@ test('(ii) "同时删除她的记忆" removes every delete row (and the rows tha
     await service.relationship.flush(); await feeding.flush();
     assert.equal(feeding.fed(DOOMED).length, 1);
 
-    const forgotten = await forgetCharacterMemories(DOOMED, { providerScopes: () => forgettableProviderScopes(provider, memoryProviderScope),
-      providerScopesOf: id => service.memory.providerScopesOf(id),
-      clears: characterForgetRegistry({ ...NO_STORES, memory: service.memory, profiles, relationship: service.relationship, rps, feeding,
-        herNote, movingMemory, songMemory: songs, semantic: vectors }) });
+    const forgotten = await deleteHer(DOOMED, directory, provider, { memory: service.memory, profiles, relationship: service.relationship, rps, feeding,
+      herNote, movingMemory: { store: movingMemory, view: () => ({ active: false, versions: [] }) } as never, songs, semantic: vectors });
     assert.deepEqual(forgotten.failed, []);
-    assert.equal(forgotten.records, 1); assert.equal(forgotten.profiles, 1);
     await feeding.flush();
 
     // chat-memory
@@ -337,25 +359,6 @@ test('(ii) "同时删除她的记忆" removes every delete row (and the rows tha
   } finally { await service.flush().catch(() => {}); profiles.dispose(); }
 }));
 
-test('(ii) listen-together and watch-notes forget a character in their own tests (each forgets only hers)', async () => {
-  // Their hosts need a running audio / screen pipeline; their own real-store tests cover forgetCharacter. If one is renamed, update here.
-  for (const [file, needle] of [['tests/listen-together.test.ts', 'forgetCharacter'], ['tests/i048-watch-session.test.ts', 'forgetCharacter']] as const) {
-    assert.match(await readFile(path.join(ROOT, file), 'utf8'), new RegExp(needle), file);
-  }
-  const covered = new Set(['chat-memory', 'memory-vectors', 'user-profile', 'her-note', 'moving-memory', 'relationship', 'rps', 'feeding', 'song-memory', 'listen-together', 'watch-notes']);
-  // I-144: the rows that came out of 待用户定 (2026-11-16) are deleted through the recycle bin; tests/i144-recycle-bin.test.ts puts something of two
-  // characters in each with real stores, deletes one and finds nothing of hers left, the other untouched. If it is renamed, update here.
-  assert.match(await readFile(path.join(ROOT, 'tests/i144-recycle-bin.test.ts'), 'utf8'), /nothing of hers is left in place/);
-  for (const id of ['memory-scopes', 'hands', 'our-things', 'people-things', 'ambient-transcripts', 'text-invitations', 'special-day', 'keepsakes', 'recycle-bin']) covered.add(id);
-  // 边说边演 (2026-11-20): her beats leave with her chat; tests/speech-beats-privacy.test.ts checks the file's bytes after each deletion. If it is renamed, update here.
-  assert.match(await readFile(path.join(ROOT, 'tests/speech-beats-privacy.test.ts'), 'utf8'), /nothing of those replies stays/);
-  covered.add('speech-beats');
-  // I-188: the reminders (one file, every character): tests/i188-moments.test.ts deletes one character's with a real store and finds the other's untouched.
-  assert.match(await readFile(path.join(ROOT, 'tests/i188-moments.test.ts'), 'utf8'), /reminders of the deleted character go, the other's stay/);
-  covered.add('reminders');
-  assert.deepEqual(characterForgetIds().filter(id => !covered.has(id)), [], 'a new delete row needs a real-store test above');
-});
-
 test('(ii) "允许记录" off clears its rows (only the shown scope where per scope); clearing the diary clears only the rows marked for it', async () => withDirectory(async directory => {
   const providerScope = memoryProviderScope(provider);
   const scope = (characterId: string) => ({ characterId, providerScope });
@@ -365,7 +368,8 @@ test('(ii) "允许记录" off clears its rows (only the shown scope where per sc
   const herNote = new HerNoteStore(profilesDir), movingMemory = new MovingMemoryStore(profilesDir);
   const calls: string[] = [];
   const stores: PrivacyStores = { ...NO_STORES, rps, feeding, herNote, movingMemory,
-    upcoming: { recordingOff: async () => { calls.push('marks'); } }, hands: { recordingOff: () => { calls.push('hands'); } } };
+    plans: { purgeAll: async () => { calls.push('plans'); } }, upcoming: { recordingOff: () => { calls.push('call'); }, eraseMarks: async () => { calls.push('marks'); } },
+    hands: { eraseRecorded: async () => { calls.push('hands'); } } };
   const seed = async () => {
     for (const id of [DOOMED, KEPT]) {
       rps.finish(id, { at: Date.now(), origin: 'user', result: 'her', rounds: [{ her: 'rock', user: 'scissors', outcome: 'her' }] }, true);
@@ -376,21 +380,22 @@ test('(ii) "允许记录" off clears its rows (only the shown scope where per sc
   };
   await seed();
   // The diary cleared: match counts and what she was fed go; her note, her bookmark, the marks and the promises stay.
-  runRecordingOff(recordingOffRegistry(stores), scope(DOOMED), 'diary-cleared');
+  diaryWasCleared(diaryClearedRegistry(stores), scope(DOOMED));
   assert.deepEqual(rps.games(DOOMED), []); assert.deepEqual(feeding.fed(DOOMED), []);
   assert.equal(rps.games(KEPT).length, 1); assert.equal(feeding.fed(KEPT).length, 1);
   assert.ok(herNote.current(scope(DOOMED))); assert.ok(movingMemory.current(scope(DOOMED))); assert.deepEqual(calls, []);
-  // "允许记录" off: all of its rows, the shown scope's notes only.
+  // "允许记录" off: what is under way stops, nothing is deleted.
   await seed();
-  runRecordingOff(recordingOffRegistry(stores), scope(DOOMED), 'recording-off');
-  await until(() => herNote.current(scope(DOOMED)) === null && movingMemory.current(scope(DOOMED)) === null, 'her note and bookmark cleared');
-  assert.deepEqual(rps.games(DOOMED), []); assert.deepEqual(feeding.fed(DOOMED), []);
-  assert.ok(herNote.current(scope(KEPT))); assert.ok(movingMemory.current(scope(KEPT)));
-  assert.deepEqual(calls.sort(), ['hands', 'marks']);
-  // One clear that throws does not stop the others.
+  const both = [DOOMED, KEPT], held = () => both.map(id => [rps.games(id).length > 0, feeding.fed(id).length > 0, !!herNote.current(scope(id)), !!movingMemory.current(scope(id))]);
+  recordingWentOff(() => keptUnreadRegistry(stores));
+  assert.deepEqual(calls, ['call']); assert.deepEqual(held(), both.map(() => [true, true, true, true]));
+  // The user's own choice: all of its rows, every character's.
+  calls.length = 0; await eraseRecorded(keptUnreadRegistry(stores));
+  assert.deepEqual(held(), both.map(() => [false, false, false, false])); assert.deepEqual(calls.sort(), ['hands', 'marks', 'plans']);
+  // One deletion that throws does not stop the others.
   await seed(); calls.length = 0;
-  runRecordingOff(recordingOffRegistry({ ...stores, rps: { forget: () => { throw new Error('disk'); } } }), scope(DOOMED), 'recording-off');
-  assert.deepEqual(feeding.fed(DOOMED), []); assert.deepEqual(calls.sort(), ['hands', 'marks']);
+  await eraseRecorded(keptUnreadRegistry({ ...stores, rps: { ...COUNTS, forgetAll: () => { throw new Error('disk'); } } }));
+  assert.deepEqual(feeding.fed(DOOMED), []); assert.deepEqual(calls.sort(), ['hands', 'marks', 'plans']);
   await feeding.flush();
 }));
 

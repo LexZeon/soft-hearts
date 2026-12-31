@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { ChatMessage } from '../shared/foundation/chat';
 import { buildCodexChatPrompt } from '../electron/brain/conversation-context';
 import { PersistentClaudeChat, type ClaudeTimingInfo, type CompanionClaudeTask } from '../electron/brain/claude-session';
-import { streamClaude } from '../electron/brain/claude';
+import { claudeFailure, streamClaude } from '../electron/brain/claude';
 import { ClaudeFailureError } from '../electron/brain/claude';
 import { ClaudeTurnError } from '../electron/brain/claude-process';
 import { impliedChatModelUnavailable, noteContextChatModel, noteImpliedModelRefusal, observeChatModelFallback, resetChatModelFallback, followClaudeCodeAfterRefusal } from '../electron/brain/chat-model-fallback';
@@ -21,6 +21,7 @@ import { statusNotice } from '../src/brain/chat-status-notice';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import type { AppSettings } from '../shared/foundation/settings';
 import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+import { settingsPorts } from './helpers/settings-ports';
 
 /** What an empty chat model means on this edition: the edition file's chat model (opus on the Claude edition). */
 const IMPLIED = SLOT_AGENTS.chat.models.chat;
@@ -49,6 +50,8 @@ function handle(message) {
   const prompt = message.message.content.map(block => block.text || "").join("");
   fs.appendFileSync(path.join(dir, "input.log"), JSON.stringify({ pid: process.pid, model, prompt }) + "\n");
   const c = conf();
+  if (c.notice) process.stderr.write("[claude-code:unrecognized_model] {\"model\":\"" + model + "\",\"query_source\":\"sdk\"}\n");
+  if (c.dies) { setTimeout(() => process.exit(1), 50); return; }
   out({ type: "system", subtype: "init", tools: [], mcp_servers: [], model: model ? "claude-" + model + "-fake" : "claude-default-fake" });
   if ((c.models || []).includes(model)) {
     const text = "There's an issue with the selected model (" + model + "). It may not exist or you may not have access to it. Run --model to pick a different model.";
@@ -66,7 +69,7 @@ function handle(message) {
 process.stdin.on("end", () => { process.exitCode = 0; });
 `;
 
-async function fake(refuse: { models?: string[]; exit?: boolean; overloaded?: boolean } = {}) {
+async function fake(refuse: { models?: string[]; exit?: boolean; overloaded?: boolean; notice?: boolean; dies?: boolean } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'soft-i222-claude-'));
   const script = path.join(root, 'fake-claude.cjs');
   await writeFile(script, fakeSource);
@@ -80,7 +83,7 @@ async function fake(refuse: { models?: string[]; exit?: boolean; overloaded?: bo
     cleanup: () => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }),
   };
 }
-async function until(check: () => boolean | Promise<boolean>, ms = 15_000): Promise<void> {
+async function until(check: () => boolean | Promise<boolean>, ms = 60_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!(await check())) { if (Date.now() > deadline) throw new Error('timed out waiting'); await new Promise(resolve => setTimeout(resolve, 10)); }
 }
@@ -94,7 +97,7 @@ function turn(messages: ChatMessage[], model: string): CompanionClaudeTask {
 }
 function chat(script: string, model: () => string) {
   const timing: [string, ClaudeTimingInfo][] = [];
-  const instance = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: model() }),
+  const instance = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: model() }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, timing: { dispatched: (id, info) => timing.push([id, info]), firstDelta: () => {} } });
   return { instance, timing };
 }
@@ -120,7 +123,12 @@ test('what an empty chat model means: Opus; the follow choice: no --model; the t
 
 test('the refusal recogniser reads only a real refusal of the model (row 16): not a network error, an overload, a usage limit, a login or a content refusal', () => {
   assert.equal(refusedClaudeModel(REFUSED('opus')), 'opus');
-  assert.equal(refusedClaudeModel(STDERR('opus')), 'opus');
+  assert.equal(refusedClaudeModel(`${STDERR('opus')}\n${REFUSED('opus')}`), 'opus', 'the sentence is the refusal, with or without the notice before it');
+  // The notice alone comes with a model that answers (an older Claude Code and a newer model's name): no refusal, no "please update".
+  for (const notice of [STDERR('opus'), `  ${STDERR('claude-opus-5-6')}\r\n`, `${STDERR('opus')}\nError: write EPIPE`]) assert.equal(refusedClaudeModel(notice), null, notice);
+  assert.doesNotMatch(claudeFailure(STDERR('claude-opus-5-6')), /claude update|unrecognized/);
+  assert.equal(claudeFailure(`${STDERR('claude-opus-5-6')}\nError: write EPIPE`), 'Error: write EPIPE');
+  assert.match(claudeFailure(`${STDERR('claude-opus-5-6')}\nerror: unknown option '--safe-mode'`), /claude update/, 'a real unknown option still says what to do');
   assert.equal(refusedClaudeModel('{"error":"model_not_found"} model_not_found'), '');
   // (1) the model is not available to this account or the organisation turned it off: the only case that switches the saved choice.
   for (const off of ['API Error: 403 {"type":"error","error":{"type":"permission_error","message":"This model is not available to your organization."}}',
@@ -209,7 +217,7 @@ for (const exit of [false, true]) {
     let settings: AppSettings = { ...structuredClone(DEFAULT_SETTINGS), provider: { ...DEFAULT_SETTINGS.provider, model: '' } };
     const published: string[] = [];
     let queue = Promise.resolve() as Promise<unknown>;
-    wireChatModelFallback({ store: () => ({ get current() { return settings; }, persist: async next => { settings = next; } }),
+    wireChatModelFallback({ store: () => ({ get current() { return settings; }, ...settingsPorts(() => settings, next => { settings = next; }) }),
       mutate: operation => { const run = queue.then(operation); queue = run.catch(() => {}); return run; },
       published: next => published.push(next.provider.model), log: () => {} });
     const { instance } = chat(f.script, () => settings.provider.model);
@@ -255,11 +263,32 @@ test('a one-off call (streamClaude, the side requests) with an empty model: refu
   const f = await fake({ models: [IMPLIED], exit: true });
   try {
     const shown = collect();
-    await streamClaude({ kind: 'chat', model: '', workingDirectory: os.tmpdir(), writable: false, prompt: '你好', imageDataUrls: [] }, new AbortController().signal, shown.emit, process.execPath, [f.script]);
+    await streamClaude({ kind: 'chat', model: '', workingDirectory: os.tmpdir(), writable: false, prompt: '你好', imageDataUrls: [] }, new AbortController().signal, shown.emit, process.execPath, [f.script], { firstResponseTimeoutMs: 180_000 });
     assert.deepEqual(shown.deltas, ['第1轮回复。']);
     assert.deepEqual((await f.spawns()).map(row => row.model), [IMPLIED, '']);
     await f.refuse({ models: ['haiku'] });
     await assert.rejects(streamClaude({ kind: 'chat', model: 'haiku', workingDirectory: os.tmpdir(), writable: false, prompt: '你好', imageDataUrls: [] },
-      new AbortController().signal, collect().emit, process.execPath, [f.script]), /selected model \(haiku\)/, 'an explicit haiku is never replaced');
+      new AbortController().signal, collect().emit, process.execPath, [f.script], { firstResponseTimeoutMs: 180_000 }), /selected model \(haiku\)/, 'an explicit haiku is never replaced');
   } finally { resetChatModelFallback(); await f.cleanup(); }
+});
+
+test('a model this Claude Code does not know by name yet: she answers, and a process that dies for another reason neither switches her model nor asks for an update', async () => {
+  resetChatModelFallback();
+  const f = await fake({ notice: true });
+  let changed = 0;
+  observeChatModelFallback(() => { changed++; });
+  const { instance } = chat(f.script, () => '');
+  const once = () => streamClaude({ kind: 'chat', model: '', workingDirectory: os.tmpdir(), writable: false, prompt: '你好', imageDataUrls: [] },
+    new AbortController().signal, () => {}, process.execPath, [f.script], { firstResponseTimeoutMs: 180_000 });
+  try {
+    const shown = collect();
+    await instance.stream(turn([u('你好')], ''), new AbortController().signal, shown.emit);
+    assert.deepEqual([shown.deltas, shown.statuses.includes(CHAT_MODEL_FALLBACK_NOTICE)], [['第1轮回复。'], false]);
+    await f.refuse({ notice: true, dies: true });
+    const other = /^(?!.*(?:claude update|unrecognized)).+$/;
+    await assert.rejects(instance.stream(turn([u('在吗')], ''), new AbortController().signal, collect().emit), other, 'her chat process, dead twice');
+    await assert.rejects(once(), other, 'a one-off call');
+    assert.deepEqual([changed, impliedChatModelUnavailable()], [0, false], 'her model stays the one the user has');
+    assert.ok((await f.spawns()).every(row => row.model === IMPLIED), 'never started without --model');
+  } finally { instance.dispose(); observeChatModelFallback(null); resetChatModelFallback(); await f.cleanup(); }
 });

@@ -20,6 +20,8 @@ export interface ChatOutageNotice { kind: ChatFailureKind; speak: boolean; line:
 export interface ChatAvailabilityView {
   state: 'ok' | 'unavailable';
   kind?: ChatFailureKind;
+  /** An administrator disabled usage. No raw provider error reaches the window. */
+  adminDisabled?: true;
   /** Epoch ms of the first failure of this outage. */
   since?: number;
   /** Epoch ms the limit is expected to lift, only when the failure text said so. */
@@ -57,11 +59,11 @@ const tr = (source: string, ...values: unknown[]) => t(source, Object.fromEntrie
 
 /** Gentle sentences for when no card-specific line is cached yet. Character-neutral on purpose. */
 const GENERIC_LINES: Record<OutageLineKind, string> = {
-  'login-expired': '我好像认不出自己的登录了……可以去设置里帮我看一眼吗？',
+  'login-expired': '我好像认不出自己的登录了……可以到「控制窗口」的「需要处理」帮我看一眼吗？',
   quota: '我今天说得有点多，要先歇一会儿啦。',
   network: '好像连不上网了……等网络好了，我再陪你说话。',
-  certificate: '网络好像被什么拦住了，连不上安全的连接……可以去设置里看看说明吗？',
-  'not-found': '我现在没办法好好思考……可以去设置里帮我看一眼吗？',
+  certificate: '网络好像被什么拦住了，连不上安全的连接……可以到「控制窗口」的「需要处理」看看说明吗？',
+  'not-found': '我现在没办法好好思考……可以到「控制窗口」的「需要处理」帮我看一眼吗？',
   'rate-limited': '我有点转不过来了，让我缓一小会儿，好吗？',
   other: '刚才好像出了点小问题，没能回答你……再试一次好吗？',
   recovered: '我回来啦。',
@@ -69,6 +71,13 @@ const GENERIC_LINES: Record<OutageLineKind, string> = {
 export function genericOutageLine(kind: OutageLineKind): string {
   return t(GENERIC_LINES[kind] ?? GENERIC_LINES.other);
 }
+
+/**
+ * Until a line in her own voice is cached: she missed what the user just said (a reply that was stopped, empty or only a draft;
+ * electron/brain/chat-availability.ts quietFailure). The second in a row asks for other words, which is what helps after a stop.
+ */
+const MISSED_LINES = ['唔，刚才那句我没接上……你再跟我说一次，好不好？', '又没接上……你换个说法，再跟我说一次好吗？'] as const;
+export function missedLine(inARow: number): string { return t(MISSED_LINES[inARow > 1 ? 1 : 0]); }
 
 const LINE_LIMIT = 200;
 /**
@@ -106,8 +115,8 @@ export function formatResumeTime(resumeAt: number, now: number, timeZone?: strin
  * desktop app's own copy is a Claude Code matter); another edition names its own program and command from the edition file.
  */
 export function signInAgainHint(written: boolean = CHAT_AGENT_IS_WRITTEN, command: string = ASSISTANT_COMMAND, fallback: string | null = KEY_FALLBACK): string {
-  return withKeyFallback(written ? t('需要重新登录一次：看一下说明，在终端运行 claude 完成登录，然后点「重试」。')
-    : tr('需要重新登录一次：看一下说明，在终端运行 {0} 完成登录，然后点「重试」。', command), fallback);
+  return withKeyFallback(written ? t('需要登录一次：看一下说明，在终端运行 claude 完成登录，然后点「重试」。')
+    : tr('需要登录一次：看一下说明，在终端运行 {0} 完成登录，然后点「重试」。', command), fallback);
 }
 export function installHint(written: boolean = CHAT_AGENT_IS_WRITTEN, command: string = ASSISTANT_COMMAND, program: string = ASSISTANT_CLI_NAME,
   fallback: string | null = KEY_FALLBACK): string {
@@ -125,7 +134,7 @@ function withKeyFallback(hint: string, fallback: string | null): string {
 }
 
 export interface OutageDescription { reason: string; hint: string; actions: ChatAvailabilityAction[] }
-export function describeOutage(view: Pick<ChatAvailabilityView, 'kind' | 'resumeAt'>, now = Date.now(), timeZone?: string): OutageDescription {
+export function describeOutage(view: Pick<ChatAvailabilityView, 'kind' | 'resumeAt' | 'adminDisabled'>, now = Date.now(), timeZone?: string): OutageDescription {
   const kind = view.kind ?? 'other';
   const eta = view.resumeAt === undefined ? null
     : view.resumeAt > now ? tr('预计 {0} 恢复。', formatResumeTime(view.resumeAt, now, timeZone))
@@ -133,8 +142,9 @@ export function describeOutage(view: Pick<ChatAvailabilityView, 'kind' | 'resume
   const actions = actionsFor(kind);
   switch (kind) {
     case 'login-expired':
-      return { reason: t('Claude Code 的登录过期了'), hint: signInAgainHint(), actions };
+      return { reason: t('Claude Code 还没登录，或者登录过期了'), hint: signInAgainHint(), actions };
     case 'quota':
+      if (view.adminDisabled) return { reason: t('管理员已停用你的 Claude 使用额度'), hint: t('请联系组织管理员重新启用额度，然后点「重试」。'), actions };
       return { reason: t('Claude 的使用额度暂时用完了'), hint: eta ?? t('没有读到恢复时间，额度刷新后点「重试」就行。'), actions };
     case 'network':
       return { reason: t('连不上 Claude，网络可能断开了'), hint: t('网络恢复后点「重试」。'), actions };

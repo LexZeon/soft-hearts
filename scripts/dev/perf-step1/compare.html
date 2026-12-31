@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>表演层第一步：之前 / 之后</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; color: #222; background: #fafaf8; }
+  .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .views { display: flex; gap: 18px; }
+  .side h3 { margin: 4px 0; font-size: 15px; }
+  .side img { display: block; border: 1px solid #ddd; }
+  .pair { display: flex; gap: 4px; }
+  input[type=range] { width: 640px; }
+  svg { background: #fff; border: 1px solid #ddd; }
+  .legend span { margin-right: 14px; }
+  .note { color: #666; max-width: 980px; }
+</style>
+<script src="index.js"></script>
+</head>
+<body>
+<h2>表演层第一步：之前（左）/ 之后（右）</h2>
+<p class="note">同一个模型、同一段脚本、同一个机位。脚本和测试里 Gene 真帧循环用的一样（tests/helpers/perf-scenes.ts）。下面的曲线是交给身体的目标（虚线之前，实线之后）：头和胸的角度、胯左右（毫米）、笑（嘴、眼）和大笑张开的嘴。</p>
+<div class="bar">
+  <label>模型 <select id="model"></select></label>
+  <label>情景 <select id="scene"></select></label>
+  <button id="play">播放</button>
+  <span id="time"></span>
+</div>
+<div class="bar"><input id="frame" type="range" min="0" value="0"></div>
+<div class="views">
+  <div class="side"><h3>之前</h3><div class="pair"><img id="bc" width="420" height="420"><img id="bf" width="240" height="420"></div></div>
+  <div class="side"><h3>之后（表演层）</h3><div class="pair"><img id="ac" width="420" height="420"><img id="af" width="240" height="420"></div></div>
+</div>
+<p id="label"></p>
+<svg id="chart" width="1100" height="300"></svg>
+<div class="legend" id="legend"></div>
+<script>
+const I = window.PERF_INDEX, C = window.PERF_CURVES;
+const $ = id => document.getElementById(id);
+const SERIES = [['headPitch', '#c0392b', '头 低抬°'], ['headRoll', '#e67e22', '头 歪°'], ['chestPitch', '#2471a3', '胸 前后°'], ['chestYaw', '#17a589', '胸 转°'], ['chestRoll', '#7d3c98', '胸 歪°'],
+  ['hipsMm', '#5d6d7e', '胯 左右 mm'], ['smile', '#d4ac0d', '嘴笑 ×10'], ['eyes', '#a04000', '眼笑 ×10'], ['mouthA', '#1e8449', '张嘴 ×10']];
+for (const m of Object.keys(I.models)) $('model').add(new Option(m, m));
+for (const s of I.scenes) $('scene').add(new Option(I.labels[s], s));
+let timer = null;
+const pad = i => String(i).padStart(3, '0');
+function update() {
+  const m = $('model').value, s = $('scene').value, frames = I.models[m][s].before.images;
+  $('frame').max = frames.length - 1;
+  const k = Math.min(+$('frame').value, frames.length - 1), i = frames[k];
+  for (const [side, tag] of [['before', 'b'], ['after', 'a']]) {
+    $(tag + 'c').src = `frames/${m}-${s}-${side}-close-${pad(i)}.jpg`;
+    $(tag + 'f').src = `frames/${m}-${s}-${side}-full-${pad(i)}.jpg`;
+  }
+  $('time').textContent = `${(i / 60).toFixed(2)} s（第 ${i} 帧，60 帧/秒）`;
+  chart(m, s, i);
+}
+function chart(m, s, at) {
+  const svg = $('chart'), W = 1100, H = 300, b = C[`${m}-${s}-before`], a = C[`${m}-${s}-after`];
+  const n = a.headPitch.length, scale = k => (k === 'smile' || k === 'eyes' || k === 'mouthA') ? 10 : 1;
+  let lo = -1, hi = 1;
+  for (const [k] of SERIES) for (const c of [a, b]) for (const v of c[k]) { lo = Math.min(lo, v * scale(k)); hi = Math.max(hi, v * scale(k)); }
+  const x = i => 40 + (W - 50) * i / (n - 1), y = v => H - 20 - (H - 30) * (v - lo) / (hi - lo);
+  let html = `<line x1="40" x2="${W - 10}" y1="${y(0)}" y2="${y(0)}" stroke="#ccc"/>`;
+  for (const [k, color] of SERIES) for (const [c, dash] of [[b, '4 3'], [a, '']]) {
+    const d = c[k].map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v * scale(k)).toFixed(1)}`).join('');
+    html += `<path d="${d}" fill="none" stroke="${color}" stroke-width="${dash ? 1 : 1.6}" stroke-dasharray="${dash}"/>`;
+  }
+  for (let sec = 0; sec <= (n - 1) / 60; sec++) html += `<text x="${x(sec * 60)}" y="${H - 4}" font-size="11" fill="#888">${sec}s</text>`;
+  html += `<line x1="${x(at)}" x2="${x(at)}" y1="0" y2="${H - 18}" stroke="#000" stroke-width="1"/>`;
+  html += `<text x="4" y="12" font-size="11" fill="#888">${hi.toFixed(1)}</text><text x="4" y="${H - 22}" font-size="11" fill="#888">${lo.toFixed(1)}</text>`;
+  svg.innerHTML = html;
+}
+$('legend').innerHTML = SERIES.map(([, c, l]) => `<span style="color:${c}">■ ${l}</span>`).join('') + '<span>虚线 = 之前，实线 = 之后</span>';
+$('model').onchange = $('scene').onchange = () => { $('frame').value = 0; update(); };
+$('frame').oninput = update;
+$('play').onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; $('play').textContent = '播放'; return; }
+  $('play').textContent = '停';
+  timer = setInterval(() => { const f = $('frame'); f.value = (+f.value + 1) % (+f.max + 1); update(); }, 1000 * I.every / 60);
+};
+update();
+</script>
+</body>
+</html>

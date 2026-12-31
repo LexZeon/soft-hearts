@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { herVoiceRelaxed } from '../../../shared/voice';
 import { withSpeechLanguage } from '../../../shared/brain';
 import type { CardLanguage } from '../../../shared/foundation/character-card';
-import { readFile } from 'node:fs/promises';
+import { ofVersion, readKept } from '../../foundation/unreadable-file';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { dropEntries, putEntries, putKeyed, takeEntries, takeKeyed, type KeyedPart, type ListedPart } from '../../foundation/keyed-part';
 import type { MoodTendency } from '../../../shared/foundation/mood';
@@ -22,6 +22,7 @@ import {
   startOfDay, tellDeadline, type CharacterKeepsakes, type KeepsakeLedger, type PendingTell, type SpecialDate,
 } from '../../../shared/memory';
 import type { HerKeepOutcome, HerKeepTicket } from './host';
+import { moveTimes } from '../../../shared/foundation/mood-clock';
 import { keepsakePrompt, parseKeepsake } from './keepsake-prompt';
 import type { KeepsakeAnswer } from './keepsake-model';
 import type { OwnTimeDisposition, OwnTimeUnfinished, OwnTimeUsage } from '../../../shared/initiative/own-time';
@@ -61,7 +62,7 @@ export interface KeepsakeHostOptions {
   file(): string | null;
   characterId(): string | null;
   /** The profile's entry texts while 「允许记录」 is on for the current scope; null when it is off (then she knows no date and uses no profile). */
-  recordingTexts(): readonly string[] | null;
+  recordingTexts(calendar?: 'calendar'): readonly string[] | null;
   persona(): string;
   /** The active card's language (cardLanguageOf): an English card writes its keepsake and its one line in English. Absent: Chinese. */
   speechLanguage?(): CardLanguage;
@@ -96,6 +97,12 @@ export class KeepsakeHost {
   private delivering: { cue: string; tell: string } | null = null;
   private saving: Promise<void> = Promise.resolve();
   private running: Promise<void> = Promise.resolve();
+  /**
+   * The ledger is not read yet, or its file is there and could not be opened: nothing is made, written or copied to the bin until a read
+   * succeeds (what is not read is never taken for "nothing").
+   */
+  private locked = true;
+  private reading: Promise<void> | null = null;
   private readonly writeAtomic: AtomicFileWriter;
   constructor(private readonly options: KeepsakeHostOptions) { this.writeAtomic = options.writeAtomic ?? atomicWriteFile; }
 
@@ -104,10 +111,24 @@ export class KeepsakeHost {
   private self(): string | null { try { return this.options.characterId(); } catch { return null; } }
   private char(id: string): CharacterKeepsakes { return this.ledger.characters[id] ??= emptyCharacter(); }
 
-  async load(): Promise<void> {
+  /** Reads the ledger until it is held once; whoever asks while a read is under way waits for that one. */
+  load(): Promise<void> {
+    if (!this.locked) return Promise.resolve();
+    return this.reading ??= this.read().finally(() => { this.reading = null; });
+  }
+
+  private async read(): Promise<void> {
     const file = this.options.file();
     if (!file) return;
-    try { this.ledger = readLedger(JSON.parse(await readFile(file, 'utf8')), this.now()); } catch { this.ledger = emptyLedger(); }
+    const read = await readKept(file, raw => ofVersion(raw, 'v') && readLedger(raw, this.now()));
+    this.locked = read.held;
+    this.ledger = read.value ?? emptyLedger();
+  }
+
+  /** Reads again when the file could not be opened; throws while it still cannot (a deletion or a restore must not pretend). */
+  private async reopen(): Promise<void> {
+    await this.load();
+    if (this.locked) throw new Error('给你留东西的记录现在打不开，这次没有改动它。');
   }
 
   /** The ticker for special days (the occasional ones need no timer: they ride on her speech opportunities). */
@@ -128,10 +149,13 @@ export class KeepsakeHost {
 
   private save(): void {
     const file = this.options.file();
-    if (!file) return;
+    if (!file || this.locked) return;
     const text = JSON.stringify(this.ledger);
-    this.saving = this.saving.then(() => this.writeAtomic(file, text)).catch(() => {});
+    this.saving = this.saving.then(() => this.writeAtomic(file, text)).then(() => { this.failed = false; }, () => { this.failed = true; });
   }
+  private failed = false;
+  /** After every write before it: whether what is held here is in the file (the last write went through, and the file is one we write). The bin asks before it says something is back. */
+  async saved(): Promise<boolean> { await this.saving; return !this.failed; }
 
   // ------------------------------------------------------------------ I-144 回收站 (electron/memory/recycle-wiring.ts)
 
@@ -147,6 +171,8 @@ export class KeepsakeHost {
 
   /** What the ledger keeps for this character (her counts and her special days, and her own time's rows), copied with their places; null when nothing. */
   recycleCopy(characterId: string): { character: KeyedPart | null; specials: ListedPart<[string, unknown]> | null; own?: unknown } | null {
+    // Not read yet is not "nothing": a deletion that went on would have no copy to find back. It reads again for the next try.
+    if (this.locked) { void this.load(); throw new Error('给你留东西的记录现在打不开，这次没有改动它。'); }
     const character = takeKeyed(this.ledger.characters as Record<string, unknown>, characterId);
     const specials = takeEntries(this.ledger.specials as Record<string, unknown>, key => key.startsWith(`${characterId}|`));
     const own = this.ownTime?.recycleCopy(characterId) ?? null;
@@ -154,6 +180,7 @@ export class KeepsakeHost {
   }
   /** Forgets this character (the deletion of her memories); written at once. */
   async forgetCharacter(characterId: string): Promise<void> {
+    if (this.locked) await this.reopen();
     delete this.ledger.characters[characterId];
     this.ledger.specials = dropEntries(this.ledger.specials, key => key.startsWith(`${characterId}|`));
     this.save();
@@ -164,11 +191,23 @@ export class KeepsakeHost {
   async recycleRestore(characterId: string, captured: unknown): Promise<void> {
     const value = captured as { character?: KeyedPart | null; specials?: ListedPart<[string, unknown]> | null; own?: unknown } | null;
     if (!value || typeof value !== 'object') throw new Error('回收站里这一项的数据不完整，原文件已保留。');
+    if (this.locked) await this.reopen();
     if (value.character) this.ledger.characters = putKeyed(this.ledger.characters as Record<string, unknown>, characterId, value.character) as KeepsakeLedger['characters'];
     if (value.specials) this.ledger.specials = putEntries(this.ledger.specials as Record<string, unknown>, value.specials) as KeepsakeLedger['specials'];
     this.save();
-    if (value.own && this.ownTime) await this.ownTime.recycleRestore(characterId, value.own);
+    if (value.own && this.ownTime && !await this.ownTime.recycleRestore(characterId, value.own)) throw new Error('她自己的时间的账本没能写回磁盘。');
     return this.saving;
+  }
+
+  /**
+   * The computer's clock was set (electron/mood/mood-clock.ts): a line about something she left and the pause between tries keep their length.
+   * A special day's line stays on its date.
+   */
+  clockMoved(by: number): void {
+    let moved = false;
+    for (const { tell } of Object.values(this.ledger.characters)) if (tell?.kind === 'mention') { moveTimes(by, tell, 'from', 'until'); moved = true; }
+    for (const record of Object.values(this.ledger.specials)) if (record.lastAttemptAt) { record.lastAttemptAt = Math.max(0, record.lastAttemptAt + by); moved = true; }
+    if (moved) this.save();
   }
 
   // ------------------------------------------------------------------ what the opening choice sees
@@ -205,7 +244,7 @@ export class KeepsakeHost {
    * ledger row are written). Resolves with how it ended; nothing is written when the guard says it is no longer meant.
    */
   writeOwn(characterId: string, guard: OwnPieceGuard): Promise<KeepsakePieceResult> {
-    if (this.busy) return Promise.resolve({ ok: false, why: 'stale', usage: null, asked: false });
+    if (this.busy || this.locked) return Promise.resolve({ ok: false, why: 'stale', usage: null, asked: false });
     const run = this.make(characterId, null, guard);
     this.running = run.then(() => {}, () => {});
     return run;
@@ -265,8 +304,9 @@ export class KeepsakeHost {
 
   /** Looks at the dates she knows; prepares at most one thing per look. Cheap when there is nothing to do. */
   async tick(): Promise<void> {
-    if (this.busy) return;
-    const id = this.self(), texts = this.options.recordingTexts();
+    if (this.locked) await this.load();
+    if (this.busy || this.locked) return;
+    const id = this.self(), texts = this.options.recordingTexts('calendar');
     if (!id || texts === null || !this.options.folder.beginKeepsake()) return;
     const dates = parseSpecialDates(texts);
     if (!dates.length) return;

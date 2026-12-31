@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { CLAUDE_CODE_CHANNEL_LINK, listedInClaudeCode, spawnClaudeRunner, spareName } from '../electron/safety/agent-channel/claude-code-link';
 import { channelClients, type ChannelClientEntry } from '../electron/safety/agent-channel/clients';
 import { EDITION_CHANNEL_CLIENTS } from '../electron/safety/agent-channel/clients/edition-clients';
-import { channelLinkFor, genericInstalledClient, installedChannelLink, READ_ONLY_CHANNEL_FILES, type ChannelLink, type ChannelLinkFiles, type ChannelLinkRequest, type InstalledClient } from '../electron/safety/agent-channel/link-slot';
+import { channelLinkFor, genericInstalledClient, installedChannelLink, READ_ONLY_CHANNEL_FILES, setupProgramWord, type ChannelLink, type ChannelLinkFiles, type ChannelLinkRequest, type InstalledClient } from '../electron/safety/agent-channel/link-slot';
 import { agentServerName, registrationArguments, type ShimLaunch } from '../electron/safety/agent-channel/setup-text';
 import { EDITION, isDevelopmentProfile, parseEdition } from '../shared/foundation/edition.mjs';
 import { skipUnlessClaudeCode, skipUnlessClaudeEdition } from './helpers/edition-skips';
@@ -152,6 +152,35 @@ test('install: what it says it saw (the list, or the file when there is no list)
   assert.equal(unknown.state, 'unverified', 'an agent the app cannot look at');
 });
 
+test('install: when the agent\'s usual file is not there, the other files it names are read too, and only read', async () => {
+  // I-272 step 1b: an agent installed in another form (a command-line install with no desktop profile) keeps its servers elsewhere.
+  const appData = process.platform === 'win32' ? APP_DATA : '/home/me/.config';
+  const where = { profileDirectory: path.join(appData, PRODUCT.profileFolders.stable), appDataDirectory: appData };
+  const named = JSON.stringify({ mcpServers: { [NAME]: {} } }), unnamed = JSON.stringify({ mcpServers: { other: {} } });
+  const world = (disk: Record<string, string>, others?: readonly string[]) => {
+    const reads: string[] = [];
+    const files = { readFile: async (file: string) => { reads.push(file); if (file in disk) return disk[file]!; throw new Error('missing'); } };
+    const base = installClient('usual.json');
+    const client: InstalledClient = { ...base, listArgs: null, configFile: { ...base.configFile!, ...(others ? { others: async () => others } : {}) } };
+    return { reads, state: async () => (await installedChannelLink(client, files).link(request(null, where))).state };
+  };
+  // The usual file is there: it alone decides, the others are never opened.
+  const usual = world({ 'usual.json': unnamed, 'a.json': named }, ['a.json']);
+  assert.equal(await usual.state(), 'removed');
+  assert.deepEqual(usual.reads, ['usual.json']);
+  // Not there: one of the others names it.
+  const second = world({ 'a.json': unnamed, 'b.json': named, 'c.json': unnamed }, ['a.json', 'missing.json', 'b.json', 'c.json']);
+  assert.equal(await second.state(), 'linked');
+  assert.deepEqual(second.reads, ['usual.json', 'a.json', 'missing.json', 'b.json'], 'it stops at the one that names it');
+  // Readable, and none names it; none readable at all; no others given (as before).
+  assert.equal(await world({ 'a.json': unnamed }, ['a.json', 'b.json']).state(), 'removed');
+  assert.equal(await world({}, ['a.json']).state(), 'unverified');
+  assert.equal(await world({ 'a.json': named }).state(), 'unverified');
+  const failing: InstalledClient = { ...installClient('usual.json'), listArgs: null };
+  (failing as { configFile: InstalledClient['configFile'] }).configFile = { ...failing.configFile!, others: async () => { throw new Error('cannot list'); } };
+  assert.equal((await installedChannelLink(failing, { readFile: async () => { throw new Error('missing'); } }).link(request(null, where))).state, 'unverified');
+});
+
 test('which shape an edition gets: the Claude agent registers by itself; any other agent was registered at install time', { skip: skipUnlessClaudeCode('channel') }, async t => {
   assert.equal(channelLinkFor(), CLAUDE_CODE_CHANNEL_LINK, 'this edition: the I-014 behaviour, unchanged');
   assert.equal(channelLinkFor({ id: 'claude-code', program: 'Claude Code' }).mode, 'self');
@@ -179,6 +208,31 @@ test('the server name: the development name only for the edition file\'s develop
   // The copyable text is the one registration the self shape runs.
   assert.match(CLAUDE_CODE_CHANNEL_LINK.setup(NEW, NAME).claudeCode, new RegExp(`^claude mcp add --transport stdio --scope user --env=ELECTRON_RUN_AS_NODE=1 ${PRODUCT.channelServers.stable} -- `));
   assert.deepEqual(registrationArguments(NEW, NAME).slice(0, 2), ['mcp', 'add']);
+});
+
+// I-272 step 1b: on a Mac whose only copy of the agent sits inside a desktop app, the bare command is not a terminal command.
+test('the line to copy: an install link is told the program\'s full path only when a terminal would not find the bare command', () => {
+  const inApp = '/Applications/Aria.app/Contents/Resources/bin/aria';
+  const dock = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' };
+  assert.equal(setupProgramWord('install', 'aria', inApp, { platform: 'darwin', env: dock }), inApp);
+  assert.equal(setupProgramWord('install', 'aria', '/usr/bin/aria', { platform: 'darwin', env: dock }), undefined, 'PATH leads to it: nothing is passed, the line is the old one');
+  assert.equal(setupProgramWord('install', 'aria', null, { platform: 'darwin', env: dock }), undefined, 'not found');
+  assert.equal(setupProgramWord('install', 'aria', inApp, { platform: 'win32', env: dock }), undefined, 'Windows: never');
+  assert.equal(setupProgramWord('self', 'aria', inApp, { platform: 'darwin', env: dock }), undefined, 'a self link registers by itself: its line is its own');
+
+  // The slot hands it to the edition's client as it is, and hands nothing on when there is nothing.
+  const seen: (string | undefined)[] = [];
+  const client: InstalledClient = { program: 'Aria Shell', listArgs: null,
+    setup: (_launch, name, program) => { seen.push(program); return { claudeCode: `${program ?? 'aria'} servers add ${name}`, desktopConfig: '' }; } };
+  const link = installedChannelLink(client);
+  assert.equal(link.setup(NEW, NAME, inApp).claudeCode, `${inApp} servers add ${NAME}`);
+  assert.equal(link.setup(NEW, NAME).claudeCode, `aria servers add ${NAME}`);
+  assert.deepEqual(seen, [inApp, undefined]);
+  // An agent the app knows nothing about has no command line: its entry is the same either way.
+  const generic = installedChannelLink(genericInstalledClient('Aria Shell'));
+  assert.deepEqual(generic.setup(NEW, NAME, inApp), generic.setup(NEW, NAME));
+  // The Claude edition's own line never changes with it.
+  assert.deepEqual(CLAUDE_CODE_CHANNEL_LINK.setup(NEW, NAME, inApp), CLAUDE_CODE_CHANNEL_LINK.setup(NEW, NAME));
 });
 
 // I-246 shared pieces, item 1: the clients table an edition adds its own 'install' client to (clients/edition-clients.ts).

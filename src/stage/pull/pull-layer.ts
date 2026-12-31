@@ -18,7 +18,7 @@
  * window hid, the model changed) clears at once, as every layer does (the guard then has nothing to bridge).
  */
 import { Quaternion, Vector3, type Bone, type SkinnedMesh } from 'three';
-import { standardBoneOfName, type StandardBone } from '../../../shared/foundation/universal-skeleton';
+import { slotBones } from '../part-picks';
 import { PULL_KNOBS, type PullKnobs } from '../../../shared/behaviors/pull/knobs';
 import type { PullGroup } from '../../../shared/behaviors/pull/session';
 
@@ -35,8 +35,7 @@ export interface PullRig {
 /** The bones by their standard names (any model whose names the profile knows); null without an upper body (nothing to lean). */
 /** `legs: false` (Unbound: the gait and its leg IK own her legs): no leg chains, a pull on a leg only leans her. */
 export function buildPullRig(mesh: SkinnedMesh, options: { legs?: boolean } = {}): PullRig | null {
-  const found = new Map<StandardBone, Bone>();
-  for (const bone of mesh.skeleton.bones) { const slot = standardBoneOfName(bone.name); if (slot && !found.has(slot)) found.set(slot, bone); }
+  const found = slotBones(mesh.skeleton.bones);
   const upper = found.get('upperBody') ?? found.get('upperBody2');
   if (!upper) return null;
   const arm = (side: 'Left' | 'Right'): PullArm | null => { const u = found.get(`arm${side}`); return u ? { upper: u, elbow: found.get(`elbow${side}`) ?? null } : null; };

@@ -90,6 +90,7 @@ export class TextMemorialPanel {
         let draft = group.get(entry.id);
         if (!draft) { draft = { text: entry.text, purpose: entry.purpose, originalText: entry.text, originalPurpose: entry.purpose, generation: view.generation, revision: view.revision }; group.set(entry.id, draft); }
         else if (draft.text === draft.originalText && draft.purpose === draft.originalPurpose) { draft.text = draft.originalText = entry.text; draft.purpose = draft.originalPurpose = entry.purpose; draft.generation = view.generation; draft.revision = view.revision; }
+        else if (draft.originalText === entry.text && draft.originalPurpose === entry.purpose) { draft.generation = view.generation; draft.revision = view.revision; } // as in UserProfilePanel: another character since is no change to it
         const d = draft, card = node('article'); card.className = 'user-profile-entry';
         const conflict = d.generation !== view.generation || d.revision !== view.revision;
         if (conflict) { card.append(node('p', uiText('内容已更新，未保存修改仍保留。请核对当前内容后再保存。')), node('p', uiTemplate`当前文字：${entry.text}`), node('p', uiTemplate`当前用途：${entry.purpose}`), button(uiText('核对后使用最新版本'), () => { d.originalText = entry.text; d.originalPurpose = entry.purpose; d.generation = view.generation; d.revision = view.revision; this.changed(); })); }

@@ -103,11 +103,11 @@ test('the universal skeleton is the one place: profile, conversion, card and par
 
 test('profile version 5 carries the named face shapes; a cached one must name this model\'s own morphs', () => {
   const data = readGene(), profile = buildModelProfile(profileInput(data));
-  assert.equal(MODEL_PROFILE_VERSION, 6, 'step 2 (6): 嘟嘴 became a slot, mouth corners a named shape (tests/skeleton-step2.test.ts)');
+  assert.equal(MODEL_PROFILE_VERSION, 12, 'step 2 (6): 嘟嘴 became a slot, mouth corners a named shape; C-480 (7): custom-expression binds and negative-weight slots (tests/skeleton-step2.test.ts); c599 #1 (8): helper words; finger ownership (9): wrists by the arm chain; (10): an unclear wrist is listed as duplicate; (11): a finger bone off its chain on the wrist is left out; (12): a cached wrist must be the fresh pick, none included');
   assert.deepEqual(Object.keys(profile.faceShapes).sort(), [...skeleton.NAMED_FACE_SHAPE_IDS].sort());
   // Gene names each by its ARKit id, except the corners-down shape (step 2), which it has under MMD's ∧.
   for (const [shape, entry] of Object.entries(profile.faceShapes)) assert.equal(data.morphs[entry!.index].name, shape === 'mouthCornersDown' ? '∧' : shape);
-  const identity = { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: data.morphs.map(morph => morph.name) };
+  const identity = { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: data.morphs.map(morph => morph.name), parents: data.bones.map(bone => bone.parent) };
   const plain = JSON.parse(JSON.stringify(profile)) as ModelProfile;
   assert.ok(acceptCachedProfile(plain, identity));
   assert.equal(acceptCachedProfile({ ...plain, version: 4 }, identity), null, 'a version 4 profile has no face shapes: recomputed once');

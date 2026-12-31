@@ -1,4 +1,5 @@
-import { Cache, Texture, TextureLoader } from "three";
+import { Cache, ImageLoader, Texture, TextureLoader } from "three";
+import { resizedOffThread } from "./texture-resize";
 
 export const MAX_TEXTURE_SIZE = 1024;
 
@@ -33,32 +34,49 @@ export function resizedTextureCanvas(image: CanvasImageSource, size: { width: nu
   return canvas;
 }
 
-/** Resize within the image completion callback, before the renderer can upload the source. */
+/**
+ * Resized before the renderer can upload the source: the texture gets its picture only once it is at its size. A large one is shrunk off
+ * the page's thread where that gives the same bytes (texture-resize.ts); the manager counts it as still loading until then.
+ */
 export class CappedTextureLoader extends TextureLoader {
+  /** Tests: the shrinking off the page's thread. */
+  offThread: typeof resizedOffThread = resizedOffThread;
+
   override load(
     url: string,
     onLoad?: (texture: Texture) => void,
     onProgress?: (event: ProgressEvent) => void,
     onError?: (error: unknown) => void,
   ): Texture {
-    return super.load(
+    const texture = new Texture();
+    const images = new ImageLoader(this.manager);
+    images.setCrossOrigin(this.crossOrigin);
+    images.setPath(this.path);
+    images.load(
       url,
-      (texture) => {
-        const image = texture.image as HTMLImageElement;
+      (image) => {
+        const hand = (source: HTMLImageElement | HTMLCanvasElement) => {
+          // Cache is off by default; preserve images if a host opts into shared caching.
+          if (source !== image && !Cache.enabled) image.removeAttribute("src");
+          texture.image = source;
+          texture.needsUpdate = true;
+          onLoad?.(texture);
+        };
         const size = fitTextureSize(image.width, image.height);
-        if (size.width !== image.width || size.height !== image.height) {
-          const canvas = resizedTextureCanvas(image, size);
-          if (canvas) {
-            texture.image = canvas;
-            texture.needsUpdate = true;
-            // Cache is off by default; preserve images if a host opts into shared caching.
-            if (!Cache.enabled) image.removeAttribute("src");
-          }
-        }
-        onLoad?.(texture);
+        if (size.width === image.width && size.height === image.height) { hand(image); return; }
+        // The picture is never left out: whatever goes wrong off the thread, it is shrunk here, and failing that handed over as it is.
+        const here = () => hand(resizedTextureCanvas(image, size) ?? image);
+        const elsewhere = this.offThread(image.src, size);
+        if (!elsewhere) { here(); return; }
+        const pending = `${url} (resizing)`;
+        this.manager.itemStart(pending);
+        void elsewhere.catch(() => null)
+          .then(canvas => canvas ? hand(canvas) : here())
+          .finally(() => this.manager.itemEnd(pending));
       },
       onProgress,
       onError,
     );
+    return texture;
   }
 }

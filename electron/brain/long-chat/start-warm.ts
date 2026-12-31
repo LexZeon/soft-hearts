@@ -13,6 +13,7 @@ import type { ChatMessage } from '../../../shared/foundation/chat';
 import type { RelaxedChat, OpeningMemory } from '../i139-chat';
 import { claudeInput } from '../claude';
 import type { ClaudeChatProcess } from '../claude-process';
+import type { CardLanguage } from '../../../shared/foundation/character-card';
 import { composePreparedOpening, planSessionTurn, type SessionTurnPlan } from '../claude-session-prompt';
 import { warmOpening, type SessionRestartEntry } from './prewarm';
 
@@ -144,14 +145,14 @@ export class StartWarmer {
    * turn goes on as today (status stays 'warming'); finished, the turn opens with the cached opening when its persona is the same and its
    * window lines up (the turn's lines of relationship stay in its own block when they differ from the warmed ones, so none is lost).
    */
-  adopt(process: ClaudeChatProcess, input: { basePersona: string; openingContext?: string | null }, history: readonly ChatMessage[]): StartWarmAdoption | null {
+  adopt(process: ClaudeChatProcess, input: { basePersona: string; openingContext?: string | null; cardLanguage?: CardLanguage }, history: readonly ChatMessage[]): StartWarmAdoption | null {
     const warm = this.warm;
     this.cancel(); // whoever takes a process ends the warm: a turn that takes another one leaves it no use
     if (!warm || warm.process !== process) return null;
     const status = warm.status;
     const result: StartWarmAdoption = { why: warm.why, status };
     if (status !== 'warmed' || warm.basePersona !== input.basePersona) return result;
-    const plan = warm.known.length ? planSessionTurn(warm.known, history) : { opening: false, history: [...history] };
+    const plan = warm.known.length ? planSessionTurn(warm.known, history, input.cardLanguage) : { opening: false, history: [...history] };
     if (!plan) return result;
     result.use = { opening: warm.opening, known: warm.known, plan, openingContext: warm.openingContext === (input.openingContext ?? null) ? warm.openingContext : null };
     return result;

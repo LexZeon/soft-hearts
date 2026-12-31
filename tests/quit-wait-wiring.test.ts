@@ -23,6 +23,7 @@ const markerFiles = { readFileSync: fs.readFileSync, writeFileSync: fs.writeFile
 function fixture(profile: string, oldAlive: () => boolean) {
   const log: string[] = [];
   const quitListeners: (() => void)[] = [];
+  const quiet = { calls: 0 }; // electron/foundation/quiet-pipes.ts: asked for first thing, before anything can write to the console
   const app = {
     getPath: (name: string) => { assert.equal(name, 'userData'); return profile; },
     once: (event: string, listener: () => void) => { assert.equal(event, 'before-quit'); log.push('once before-quit'); quitListeners.push(listener); },
@@ -30,13 +31,13 @@ function fixture(profile: string, oldAlive: () => boolean) {
     quit: () => log.push('app.quit'),
   };
   const sandbox: Record<string, unknown> = {
-    app, markerFiles, runStartupLock, readQuitMarker, clearQuitMarker, writeQuitMarker, quitMarkerToWrite,
+    app, markerFiles, quietBrokenPipes: () => { quiet.calls += 1; }, runStartupLock, readQuitMarker, clearQuitMarker, writeQuitMarker, quitMarkerToWrite,
     aliveAs: (pid: number) => pid === OLD && oldAlive(), sleepSync: (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }, // the grace is real time here (1.5 s)
     waitThenRelaunch: (_profile: string, marker: QuitMarker) => log.push('wait for ' + marker.pid),
     currentUiLanguage: () => 'en', process: { pid: SELF, execPath: `C:\\Apps\\${PRODUCT.name}\\${PRODUCT.name}.exe` }, Date,
   };
   const made = new Function(...Object.keys(sandbox), CODE)(...Object.values(sandbox)) as { takeStartupLock(request: () => boolean): boolean; noteQuitStarted(): void };
-  return { ...made, log, quit: () => { for (const listener of quitListeners) listener(); } };
+  return { ...made, log, quiet, quit: () => { for (const listener of quitListeners) listener(); } };
 }
 
 test('the lock holder clears the last marker after taking the lock, and writes its own when its quit begins', windowsOnly, async () => {
@@ -48,6 +49,7 @@ test('the lock holder clears the last marker after taking the lock, and writes i
     let asked = 0;
     assert.equal(app.takeStartupLock(() => { asked++; assert.ok(fs.existsSync(quitMarkerPath(profile)), 'cleared before the lock was taken'); return true; }), true);
     assert.equal(asked, 1);
+    assert.equal(app.quiet.calls, 1, 'console write errors are swallowed from the first wiring call of the trunk on');
     assert.equal(fs.existsSync(quitMarkerPath(profile)), false);
     assert.deepEqual(app.log, ['once before-quit']);
     app.quit();

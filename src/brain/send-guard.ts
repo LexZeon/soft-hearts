@@ -14,8 +14,13 @@
  *   and the hint (electron/unbound/say-ack.ts).
  */
 import { SEND_DROP_HINT, SEND_DROP_KNOBS, type SendDropFact, type SendDropFrom, type SendDropWhy, type SendOutcome, type SendWaits } from '../../shared/brain';
+import type { LineAgain } from '../../shared/foundation/chat';
 import { uiText } from '../foundation/ui-language';
+import { fillMarked, pastedIn } from '../foundation/pasted-words';
+import type { PastedMarks } from '../../shared/foundation/pasted-marks';
 import { takeHandedLine, windowTimer, type SendTimer } from './pause-talk-send';
+import { giveWordsBack } from './words-back';
+export { boxHoldsDraft, giveWordsBack } from './words-back';
 
 export interface SendGuardPorts {
   /** A monotonic clock in ms (performance.now). */
@@ -23,6 +28,8 @@ export interface SendGuardPorts {
   /** The wall clock (Date.now; sentAt is on it) and the window's timers; tests give fake ones. */
   wall?(): number;
   timer?: SendTimer;
+  /** This page is hidden (absent: it is not). */
+  hidden?(): boolean;
   /** Which window's box this is. */
   from(): Exclude<SendDropFrom, 'unbound'>;
   notify(text: string, error: boolean): void;
@@ -61,20 +68,55 @@ export interface SendAttempt {
    * host still hears it first). A failure is swallowed; nothing is counted.
    */
   aside(work: Promise<unknown>): void;
+  /** The line goes under this id. Gives the id it went under before when it is one that came back (`mixed`: with words behind it written since): the host kept whom it was for. */
+  address(id: string): LineAgain | undefined;
+  /**
+   * The user's own pictures go with this line: a drop hands them back (`giveBack`), so the line comes back whole. Not after the chat was
+   * cleared, and not into a hidden page (hiding the window drops pictures waiting in it).
+   */
+  carry<T>(pictures: readonly T[], giveBack: (pictures: T[]) => void): void;
   /**
    * What the chat request carries about this send: sentAt, the waits so far (shared/brain/send-drop/drop.ts SendWaits; `before`: from sentAt
-   * to this send's start), and for a full-screen line the host's number of it (electron/brain/handed-line-gate.ts).
+   * to this send's start), for a full-screen line the host's number of it (electron/brain/handed-line-gate.ts), and what of it was pasted (I-316).
    */
-  stamp(): { sentAt: number; waits: SendWaits; line?: number };
+  stamp(): { sentAt: number; waits: SendWaits; line?: number; pasted?: PastedMarks };
+  /** The line goes out under this id: its marks are kept with it (`pastedOf`). Returns the id. */
+  keep(id: string): string;
+  /** The same marks, for a local control's request. */
+  readonly marks: { pasted?: PastedMarks };
 }
 
 export class SendGuard {
+  private retry: { id: string; content: string; mixed: boolean } | undefined;
   private held: { id: string; at: number } | null = null;
+  /** I-316: what was pasted of the last lines, by the id each went out under: a line that comes back has its own marks, whatever was sent or tried since. */
+  private readonly lines = new Map<string, PastedMarks | undefined>();
+  /** A line this page does not know (it was loaded again since): none of it counts as typed. */
+  pastedOf(id: string): PastedMarks | undefined { return this.lines.has(id) ? this.lines.get(id) : 'all'; }
   constructor(private readonly ports: SendGuardPorts, private readonly timeoutMs = SEND_DROP_KNOBS.readoutControlTimeoutMs,
     private readonly saveWaitMs = SEND_DROP_KNOBS.saveWaitMs) {}
 
   /** A local control or a test command is on its way to the host under this id: an ordinary send waits for its result. */
   hold(id: string): void { this.held = { id, at: this.ports.now() }; }
+  /** The chat was cleared: pictures on their way with a line are gone with it (its words still come back). */
+  forgetPictures(): void { this.pictureTime++; }
+  private pictureTime = 0;
+  /** Remember both immediate refusals and failures after the send promise has resolved. */
+  returned(id: string, content: string, box: { value: string }): void {
+    giveWordsBack(box, content, this.pastedOf(id));
+    this.retry = { id, content, mixed: box.value.trim() !== content };
+  }
+  /**
+   * A line ended in an error. Not accepted (saving, a picture, the host's check failed before): back into the box unless something is written there.
+   * Accepted and no word of hers came: back to try again, in the window it was typed in (`ours`). A full-screen line (`unbound`) that was accepted
+   * goes back into its own box (electron/brain/handed-line-gate.ts), and whom it was for is the host's to know, never this box's.
+   */
+  unanswered(id: string, content: string, input: () => { value: string }, line: { accepted: boolean; spoke: boolean; ours: boolean; unbound: boolean }): void {
+    if (line.accepted) { if (!line.spoke && line.ours && !line.unbound) this.returned(id, content, input()); return; }
+    const box = input();
+    if (box.value) return;
+    if (line.unbound) fillMarked(box, { text: content, pasted: this.pastedOf(id) }); else this.returned(id, content, box);
+  }
   /** Its result came (or the chat was cleared): with an id, only when it is still the one held. */
   release(id?: string): void { if (id === undefined || this.held?.id === id) this.held = null; }
   /** The id held now (null when nothing is, or what was held is older than the timeout: it is let go here). */
@@ -93,8 +135,25 @@ export class SendGuard {
   begin(activeChat: string | null, content: string, box: { value: string }, sentAt: number, unbound: boolean): SendAttempt {
     const wall = () => this.ports.wall?.() ?? Date.now(), timer = this.ports.timer ?? windowTimer;
     const line = takeHandedLine(); // 2026-11-23: the full-screen line's number, taken at once, before any wait (src/brain/pause-talk-send.ts)
+    const pasted = pastedIn(box, content), marks = pasted ? { pasted } : {};
+    let addressId: string | undefined;
+    const address = (id: string) => {
+      const was = this.retry, previous = !was ? undefined : was.content === content ? was.id :
+        (was.mixed ? content.includes(was.content) : content.startsWith(was.content)) ? { mixed: was.id } : undefined;
+      addressId = id;
+      this.retry = undefined;
+      return previous;
+    };
+    const keep = (id: string) => { this.lines.set(id, pasted); if (this.lines.size > 32) this.lines.delete(this.lines.keys().next().value!); return id; };
+    let pictures: (() => void) | null = null;
+    const carry = <T>(list: readonly T[], giveBack: (pictures: T[]) => void) => {
+      const at = this.pictureTime, kept = [...list];
+      pictures = () => { if (at === this.pictureTime && !(this.ports.hidden?.() ?? false)) giveBack(kept); };
+    };
     const drop = (why: SendDropWhy, notice: DropNotice = SEND_DROP_HINT): SendDropWhy => {
-      if (content && !box.value.trim()) box.value = content;
+      if (content && (!unbound || !box.value.trim())) giveWordsBack(box, content, pasted);
+      if (addressId && content) this.retry = { id: addressId, content, mixed: box.value.trim() !== content };
+      pictures?.(); pictures = null;
       if (!unbound && notice === SEND_DROP_HINT) this.ports.notify(uiText(SEND_DROP_HINT), false);
       else if (!unbound && notice && typeof notice === 'object') this.ports.notify(String(notice.error), true);
       const waitMs = wall() - sentAt;
@@ -123,7 +182,7 @@ export class SendGuard {
       try { return await (cap ? Promise.race([work, cap]) : work); } finally { if (cap) timer.clear(handle); waits[stage] += Math.max(0, wall() - start); }
     };
     const aside = (work: Promise<unknown>) => { void Promise.resolve(work).catch(() => {}); };
-    return { busy: this.blocked(activeChat), drop, local, timed, aside, stamp: () => ({ sentAt, waits: { ...waits }, ...(line === undefined ? {} : { line }) }) };
+    return { busy: this.blocked(activeChat), drop, local, timed, aside, address, carry, keep, marks, stamp: () => ({ sentAt, waits: { ...waits }, ...marks, ...(line === undefined ? {} : { line }) }) };
   }
 }
 
@@ -144,6 +203,6 @@ export function sameValue(a: unknown, b: unknown): boolean {
 
 /** The guard of a window (src/wiring/chat-wiring.ts): `kind` is the window's kind ('controls' or the companion window's); nothing is read until used. */
 export function windowSendGuard(kind: () => string, notify: (text: string, error: boolean) => void): SendGuard {
-  return new SendGuard({ now: () => performance.now(), from: () => kind() === 'controls' ? 'controls' : 'companion', notify,
+  return new SendGuard({ now: () => performance.now(), hidden: () => document.hidden, from: () => kind() === 'controls' ? 'controls' : 'companion', notify,
     journal: fact => { void window.desktop.noteJournalFact('send-dropped', fact).catch(() => {}); } });
 }

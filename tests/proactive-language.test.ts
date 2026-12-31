@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ENGLISH_SPEECH_LINE, ENGLISH_TEXT_LINE, withSpeechLanguage } from '../shared/brain/chat-language';
+import { ENGLISH_SPEECH_AND_FIELDS_LINE, ENGLISH_SPEECH_LINE, ENGLISH_TEXT_LINE, withSpeechLanguage } from '../shared/brain/chat-language';
 import { spokenLineMax } from '../shared/foundation/spoken-line';
 import { SPOKEN_ONLY_LINE } from '../shared/foundation/spoken-only-line';
 import { buildR20OfferPrompt } from '../electron/initiative/r20-offer-dialogue';
@@ -58,6 +58,27 @@ test('the inner loop: with an English card the prompt asks for English as its la
   // every kind of speech opportunity ends the same way (invite-only, play, a motion-only call too: she may still pick a line)
   for (const [allow, play, focus] of [[true, true, 'play'], [true, false, 'touch'], [false, false, undefined]] as const)
     assert.ok(innerLoopPrompt(sources(() => 'en') as never, claim, allow, open, null, play, focus as never).endsWith(ENGLISH_SPEECH_LINE), `${allow} ${play} ${focus}`);
+});
+
+test('the inner loop with her day on the call (I-287): an English card ends with the line that gives the fields their own length; nothing else about the last line changes', () => {
+  const day = 'Her world (id name: note):\nhome: w1 Desk corner\nNobody saw her from Dec 9 23:10 to Dec 10 08:20.\nFormat: the JSON also has "away":[...].';
+  const plain = innerLoopPrompt(sources(() => 'en') as never, claim, true, open);
+  const withDay = innerLoopPrompt(sources(() => 'en') as never, claim, true, open, null, false, undefined, day);
+  assert.ok(withDay.endsWith(ENGLISH_SPEECH_AND_FIELDS_LINE));
+  assert.ok(withDay.includes(day), 'her day is in the prompt, before the language line');
+  assert.ok(!withDay.includes(ENGLISH_SPEECH_LINE), 'not both lines');
+  assert.ok(plain.endsWith(ENGLISH_SPEECH_LINE), 'without her day the line is the old one');
+  assert.equal(innerLoopPrompt(sources(() => 'en') as never, claim, true, open, null, false, undefined, ''), plain, 'an empty text adds nothing');
+  // The line keeps what the plain one fixes (English, one short line, the protocol words) and does not hold the fields to one line.
+  assert.match(ENGLISH_SPEECH_AND_FIELDS_LINE, /in English/);
+  assert.match(ENGLISH_SPEECH_AND_FIELDS_LINE, /at most about 12 words/);
+  assert.match(ENGLISH_SPEECH_AND_FIELDS_LINE, /JSON keys/);
+  assert.match(ENGLISH_SPEECH_AND_FIELDS_LINE, /has the length given there/);
+  assert.equal(withSpeechLanguage('提示', 'en', 'with-fields'), `提示\n\n${ENGLISH_SPEECH_AND_FIELDS_LINE}`);
+  // A Chinese card, or none, is the same string whether her day is on the call or not.
+  const zhPlain = innerLoopPrompt(sources(() => 'zh-CN') as never, claim, true, open);
+  assert.ok(innerLoopPrompt(sources(() => 'zh-CN') as never, claim, true, open, null, false, undefined, day).startsWith(zhPlain.slice(0, 200)));
+  assert.equal(withSpeechLanguage('提示', 'zh-CN', 'with-fields'), '提示');
 });
 
 test('an English line is no longer thrown away for its length: the same sentence needs about three times the characters', () => {
@@ -134,7 +155,7 @@ const PATHS: { name: string; file: string; wraps: RegExp; source?: { file: strin
   { name: 'look-and-hear line', file: 'electron/senses/sense-router/host.ts', wraps: /withSpeechLanguage\(senseLinePrompt\(/, source: { file: 'electron/wiring/initiative-look-wiring.ts', has: /speech: cardLanguageOf\(card\) \}; \}/ } },
   { name: 'ambient comment', file: 'electron/senses/ambient-comments.ts', wraps: /withSpeechLanguage\(ambientCommentPrompt\(/, source: { file: 'electron/wiring/senses-listen-wiring.ts', has: /speechLanguage: \(\) => cardLanguageOf\(characterCards\.getActive\(\)\)/ } },
   { name: 'listening comment', file: 'electron/senses/listen-together/proactive.ts', wraps: /withSpeechLanguage\(listenSpeakPrompt\(/ },
-  { name: 'screen topic she starts', file: 'electron/wiring/senses-look-wiring.ts', wraps: /return withSpeechLanguage\(`\$\{settings\.persona\}[\s\S]{0,200}cardLanguageOf\(characterCards\.getActive\(\)\)\)/ },
+  { name: 'screen topic she starts', file: 'electron/wiring/senses-look-proactive-wiring.ts', wraps: /return withSpeechLanguage\(`\$\{settings\.persona\}[\s\S]{0,200}cardLanguageOf\(characterCards\.getActive\(\)\)\)/ },
 ];
 for (const path of PATHS) {
   test(`proactive path "${path.name}" reads the card's language and asks for English`, () => {

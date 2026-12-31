@@ -39,14 +39,15 @@ export function createToolContext(bridge: AgentAppBridge, options: AppToolOption
   };
   const setReadAloud = async (enabled: boolean, guard: AgentCommitGuard) => {
     const current = bridge.settings();
-    if (current.voice.enabled !== enabled) await bridge.saveSettings({ ...current, voice: { ...current.voice, enabled } }, guard);
+    if (current.voice.enabled !== enabled) await bridge.saveSettings({ ...current, voice: { ...current.voice, enabled } }, guard, current);
     return bridge.settings().voice.enabled;
   };
   /** I-014: 三方互通 is on right now (a failing reader means off). */
   const interconnected = () => { try { return bridge.interconnected?.() === true; } catch { return false; } };
   // I-025: the microphone's state is read only with 三方互通 on (as get_status shows perception only then).
   const extras = (): SettingExtras => { const more = settingExtras(bridge); return interconnected() ? more : { ...more, voiceInput: null }; };
-  const valueOf = (id: AgentSettingId) => settingValue(id, bridge.settings(), bridge.characters(), extras());
+  /** `characterId`: read a setting of a card on that one instead of the active one. */
+  const valueOf = (id: AgentSettingId, characterId?: string) => settingValue(id, bridge.settings(), characterId === undefined || characterId === activeId() ? bridge.characters() : { ...bridge.characters(), activeId: characterId, beside: true }, extras());
   const activeId = () => bridge.characters().activeId;
   /** T-239: a request bound to one card by id still has that card (a card deleted while the dialog was open is not looked up again). */
   const targetCardStill = (target: { id: string; name: string }): void => {
@@ -60,7 +61,7 @@ export function createToolContext(bridge: AgentAppBridge, options: AppToolOption
   const controlsReady = (needsVisible: boolean) => {
     const controls = bridge.windows().controls;
     if (!controls || (needsVisible && (!controls.visible || controls.minimized)))
-      throw unavailable(needsVisible ? '请先打开控制窗口的“外观”页，让模型预览显示出来。' : '控制窗口尚未就绪。');
+      throw unavailable(needsVisible ? '请先打开控制窗口的「她 → 模型与动作」，让模型预览显示出来。' : '控制窗口尚未就绪。');
   };
   /** 2026-11-24: Drama 3's spending this month (numbers only; null when unreadable) and the clock prices are read at. */
   const readBudget = () => { try { return bridge.fishBudget?.() ?? null; } catch { return null; } };

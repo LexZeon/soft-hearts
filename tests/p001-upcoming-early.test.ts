@@ -46,7 +46,7 @@ async function makeRig(dir: string, knobs?: UpcomingKnobs) {
   const upcomingStore = new UpcomingStore(profileDir, { now: () => clock.t, recording: (): boolean => management.get()?.enabled === true });
   const profiles = new UserProfileStore(profileDir, { now: () => clock.t, upcoming: upcomingStore });
   const management: UserProfileManagement = new UserProfileManagement(profiles, () => {}, () => ({ characterId: scopeA.characterId, providerScope: scopeA.providerScope }),
-    (_scope, reason) => { if (reason === 'recording-off') void host.recordingOff(); });
+    { off: () => host.recordingOff(), erase: async () => { await Promise.all([upcomingStore.purgeAll(), host.eraseMarks()]); return 0; } });
   await management.activate(scopeA);
   const memory = new MemoryStore(dir);
   await memory.load();
@@ -234,7 +234,7 @@ test('turning the switch off while the early call is in flight: nothing is writt
   assert.deepEqual(rig.list(), []);
   assert.equal(await rig.upcomingFile(), '', 'no list file');
   const names = await readdir(rig.profileDir);
-  assert.ok(!names.some(name => name.startsWith('upcoming-')), 'and no other trace');
+  assert.deepEqual(names.filter(name => name.startsWith('upcoming-')), ['upcoming-marks.json'], 'only the mark from before, which stays');
   assert.deepEqual(rig.journal, []);
   assert.equal(rig.host.early!.busy, false);
 }));

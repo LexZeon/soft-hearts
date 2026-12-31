@@ -9,19 +9,22 @@
  * The switch 「知道你是不是在忙」 (privacy page; default ON, the user's answer of 2026-11-06 12:51). Off: nothing is read, not even once
  * (the lock and sleep events are ignored too), and her behaviour is exactly what it was. The only thing written to disk is that switch
  * (`<profile>/user-activity.json`, only when the user changes it): the state itself lives in memory (shared/behaviors/user-activity).
+ * A saved switch that cannot be read is off (docs/claude/2026-12-25-privacy-promises.md): the user may have turned it off.
  *
  * This file imports no Electron: electron/senses/user-activity-wiring.ts supplies `powerMonitor` and the windows, so tests drive it with a
  * fake clock and fake idle seconds.
  */
-import { mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { makeFolder } from '../foundation/at-once';
 import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-file';
+import { UnreadableSidecar } from '../foundation/unreadable-sidecar';
 import { UserActivityTracker } from '../../shared/behaviors/user-activity/track';
 import { PresenceJudge } from '../../shared/behaviors/user-activity/presence';
 import { parseScreenLook } from '../../shared/behaviors/user-activity/screen-look';
 import { USER_ACTIVITY_KNOBS } from '../../shared/behaviors/user-activity/knobs';
 import {
-  STAGE_AWAY_IDLE_SECONDS, UNKNOWN_ACTIVITY, type PresenceContext, type PresencePretend, type PresenceView, type ScreenLook, type UserActivityHost, type UserActivityPretend,
+  STAGE_AWAY_IDLE_SECONDS, UNKNOWN_ACTIVITY, type AwayStretch, type PresenceContext, type PresencePretend, type PresenceView, type ScreenLook, type UserActivityHost, type UserActivityPretend,
   type UserActivitySwitchView, type UserActivityView,
 } from '../../shared/behaviors/user-activity/interface';
 
@@ -35,6 +38,12 @@ export interface UserActivityPorts {
   windowFocused(): boolean;
   /** powerMonitor.on; the host listens to nothing more than these four. */
   power?: { on(event: PowerEventName, listener: () => void): unknown };
+  /**
+   * Is the screen locked right now, asked of the system (powerMonitor.getSystemIdleState). No event tells of a screen that was locked before
+   * the switch came on or before the app started. Called only while the switch is on: once as it comes on, then each second only for as long
+   * as that answer was yes (the unlocking may come without an event as well).
+   */
+  lockedNow?(): boolean;
   /** The switch changed: both windows hear it. */
   broadcast?(view: UserActivitySwitchView): void;
   clock?(): number;
@@ -42,7 +51,8 @@ export interface UserActivityPorts {
   write?: AtomicFileWriter;
   /**
    * I-066 你现在方便吗 (shared/behaviors/user-activity/presence.ts). All optional; absent = not known.
-   *  - lastInteractionAt: the user's last chat or touch with her (switch off: the only thing that counts as present);
+   *  - lastInteractionAt: the user's own last words to her or touch (never a visitor's): with the keyboard and mouse, when the user was last there;
+   *    switch off: the only thing that counts as present;
    *  - person: the local camera (P1) sees somebody (true) / nobody (false), only while its sensing runs;
    *  - screen: the opt-in screen look. `on` is the user's own screen-sharing switch (and no "别看" holding): off, no look ever;
    *    `capture` one downscaled frame (memory only); `ask` the small model's answer for it (electron/senses/user-activity-look.ts).
@@ -50,17 +60,26 @@ export interface UserActivityPorts {
    */
   lastInteractionAt?(): number | null;
   person?(): boolean | null;
-  screen?: { on(): boolean; capture(signal: AbortSignal): Promise<string | null>; ask(picture: string, signal: AbortSignal): Promise<string> };
+  screen?: { on(): boolean; capture(signal: AbortSignal): Promise<string | null>; ask(picture: string, signal: AbortSignal): Promise<string>;
+    /** A call or meeting program is in front now (the program name read while sharing; yes or no only). */
+    callInFront?(): boolean };
   looked?(verdict: ScreenLook | 'failed'): void;
 }
 
 type Register = (method: string, operation: (sender: number, ...args: any[]) => unknown, controlOnly?: boolean) => void;
 const FILE = 'user-activity.json';
 
-/** The switch alone. Default on; a missing file is the default, an unreadable one is left untouched and the default is used in memory. */
+/**
+ * The switch alone. No file: the default, on. One that is there and cannot be read or understood: off, until the user chooses again; it stays as
+ * it is (so it is off at the next start too), and a damaged one is copied aside before that choice is written over it.
+ */
 class SwitchStore {
   private value = true;
-  private loaded: 'no' | 'ready' | 'blocked' = 'no';
+  private loaded: 'no' | 'ready' = 'no';
+  /** Copies a damaged file aside before the first write over it (electron/foundation/unreadable-sidecar.ts). */
+  private aside: UnreadableSidecar | null = null;
+  /** The newest choice is not on the disk yet: tried again when the app quits. */
+  private unsaved = false;
   /** The user changed the switch before the saved value was read: their choice wins over the file (Codex X-338 window). */
   private touched = false;
   private queue: Promise<void> = Promise.resolve();
@@ -69,15 +88,18 @@ class SwitchStore {
   async load(): Promise<void> {
     const file = this.options.file();
     if (!file) { this.loaded = 'ready'; return; }
+    let damaged = false;
     try {
-      const raw = JSON.parse(await readFile(file, 'utf8')) as { version?: unknown; enabled?: unknown };
+      const text = await readFile(file, 'utf8');
+      damaged = true;
+      const raw = JSON.parse(text) as { version?: unknown; enabled?: unknown };
       if (!raw || typeof raw !== 'object' || raw.version !== 1 || typeof raw.enabled !== 'boolean') throw new Error('Invalid user-activity file');
       if (!this.touched) this.value = raw.enabled;
-      this.loaded = 'ready';
     } catch (error) {
-      if (!this.touched) this.value = true;
-      this.loaded = (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'ready' : 'blocked';
+      if (!this.touched) this.value = !damaged && (error as NodeJS.ErrnoException)?.code === 'ENOENT';
+      if (damaged && !this.aside) { this.aside = new UnreadableSidecar(file); this.aside.owe(); }
     }
+    this.loaded = 'ready';
   }
   /**
    * Codex X-338: until the saved switch is known (a file to read and `load` not finished), nothing is followed or read. Otherwise a
@@ -94,12 +116,23 @@ class SwitchStore {
     this.touched = true;
     if (this.value === value && !unread) return;
     this.value = value;
-    const file = this.options.file();
-    if (!file || this.loaded === 'blocked') return;
-    const text = JSON.stringify({ version: 1, enabled: value });
-    this.queue = this.queue.then(async () => { await mkdir(path.dirname(file), { recursive: true }); await (this.options.write ?? atomicWriteFile)(file, text); }).catch(() => {});
+    this.save();
   }
-  flush(): Promise<void> { return this.queue; }
+  private save(): void {
+    const file = this.options.file();
+    if (!file) return;
+    this.unsaved = true;
+    this.queue = this.queue.then(async () => {
+      if (!this.unsaved) return;
+      const value = this.value;
+      await makeFolder(path.dirname(file));
+      await this.aside?.keep();
+      await (this.options.write ?? atomicWriteFile)(file, JSON.stringify({ version: 1, enabled: value }));
+      this.unsaved = this.value !== value;
+    }).catch(() => {});
+  }
+  /** Everything written; a choice that could not be written (the file was held) is tried once more. */
+  async flush(): Promise<void> { await this.queue; if (this.unsaved) { this.save(); await this.queue; } }
 }
 
 export function createUserActivity(ports: UserActivityPorts) {
@@ -109,19 +142,27 @@ export function createUserActivity(ports: UserActivityPorts) {
   const judge = new PresenceJudge();
   let looking: AbortController | null = null, lookStarted = 0, lookToken = 0;
   let locked = false, asleep = false;
+  /** `locked` is what the system answered, not an event: asked again until it says no. */
+  let lockedByAsking = false;
+  const askLocked = (): void => { try { locked = lockedByAsking = ports.lockedNow?.() === true; } catch { locked = lockedByAsking = false; } };
   /** Overhaul step 7: the stage's away pace (the switch view's `away`), told to the windows when it changes. */
-  let stageAway = false;
+  let stageAway = false, stageGone = false;
   let lastIdle: { at: number; seconds: number } | null = null;
   // On: the switch is known (loaded) and on. Before the saved value is read, as when off, the host knows nothing at all.
   const on = () => store.ready && store.enabled;
   // The four system events are followed only while the switch is on: switched off, the host knows nothing at all.
   const follow = (event: PowerEventName, apply: () => void) => { try { ports.power?.on(event, () => { if (on()) apply(); }); } catch { /* No power events: lock and sleep are simply not known. */ } };
-  follow('lock-screen', () => { locked = true; });
-  follow('unlock-screen', () => { locked = false; });
-  follow('suspend', () => { asleep = true; });
+  follow('lock-screen', () => { locked = true; lockedByAsking = false; });
+  follow('unlock-screen', () => { locked = lockedByAsking = false; });
+  follow('suspend', () => {
+    asleep = true;
+    // The computer may be gone before the next second (or tell of its sleep only on waking): the absence starts here, at the last input known.
+    const now = clock();
+    if (lastIdle && now >= lastIdle.at) judge.tick({ now, idleSeconds: lastIdle.seconds + (now - lastIdle.at) / 1000, locked, asleep: true, windowFocused: false }, null, false, read(ports.lastInteractionAt, null));
+  });
   follow('resume', () => { asleep = false; });
 
-  const unknownNow = (): UserActivityView => { tracker.reset(); judge.reset(); looking?.abort(); looking = null; locked = false; asleep = false; return UNKNOWN_ACTIVITY; };
+  const unknownNow = (): UserActivityView => { tracker.reset(); judge.reset(); looking?.abort(); looking = null; locked = lockedByAsking = false; asleep = false; return UNKNOWN_ACTIVITY; };
   const read = <T>(get: (() => T) | undefined, fallback: T): T => { try { return get ? get() : fallback; } catch { return fallback; } };
   const screenOn = () => !!ports.screen && read(() => ports.screen!.on() === true, false);
   /** Screen sharing off (or "别看", or Claude unavailable): the verdict and a look in flight go at once. */
@@ -148,6 +189,7 @@ export function createUserActivity(ports: UserActivityPorts) {
         if (picture && !controller.signal.aborted && screenOn()) {
           const answer = await screen.ask(picture, controller.signal);
           picture = null;
+          if (!screenOn() && looking === controller) dropScreen(); // sharing went off meanwhile: no verdict, no row
           verdict = controller.signal.aborted ? null : parseScreenLook(answer);
         }
       } catch { verdict = null; }
@@ -158,16 +200,17 @@ export function createUserActivity(ports: UserActivityPorts) {
     })();
     return true;
   };
-  const switchView = (): UserActivitySwitchView => (stageAway ? { enabled: store.enabled, away: true } : { enabled: store.enabled });
-  const noteStageAway = (away: boolean) => {
-    if (away === stageAway) return;
-    stageAway = away;
+  const switchView = (): UserActivitySwitchView => ({ enabled: store.enabled, ...(stageAway ? { away: true as const } : {}), ...(stageGone ? { gone: true as const } : {}) });
+  const noteStageAway = (away: boolean, gone = false) => {
+    if (away === stageAway && gone === stageGone) return;
+    stageAway = away; stageGone = gone;
     try { ports.broadcast?.(switchView()); } catch { /* A closed window misses one update. */ }
   };
   const setEnabled = (value: unknown): UserActivitySwitchView => {
     if (typeof value !== 'boolean') throw new Error('“知道你是不是在忙”的开关不正确。');
     store.set(value);
-    if (!value) { unknownNow(); stageAway = false; }
+    if (value && !locked) askLocked();
+    if (!value) { unknownNow(); stageAway = stageGone = false; }
     const next = switchView();
     try { ports.broadcast?.(next); } catch { /* A closed window misses one update. */ }
     return next;
@@ -175,8 +218,10 @@ export function createUserActivity(ports: UserActivityPorts) {
 
   return {
     store, tracker,
+    /** 她的一天: whether the screen is locked / the computer asleep, as followed above; null whenever the switch is off or not yet read (then nobody may say locked or sleep). Reads nothing new. */
+    powerState: (): { locked: boolean; asleep: boolean } | null => (on() ? { locked, asleep } : null),
     /** Reads the saved switch; saved off clears anything known before (belt and braces: nothing is taken before it is ready). */
-    load: async () => { await store.load(); if (!store.enabled) unknownNow(); },
+    load: async () => { await store.load(); if (!store.enabled) unknownNow(); else if (!locked) askLocked(); },
     flush: () => store.flush(),
     /** The state now. Off (or not yet known): always 说不准. */
     view: (): UserActivityView => on() ? tracker.view(clock()) : UNKNOWN_ACTIVITY,
@@ -193,6 +238,7 @@ export function createUserActivity(ports: UserActivityPorts) {
         try { ports.looked?.('failed'); } catch { /* The journal never changes the judgment. */ }
       }
       if (!on()) { noteStageAway(false); return UNKNOWN_ACTIVITY; }
+      if (lockedByAsking && !tracker.pretending(now) && !judge.pretending(now)) askLocked();
       let idleSeconds: number | null = null;
       if (!tracker.pretending(now) && !judge.pretending(now)) { try { idleSeconds = ports.idleSeconds(); } catch { idleSeconds = null; } }
       let focused = false;
@@ -200,14 +246,18 @@ export function createUserActivity(ports: UserActivityPorts) {
       if (typeof idleSeconds === 'number' && Number.isFinite(idleSeconds) && idleSeconds >= 0 && !locked && !asleep) lastIdle = { at: now, seconds: idleSeconds };
       const sample = { now, idleSeconds, locked, asleep, windowFocused: focused };
       // Overhaul step 7: the stage's away pace: no input for two minutes, the screen locked or the computer asleep (powerMonitor only).
-      noteStageAway(locked || asleep || (typeof idleSeconds === 'number' && Number.isFinite(idleSeconds) && idleSeconds >= STAGE_AWAY_IDLE_SECONDS));
+      noteStageAway(locked || asleep || (typeof idleSeconds === 'number' && Number.isFinite(idleSeconds) && idleSeconds >= STAGE_AWAY_IDLE_SECONDS), locked || asleep);
       // I-066: the same reading feeds 你现在方便吗 (and the local camera's "somebody in front", when it runs).
       const person = read(ports.person, null);
-      judge.tick(sample, person === true || person === false ? person : null);
+      judge.tick(sample, person === true || person === false ? person : null, screenOn() && read(() => ports.screen!.callInFront?.() === true, false), read(ports.lastInteractionAt, null));
       return tracker.tick(sample);
     },
     /** I-066 你现在方便吗: the one shared judgment (presence / interrupt / source). Switch off: only her recent interactions count. */
     presence,
+    /** The computer's clock was moved (electron/mood/mood-clock.ts, through attachMood): how long the user is away or busy is told to her, so it stays what it was. */
+    clockMoved: (by: number): void => { judge.clockMoved(by); tracker.clockMoved?.(by); lookStarted += by; if (lastIdle) lastIdle = { ...lastIdle, at: lastIdle.at + by }; },
+    /** I-309: the last long stretch without the user that is over (from when to when); null whenever it is not known (the switch off, just started). */
+    awayStretch: (now = clock()): AwayStretch | null => (on() ? judge.away(now) : null),
     /** I-066: the judgment wants a screen look (sharing on, unsure, within the hourly count): start one in the background. */
     askLook,
     /** I-066: screen sharing turned off (or "别看"): the verdict and a look in flight are dropped at once. */

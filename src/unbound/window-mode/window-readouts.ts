@@ -7,11 +7,14 @@
  *  - developer mode only (the moodView's developerMode, as the old stage's diagnostics): `frameClock` (the frame heartbeat, what the pace
  *    decided, speaking / waiting / blocked), `poseContinuity` (the visible-bone jump watch, window-diagnostics.ts: this engine has no display
  *    guard, so "jumps" is what the guard would have caught), `moodFeedback`, `cheekPinch`, `chatGesture`, `behaviorMotion`, `bodyMotion`,
- *    `motionTransition` (the hand-back bridge), `modelPhysics`, `crying`, `music` (2026-11-26),`proceduralLife`, `herLife`, `rps` (while the game shows; `null` after).
+ *    `motionTransition` (the hand-back bridge), `modelPhysics`, `crying`, `music` (2026-11-26),`proceduralLife`, `herLife`, `rps` (while the game shows; `null` after), `idleHold` (holding, weight, source, and since the whole stance holds too still, stillWeight (1: all of it held), stilled (the layers,
+ *    while it is in effect), releasing (let go, still easing out) and settled (C-493: in effect, stillWeight 1 and the idle layer's own
+ *    weight 1); the real-shots tool polls it).
  * Numbers and closed words only; nothing here reads or writes anything but the canvas. Text through JSON only.
  */
 import { FrameHeartbeat } from '../../stage';
 import type { WindowFrame } from './window-pace';
+import { RegionReadout } from './window-region-readout';
 
 /** What the stage lends the readouts (getters: each is read only when developer mode is on). */
 export interface ReadoutSources {
@@ -40,14 +43,23 @@ export interface ReadoutSources {
   rps(): unknown;
   /** 2026-11-26: the music's state (window-music.ts readout()): hearing, the tier, who the dance yields to, what of it shows and is written. */
   music(): unknown;
+  /** (IdleHold.readout in ../motion/unbound-idle.ts). */
+  idleHold?(): unknown;
+  /** The head region as computed now (no write) and the camera key it is computed with (window-region-readout.ts); absent: no refresh. */
+  region?(): unknown | null;
+  cameraKey?(): string;
 }
 
 export class WindowReadouts {
   private readonly heartbeat = new FrameHeartbeat();
   private lastPresence = '';
   private rpsShown = false;
+  private readonly regions: RegionReadout;
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly developer: () => boolean, private readonly sources: ReadoutSources) {}
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly developer: () => boolean, private readonly sources: ReadoutSources, clock?: () => number) { this.regions = new RegionReadout(canvas, clock); }
+
+  /** The touch input's own write of the head region, stamped with the camera it was computed with. */
+  writeRegion(region: unknown): void { this.regions.write(region, this.sources.cameraKey?.() ?? ''); }
 
   /** Every display callback, drawn or not: the heartbeat records what the pace decided. */
   decided(frame: WindowFrame, now: number): void {
@@ -59,7 +71,10 @@ export class WindowReadouts {
   drawn(): void {
     const presence = this.sources.presence(), shown = presence >= 1 ? '1' : presence.toFixed(4);
     if (shown !== this.lastPresence) { this.lastPresence = shown; this.canvas.dataset.presence = shown; }
-    if (!this.developer()) return;
+    const developer = this.developer();
+    const sources = this.sources;
+    if (sources.region && sources.cameraKey) this.regions.drawn(developer, sources.cameraKey, sources.region);
+    if (!developer) return;
     const s = this.sources, clips = s.clips(), mood = s.mood(), pose = s.poseTime();
     this.set('poseContinuity', s.guard());
     this.set('moodFeedback', mood ? { ...mood, blink: s.blink(), closure: s.closure() } : null);
@@ -77,6 +92,7 @@ export class WindowReadouts {
     if (her !== null) this.canvas.dataset.herLife = her;
     if (rps) { this.set('rps', rps); this.rpsShown = true; } else if (this.rpsShown) { this.rpsShown = false; this.canvas.dataset.rps = 'null'; }
     this.set('music', s.music());
+    if (s.idleHold) this.set('idleHold', s.idleHold());
     const crying = s.crying();
     this.set('crying', crying.frame ? { ...crying.frame, support: crying.support, surface: crying.surface } : { phase: 'idle', amount: 0, support: crying.support, surface: crying.surface });
   }

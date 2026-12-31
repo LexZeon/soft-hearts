@@ -48,7 +48,7 @@ test('the host: a step away with the camera on releases the camera and ends the 
     // no-pet-ok: 'pet' is the media owner's existing name for the companion window
     const calls: string[] = [], state = { screenSharing: false, cameraSharing: o.camera, cameraOwner: 'pet' };
     const media = { get state() { return state; }, update: (patch: { cameraSharing: boolean }) => { state.cameraSharing = patch.cameraSharing; calls.push('camera off'); } };
-    const env = { media, leaveClearsVision, herOnScreen: () => false, proactiveVision: { pendingId: null }, lookAttachments: { busy: false },
+    const env = { media, leaveClearsVision, herHereNow: () => false, proactiveVision: { pendingId: null }, lookAttachments: { busy: false },
       clearVisionContext: (keep?: boolean) => calls.push(keep ? 'clear after reply' : 'clear now'), mediaChanged: () => calls.push('changed') };
     const code = ts.transpileModule(WIRING_PRELUDE + '\n' + wiringFunction('releaseCameraOnLeave') + '\nreturn releaseCameraOnLeave;', { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
     const release = new Function(...Object.keys(env), code)(...Object.values(env)) as (win: unknown, owner: string) => void;

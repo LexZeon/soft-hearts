@@ -3,7 +3,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AssetRef } from '../../shared/foundation/settings';
 import {
-  HER_ACTION_CUE_MS, HER_ACTION_PACK, HER_ACTION_SPECS, herActionDurationMs, isHerActionId, readHerActionOutcome,
+  HER_ACTION_CUE_MS, HER_ACTION_PACK, HER_ACTION_SPECS, herActionDurationMs, isHerActionCue, isHerActionId, readHerActionOutcome,
   type HerActionCue, type HerActionId, type HerActionPlayResult, type HerActionResource,
 } from '../../shared/actions/her-actions';
 import type { MotionLibrary } from './motion-library';
@@ -43,13 +43,17 @@ export class HerActionHost {
       clear: handle => clearTimeout(handle as ReturnType<typeof setTimeout>) };
   }
 
-  /** Sends the action; settles with the companion's answer, `no-window` at once, or `no-answer` after HER_ACTION_CUE_MS. */
-  play(action: unknown): Promise<HerActionPlayResult> {
+  /**
+   * Sends the action; settles with the companion's answer, `no-window` at once, or `no-answer` after HER_ACTION_CUE_MS. `turn` (Codex T-1738): the
+   * reply that picked it (her tail's or the judgment's pick: the request id her reply's beats carry too); the stage keeps one owner per wrist
+   * whatever asked. Absent (the try button, the internal channel): no words to wait for, and a newer reply voids it only while it waits for a hand; its hand counts all the same. Never character data.
+   */
+  play(action: unknown, turn?: string): Promise<HerActionPlayResult> {
     if (!isHerActionId(action)) return Promise.reject(new Error('动作编号不正确。'));
     if (!this.ports.petVisible()) return Promise.resolve({ status: 'no-window', missing: [], detail: '' });
     const off = this.refused(action);
     if (off) return Promise.resolve({ status: 'window-off', missing: [], detail: off });
-    const { cue, result, drop } = this.open(action);
+    const { cue, result, drop } = this.open(action, turn);
     try { this.ports.send(cue); } catch { drop(); }
     return result;
   }
@@ -67,10 +71,11 @@ export class HerActionHost {
 
   private refused(action: HerActionId): string | null { try { return this.ports.refuse?.(action) ?? null; } catch { return null; } }
 
-  private open(action: HerActionId): { cue: HerActionCue; result: Promise<HerActionPlayResult>; drop(): void } {
+  private open(action: HerActionId, turn?: string): { cue: HerActionCue; result: Promise<HerActionPlayResult>; drop(): void } {
     const at = this.now();
     const id = (this.ports.createId ?? (() => randomUUID().replace(/-/g, '')))();
     const cue: HerActionCue = { id, action, at, expiresAt: at + HER_ACTION_CUE_MS };
+    if (turn !== undefined && isHerActionCue({ ...cue, turn })) cue.turn = turn; // a malformed reply id is left off: the cue stays an independent one
     let drop = () => {};
     const result = new Promise<HerActionPlayResult>(resolve => {
       let settled = false;

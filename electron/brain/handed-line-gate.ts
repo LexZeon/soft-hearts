@@ -18,10 +18,18 @@ export interface HandedLineGate {
   open(line: number): boolean;
   /** The request carrying it was accepted (its turn started): the line is sent. */
   sent(line: number): void;
+  /** It was sent, and her turn ended without a word (Claude failed, or the conversation changed before the turn was filed): the words go back to its box. */
+  unanswered?(line: number): void;
   /** I-209 step 3 ("点谁和谁说"): the character this line was typed to (the one you clicked on stage); null: the first one (as before). */
   ownerOf?(line: number): string | null;
   /** I-209 step 3: whom a line without a number goes to now (voice input while several are on stage: the one you clicked last); null: the first one. */
   addressee?(): string | null;
+  /** 2026-12-26: a sentence of voice input for `to`, someone else on stage: it goes to her as a line typed to her does. */
+  /** `home`: it cannot be said there; the words go back to the small window. */
+  speak?(text: string, to: string, home: () => void): void;
+  /** Whether this line is such a sentence, and whether one is on its way: neither switches voice input off (a typed line does). */
+  voiced?(line: number): boolean;
+  voicedPending?(): boolean;
 }
 
 let gate: HandedLineGate | null = null;
@@ -41,6 +49,11 @@ export function admitHandedLine(line: number | undefined): (() => void) | null {
   return () => { try { ledger.sent(line); } catch { /* the ledger never blocks a turn */ } };
 }
 
+/** A sent line whose turn ended without a word of hers (electron/wiring/brain-chat-wiring.ts); a request without a number: nothing. */
+export function handedLineUnanswered(line: number | undefined): void {
+  if (line !== undefined) try { gate?.unanswered?.(line); } catch { /* the ledger never blocks a turn */ }
+}
+
 /**
  * I-209 step 3: whose turn a request is. A line from the full-screen box goes to the character whose box it
  * was (the one you clicked); a request without a number goes to the one you clicked last while several are on stage. Null: the desktop
@@ -49,3 +62,15 @@ export function admitHandedLine(line: number | undefined): (() => void) | null {
 export function turnOwnerFor(line: number | undefined): string | null {
   try { return (line !== undefined ? gate?.ownerOf?.(line) : gate?.addressee?.()) ?? null; } catch { return null; }
 }
+
+/** 2026-12-26: hands a heard sentence to the one you clicked (electron/voice/spoken-to-stage.ts). */
+export function sayToStage(text: string, to: string, home: () => void): void {
+  try { if (gate?.speak) { gate.speak(text, to, home); return; } } catch { /* the stage is gone */ }
+  home();
+}
+
+export function handedLineVoiced(line: number | undefined): boolean {
+  try { return line !== undefined && gate?.voiced?.(line) === true; } catch { return false; }
+}
+
+export function voicedLineOnTheWay(): boolean { try { return gate?.voicedPending?.() === true; } catch { return false; } }

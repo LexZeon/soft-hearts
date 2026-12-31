@@ -27,6 +27,7 @@ import { PetUI, renderPet } from '../src/stage/PetUI';
 import { CAMERA_BOTH_HINT, CAMERA_GROUP_HINT, CAMERA_GROUP_TITLE, CAMERA_IMAGES_HINT, CAMERA_IMAGES_TITLE, CAMERA_POSE_HINT, CAMERA_POSE_TITLE } from '../src/senses/CameraSharingPanel';
 // Reads as text (test-affected selects this test when they change): 'electron/main.ts' (wiring rewrite step 4c: with electron/wiring/*.ts).
 import { wiringSource } from './helpers/wiring-source';
+import { turns, watched } from './helpers/no-clock';
 
 const small = (n: number) => `data:image/jpeg;base64,/9j/small${n}AA==`;
 const clear = 'data:image/jpeg;base64,/9j/clearAAAA';
@@ -166,11 +167,12 @@ test('第一个字不变慢：普通消息不等摄像头（取清楚画面的�
   const look = new LookAttachments(new LookTurns(), { noteActivity() {}, state: () => ({ screen: false, camera: true, scope: 's' }),
     sharesCameraFrames: () => media.sharesCameraFrames(), revision: () => media.revision, generation: () => 0, opening: s => media.openings[s],
     captureScreen: async () => null, captureCamera: () => { waited = true; return new Promise(() => {}); }, glance: () => glance.take(), textFirst: () => false });
-  const started = performance.now();
-  const frames = await look.request({ text: '晚上吃什么' });
+  const request = watched(look.request({ text: '晚上吃什么' }));
+  await turns();
+  assert.equal(request.done, true, 'resolves without waiting for any clock or camera');
+  const frames = await request.promise;
   assert.equal(frames.length, 1);
   assert.equal(waited, false);
-  assert.ok(performance.now() - started < 50, 'resolves at once');
 });
 
 test('叫她看（"你看看我"等）发清楚的一张；按「拍一张给她看」自己拍的那张优先，不被小图顶掉', async () => {
@@ -180,7 +182,7 @@ test('叫她看（"你看看我"等）发清楚的一张；按「拍一张给她
   for (const words of ['你看看我', '你看我今天的发型怎么样', '看看我']) {
     const turn = await h.send(words);
     assert.deepEqual(turn.images, [clear], words);
-    assert.match(turn.sight, /用户叫你看摄像头，本轮附了画面/);
+    assert.match(turn.sight, /本轮附了摄像头画面/);
     assert.equal(turn.asked, 1);
   }
   assert.equal(h.captures.length, 3);

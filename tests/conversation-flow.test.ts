@@ -12,6 +12,7 @@ import { transformSync } from 'esbuild';
 import type { ChatMessage, StreamEvent } from '../shared/contracts';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import { ReplyPresentationState } from '../src/brain/reply-presentation';
+import * as replyReveal from '../src/wiring/reply-reveal-wiring';
 import { formatReplySegments } from '../src/brain/reply-segments';
 import { SpeechBeatsView } from '../src/brain/speech-beats-view';
 import { speechBeatShownText } from '../shared/behaviors/speech-beats/history';
@@ -27,6 +28,11 @@ import { VoiceDraftInput } from '../src/voice/VoiceDraftInput';
 import { CompletedReplySpeechQueue } from '../src/voice/completed-reply-speech-queue';
 import { splitReplySegments } from '../shared/voice/reply-segments';
 import { draftAfterClear } from '../src/senses/look-send';
+import { testSendGuard } from './helpers/send-guard';
+import { showLatest } from '../src/brain/last-talk';
+import { stageTurn } from '../electron/brain/turn-owner/stage-turn';
+import { sender } from './helpers/page-sender';
+import { chatWorld, settle } from './helpers/chat-world';
 import { genericOutageLine, outageDisplayText } from '../shared/brain/chat-availability';
 import { rendererSource as readRendererSource } from './helpers/renderer-source'; // overhaul step 5: src/main.ts and src/wiring/*.ts
 // Execute the actual checked-in handler declarations, not a copied simulation.
@@ -34,7 +40,7 @@ import { rendererSource as readRendererSource } from './helpers/renderer-source'
 const mainSource = readRendererSource();
 const mainSha256 = createHash('sha256').update(mainSource).digest('hex');
 const ast = ts.createSourceFile('src/main.ts', mainSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = ['shown', 'renderReadout', 'syncBodyInputGate', 'onStream', 'receiveChat', 'stopChat', 'hideWaitingPresentation', 'beginChat', 'clearChat', 'endReplySpeech', 'addMessage',
+const names = ['shown', 'renderReadout', 'syncBodyInputGate', 'onStream', 'receiveChat', 'stopChat', 'hideWaitingPresentation', 'dropHeld', 'beginChat', 'clearChat', 'clearVoiceDrafts', 'endReplySpeech', 'addMessage', 'markFailure',
   'replySpeechContext', 'kickCompletedReply', 'startStreamingReplySpeech', 'reportReplySpeechError', 'prepareReplySpeechPresentation', 'finishReplySpeechPresentation', 'acceptWindowVisibility', 'projectPetVisibility', 'displayFailure', 'clearCommandMessageRows', 'receiveReadoutControl'];
 const declarations = names.map(name => {
   const found = ast.statements.filter(statement => ts.isFunctionDeclaration(statement) && statement.name?.text === name);
@@ -57,7 +63,7 @@ function findVisibilityCallbacks(node: ts.Node): void {
 findVisibilityCallbacks(ast);
 assert.equal(callbackSources.host.length, 1); assert.equal(callbackSources.document.length, 1);assert.equal(callbackSources.segment.length, 1);
 const transpiled = transformSync(`function createFlow(deps: any) {
-  const {document,window,$,petUI,speech:speechOutput,chatChannel,chatContext,text,notify,setChatBusy,
+  const {document,window,$,petUI,speech:speechOutput,chatChannel,chatWho,text,notify,setChatBusy,showLatest,
     renderReplyWaiting,renderAttachments,showCharacterGreeting,replyPresentation,
     formatReplySegments,appendReplyHistory,trimReplyHistory,isPet,windowKind,settings,stage,HTMLElement,VoiceDraftInput,characterName,CompletedReplySpeechQueue,splitReplySegments} = deps;
   let {activeChat,activeUser,reply,history,assistantNode,chatOwner,hostVisible,awaitingChatState} = deps.initial;
@@ -65,16 +71,18 @@ const transpiled = transformSync(`function createFlow(deps: any) {
   const speechBeatsView = new SpeechBeatsView({ now: () => 0, setTimer: () => 0, clearTimer() {}, pacing: () => 'shown' });
   const speechBeats = () => speechBeatsView, shownReplyText = (content: string) => speechBeatShownText(content).text;
   const bubbleFollow = () => ({ engage() {}, over() {}, heard() {}, segment() {} }); // I-165: not followed in this legacy flow fixture
+  const { replyStatusLine, revealReply, settleReadoutStatus, markUnshownRow, followChat, paintChatRow, revealFromElsewhere } = replyReveal; // the real helpers of the chat line and the click
   // 边说边演 (grey lines of a reloaded conversation): none in this fixture.
   const rememberRefilledRows = (_base: unknown, _rows: unknown) => {}, refilledRowsFor = (_history: unknown) => undefined, cleanChatRows = (_value: unknown) => null, drawChatRows = (_rows: unknown) => {};
   ${commandRowsDeclaration}
-  const readoutControlTurns = new Map(); const sendGuard = { release() {} }; // src/brain/send-guard.ts (its own tests: tests/typed-line-drops.test.ts)
+  const readoutControlTurns = new Map(); const sendGuard = deps.sendGuard;
   const voiceUiGroups = new Map<string, { epoch: string; seq: number; message: ChatMessage; node: HTMLElement }>();
   const voiceReplyIds = new Set<string>();
   const voiceDraftInput = new VoiceDraftInput();
   const voiceContinuationStatus = null;
   const voiceDraftRecords = new Map<string, { root: HTMLElement; text: HTMLTextAreaElement }>();
   let voiceSpeechReady: { replyId: string; epoch: string } | null = null;
+  const setVoiceSpeechReady = (value: typeof voiceSpeechReady) => { voiceSpeechReady = value; };
   let releaseReplySpeech = null, initiativeGeneration = 0, chatRefillGeneration = 0, provisionalInitiative = null,
     activeVisionSpeechId = null, petTaskOfferCleanup = null, codexTasks = null,
     captureController = null, attachments = [];
@@ -89,7 +97,7 @@ const transpiled = transformSync(`function createFlow(deps: any) {
   if (window?.desktop) window.desktop.getWindowVisibility = () => ({ then: (ok: (state: unknown) => void) => { ok(lastHostState); } });
   let visibilityRevision = 0, pendingPetVisibility = false;
   const characterState = {activeId:'fixture-character'};
-  const conciseFailure=deps.conciseFailure,outageDisplayText=deps.outageDisplayText;
+  const conciseFailure=deps.conciseFailure,outageDisplayText=deps.outageDisplayText,boxChat=deps.boxChat??null;
   let immersiveDeveloperMode=deps.developerMode === true;
   let ordinaryReplyPresentation = null,ordinaryVoiceConfig = null,speechPlaybackErrorShown = false;
   let queuedText = '',queuedPieces = [],queueEpoch=0;
@@ -119,7 +127,7 @@ const transpiled = transformSync(`function createFlow(deps: any) {
   };
 }`, { loader: 'ts', target: 'es2022' }).code;
 // clearChat keeps the user's own draft snapshots when sharing is turned off (src/senses/look-send.ts, Codex T-205 round 4).
-const createFlow = new Function('uiText','uiHtml','uiMarkup','uiTemplate','draftAfterClear','SpeechBeatsView','speechBeatShownText',`${transpiled}\nreturn createFlow;`).bind(null, uiText, uiHtml, uiMarkup, uiTemplate, draftAfterClear, SpeechBeatsView, speechBeatShownText)() as (deps: Record<string, unknown>) => {
+const createFlow = new Function('replyReveal','uiText','uiHtml','uiMarkup','uiTemplate','draftAfterClear','SpeechBeatsView','speechBeatShownText',`${transpiled}\nreturn createFlow;`).bind(null, replyReveal, uiText, uiHtml, uiMarkup, uiTemplate, draftAfterClear, SpeechBeatsView, speechBeatShownText)() as (deps: Record<string, unknown>) => {
   seedReadout(id: string): void;
   onStream(event: StreamEvent): void;
   receiveChat(message: Record<string, unknown>): void;
@@ -147,11 +155,18 @@ class StubNode {
   remove() { this.removed = true; }
 }
 type Call = { type: string; args: unknown[] };
-function fixture(options: { developer?: boolean; isPet?: boolean; accepted?: boolean; active?: boolean; body?: string; voice?: boolean; owner?: 'pet' | 'controls'; history?: ChatMessage[] } = {}) {
+const quietControls = { isPet: false, voice: false } as const;
+const companionWindow = 'pet' as const;
+function fixture(options: { fromBox?: boolean; developer?: boolean; isPet?: boolean; accepted?: boolean; active?: boolean; body?: string; voice?: boolean; owner?: 'pet' | 'controls'; history?: ChatMessage[] } = {}, page?: ReturnType<typeof sender>) {
   const isPet = options.isPet ?? true, id = 'accepted-chat', user: ChatMessage = { role: 'user', content: '原问题：先解释，不执行。' };
   const body = options.body ?? '第一句。第二句。\n```js\nconst literal = "<b> & raw";\n```';
   const calls: Call[] = [], record = (type: string, ...args: unknown[]) => calls.push({ type, args });
   const nodes = new Map(['messages', 'chat-input', 'send-chat', 'chat-state'].map(key => [key, new StubNode()]));
+  // The send and stream halves of this window share the same box and the same guard.
+  if (page) {
+    const box = nodes.get('chat-input')!;
+    Object.defineProperty(page.input, 'value', { get: () => box.value, set: value => { box.value = value; } });
+  }
   const answer = new StubNode(); answer.textContent = body;
   let reader = '', pendingSpeech: (() => void) | undefined;
   const speech = {
@@ -175,20 +190,21 @@ function fixture(options: { developer?: boolean; isPet?: boolean; accepted?: boo
   if ((options.active ?? true) && (options.accepted ?? true)) { state.begin(id, body); }
   const settings = structuredClone(DEFAULT_SETTINGS); settings.voice.enabled = options.voice ?? true;
   const api = createFlow({
+    sendGuard: page?.guard ?? testSendGuard(), showLatest,
     document: { hidden: false, activeElement: null, createElement: () => new StubNode(), getElementById: () => null },
-    WindowVisibilityTracker, replyMayRun, conciseFailure, outageDisplayText, developerMode: options.developer,
+    WindowVisibilityTracker, replyMayRun, conciseFailure, outageDisplayText, boxChat: options.fromBox ? id : null, developerMode: options.developer,
     HTMLElement: StubNode, stage: { setBodyInputBlocked: (blocked: boolean) => record('body-input', blocked), setVisible: (visible: boolean) => record('stage-visible', visible) },
     window: { desktop: { cancel: async (cancelled: string) => { record('cancel', cancelled); },
       acknowledgeReplySpeechReady:async(replyId:string)=>{record('speech-ready',replyId);return true;},cancelReplySpeech:async(replyId:string)=>{record('speech-queue-cancel',replyId);} } },
     $: (key: string) => nodes.get(key), petUI: isPet ? petUI : undefined, speech,
-    chatChannel: { postMessage: (message: unknown) => record('broadcast', message) }, chatContext: () => 'same-context',
+    chatChannel: { postMessage: (message: unknown) => record('broadcast', message) }, chatWho: () => 'same-context',
     text: (key: string, value: string) => { record('text', key, value); const node = nodes.get(key); if (node) node.textContent = value; },
     notify: (...args: unknown[]) => record('toast', ...args), setChatBusy: (...args: unknown[]) => record('busy', ...args),
     renderReplyWaiting: (...args: unknown[]) => record('waiting-state', ...args), renderAttachments() {}, showCharacterGreeting() {},
-    replyPresentation: state, formatReplySegments, appendReplyHistory, trimReplyHistory, VoiceDraftInput, CompletedReplySpeechQueue,splitReplySegments,record,characterName: '桌面伙伴', isPet, windowKind: isPet ? 'pet' : 'controls', settings,
+    replyPresentation: state, formatReplySegments, appendReplyHistory, trimReplyHistory, VoiceDraftInput, CompletedReplySpeechQueue,splitReplySegments,record,characterName: '桌面伙伴', isPet, windowKind: isPet ? companionWindow : 'controls', settings,
     initial: { activeChat: options.active === false ? null : id, activeUser: options.active === false ? null : user, reply: body,
       history: options.history ?? [], assistantNode: options.accepted === false || options.active === false ? null : answer,
-      chatOwner: options.owner ?? (isPet ? 'pet' : 'controls'), hostVisible: true, awaitingChatState: options.active === false },
+      chatOwner: options.owner ?? (isPet ? companionWindow : 'controls'), hostVisible: true, awaitingChatState: options.active === false },
   });
   if ((options.active ?? true) && (options.accepted ?? true)) api.seedReadout(id);
   return { ...api, advance: time.advance, id, user, body, calls, nodes, settings, presentation: state, reader: () => reader,
@@ -203,11 +219,111 @@ function fakeReadoutClock() {
 const drain = () => new Promise<void>(resolve => setImmediate(resolve));
 const event = (id: string, type: StreamEvent['type'], text = ''): StreamEvent => ({ id, kind: 'chat', type, text });
 
+for (const mode of ['same', 'changed', 'back', 'twice']) test('C832 controls: accepted stream fails before text, retry after 303s ' +
+  ({ same: 'with the same character', changed: 'with a different character', back: 'after switching away and back', twice: 'after two failures' }[mode]), async () => {
+  const changed = mode === 'changed' || mode === 'twice';
+  const page = sender(), f = fixture({ ...quietControls, active: false, body: '' }, page);
+  const from = mode === 'twice' ? 8324 : mode === 'back' ? 8323 : changed ? 8322 : 8321, words = '纸船停在蓝杯旁。', reached: string[] = [];
+  let who = 'c1';
+  const w = chatWorld({ env: {
+    tellChatStarted: f.beginChat, characterCards: { getActive: () => ({ id: who }) },
+  } });
+  const stage = Object.assign(w.env.companion as object, {
+    currentScope: () => ({ characterId: who }),
+    speechScopeOf(id?: string) { if (id && id !== who) throw Error('不在'); return w.state.scope; },
+  });
+  const service = w.env.claudeChat as { stream(...args: unknown[]): Promise<unknown> };
+  const online = service.stream.bind(service);
+  service.stream = async (...args) => {
+    reached.push((w.env.turnOptions as { characterId?: string }).characterId ?? who);
+    if (reached.length === 1 || (mode === 'twice' && reached.length === 2)) throw Error('网络连接失败');
+    return online(...args);
+  };
+  page.ports.note = async (id, retry) => { if (id) stageTurn.announce(stage, from, id, retry); };
+  page.ports.chat = async request => { await w.chat(from, request); };
+  page.input.value = words;
+  assert.equal(await page.send(), 'sent', 'expected admission: ' + String(page.events.at(-1)?.text));
+  await settle(() => w.settled('id-1'), 'first stream ended');
+  assert.deepEqual(reached, ['c1']);
+  assert.equal(f.state().activeChat, 'id-1');
+  assert.equal(page.input.value, '');
+  const failure = w.events.find(e => e.id === 'id-1' && e.type === 'error');
+  assert.ok(failure?.outage);
+  f.onStream(failure as StreamEvent);
+  assert.equal(f.state().activeChat, null);
+  page.setActive(null);
+  assert.equal(page.input.value, words);
+  if (mode === 'twice') {
+    assert.equal(await page.send(), 'sent');
+    await settle(() => w.settled('id-2'), 'second failed stream');
+    const again = w.events.find(e => e.id === 'id-2' && e.type === 'error');
+    assert.ok(again?.outage);
+    f.onStream(again as StreamEvent);
+    page.setActive(null);
+    assert.equal(page.input.value, words);
+  }
+  if (changed || mode === 'back') { who = 'c2'; w.state.scope = 'scope-2'; f.clearChat(false); }
+  if (mode === 'back') { who = 'c1'; w.state.scope = 'scope-1'; f.clearChat(false); }
+  assert.equal(page.input.value, words);
+  const before = mode === 'twice' ? ['c1','c1'] : ['c1'];
+  const attempt = mode === 'twice' ? 3 : 2;
+  const now = Date.now;
+  try {
+    Date.now = () => now() + 303_000;
+    page.clock.t += 303_000;
+    const first = await page.send();
+    if (first === 'sent') await settle(() => w.settled('id-' + attempt), 'retry finished');
+    if (changed) {
+      assert.deepEqual(reached, before, 'first retry must not reach the new character');
+      assert.equal(first, 'host-refused');
+      assert.equal(page.input.value, words);
+      assert.match(String(page.events.at(-1)?.text), /再发一次就说给现在这位/);
+      page.setActive(null);
+      assert.equal(await page.send(), 'sent');
+      await settle(() => w.settled('id-' + (attempt + 1)), 'confirmed resend finished');
+    } else assert.equal(first, 'sent');
+    assert.deepEqual(reached, [...before, who]);
+    assert.deepEqual(w.begins, [...before, who].map(() => words));
+    assert.equal(page.input.value, '');
+    const final = 'id-' + (changed ? attempt + 1 : attempt);
+    assert.ok(w.events.some(e => e.id === final && e.type === 'done'));
+    assert.throws(() => stageTurn.receive(from, { reserved: true, id: final }), /已改变/, 'claimed once only');
+    stageTurn.announce(stage, from, 'after-done', final);
+    assert.equal(stageTurn.receive(from, { reserved: true, id: 'after-done' }), who, 'the claimed address stays on file');
+  } finally { Date.now = now; }
+});
+
+test('C832 only the receiving box remembers a returned line; a newer draft is not given to the other person on stage', () => {
+  for (const [index, mode] of ['still here', 'mixed', 'forgotten', 'mirror', 'full screen', 'partial', 'done', 'early', 'append', 'rewrite', 'insert', 'early box'].entries()) {
+    const from = 8330 + index, page = sender();
+    const f = fixture({ ...quietControls, owner: mode === 'mirror' ? companionWindow : 'controls',
+      accepted: !mode.startsWith('early'), fromBox: mode === 'full screen' || mode === 'early box', body: mode === 'partial' ? '已经答了' : '' }, page);
+    const here = (characterId: string) => ({ currentScope: () => ({ characterId }), speechScopeOf: (id?: string) => id! });
+    stageTurn.announce(here('c1'), from, f.id);
+    assert.equal(stageTurn.receive(from, { reserved: true, id: f.id }), 'c1');
+    if (mode === 'forgotten') for (let i = 0; i < 128; i++) stageTurn.announce(here('c2'), from, 'newer-' + i);
+    const mixed = mode === 'mixed' || mode === 'insert';
+    if (mixed) page.input.value = '另一句';
+    f.onStream(event(f.id, mode === 'done' ? 'done' : 'error', ''));
+    const words = f.user.content;
+    const returned = !['mirror', 'full screen', 'partial', 'done'].includes(mode);
+    assert.equal(page.input.value, returned ? words + (mixed ? '\n另一句' : '') : '', mode);
+    if (mode === 'append') page.input.value += '我再补一句。';
+    if (mode === 'insert') page.input.value = '开头：' + page.input.value;
+    if (mode === 'rewrite') page.input.value = '完全换了一句话。';
+    const attempt = page.guard.begin(null, page.input.value || words, page.input, 0, false);
+    stageTurn.announce(here('c2'), from, 'retry', attempt.address('retry'));
+    const receive = () => stageTurn.receive(from, { reserved: true, id: 'retry' });
+    if (mixed || mode === 'append' || mode === 'forgotten') assert.throws(receive, /再发一次/, mode);
+    else assert.equal(receive(), mode === 'still here' || mode === 'early' ? 'c1' : 'c2', mode);
+  }
+});
+
 test('actual control-to-pet stop finishes the mirrored bubble before closing identity, exactly once', async t => {
   t.diagnostic(`actual src/main.ts sha256 ${mainSha256}`);
   const f = fixture({ owner: 'controls' });
   f.receiveChat({ type: 'stop', id: f.id, context: 'same-context' }); await drain();
-  assert.equal(f.of('finish').length, 1); assert.equal(f.of('finish')[0].args[0], f.body + '\n\n[已停止]');
+  assert.equal(f.of('finish').length, 1); assert.equal(f.of('finish')[0].args[0], f.body);
   assert.equal(f.of('finish')[0].args[1], f.id); assert.equal(f.of('finish')[0].args[4], true);
   assert.equal(f.state().activeChat, null); assert.equal(f.presentation.canPresent(f.id), false);
   assert.deepEqual(f.state().history, [f.user, { role: 'assistant', content: f.body }]);
@@ -219,7 +335,7 @@ test('actual preaccept errors expose their reason and restore the draft without 
   for (const reason of ['配置未能保存，请修正设置后重试。', '共享图片暂不可用。', '这条消息超过16000字符，本次没有发送。']) {
     const f = fixture({ accepted: false, body: '' });
     f.onStream(event(f.id, 'error', reason));
-    assert.deepEqual(f.of('toast').map(call => call.args), [[reason, true]]);
+    assert.deepEqual(f.of('toast').map(call => call.args), [[reason, true, undefined, 'chat']]);
     assert.equal(f.nodes.get('chat-input')!.value, f.user.content);
     assert.equal(f.of('speech').length, 0); assert.equal(f.of('finish').length, 0);
     assert.equal(f.of('show').filter(call => String(call.args[0]).trim()).length, 0);
@@ -350,8 +466,9 @@ function actualPetFlow(factory = createFlow) {
   const settings = structuredClone(DEFAULT_SETTINGS); settings.voice.enabled = false;
   const time = fakeReadoutClock(), presentation = new ReplyPresentationState(time.clock);
   const api = factory({ document: doc, window: win, $: (id: string) => nodes.get(id), HTMLElement: StubNode, WindowVisibilityTracker, replyMayRun, conciseFailure, outageDisplayText,
+    sendGuard: testSendGuard(), showLatest,
     petUI: ui, stage: { setBodyInputBlocked() {}, setVisible() {} }, speech: { stop() {}, speak(...args: unknown[]) { spoken.push(args); return Promise.resolve(); } },
-    chatChannel: { postMessage() {} }, chatContext: () => 'same-context', text() {}, notify() {}, setChatBusy() {},
+    chatChannel: { postMessage() {} }, chatWho: () => 'same-context', text() {}, notify() {}, setChatBusy() {},
     renderReplyWaiting() {}, renderAttachments() {}, showCharacterGreeting() {}, replyPresentation: presentation,
     formatReplySegments, appendReplyHistory, trimReplyHistory, VoiceDraftInput,CompletedReplySpeechQueue,splitReplySegments, characterName: '桌面伙伴', isPet: true, windowKind: 'pet', settings,
     initial: { activeChat: null, activeUser: null, reply: '', history: [], assistantNode: null, chatOwner: null, hostVisible: true, awaitingChatState: false } });
@@ -379,7 +496,7 @@ test('actual PetUI keeps fast burst paced while the full reader and archive reta
 });
 
 test('controls caller still renders segmented prose from each cumulative delta', () => {
-  const f = fixture({ isPet: false, body: '', owner: 'controls', voice: false });
+  const f = fixture({ ...quietControls, body: '', owner: 'controls' });
   f.onStream(event(f.id, 'delta', '第一句。'));
   f.onStream(event(f.id, 'delta', '第二句。'));
   assert.equal(f.state().assistantNode!.textContent, '第一句。'); f.advance(650);
@@ -433,7 +550,7 @@ test('normal completion and explicit stop retain full reader on harmless visible
       await drain();
       const completed = f.readerBody.textContent;
       assert.ok(completed.startsWith('完整起点。\n') && completed.includes('LONG_TAIL_BEFORE。'));
-      if (terminal === 'stop') assert.match(completed, /\[已停止\]$/);
+      if (terminal === 'stop') assert.ok(!completed.includes('已停止'), 'nothing is added after her words');
       assert.equal(f.trigger.disabled, false); assert.equal(f.readerBody.scrollTop, 350);
       f.hostVisibility(true); f.documentVisibility(false);
       assert.equal(f.readerBody.textContent, completed); assert.equal(f.readerBody.scrollTop, 350);
@@ -448,7 +565,7 @@ test('R38 actual error presentation keeps body/history and raw diagnostics only 
   for(const developer of [false,true]){
     const f=fixture({developer,voice:false,body:'已收到的正文。'});f.onStream(event(f.id,'error',raw));
     const shown=f.state().assistantNode!.textContent;assert.ok(shown.includes(f.body));assert.equal(shown.includes(raw),developer);
-    assert.equal(f.state().history.at(-1)!.content,f.body);assert.deepEqual(f.of('toast').map(c=>c.args),[[raw,true]]);
+    assert.equal(f.state().history.at(-1)!.content,f.body);assert.deepEqual(f.of('toast').map(c=>c.args),[[raw,true,undefined,'chat']]);
     assert.equal(f.of('speech').length,0);assert.equal(f.state().activeChat,null);
   }
 });
@@ -463,6 +580,11 @@ test('X2 actual chat failure while Claude is unavailable: her own line in ordina
   assert.deepEqual(first.of('toast'),[]);
   assert.equal(first.of('finish').at(-1)!.args[0],'今天说太多话啦，先歇一会儿。');
   assert.equal(first.of('speech').length,0);assert.equal(first.state().activeChat,null);assert.deepEqual(first.state().history,[]);
+  // She asks to try again: the words are back in the box they came from, before a draft typed since; a full-screen line's go back through the host.
+  assert.equal(first.nodes.get('chat-input')!.value,first.user.content);
+  const draft=fixture({voice:false,body:''});draft.nodes.get('chat-input')!.value='半句';draft.onStream(outageEvent(draft.id,true,'网断了。'));
+  assert.equal(draft.nodes.get('chat-input')!.value,`${draft.user.content}\n半句`);
+  for(const options of [{fromBox:true},{owner:'controls' as const}]){const other=fixture({voice:false,body:'',...options});other.onStream(outageEvent(other.id,true,'网断了。'));assert.equal(other.nodes.get('chat-input')!.value,'');}
   // No cached line yet: the generic gentle sentence, still not the raw error.
   const generic=fixture({voice:false,body:''});generic.onStream(outageEvent(generic.id,true,null));
   assert.equal(generic.state().assistantNode!.textContent,genericOutageLine('quota'));
@@ -476,10 +598,10 @@ test('X2 actual chat failure while Claude is unavailable: her own line in ordina
   // Developer mode keeps the raw failure and the toast, exactly as before.
   const developer=fixture({developer:true,voice:false,body:''});developer.onStream(outageEvent(developer.id,true,'今天说太多话啦，先歇一会儿。'));
   assert.ok(developer.state().assistantNode!.textContent.includes(raw));
-  assert.deepEqual(developer.of('toast').map(c=>c.args),[[raw,true]]);
+  assert.deepEqual(developer.of('toast').map(c=>c.args),[[raw,true,undefined,'chat']]);
   // A failure that is not an outage keeps the ordinary path.
   const ordinary=fixture({voice:false,body:''});ordinary.onStream(event(ordinary.id,'error','配置未能保存'));
-  assert.deepEqual(ordinary.of('toast').map(c=>c.args),[['配置未能保存',true]]);
+  assert.deepEqual(ordinary.of('toast').map(c=>c.args),[['配置未能保存',true,undefined,'chat']]);
   // Text that had already streamed stays, with her line after it; the line itself never enters the history.
   const partial=fixture({voice:false,body:'说到一半'});partial.onStream(outageEvent(partial.id,true,'网断了，等一下哦。'));
   assert.ok(partial.state().assistantNode!.textContent.startsWith('说到一半'));assert.ok(partial.state().assistantNode!.textContent.endsWith('网断了，等一下哦。'));

@@ -21,7 +21,8 @@ import { APP_REPLY_OPENING, FIXED_OPENING_MARKER, LookContinuation, lookStream, 
 export interface SeeAndSayPart {
   continuation: LookContinuation;
   line(): string;
-  stream(chat: ContinuableChat): ReturnType<typeof lookStream>;
+  /** `visitorTurn`: the chat already took this turn for someone else's. */
+  stream(chat: ContinuableChat, visitorTurn?: boolean): ReturnType<typeof lookStream>;
   glanceMark(frames: { glanceOnly(): boolean; glanceStill(): () => boolean }): CallGlanceMark;
 }
 export let seeAndSay: SeeAndSayPart | null = null;
@@ -29,6 +30,8 @@ export let seeAndSay: SeeAndSayPart | null = null;
 export interface SeeAndSayDeps {
   /** Which senses give pictures right now: the user's switches, with "别看" holding them. */
   seeing(): { camera: boolean; screen: boolean };
+  /** The face check that is already on says someone else is at the computer. */
+  visitor(): boolean;
   /** What a kept small screen frame is valid for (opening, revision, vision context); read only while the screen gives pictures. */
   screenKey(): string;
   thumbnail(signal: AbortSignal): Promise<string | null>;
@@ -66,10 +69,10 @@ export function wireSeeAndSay(deps: SeeAndSayDeps) {
     finish(look: LookAttachments) {
       // 2026-11-21: the reply's fixed opening marker (electron/brain/reply-opening.ts), so a closer look shows at once and its continuation streams.
       const opening = APP_REPLY_OPENING === 'fixed' ? FIXED_OPENING_MARKER : '';
-      const continuation = new LookContinuation({ senses: deps.seeing, capture: (sense, signal, report) => look.closer(sense, signal, report), // report: the journal's miss word and tries (2026-11-22)
-        note: (sense, seen, off) => closerLookNote(sense, seen, deps.language(), opening, off === true), journal: entry => deps.journal({ event: 'closer', ...entry }), opening });
+      const continuation = new LookContinuation({ senses: deps.seeing, visitor: deps.visitor, capture: (sense, signal, report) => look.closer(sense, signal, report), // report: the journal's miss word and tries (2026-11-22)
+        note: (sense, seen, off) => closerLookNote(sense, seen, deps.language(), opening, off), journal: entry => deps.journal({ event: 'closer', ...entry }), opening });
       const part: SeeAndSayPart = { continuation, line: () => (SEE_AND_SAY.smallFramesEveryTurn ? seeAndSayLine(deps.seeing(), deps.language()) : ''),
-        stream: chat => lookStream(chat, part),
+        stream: (chat, visitorTurn) => lookStream(chat, part, visitorTurn),
         glanceMark: frames => ({ glanceOnly: () => frames.glanceOnly(), still: () => frames.glanceStill(), past: now => callPastGlancesNote(now, deps.language()) }) };
       seeAndSay = part;
       return seeAndSay;

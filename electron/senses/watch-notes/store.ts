@@ -3,9 +3,12 @@
 // removes the notes, those index entries and the character's cached screenshots. Only under the directory given; the heard
 // transcript is never written here.
 
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { makeFolder } from '../../foundation/at-once';
+import type { ForgetAround } from '../../foundation/keyed-part';
+import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
+import { ofVersion, readKept, removeUnreadable } from '../../foundation/unreadable-file';
 import { characterKey, type KeywordIndexStore } from '../../memory';
 import type { ScreenshotCache } from './screenshots';
 import { WATCH_TIMELINE_KNOBS, type WatchTimelineKnobs } from '../../../shared/behaviors/watch-timeline/knobs';
@@ -40,6 +43,8 @@ function clean(raw: unknown): WatchNote | null {
 
 export class WatchNotesStore {
   private chain: Promise<unknown> = Promise.resolve();
+  /** Notes that had to go while the file could not be opened or written: nobody reads them any more, and the next write of the file leaves them out. */
+  private readonly owed = new Set<string>();
 
   constructor(
     private readonly root: string,
@@ -54,15 +59,17 @@ export class WatchNotesStore {
     this.chain = run.catch(() => undefined);
     return run;
   }
-  private async read(characterId: string): Promise<WatchNote[]> {
-    try {
-      const data = JSON.parse(await readFile(this.file(characterId), 'utf8'));
-      return Array.isArray(data?.notes) ? data.notes.flatMap((note: unknown) => clean(note) ?? []) : [];
-    } catch { return []; }
+  /** `held`: the file is there and could not be opened; nothing is written over it. A damaged one is set aside at once. */
+  private async read(characterId: string): Promise<{ notes: WatchNote[]; held: boolean }> {
+    const read = await readKept(this.file(characterId), value => { const notes = ofVersion(value, 'version')?.notes; return Array.isArray(notes) ? notes : null; });
+    return { notes: (read.value ?? []).flatMap(note => clean(note) ?? []).filter(note => !this.owed.has(note.id)), held: read.held };
   }
 
   /** The character's notes, oldest first. */
-  list(characterId: string): Promise<WatchNote[]> { return this.serial(() => this.read(characterId)); }
+  list(characterId: string): Promise<WatchNote[]> { return this.serial(async () => (await this.read(characterId)).notes); }
+
+  /** The same, or null when the file is there and could not be opened: that is not "none". */
+  opened(characterId: string): Promise<WatchNote[] | null> { return this.serial(async () => { const read = await this.read(characterId); return read.held ? null : read.notes; }); }
 
   /**
    * Keep one note (a repeated id replaces the old one). Over `keptNotes` the oldest go, and their keywords with them. Returns false
@@ -72,11 +79,13 @@ export class WatchNotesStore {
     const accepted = clean(note);
     if (!accepted) return Promise.resolve(false);
     return this.serial(async () => {
-      const notes = (await this.read(characterId)).filter(old => old.id !== accepted.id);
+      const read = await this.read(characterId);
+      if (read.held) return false;
+      const notes = read.notes.filter(old => old.id !== accepted.id);
       notes.push(accepted);
       notes.sort((a, b) => a.at - b.at);
       const dropped = notes.splice(0, Math.max(0, notes.length - Math.max(1, this.knobs.keptNotes)));
-      await mkdir(path.join(this.root, WATCH_NOTES_FOLDER), { recursive: true });
+      await makeFolder(path.join(this.root, WATCH_NOTES_FOLDER));
       await this.write(this.file(characterId), JSON.stringify({ version: 1, notes }));
       await this.ports.keywords?.update(characterId, index => {
         for (const old of dropped) index.remove(watchNoteKeywordId(old.id));
@@ -86,10 +95,34 @@ export class WatchNotesStore {
     });
   }
 
-  /** Forget everything watching left for this character: notes, their keywords, and the cached screenshots. */
-  forget(characterId: string): Promise<void> {
+  /** One note goes, and its keywords (a summary written from words that turned out to be a call). */
+  remove(characterId: string, id: string): Promise<void> {
     return this.serial(async () => {
+      const read = await this.read(characterId), notes = read.notes.filter(note => note.id !== id);
+      if (read.held) this.owed.add(id);
+      if (read.held || notes.length === read.notes.length) return;
+      this.owed.add(id);
+      await this.write(this.file(characterId), JSON.stringify({ version: 1, notes }));
+      this.owed.delete(id);
+      await this.ports.keywords?.update(characterId, index => { index.remove(watchNoteKeywordId(id)); });
+    });
+  }
+
+  /** The notes at this moment, for `around.before` below only (it runs inside the queue, where `list` would wait for itself). A file that does not read throws. */
+  async atThisMoment(characterId: string): Promise<WatchNote[]> {
+    try { const data = JSON.parse(await readFile(this.file(characterId), 'utf8')); return Array.isArray(data?.notes) ? data.notes.flatMap((note: unknown) => clean(note) ?? []) : []; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
+  }
+  /** One step of the queue that only writes the bin's file back (its keywords are a row of their own): no note is added in between. */
+  putBack(characterId: string, around: Required<ForgetAround>): Promise<void> {
+    return this.serial(async () => { await around.before(); await around.after(); });
+  }
+  /** Forget everything watching left for this character: notes, their keywords, and the cached screenshots. */
+  forget(characterId: string, around?: ForgetAround): Promise<void> {
+    return this.serial(async () => {
+      await around?.before?.();
       await rm(this.file(characterId), { force: true });
+      await removeUnreadable(this.file(characterId));
       await this.ports.keywords?.removeSource(characterId, 'watch');
       await this.ports.screenshots?.forget(characterId);
     });

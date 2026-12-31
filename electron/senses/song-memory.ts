@@ -9,9 +9,12 @@
  * user's words (electron/safety/agent-channel/app-tools.ts); it keeps the cleared numbers in memory so the channel's undo can put them back.
  * Never throws into the caller's window.
  */
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { makeFolder } from '../foundation/at-once';
+import type { ForgetAround } from '../foundation/keyed-part';
+import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-file';
+import { readKept, removeUnreadable } from '../foundation/unreadable-file';
 import { SongMemory, parseSongMemory, serializeSongMemory, validateSketch, type SongPrint } from '../../shared/senses/song-memory';
 
 const ID = /^[A-Za-z0-9._-]{8,80}$/u;
@@ -45,16 +48,17 @@ export class SongMemoryHost {
     if (have) return have;
     const file = this.file(characterId);
     if (!file) return null;
-    let prints: SongPrint[] = [];
-    try { prints = parseSongMemory(await readFile(file, 'utf8')); } catch { prints = []; } // missing or damaged: she simply does not know any song yet
-    const memory = new SongMemory(prints, this.options.random);
+    // Missing or damaged (set aside): she simply does not know any song yet. Not openable: nothing this time, so nothing goes over it.
+    const read = await readKept(file, value => parseSongMemory(JSON.stringify(value)));
+    if (read.held) return null;
+    const memory = new SongMemory(read.value ?? [], this.options.random);
     this.loaded.set(characterId, memory);
     return memory;
   }
   private async save(characterId: string, memory: SongMemory): Promise<void> {
     const file = this.file(characterId);
     if (!file) return;
-    await mkdir(path.dirname(file), { recursive: true });
+    await makeFolder(path.dirname(file));
     await (this.options.write ?? atomicWriteFile)(file, serializeSongMemory(memory));
   }
 
@@ -112,7 +116,7 @@ export class SongMemoryHost {
       let replaced: string | null = null;
       try { const now = await readFile(file); replaced = !now.equals(bytes) ? now.toString('base64') : null; }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-      await mkdir(path.dirname(file), { recursive: true });
+      await makeFolder(path.dirname(file));
       await (this.options.write ?? atomicWriteFile)(file, bytes.toString('utf8'));
       this.loaded.delete(characterId);
       return replaced;
@@ -120,14 +124,16 @@ export class SongMemoryHost {
   }
 
   /** Forgets every song of a character (the file goes too). `restore()` puts the same numbers back. */
-  clear(characterId = this.current()): Promise<{ count: number; restore(): Promise<void> }> {
+  clear(characterId = this.current(), around?: ForgetAround): Promise<{ count: number; restore(): Promise<void> }> {
     return this.serial(async () => {
       if (!characterId) return { count: 0, restore: async () => {} };
+      await around?.before?.();
       const memory = await this.memory(characterId);
       const prints = memory ? memory.list() : [];
       memory?.clear();
       const file = this.file(characterId);
-      if (file) await rm(file, { force: true });
+      if (file) { await rm(file, { force: true }); await removeUnreadable(file); }
+      if (around?.after) { await around.after(); this.loaded.delete(characterId); }
       return { count: prints.length, restore: () => this.serial(async () => {
         if (!prints.length) return;
         const mem = await this.memory(characterId);

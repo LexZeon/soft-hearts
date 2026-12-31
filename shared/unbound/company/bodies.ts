@@ -20,6 +20,8 @@ import { COMPANY_ID, COMPANY_MAX_PRESENT } from './presence';
 export interface StageBody {
   /** Her root on the floor: x across, depth behind the screen. */
   xM: number; depthM: number;
+  /** Half her outline across the screen as she stands at rest (m; hair, sleeves, skirt). Absent: not measured yet. */
+  halfM?: number;
   /** Half her width round her root, hair and hands at rest included (m): two bodies touch at the sum of their radii. */
   radiusM: number;
   /** Her height and her face's height above her floor (m), and the close-up eye's dip now (m). */
@@ -46,6 +48,8 @@ export interface StageView {
   others: StageOther[];
   /** She is being sent back: she walks out of the screen, then her window closes. */
   leave?: boolean;
+  /** She stands before or behind somebody: she walks here when nothing moves her (company/tidy.ts). A new `n` is a new ask. */
+  stand?: { xM: number; depthM: number; n: number };
   /** The one you are with (the last one you clicked: her id on this stage); her page draws at full rate when it is herself (extra-pace.ts). Absent: not known, she draws at full rate. */
   focus?: string;
 }
@@ -80,9 +84,11 @@ export function parseStageBody(value: unknown): StageBody | null {
   if (!within(v.dipM, 0, 1) || !within(v.vxM, -20, 20) || !within(v.vdM, -20, 20)) return null;
   return { xM: v.xM, depthM: v.depthM, radiusM: v.radiusM, heightM: v.heightM, faceM: v.faceM, dipM: v.dipM, vxM: v.vxM, vdM: v.vdM,
     pulled: v.pulled === true, closing: v.closing === true, free: v.free === true,
+    ...(within(v.halfM, 0.02, 10) ? { halfM: v.halfM } : {}),
     ...(record(v.goal) && within(v.goal.xM, -60, 60) && within(v.goal.depthM, -2, 30) ? { goal: { xM: v.goal.xM, depthM: v.goal.depthM } } : {}) };
 }
 
+const standOf = (v: unknown): Pick<StageView, 'stand'> => record(v) && within(v.xM, -60, 60) && within(v.depthM, -2, 30) && within(v.n, 0, 1e9) ? { stand: { xM: v.xM, depthM: v.depthM, n: v.n } } : {};
 /** The coordinator's view as a page reads it (malformed: null; at most COMPANY_MAX_PRESENT − 1 others). */
 export function parseStageView(value: unknown): StageView | null {
   if (!record(value) || !Number.isInteger(value.present) || (value.present as number) < 1 || (value.present as number) > COMPANY_MAX_PRESENT) return null;
@@ -94,7 +100,7 @@ export function parseStageView(value: unknown): StageView | null {
     if (body) others.push({ id: raw.id, ...body });
   }
   const focus = typeof value.focus === 'string' && COMPANY_ID.test(value.focus) ? value.focus : undefined;
-  return { present: value.present as number, self: value.self, others, ...(value.leave === true ? { leave: true } : {}), ...(focus ? { focus } : {}) };
+  return { present: value.present as number, self: value.self, others, ...(value.leave === true ? { leave: true } : {}), ...(standOf(value.stand)), ...(focus ? { focus } : {}) };
 }
 
 /** Where two bodies touch (centre to centre, m). */

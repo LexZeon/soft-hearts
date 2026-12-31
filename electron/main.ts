@@ -23,7 +23,7 @@ import { agentInterconnected, appConversion, recordAgentOperations } from './saf
 import { agentHostActions, type PerceptionSwitches } from './safety';
 import { inspectGeneProfile } from './cards';
 import { SettingsStore } from './settings';
-import { companionWindowOptions, initialPetPosition, joinEverySpace } from './stage';
+import { companionStartAt, companionWindowOptions, controlWindowSize, joinEverySpace, toTray } from './stage';
 import { unboundSource } from './unbound'; // Unbound U1
 import { selectBodyStartupProfile } from './actions';
 import { takeAssistantChat, type RecycleStores } from './memory/recycle-wiring'; // I-144 回收站
@@ -42,27 +42,31 @@ import { StageStateHost, createHerState, hearingSource } from './mood';
 import { host, hostIpc, partIpc, wireIpc } from './wiring/ipc-wiring'; // wiring rewrite step 3: the IPC guard
 import { broadcast, createTray, guardSession, guardWindowNavigation, loadWindowsEarly, registerShortcuts, registerQuit, registerShell, releaseShell, showControls, syncTray, tray, windows, wireShell } from './wiring/shell-wiring'; // windows, tray, shortcuts, permissions
 import { secureWindow, wireLifecycle } from './wiring/lifecycle-wiring'; // secureWindow's dispatch
-import { holdForFlush, markExiting, exiting, wireQuit } from './wiring/quit-wiring'; // before quitting (step 5b)
+import { holdForFlush, markExiting, exiting, wireQuit, wireLastSave, wireSessionEnd } from './wiring/quit-wiring'; // before quitting (step 5b)
+import { dropSettled } from './wiring/quiet-wiring';
+import { releaseSoftLink } from './wiring/soft-link-wiring';
+import { releasePhysicsLab } from './wiring/physics-lab-wiring';
 import { notePetWindow, onNewDocument, publishVisibility, republishPetVisibility, wireWindowEvents, windowEvents } from './wiring/window-events-wiring'; // its order (step 5b)
 // the parts' window steps (step 5b)
-import { cancelPetMemorial, flushMemoryNotes, flushMemoryStores, noteQuitting, releaseProfile, wireMemoryCleanup } from './wiring/memory-cleanup-wiring';
+import { cancelPetMemorial, flushHerDays, flushMemoryNotes, flushMemoryStores, noteQuitting, releaseProfile, wireMemoryCleanup } from './wiring/memory-cleanup-wiring';
 import { abortAllTasks, abortWindowTasks, disposeChat, disposeRouting, flushCompanion, waitForChats } from './wiring/brain-cleanup-wiring';
 import { disposeGame, disposeInitiative, disposeR20Offers, disposeTogether, stopSurprisePreview } from './wiring/initiative-cleanup-wiring';
-import { checkVoiceCall, dropWindowSpeech, endVoiceCall, stopPlaybackActivity, stopSpeech, wireVoiceCleanup } from './wiring/voice-cleanup-wiring';
+import { checkVoiceCall, dropWindowSpeech, endVoiceCall, flushSpending, stopPlaybackActivity, stopSpeech, wireVoiceCleanup } from './wiring/voice-cleanup-wiring';
 import { cancelPetDrag, closeControlsTools, disposeSingleEmoji, releasePetWindow, closeWindowAuthoring, notePetBodyVisible, petHidden, petPageGone, petWindowClosed, resetPetBody, sendNativeVisibility,
   wireStageCleanup } from './wiring/stage-cleanup-wiring';
 import { clearClosedWindowVision, dropClosedMediaOwner, refreshVisionOnVisibility, releaseAmbientOwner, revokeAmbientOwner, revokeAudioOwner, revokeHiddenVoiceInput,
   revokeVisionOwner, revokeWindowVoiceInput, stopPetSystemAudio, wireSensesCleanup, abortVoiceRecognition, disposeLook, flushUserActivity, holdForPoseInference, releaseCapture,
   stopSensorProcesses, stopVisionAndSound, stopWatching } from './wiring/senses-cleanup-wiring';
 import { clockTick } from './wiring/clock-wiring'; // the 1-second clock
-import { declareParts, failedTestStart, fatalStartDialog, wireHealth } from './wiring/health-wiring';
-import { startPartStores } from './wiring/ready-wiring';
+import { declareParts, wireHealth } from './wiring/health-wiring';
+import { tellStartFailed } from './wiring/start-load-wiring';
+import { clearLeftovers, startPartStores } from './wiring/ready-wiring';
 import { characterAvatars, closeLanguageAuthoring, conversionEnded, holdForConversion, wireCardsQuit, characterCards, characterResponseService, characterResponses, characterStickerHost, languageAuthoring, personalizeLanguage, saveCardPersona,
   startCardResponses, startCardStickers, startCardStore, startLanguageAuthoring } from './wiring/cards-ready-wiring'; // step 5: 角色卡's ready steps
-import { wireCards } from './wiring/cards-wiring'; // wiring rewrite step 4: 角色卡
+import { dropWaitingSwitch, wireCards } from './wiring/cards-wiring';
 import { bundledAssets, cancelClosedWindowDownload, cancelMotionDownloads, dropMotionWeightsOwner, motionFits, motionLibrary, noteModelSelection, saveMotionSelection, startMotionFits, startMotionStores,
   wireActions } from './wiring/actions-wiring'; // wiring rewrite step 4: 身体动作 (its stores and numbers: step 5b)
-import { companionCommands, invalidateCompanionCommands, refreshCompanionCommands, startUiLanguage, broadcastSettings, keepHostIntents, keepStaleAssetClears, modelChangeClearsMotion, releaseCompanionCommands, wireSaveSettings, wireSettings, wireSettingsSync } from './wiring/settings-wiring'; // wiring rewrite step 4: 设置
+import { companionCommands, fitStoredScale, flushSettings, invalidateCompanionCommands, refreshCompanionCommands, startUiLanguage, broadcastSettings, keepHostIntents, keepStaleAssetClears, modelChangeClearsMotion, releaseCompanionCommands, wireSaveSettings, wireSettings, wireSettingsSync } from './wiring/settings-wiring'; // wiring rewrite step 4: 设置
 import { petHeld, releaseUnbound, startUnbound, syncUnbound, unbound, unboundEntry, wireUnbound } from './wiring/unbound-wiring'; // wiring rewrite step 4: Unbound
 import { interruptOwnedTasks, releaseClaudeTasks, wireSafety } from './wiring/safety-wiring'; // wiring rewrite step 4: 连接任务和安全
 import { saveStopsSpeech, saveTtsKey, wireVoice } from './wiring/voice-wiring'; // wiring rewrite step 4: 声音
@@ -176,32 +180,32 @@ const parts: PartTable = {
   get captureSharedCamera() { return captureSharedCamera; },
   // functions: each calls the current one
   mutate: operation => mutate(operation), sync: (exclude?: number) => sync(exclude), togglePet: () => togglePet(),
-  speechScope: () => speechScope(), journalCharacterId: () => journalCharacterId(), recentLines: () => recentLines(), agentInterconnected: () => agentInterconnected(),
+  speechScope: (id?: string) => speechScope(id), journalCharacterId: () => journalCharacterId(), recentLines: () => recentLines(), agentInterconnected: () => agentInterconnected(),
   syncCharacter: (applyModel: boolean, previousCard: CharacterCard, hint?: string) => syncCharacter(applyModel, previousCard, hint), activateUserProfile: () => activateUserProfile(),
   adoptCharacterForModel: model => adoptCharacterForModel(model), noteModelSelection: () => noteModelSelection(),
   topmostJournal: (outcome, visible, nth) => { appJournal.record(topmostFixInput(journalCharacterId(), outcome, visible, nth)); },
-  reserveCompanionAuthoring: (owner, id, controller, source) => reserveCompanionAuthoring(owner, id, controller, source),
+  reserveCompanionAuthoring: (...a) => reserveCompanionAuthoring(...a),
   fitSettingsScale: value => fitSettingsScale(value), noteCompanionTopmostWrite: previous => noteCompanionTopmostWrite(previous),
   commitCompanionVisibility: visible => commitCompanionVisibility(visible), companionCommandContext: sender => companionCommandContext(sender),
   petHeld: () => petHeld(), nativeVisibility: win => nativeVisibility(win), onScreen: win => onScreen(win),
   herOnScreen: () => herOnScreen(), replySurface: () => replySurface(), withBodyPose: view => withBodyPose(view), companionCanExpress: () => companionCanExpress(),
-  replySpeechBusy: () => replySpeechBusy(), cancelReplyStyle: id => cancelReplyStyle(id), clearReplySpeech: () => clearReplySpeech(),
-  cancelCompletedReply: (id, by) => cancelCompletedReply(id, by), beginInitiativeSpeech: (s, i, o) => beginInitiativeSpeech(s, i, o),
+  replySpeechBusy: () => replySpeechBusy(), cancelReplyStyle: (...a) => cancelReplyStyle(...a), clearReplySpeech: (...a) => clearReplySpeech(...a),
+  cancelCompletedReply: (id, by) => cancelCompletedReply(id, by), beginInitiativeSpeech: (...a) => beginInitiativeSpeech(...a),
   syncFatigueActivity: () => syncFatigueActivity(), completedFatigueFeeling: (scope, cardId) => completedFatigueFeeling(scope, cardId),
   noteStuck: what => noteStuck(what), mediaChanged: previous => mediaChanged(previous), suspendAmbientSpeech: () => suspendAmbientSpeech(),
-  stopSystemAudio: () => stopSystemAudio(), revokeVoice: (reason, preserveConsent) => revokeVoice(reason, preserveConsent), readingActive: () => readingActive(),
-  currentAmbientSession: () => currentAmbientSession(), publishSenses: () => publishSenses(), noteVisionUserActivity: (cause?: OwnLineCause) => noteVisionUserActivity(cause),
-  clearVisionContext: () => clearVisionContext(), refreshVisionContext: () => refreshVisionContext(), publishVisionState: () => publishVisionState(),
+  stopSystemAudio: () => stopSystemAudio(), revokeVoice: (...args) => revokeVoice(...args), readingActive: () => readingActive(),
+  currentAmbientSession: () => currentAmbientSession(), publishSenses: () => publishSenses(), noteVisionUserActivity: (cause: OwnLineCause) => noteVisionUserActivity(cause),
+  clearVisionContext: (...a) => clearVisionContext(...a), refreshVisionContext: () => refreshVisionContext(), publishVisionState: () => publishVisionState(),
   refreshVisualSelfContext: (scope, displayId) => refreshVisualSelfContext(scope, displayId), roughForTurn: () => roughForTurn(), lookState: () => lookState(),
   lookScope: () => lookScope(), visionEligible: () => visionEligible(), chatContextData: (profileLease, visualLease) => chatContextData(profileLease, visualLease),
-  setVisionSupported: value => setVisionSupported(value), forgetScreenSelection: () => forgetScreenSelection(), setCameraEnabled: value => { cameraEnabled = value; }, claimMoodCue: view => claimMoodCue(view), cancelProactiveVision: (inputOnly?: boolean, keep?: boolean) => cancelProactiveVision(inputOnly, keep), openCodexTaskConfirmation: (value, current) => openCodexTaskConfirmation(value, current),
+  setVisionSupported: value => setVisionSupported(value), forgetScreenSelection: () => forgetScreenSelection(), setCameraEnabled: value => { cameraEnabled = value; }, claimMoodCue: view => claimMoodCue(view), cancelProactiveVision: (input?: boolean, keep?: boolean | 'touch') => cancelProactiveVision(input, keep), openCodexTaskConfirmation: (value, current) => openCodexTaskConfirmation(value, current),
   memoryProviderScope: provider => memoryProviderScope(provider), longChatHistory: input => longChatHistory(input as Parameters<typeof longChatHistory>[0]),
   // Unbound's own (U1, U2 her peek, v1 step 1)
   developerMode: () => !!companion?.mood.isDeveloperMode(), source: () => unboundSource(store.current, physicsForWindows()), reviewed: () => verifyVisualGeneTarget(),
   restPose: () => bundledAssets.getDefaultAssets().then(d => d.motion.url), republishPetVisibility: () => republishPetVisibility?.(),
   peek: { activityIdleSeconds: () => userActivity?.idleSeconds() ?? null, mood: () => companion?.mood.get() ?? null, asleep: () => innerLoopHost.loop.asleep() || !!companion?.mood.get().fatigue?.sleeping, inCall: () => voiceCall.on, // U2 (I-104): her peek reads what the app already knows
     userTalking: () => [...pending.values()].some(task => task.kind === 'chat'), lastInteractionAt: () => companion?.mood.get().snapshot.lastInteractionAt ?? null, answered: () => companion?.mood.moments.note('peek-answered') ?? false },
-  face: () => faceCheck?.host.view() ?? null, replyRunning: () => [...pending.values()].some(task => task.kind === 'chat'), chatAvailable: () => chatAvailability.isAvailable(),
+  face: () => faceCheck?.host.view() ?? null, chatOutage: () => chatAvailability.out,
   // 连接任务和安全's test commands: which main-process object answers each one (electron/safety/test-commands/wiring.ts)
   testCommandPorts: {
     companion: () => companion, innerLoop: () => innerLoopHost.loop, rps: () => rps.host, diary: () => diaryWriter, upcoming: () => upcoming ?? undefined, specialDay: () => specialDay, userActivity: () => userActivity, watchAlong: () => watchAlong,
@@ -240,12 +244,12 @@ wireWindowEvents({
   listeners: [
     ['win', 'hide', [dropMotionWeightsOwner]],
     ['win', 'closed', [dropMotionWeightsOwner]],
-    ['webContents', 'render-process-gone', [dropMotionWeightsOwner]],
+    ['webContents', 'render-process-gone', [dropMotionWeightsOwner, revokeWindowVoiceInput]],
     ['webContents', 'destroyed', releaseAmbientOwner],
     ['webContents', 'render-process-gone', releaseAmbientOwner],
     ['webContents', 'did-start-navigation', [onNewDocument]],
     ['webContents', 'render-process-gone', interruptOwnedTasks],
-    ['webContents', 'render-process-gone', [stopSurprisePreview, revokeWindowVoiceInput]],
+    ['webContents', 'render-process-gone', [stopSurprisePreview]],
     ['webContents', 'render-process-gone', [revokeVisionOwner, dropWindowSpeech, petPageGone]],
     ['webContents', 'render-process-gone', [invalidateCompanionCommands, cancelPetMemorial]],
     ['webContents', 'did-start-navigation', [invalidateCompanionCommands]],
@@ -269,12 +273,12 @@ wireWindowEvents({
 let store: SettingsStore;
 // 角色卡 (wiring rewrite step 4, electron/wiring/cards-wiring.ts): its handlers and the C1 model-card helpers; what it reads, read when used.
 const cards = wireCards(parts);
-const { splitCharacterFromModelAtStartup, adoptCharacterForModel, syncCharacter } = cards.provides;
+const { splitCharacterFromModelAtStartup, adoptCharacterForModel, loadedModels, syncCharacter } = cards.provides;
 // 记忆 (wiring rewrite step 4d, electron/wiring/memory-wiring.ts): the profile with her diary and look-backs, her note, the moving memory, plans, chat notes,
 // recall by meaning, text memorials, the privacy registries (数据地图) and the recycle bin (I-144); what they read, read when used.
 const memory = wireMemory(parts);
 const { activateUserProfile, initTextMemorials, songsBin } = memory.provides;
-// 数据地图 (wiring rewrite step 4d): 安全's Claude 助手 is registered here, for its owner, until 安全's wiring moves out of main.ts (electron/wiring/
+// 数据地图 (wiring rewrite step 4d): 安全's Claude 助手 is registered here until 安全's wiring moves out of main.ts (electron/wiring/
 // memory-wiring.ts registerPrivacyStores); 主动's stores are registered by electron/wiring/initiative-wiring.ts (step 4e).
 let recycleAssistant: RecycleStores['assistant'] = null; // I-144b: the Claude 助手, set when the agent channel makes it
 registerPrivacyStores('safety', { recycle: () => ({ assistant: recycleAssistant }), recordingOff: () => ({}) });
@@ -306,12 +310,12 @@ const journalExtras = new JournalExtras({ sink: appJournal, characterId: journal
   musicReaction: value => companion?.mood.moments.musicReaction(value) ?? false, // I-077: a reaction she had while listening, a small gated mood moment
   gaze: value => userGaze.fact(value, { moment: () => companion?.mood.moments.eyeContact() ?? false, record: line => appJournal.record({ ...line, characterId: journalCharacterId() }) }) }); // I-081: closed words; eye contact only while pose says you face her
 const songMemory = new SongMemoryHost({ directory: () => store ? store.directory : null, characterId: journalCharacterId }); // I-077 step 2: numbers only, per character, clearable
-const turnAwareness = createTurnAwareness({ phase: () => companion?.mood.get().fatigue?.phase, characterId: journalCharacterId, reading: journalExtras.lastReading }); // second batch 6, 7, 10
+const turnAwareness = createTurnAwareness({ mood: () => companion?.mood, characterId: journalCharacterId, reading: journalExtras.lastReading }); // second batch 6, 7, 10
 // I-022 关应用也记 (electron/app-session/): this run's start, its last sign of life and how it quit; the next start reads how long it was closed.
 const appSession = new AppSessionHost({ directory: () => store ? store.directory : null, characterId: journalCharacterId });
 // I-084: with 「发图片」 on, one journal line per chat turn: whether she saw the user, and if not why (closed words; never a picture or the chat).
 const cameraLookJournal = new CameraLookJournal(line => { appJournal.record({ type: 'camera-look', characterId: journalCharacterId(), ...line }); });
-// 主动 (wiring rewrite step 4e, electron/wiring/initiative-wiring.ts): the proactive-speech gate, I-040 看一眼、听一下 (made here, before the reactions
+// 主动 (wiring rewrite step 4e, electron/wiring/initiative-wiring.ts): the proactive-speech gate, I-040 看一眼、听一下 (made before the reactions
 // read its port), I-085 her own look (its timer starts here: early()), G1 猜拳, I-019's line, I-051 带我去, I-050 her folder and its keepsakes,
 // I-059 special days, I-086 递东西, I-087 牵手, the inner loop and her urge (松绑), R20 offers, the cue chain; what they read, read when used.
 const initiative = wireInitiative(parts);
@@ -344,7 +348,7 @@ const { ambientSpeakingOwners, readingPaused, listenTally, systemAudio, voiceRou
   visionPresentation, proactiveVision, lookScope, lookState, roughForTurn, visionEligible, visionState, publishVisionState, noteVisionUserActivity, clearVisionContext,
   refreshVisionContext, refreshVisualSelfContext, chatContextData, captureSharedCamera, presencePorts, mediaChanged, releaseCameraOnLeave, forgetScreenSelection } = senses.provides;
 // I-017: what she hears and what her body does to it, for each chat turn's perception line and the inner loop (electron/mood/her-state-host.ts).
-const stageState = new StageStateHost(), herState = createHerState({ stage: stageState, capture: () => audioCapture?.getState() ?? null, legacy: () => ambientAudio?.getState() ?? null, contacts: () => companion?.mood.recentContacts() ?? [], body: (contacts, food) => touchBrain.chatWords(contacts, food), /* I-136 */ scope: () => companion.currentSpeechScope(),
+const stageState = new StageStateHost(), herState = createHerState({ stage: stageState, capture: () => audioCapture?.getState() ?? null, legacy: () => ambientAudio?.getState() ?? null, contacts: () => touchBrain.untold(companion?.mood.recentContacts()), body: (...turn) => touchBrain.chatWords(...turn), scope: () => companion.currentSpeechScope(),
   food: () => feeding.host.recentFoodName(companion.mood.get().characterId), kind: () => listenKind.heardKind(), speaking: () => listenTogether?.spokenWithin() ?? false, activity: () => userActivity?.view() ?? null }); // I-006: the user is absorbed (told once per change) I-019: "用户刚才喂你吃了草莓蛋糕" I-016: and what the sound is
 // I-016: music / show / talk / quiet from the stage's beat score and the recognizer's tags; consumers use listenKind.host (shared/senses/listen-kind.ts).
 const listenKind = new ListenKindSource({ stage: stageState, hearing: () => hearingSource(audioCapture?.getState() ?? null, ambientAudio?.getState() ?? null) !== null }); listenKind.start(); ambientAsr.observe(heard => listenKind.noteHeard(heard));
@@ -369,7 +373,7 @@ wireStageCleanup(parts); // 舞台's window steps (electron/wiring/stage-cleanup
 const { herActions } = actions.provides;
 declareParts(stagePart, cards, memory, voice, brainPart, initiative, safetyPart, moodPart, senses, settings, actions);
 /** Skeleton step 5: the small actions she may pick in a reply (electron/brain/chat-actions-host.ts); her pick is one cue above, the stage decides. */
-const chatActions = new ChatActionHost({ modelPath: () => store.current.model?.path ?? null, play: action => herActions.play(action),
+const chatActions = new ChatActionHost({ modelPath: () => store.current.model?.path ?? null, play: (a, t) => herActions.play(a, t),
   read: async () => { const view = modelCapabilities ? await modelCapabilities.view() : null; return view ? { view, fits: motionFits?.get(view.modelKey) ?? null } : null; },
   speaking: () => replySpeechBusy() || speechPlaybackActivity.busy, mood: () => companion?.mood.get() ?? null, developerMode: () => !!companion?.mood.isDeveloperMode(), log: line => console.info(line),
   journal: (...input) => { appJournal.record(herGestureInput(journalCharacterId(), ...input)); } });
@@ -438,9 +442,9 @@ function registerIPC(): void {
       providerScopes: memoryRecovery.providerScopes, currentProviderScope: () => memoryProviderScope(store.current.provider),
       addCard: (id, draft, model) => mutate(async () => { const previous = characterCards.getActive(); await characterCards.addConverted(id, draft, model); return syncCharacter(false, previous); }),
       removeCard: id => mutate(async () => { const previous = characterCards.getActive(); if (previous.id === id) return; await characterCards.remove(id); return syncCharacter(false, previous); }) },
-    ...agentHostActions({ mutations, registerAsset: (file, guard) => assets.register(file, guard),
+    ...agentHostActions({ mutations, registerAsset: (...given) => assets.register(...given),
       noteModelSelection, // Same steps as selectAsset('model') (electron/wiring/actions-wiring.ts).
-      persistModel: async asset => { await store.persist({ ...store.current, model: asset, motion: null, motionLayers: undefined }); await adoptCharacterForModel(asset); },
+      ...loadedModels,
       sync, importCharacterCard: cards.provides.importCharacterCardContent, updateCharacterCard: cards.provides.updateCharacterCardContent, commitPetBoolean: commitCompanionCommand,
       commitReadoutVolume: commitCompanionReadoutVolume, commitBreath: commitCompanionBreath }) });
   registerQuit(partIpc('shell')); // the shell: 退出, after the recorder stopped (the agent channel never quits the app)
@@ -453,14 +457,15 @@ if (hasLock) {
     .whenReady()
     .then(async () => {
       store = new SettingsStore(app.getPath("userData"), safeStorage, assets);
-      startMotionStores(store, assets); // 身体动作 (electron/wiring/actions-wiring.ts): the bundled assets, the motion library, the tag annotations
+      clearLeftovers(store.directory);
+      startMotionStores(store, assets); // 身体动作 (electron/wiring/actions-wiring.ts): bundled assets, motion library, tag annotations
       const hasSavedSettings = await stat(path.join(store.directory, "settings.json")).then(() => true).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== "ENOENT") throw error;
         return false;
       });
-      const geneProfile = await inspectGeneProfile(store.directory); // Before any initialization writes.
+      const geneProfile = await inspectGeneProfile(store.directory); // Before writes.
       await store.load();
-      await startUiLanguage(store); // 设置 (electron/wiring/settings-wiring.ts): the interface language
+      await startUiLanguage(store, !hasSavedSettings && geneProfile.fresh);
       // GET/HEAD of approved model-folder files; a UTF-8 PMX is served with UTF-16LE text (docs/claude/2026-11-02-pmx-utf8.md).
       protocol.handle("mmd-asset", createAssetProtocolHandler({
         resolve: url => assets.resolve(url),
@@ -476,18 +481,14 @@ if (hasLock) {
         autoplayPolicy: "no-user-gesture-required" as const,
       };
       controls = new BrowserWindow({
-        width: 1260,
-        height: 850,
-        minWidth: 960,
-        minHeight: 680,
+        ...controlWindowSize(screen.getPrimaryDisplay().workArea),
         title: PRODUCT_NAME,
         backgroundColor: "#14161F",
         show: false,
         webPreferences,
       });
-      const area = screen.getPrimaryDisplay().workArea;
       // Test launches open her away from the user's own companion (electron/stage/pet-placement.ts).
-      const companionAt = initialPetPosition(area, process.env, installedDesktopChannel?.channel);
+      const companionAt = companionStartAt(app.getPath('userData'), screen, process.env, installedDesktopChannel?.channel); // I-297: where she was left
       pet = new BrowserWindow(companionWindowOptions(companionAt, t("soft hearts · 桌宠"), webPreferences));
       joinEverySpace(pet); // I-272: macOS only
       for (const win of windows()) secureWindow(win);
@@ -495,14 +496,14 @@ if (hasLock) {
       const windowsLoaded = loadWindowsEarly(controls, pet);
       await startCardStore(store, geneProfile, hasSavedSettings); // 角色卡 (electron/wiring/cards-wiring.ts): the cards and their pictures
       startRealerExpiry(characterCards, mutate, syncCharacter); // I-112 B 更真实的情绪 that ran out (心情: electron/wiring/mood-wiring.ts)
-      const initialGeneModel = await characterCards.needsInitialGeneModel(hasSavedSettings);
-      if (!initialGeneModel) await splitCharacterFromModelAtStartup(); // C1, before anything reads the current card
+      const initialGeneModel = await characterCards.needsInitialGeneModel(!!store.current.model);
+      if (!initialGeneModel) await splitCharacterFromModelAtStartup(); // C1, before the card is read
       await startPhysicsSettings(store); // 舞台 (electron/wiring/stage-wiring.ts): the model physics switches
       await startMusicSettings(store); // 感知 (electron/wiring/senses-music-wiring.ts): M1 the music settings
       await startEmojiSettings(store); // 舞台: the single emoji's settings
       await startCardStickers(store); // 角色卡: the card stickers
       await startCardResponses(store); // 角色卡: the reaction profiles and personalised language
-      await startPartStores(); // electron/wiring/ready-wiring.ts
+      await startPartStores(); // ready-wiring.ts
       await startPersonalizeStores(store, characterCards); // 舞台: the personalize visual and body stores
       startLanguageAuthoring(store); // 角色卡: the language research (a chat call, never writable, on the chat's one lease)
       startPersonalizeAuthoring(); // 舞台: personalize visual and body authoring (their Claude calls are chat calls, never writable)
@@ -510,21 +511,18 @@ if (hasLock) {
       await startModelProfiles(store); // 舞台: the model profile cache
       await startMotionFits(store); // 身体动作: the motion fits (universal skeleton step 1)
       await startModelCapabilities(store); // 舞台: I-024 模型体检 (records, haiku's read-only look, 试一下 on her)
-      store.current.persona = compileCharacterPersona(characterCards.getActive());
+      await store.hold(current => ({ ...current, persona: compileCharacterPersona(characterCards.getActive()) }));
       await startCompanion(store, characterCards, appJournal, appSession, characterResponses, safety, watchAlong, herActions, chatActions); // 大脑 (electron/wiring/brain-wiring.ts): her conversation (the mood publish it is made with, electron/wiring/mood-wiring.ts publishMood) and the sources it is handed
       await startMemory(store, companion, activateUserProfile, initTextMemorials, initR20ProactiveOffers, initAmbientAudio, __dirname); // 记忆 (electron/wiring/memory-wiring.ts): the profile and her diary, look-backs, her note, the moving memory; text memorials, R20, 一起听; plans, recall by meaning, chat notes
       if (initialGeneModel) {
         const defaults = await bundledAssets.getDefaultAssets();
-        await store.persist({ ...store.current, ...defaults });
+        await store.update(current => ({ ...current, ...defaults }));
         await characterCards.completeInitialGeneModel();
       }
-      const fitted = fitSettingsScale(store.current);
-      if (fitted.pet.scale !== store.current.pet.scale)
-        await store.persist(fitted);
+      await fitStoredScale(store, fitSettingsScale);
       await mkdir(path.join(store.directory, "chat"), { recursive: true });
       controls.on('closed',()=>characterStickerHost?.cancel());
-      // I-022: Windows shutdown, restart or log off never reaches before-quit; the stop is written synchronously here instead.
-      for (const win of [controls, pet]) win.on('session-end', () => { appJournal.appQuitting(app.getVersion(), buildCommit, journalCharacterId(), appSession.stop('session-end')); });
+      wireSessionEnd([controls, pet], () => appJournal.appQuitting(app.getVersion(), buildCommit, journalCharacterId(), appSession.stop('session-end'))); // I-022: Windows shuts down
       controls.webContents.on('did-start-loading',()=>characterStickerHost?.cancel());
       controls.webContents.on('render-process-gone',()=>characterStickerHost?.cancel());
       app.once('before-quit',()=>characterStickerHost?.dispose());
@@ -537,18 +535,18 @@ if (hasLock) {
       pet.on('move', refreshVisionContext);
       screen.on('display-removed', refreshVisionContext);
       screen.on('display-metrics-changed', refreshVisionContext);
-      startKeepInArea(pet); // 舞台: a moved or resized taskbar, a DPI change or a removed display must not leave her over the taskbar strip
+      startKeepInArea(pet); // 舞台: a moved or resized taskbar, a DPI change or a removed display leaves her off the taskbar
       controls.on("close", (event) => {
         if (!exiting && tray) {
           event.preventDefault();
           cameraEnabled = false;
-          controls?.hide();
+          toTray(controls!);
         }
       });
       pet.on("close", (event) => {
         if (!exiting) {
           event.preventDefault();
-          void togglePet();
+          void togglePet(true);
         }
       });
       createTray(showControls);
@@ -572,20 +570,15 @@ if (hasLock) {
       appJournal.appStarted(app.getVersion(), buildCommit, journalCharacterId(), appSession.lastStop());
       if (bodyStartupProfile.recipeId) companion.mood.configureBodyQa(bodyStartupProfile.recipeId);
     })
-    .catch((error) => {
-      failedTestStart(error) || dialog.showErrorBox("soft hearts 启动失败", fatalStartDialog(error));
-      app.quit();
-    });
+    .catch((e) => tellStartFailed(e, stopClock));
 }
-// Before quitting (electron/wiring/quit-wiring.ts): every part's quit step, in this order, on each before-quit (a step may hold the quit
-// while something it owns ends); then, once, the flush steps (the chats in flight first, then a conversion still saving, her conversation,
-// the stores). A step is its part's (electron/wiring/<part>-cleanup-wiring.ts or the part's wiring file); the wiring golden reads both lists
-// in place (order.beforeQuit). A part's new quit cleanup: a step in its file, one entry here.
-wireQuit([noteQuitting, holdForPoseInference, holdForConversion, stopSensorProcesses, disposeSingleEmoji, releaseCompanionCommands, releaseProfile,
-  disposeR20Offers, releasePetWindow, releaseUnbound, markExiting, releaseFatigue, stopPlaybackActivity, stopClock, stopVisionAndSound, stopSpeech,
+// Quit steps on every before-quit, then the flush steps once (electron/wiring/quit-wiring.ts); the wiring golden reads both lists here.
+wireQuit([noteQuitting, holdForPoseInference, holdForConversion, dropWaitingSwitch, stopSensorProcesses, disposeSingleEmoji, releaseCompanionCommands, releaseProfile,
+  disposeR20Offers, releasePetWindow, releaseUnbound, releaseSoftLink, releasePhysicsLab, markExiting, dropSettled, releaseFatigue, stopPlaybackActivity, stopClock, stopVisionAndSound, stopSpeech,
   releaseClaudeTasks, disposeReplyWindow, cancelMotionDownloads, abortVoiceRecognition, endVoiceCall, releaseCapture, disposeInitiative, disposeLook,
   abortAllTasks, disposeChat, disposeGame, disposeRouting, disposeTogether, disposeMoodJudges, flushUserActivity, holdForFlush, releaseShell],
-  [waitForChats, conversionEnded, flushCompanion, flushMemoryNotes, stopWatching, flushMemoryStores]);
+  [waitForChats, conversionEnded, flushSettings, flushCompanion, flushHerDays, flushMemoryNotes, stopWatching, flushMemoryStores, flushSpending]);
+wireLastSave(flushSettings);
 /** Quit step (trunk): the 1-second clock stops. */
 function stopClock(): void {
   if (moodTimer) { clearInterval(moodTimer); moodTimer = null; }

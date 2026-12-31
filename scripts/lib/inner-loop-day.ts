@@ -144,6 +144,7 @@ export async function runInnerLoopDay(options: DayOptions): Promise<DayResult> {
         const prompt = innerLoopPrompt({ now: () => clock.now, localMinute, persona: () => options.card.persona, language: () => '',
           mood: () => host.chatContext(), parameters: () => host.get().parameters,
           lastInteractionAt: () => host.get().snapshot.lastInteractionAt, profileEnabled: () => false, profilePoints: () => '',
+          unanswered: at => host.unansweredSpeech(at),
           audioReading: () => false, ambientText: () => '' }, claim, allowSpeech, quiet, null, play, focus);
         result.prompts.push(prompt);
         return prompt;

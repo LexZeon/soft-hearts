@@ -3,13 +3,15 @@
 // the switch on but no touch, no material is patched and no vertex data is added; after the touch settles both go again.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Vector3, type Material } from 'three';
+import { PerspectiveCamera, Vector3, type Material } from 'three';
 import { SOFT_DEFAULTS, normalizeJellyTuning, resolveTouchSoft } from '../shared/stage/jelly-tuning';
 import { normalizeModelPhysicsSettings } from '../shared/stage/model-physics';
 import { SoftJelly } from '../src/stage/jelly/soft-jelly';
 import { StageJelly } from '../src/stage/jelly/stage-jelly';
 import { JELLY_REGION_ATTRIBUTE } from '../src/stage/jelly/soft-shader';
+import { findSoftRegions } from '../src/stage/jelly/soft-regions';
 import { syntheticBody } from './helpers/jelly-body';
+import { geneFigure } from './helpers/unbound-gene';
 
 const INTO = new Vector3(0, 0, -1); // the camera looks at her face (+z) along -z
 const patched = (materials: Material[]) => materials.some(material => Object.hasOwn(material, 'onBeforeCompile'));
@@ -92,4 +94,42 @@ test('the switch: the lab\'s choice wins; unset follows the channel (on in devel
   assert.deepEqual(normalizeJellyTuning({ touch: { enabled: 'yes' } }).touch, { enabled: null, strength: 1 }, 'not a boolean: the channel decides');
   assert.deepEqual(normalizeModelPhysicsSettings({ touchSoft: { enabled: true, strength: 5 } }).touchSoft, { enabled: true, strength: 2 });
   assert.equal(normalizeModelPhysicsSettings({}, { touchSoft: { enabled: true, strength: 1 } }).touchSoft, undefined, 'never from the previous value');
+});
+
+// DeepSeek c640 #2 (docs/claude/2026-12-24-audit-c639-640-look.md): the regions were looked for through a matrix three keeps equal to where the
+// mesh stands now, so in full screen (she stands metres back, and turns) her thighs, upper arms and cheeks were not where she is.
+test('her soft regions are the same wherever she stands and however she is turned', () => {
+  const { mesh } = syntheticBody(), still = findSoftRegions(mesh, false);
+  assert.ok(still.length >= 8);
+  mesh.position.set(11, 1.5, -100); mesh.rotation.y = 0.7; mesh.updateMatrixWorld(true);
+  const placed = findSoftRegions(mesh, false);
+  assert.deepEqual(placed.map(r => [r.kind, r.side]), still.map(r => [r.kind, r.side]));
+  placed.forEach((r, i) => assert.ok(new Vector3(...r.center).distanceTo(new Vector3(...still[i].center)) < 1e-4 && Math.abs(r.radius - still[i].radius) < 1e-4, r.kind));
+});
+
+test('full screen: the place she is taken hold of is the place that gives (Gene, 8 m back, a real press and frames)', async () => {
+  const { fixture, figure } = await geneFigure({ xM: 0.4, depthM: 8 });
+  try {
+    figure.configureJelly(normalizeModelPhysicsSettings({ touchSoft: { enabled: true, strength: 1 } }));
+    const U = 12.5, width = 1600, height = 1000, camera = new PerspectiveCamera(30, width / height, 0.05 * U, 100 * U);
+    camera.position.set(0, 1.25 * U, 0.55 * U); camera.updateMatrixWorld(true);
+    for (let i = 0; i < 30; i++) figure.frame(i ? 1 / 60 : 0);
+    const bone = (name: string) => fixture.mesh.skeleton.bones.find(b => b.name === name)!.getWorldPosition(new Vector3());
+    for (const [from, to, share, kind] of [['左足', '左ひざ', 0.4, 'thighs'], ['右足', '右ひざ', 0.4, 'thighs'], ['左腕', '左ひじ', 0.55, 'upperArms']] as const) {
+      fixture.mesh.updateMatrixWorld(true);
+      const p = bone(from).lerp(bone(to), share).project(camera), view = { camera, width, height };
+      const hit = figure.pullHit(view, (p.x + 1) / 2 * width, (1 - p.y) / 2 * height)!;
+      assert.ok(hit && figure.pullStart(hit, view), `${from}: the press lands on her`);
+      figure.frame(1 / 60); figure.frame(1 / 60);
+      const layer = (figure as unknown as { soft: { jelly: StageJelly } }).soft.jelly.softLayer!;
+      const held = layer?.touchState().held ?? null, moved = layer ? layer.shownOffsets().map(o => o.length()) : [], most = moved.indexOf(Math.max(...moved));
+      assert.ok(layer && moved[most] > 0, `${from}: something gives`);
+      assert.equal(layer.regions[most].kind, kind, `${from}: it is the part under the finger`);
+      assert.equal(layer.regions[most].side, from.startsWith('左') ? 1 : -1);
+      assert.equal(held, most);
+      assert.ok(layer.regionMap().counts[most] > 50, 'and her skin there is in it');
+      figure.pullEnd();
+      for (let i = 0; i < 300; i++) figure.frame(1 / 60);
+    }
+  } finally { figure.dispose(); fixture.close(); }
 });

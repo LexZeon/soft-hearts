@@ -18,6 +18,7 @@ import { fullWidthChinese } from '../../../shared/foundation/fullwidth-punctuati
 import { claudeFailure, ClaudeGateWatch, claudeStartGate, ClaudeStartPausedError, findClaude, terminateClaude, type ClaudeGatePass, type ClaudeStartGate } from '../../brain';
 import type { AgentSurfaceOptions } from '../agent-channel/host';
 import type { AgentCallResult, AgentCallSummary, AgentConfirmRequest, AgentToolRegistry } from '../agent-channel/registry';
+import { announceableTool, CallAnnouncements } from './call-order';
 import { assistantToolList, openAssistantEndpoint, type AssistantEndpoint } from './endpoint';
 import { assistantArguments, assistantEnvironment, AssistantStreamReader, type ShimLaunch } from './process';
 import { ASSISTANT_SYSTEM_PROMPT } from './prompt';
@@ -46,6 +47,8 @@ export interface AssistantServiceOptions {
   turnTimeoutMs?: number;
   firstResponseMs?: number;
   confirmTimeoutMs?: number;
+  /** Test seam: how long a call with a tool_use id waits for that id before it is paired by name and order (call-order.ts). */
+  callFallbackMs?: number;
   /** Test seam: the start gate (I-202, electron/brain/claude-start-gate.ts). The app always uses the shared one. */
   gate?: ClaudeStartGate;
 }
@@ -58,6 +61,8 @@ interface Turn {
   kill(): void;
   done: Promise<void>;
   newParagraph: boolean;
+  /** The model's announcements of the app's tools read from stdout; each host call waits for its own (call-order.ts, DeepSeek c597 item 1). */
+  calls: CallAnnouncements;
   /** Resolves true once Claude Code's init report passed, false when the turn ends first: no tool runs before that. */
   verified: Promise<boolean>;
   verify(ok: boolean): void;
@@ -116,12 +121,16 @@ export class AssistantService {
     const text = validateAssistantText(raw);
     if (choiceId !== undefined) this.answerChoices(choiceId, text);
     const earlier = [...this.messages];
+    // Only a user's new send after a failed assistant turn may lift the lost-login pause.
+    // The next launch still enters the shared cold gate. Background work cannot lift it.
+    const gate = this.options.gate ?? claudeStartGate;
+    if (earlier.at(-1)?.status === 'failed' && gate.paused) gate.resume();
     const user: AssistantMessage = { id: randomUUID(), role: 'user', at: Date.now(), parts: [{ kind: 'text', text }] };
     const reply: AssistantMessage = { id: randomUUID(), role: 'assistant', at: Date.now(), parts: [], status: 'streaming' };
     this.messages.push(user, reply);
     let verify: (ok: boolean) => void = () => {};
     const verified = new Promise<boolean>(resolve => { verify = resolve; });
-    const turn: Turn = { message: reply, prefs: { ...this.prefs }, live: true, stopped: false, kill: () => {}, done: Promise.resolve(), newParagraph: false,
+    const turn: Turn = { message: reply, prefs: { ...this.prefs }, live: true, stopped: false, kill: () => {}, done: Promise.resolve(), newParagraph: false, calls: new CallAnnouncements(this.options.callFallbackMs),
       verified, verify: ok => verify(ok) };
     this.turn = turn;
     this.emit({ type: 'state', view: this.snapshot() });
@@ -253,8 +262,8 @@ export class AssistantService {
       this.undoable.undone = true; delete this.undoable.undoId; this.undoable = null;
     }
     const action = assistantActionOf(summary, undo?.id);
-    // The host keeps one undo slot: a newer change replaces (or, without its own way back, clears) it.
-    if (summary.outcome === 'allowed' && summary.tier !== 'read' && summary.tool !== 'undo_last_action') {
+    // The host keeps one undo slot: a newer change replaces (or, without its own way back, clears) it, also one that failed with a part of it in.
+    if ((summary.outcome === 'allowed' || undo || summary.partly) && summary.tier !== 'read' && summary.tool !== 'undo_last_action') {
       if (this.undoable) delete this.undoable.undoId;
       this.undoable = action.undoId ? action : null;
     }
@@ -266,7 +275,7 @@ export class AssistantService {
 
   private confirm(request: AgentConfirmRequest, signal: AbortSignal): Promise<boolean> {
     if (signal.aborted || !this.turn?.live) return Promise.resolve(false);
-    const view: AssistantConfirmView = { id: randomUUID(), title: request.title.slice(0, 200), detail: request.detail.slice(0, 2000),
+    const view: AssistantConfirmView = { id: randomUUID(), title: request.title.slice(0, 200), detail: request.detail.slice(0, 4000), // the conversion's English text is up to 3800 (character-convert/tools.ts fitPopup)
       toolTitle: request.toolTitle.slice(0, 60), buttons: request.buttons ? [request.buttons[0], request.buttons[1]] : ['不允许', '允许'], timeoutMs: request.timeoutMs };
     return new Promise<boolean>(resolve => {
       const close = () => {
@@ -280,10 +289,21 @@ export class AssistantService {
     });
   }
 
-  private async callTool(turn: Turn, tool: unknown, args: unknown): Promise<AgentCallResult> {
+  private async callTool(turn: Turn, tool: unknown, args: unknown, useId?: unknown): Promise<AgentCallResult> {
     const closed: AgentCallResult = { ok: false, error: { code: 'channel_off', message: '这一轮已经停止，没有执行。' } };
     // Nothing runs before Claude Code proved its isolation (init report), or after the turn stopped.
     if (!turn.live || this.turn !== turn || !await turn.verified || !turn.live) return closed;
+    // The host hears of a call over its own channel and the model's words come over stdout: either may be read first. Nothing of the
+    // call is shown (its line, buttons, intro) before its announcement was read from stdout, so the text the model wrote in front of it
+    // is already in place and is not cut in two or put behind it. A stop or the end of the process lets it go. Only the call's OWN
+    // announcement counts (its tool_use id, else its name and order: call-order.ts); a name no announcement can have goes to the registry,
+    // which refuses it.
+    if (announceableTool(tool)) {
+      const own = await turn.calls.wait(tool, typeof useId === 'string' ? useId : undefined);
+      if (own === 'mismatch') return { ok: false, error: { code: 'failed', message: '这次调用和模型说的不一致，没有执行。' } };
+      if (own !== 'own') return closed;
+    }
+    if (!turn.live || this.turn !== turn) return closed;
     if (tool === ASSISTANT_CHOICES_TOOL) {
       let input: { question: string; options: string[] };
       try { input = validateChoicesInput(args); } catch (error) { return { ok: false, error: { code: 'invalid_input', message: (error as Error).message } }; }
@@ -350,7 +370,7 @@ export class AssistantService {
     try {
       await mkdir(tempRoot, { recursive: true, mode: 0o700 });
       endpoint = await openAssistantEndpoint({ launch: options.shim, platform: options.platform, tempRoot,
-        handlers: { list: () => assistantToolList(this.registry.names()), call: (tool, args) => this.callTool(turn, tool, args) } });
+        handlers: { list: () => assistantToolList(this.registry.names()), call: (tool, args, useId) => this.callTool(turn, tool, args, useId) } });
       const args = assistantArguments({ mcpConfigFile: endpoint.mcpConfigFile, prefs: turn.prefs, systemPrompt: ASSISTANT_SYSTEM_PROMPT });
       const binary = options.binary ?? await (options.findClaude ?? findClaude)();
       // An empty, throwaway working folder: nothing for Claude Code to discover or read.
@@ -375,6 +395,7 @@ export class AssistantService {
         : error instanceof Error ? error.message.slice(0, 300) : '助手没能完成这次回复。';
     } finally {
       turn.live = false;
+      turn.calls.end(); // every way out lets a waiting call go (a stream that failed after init, too: DeepSeek c597)
       turn.verify(false);
       this.registry.revoke();
       if (this.confirmation) { const open = this.confirmation; this.confirmation = null; open.resolve(false); }
@@ -401,13 +422,14 @@ export class AssistantService {
     // Any stop (safety, failure, timeout, 停止) closes the tools at once, before the process is gone.
     const stop = () => {
       if (stopping || closed) return;
-      stopping = true; turn.live = false; turn.verify(false); this.registry.revoke();
+      stopping = true; turn.live = false; turn.verify(false); this.registry.revoke(); turn.calls.end();
       terminateClaude(child, () => closed);
     };
     turn.kill = stop;
     const reader = new AssistantStreamReader({
       text: text => { if (!stopping) this.text(turn, text); },
       boundary: () => { turn.newParagraph = true; },
+      toolStarted: call => turn.calls.announce(call),
       thinking: on => { if (!stopping) this.emit({ type: 'thinking', messageId: turn.message.id, on }); },
       verified: () => { if (!stopping) turn.verify(true); },
     });
@@ -436,6 +458,7 @@ export class AssistantService {
         if (reader.refused.length) turn.message.refusedTools = reader.refused.slice(0, 8);
         clearTimeout(overall); clearTimeout(stall);
         if (buffer.trim()) consume(buffer);
+        turn.live = false; turn.calls.end();
         gate.end(!turn.stopped && (!!reader.failure || !reader.finished), stderr);
         if (turn.stopped) { resolve(''); return; }
         if (reader.failure) { resolve(reader.failure); return; }

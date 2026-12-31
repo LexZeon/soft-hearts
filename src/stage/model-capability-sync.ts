@@ -1,4 +1,4 @@
-import { acceptCachedProfile, type ModelProfile } from '../../shared/stage/model-profile';
+import { acceptCachedProfile, type ModelProfile, type ProfileIdentity } from '../../shared/stage/model-profile';
 import { deriveModelCapabilities, type HaikuMatches, type ModelCapabilities, type ModelCapabilityId } from '../../shared/stage/model-capability';
 import { modelAdaptation, type ModelAdaptation } from '../../shared/brain';
 import {
@@ -18,7 +18,8 @@ export interface CheckableModelProfile {
   readonly namedProfile: ModelProfile | null;
   /** haiku's checked matches this load already filled into the stage's profile. */
   readonly fromHaiku: HaikuMatches;
-  identity(): { vertices: number; bones: readonly string[]; morphs: readonly string[] } | null;
+  /** Counts, names and parents (finger ownership round 4: a cache is never accepted on names alone). */
+  identity(): ProfileIdentity | null;
   checkNames(): ModelCheckNames | null;
   verifyHaikuCandidates(candidates: HaikuCandidates): HaikuMatches;
   releaseCheckInput(): void;
@@ -175,9 +176,10 @@ export class ModelCapabilitySync {
   /** One read of the host's record; one that does not answer within readTimeoutMs counts as a failed attempt (never a page stuck reading). */
   private readOnce(): Promise<ModelCapabilityView> {
     const ms = this.options.readTimeoutMs ?? 10_000;
+    const read = this.options.api.getModelCapabilities(); // before the timer: a call that throws at once leaves no timer behind
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('model check read timed out')), ms); (timer as { unref?: () => void }).unref?.(); });
-    return Promise.race([this.options.api.getModelCapabilities(), late]).finally(() => clearTimeout(timer));
+    return Promise.race([read, late]).finally(() => clearTimeout(timer));
   }
 
   private async check(generation: number, source: CheckableModelProfile, modelKey: string): Promise<void> {

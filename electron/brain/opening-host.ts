@@ -24,8 +24,8 @@ import type { InnerLoopQuiet } from '../../shared/initiative';
 import { OpeningChoiceDirector, openingNow } from '../../shared/behaviors/opening-choice/choose';
 import { OPENING_CHOICE_KNOBS } from '../../shared/behaviors/opening-choice/knobs';
 import type { OpeningCandidateId, OpeningChoice, OpeningChoiceHost, OpeningNow, OpeningWhy } from '../../shared/behaviors/opening-choice/interface';
-import type { MoodCueOwner } from '../initiative';
-import type { PresenceView } from '../../shared/senses';
+import { seriousTakers, type MoodCueOwner } from '../initiative';
+import { onlyStill, type PresenceView } from '../../shared/senses';
 import { HeldIntents } from '../../shared/behaviors/user-activity/held';
 import type { HeldIntent, HeldKind } from '../../shared/senses';
 import { greetChance } from '../../shared/behaviors/user-activity/presence';
@@ -75,12 +75,15 @@ export class OpeningHost {
   expectReach(ms = GREETING_MS): void { this.reach = { until: this.now() + Math.max(0, Math.min(GREETING_MS, ms)) }; }
   cancelReach(): void { this.reach = null; }
 
+  /** The computer's clock was moved (electron/mood/mood-clock.ts, through the inner loop's host): what is held and the two short windows go on as they were. When she last chose stays as noted: it is read through `asOf` (moving it here too moved it twice). */
+  clockMoved(by: number): void { this.held.clockMoved(by); for (const window of [this.greeting, this.reach]) if (window) window.until += by; }
+
   /** Who takes this cue. Decided on first sight; later publishes of the same cue get the same answer. */
-  claim(cue: MoodCue | null | undefined, claimants: OpeningClaimants, view: Pick<MoodView, 'characterId' | 'snapshot' | 'parameters'>): MoodCueOwner | null {
+  claim(cue: MoodCue | null | undefined, takers: OpeningClaimants, view: Pick<MoodView, 'characterId' | 'snapshot' | 'parameters'>): MoodCueOwner | null {
     if (!cue || typeof cue.id !== 'string') return null;
     const known = this.decided.get(cue.id);
     if (known) return known.owner;
-    const loop = this.options.loop, characterId = typeof view?.characterId === 'string' ? view.characterId : '';
+    const claimants = seriousTakers(takers, view), loop = this.options.loop, characterId = typeof view?.characterId === 'string' ? view.characterId : '';
     const entry: Decided = { owner: null, cue: { ...cue }, characterId, from: cue.source !== undefined ? 'pause' : 'idle', now: null, fellBack: false, refunded: false };
     this.decided.set(cue.id, entry);
     while (this.decided.size > KEEP) this.decided.delete(this.decided.keys().next().value!);
@@ -97,13 +100,17 @@ export class OpeningHost {
     let moment: ReturnType<NonNullable<OpeningClaimants['moment']>> = null;
     try { moment = cue.kind === 'speech' && cue.source === undefined ? claimants.moment?.(cue) ?? null : null; } catch { moment = null; }
     if (moment) return entry.owner = this.momentTake(entry, cue, moment, presence, view);
+    if (cue.kind === 'speech' && this.visitorThere()) return entry.owner = this.visitorHeld(entry, cue, claimants);
+    // I-309: until the time she wrote herself, nobody comes to ask her whether she wants to reach you while nothing is going on. All that did happen passes.
+    const idleHeld = cue.source === undefined && this.askHeld(characterId);
     if (presence && presence.interrupt === 'no' && (cue.source === undefined || presence.presence === 'meeting')) {
       if (presence.lookWanted) { try { this.options.presence?.look?.(); } catch { /* No look: the cue is held all the same. */ } }
       if (cue.source !== undefined) {
         this.refund(entry);
         this.note(entry.characterId, 'unspoken', 'meeting');
         this.why(entry, this.label('quiet'), ['你在开会：一起听的这一句也不出声（次数退回）']);
-      } else this.holdCue(entry, presence);
+      } else if (idleHeld) return this.ownTime(entry, cue, claimants); // nothing is kept for later that she was never asked about
+      else this.holdCue(entry, presence);
       this.pass(cue, 'held', claimants);
       return entry.owner = 'held';
     }
@@ -122,17 +129,18 @@ export class OpeningHost {
       return entry.owner = 'memorial';
     }
     if (safe(() => claimants.r20?.(cue) === true)) { this.why(entry, '代办提议', ['代办提议（照旧，不挑）']); return entry.owner = 'r20'; }
+    if (cue.kind === 'motion' && idleHeld) return entry.owner = 'quiet'; // nor for a small motion to be noticed by; a look answers what you did
     if (cue.kind !== 'speech') return entry.owner = safe(() => loop.offerOpportunity(cue)) ? 'inner' : null;
     const innerOn = safe(() => this.options.innerOn());
     if (innerOn && safe(() => loop.restReminderDue()) && safe(() => loop.offerOpportunity(cue, 'rest'))) {
-      this.why(entry, '提醒休息', ['深夜你还醒着：提醒一次休息（照原来那条路，不挑）']);
+      this.why(entry, '提醒休息', ['深夜或她很困时你还醒着：提醒一次休息（照原来那条路，不挑）']);
       this.pass(cue, 'inner', claimants);
       return entry.owner = 'inner';
     }
     // I-066: a held intent comes first at the first opening chance the user can be spoken to (the old cue's quota goes back; this one's is spent).
     if (presence && cue.source === undefined) {
       const now = this.now(), held = this.held.peek(now);
-      if (held && held.characterId === characterId && !safe(() => loop.quietNow().quiet, true)) {
+      if (held && held.characterId === characterId && !(idleHeld && presence.presence !== 'back') && !safe(() => loop.quietNow().quiet, true)) {
         const owner = this.bringUp(held, cue, innerOn);
         if (owner) {
           this.held.take(now);
@@ -155,6 +163,7 @@ export class OpeningHost {
         }
       }
     }
+    if (idleHeld) return this.ownTime(entry, cue, claimants);
     // 松绑: the opportunity her impulse asked for already rolled the same budget (once is enough).
     const reached = !!this.reach && cue.source === undefined && this.now() < this.reach.until;
     if (reached) this.reach = null;
@@ -185,7 +194,7 @@ export class OpeningHost {
     const expired = this.held.expired(now);
     if (expired) { this.releaseHeld(expired); this.note(expired.characterId, 'expired', 'too-long'); }
     const presence = this.presenceNow();
-    if (!presence) return;
+    if (!presence || this.visitorThere()) return; // held words stay held, and nobody else is greeted as the user
     const back = presence.presence === 'back';
     if (this.greeting && now >= this.greeting.until) this.greeting = null;
     const held = this.held.peek(now);
@@ -194,6 +203,7 @@ export class OpeningHost {
       if (current !== null && current !== held.characterId) { this.held.clear(); this.releaseHeld(held); this.note(held.characterId, 'dropped', 'character'); return; }
       if (presence.interrupt === 'no') { if (presence.lookWanted) { try { this.options.presence?.look?.(); } catch { /* Next time. */ } } return; }
       if (back) this.backSeen = true; // the return is answered by the held line: no greeting on top of it
+      else if (this.askHeld(held.characterId)) return; // I-309: her own time first (or until you come back)
       this.deliver(held, presence, now);
       return;
     }
@@ -209,6 +219,34 @@ export class OpeningHost {
     this.greeting = { until: now + GREETING_MS };
     if (safe(() => this.options.presence!.welcome!())) { if (characterId) this.note(characterId, 'greet', 'back'); }
     else this.greeting = null;
+  }
+
+  private visitorThere(): boolean { return safe(() => this.options.visitor?.() === true); }
+  /** A line begun for the user (the screen, a sound) with someone else there by now: the turn goes back and it is not said. False: the user's still. */
+  turnedAway(cueId: string): boolean {
+    if (!this.visitorThere()) return false;
+    const entry = this.decided.get(cueId);
+    if (entry) this.refund(entry);
+    return true;
+  }
+  /** Someone else is there: nothing is said to them. A turn of her own waits for the user (as when away); a pause line of what they hear, and her words
+   * for a touch (it was not the user's: not something to bring the user later), just go back. */
+  private visitorHeld(entry: Decided, cue: MoodCue, claimants: OpeningClaimants): MoodCueOwner {
+    const why = '坐在电脑前的不是你：她先不开口';
+    if (cue.source !== undefined || safe(() => claimants.touch?.(cue) === true)) { this.refund(entry); this.why(entry, this.label('quiet'), [why + '（次数退回）']); this.pass(cue, 'quiet', claimants); return 'quiet'; }
+    this.holdCue(entry, { presence: 'away', interrupt: 'no' } as PresenceView);
+    this.pass(cue, 'held', claimants);
+    return 'held';
+  }
+
+  private askHeld(characterId: string): boolean { return safe(() => this.options.askHeld?.(characterId) === true); }
+  /** I-309: her own time has not come: the turn goes back, nobody was asked. */
+  private ownTime(entry: Decided, cue: MoodCue, claimants: OpeningClaimants): MoodCueOwner {
+    this.refund(entry);
+    this.note(entry.characterId, 'unspoken', 'own-ask');
+    this.why(entry, this.label('quiet'), ['她自己写了到几点前不用来问她想不想找你：没问她（次数退回）']);
+    this.pass(cue, 'quiet', claimants);
+    return entry.owner = 'quiet';
   }
 
   /** The held one, brought up now through a short opportunity of its own (same quota: the held cue's). */
@@ -240,10 +278,14 @@ export class OpeningHost {
     view: Pick<MoodView, 'snapshot'>): MoodCueOwner {
     const put = (outcome: 'inner' | 'quiet' | 'budget' | 'held') => { try { moment.put(outcome); } catch { /* bookkeeping only */ } };
     const quiet = (outcome: 'quiet' | 'budget' | 'held', words: string): MoodCueOwner => { this.refund(entry); put(outcome); this.why(entry, this.label('quiet'), [words]); return 'quiet'; };
-    if (presence && presence.interrupt === 'no') return quiet('held', '她认出的时刻：你这会儿不方便，先不说（次数退回）');
+    if (!moment.ring && safe(() => this.options.visitor?.() === true)) return quiet('held', '她认出的时刻：坐在电脑前的不是你，先不说（次数退回）');
+    // Known to be away waits; not known at all (「知道你是不是在忙」 off) is no reason to keep back what the user asked to be told on time.
+    const unknown = moment.asked === true && presence?.why === 'not-known';
+    if (presence && presence.interrupt === 'no' && !unknown && !(moment.still === true && presence.why === 'looking' && (presence.presence === 'idle' || presence.presence === 'busy')) && !(moment.film === true && onlyStill(presence))) return quiet('held', '她认出的时刻：你这会儿不方便，先不说（次数退回）');
     const room = moment.budget ? this.room(entry, view) : null;
     if (room && !(this.roll() < room.factor)) { this.note(entry.characterId, 'unspoken', 'budget'); return quiet('budget', `她认出的时刻；互动余额：${room.words}，这次不说（次数退回）`); }
-    if (!safe(() => this.options.innerOn()) || !safe(() => this.options.loop.offerOpportunity(cue, 'moment'))) return quiet('quiet', '她认出的时刻，这会儿说不了（次数退回）');
+    // The reminder the user set does not wait for 「让她自己决定做什么」 (the inner loop decides what gets through).
+    if (!(moment.asked === true || safe(() => this.options.innerOn())) || !safe(() => this.options.loop.offerOpportunity(cue, 'moment'))) return quiet('quiet', '她认出的时刻，这会儿说不了（次数退回）');
     if (moment.budget) this.settle(entry, 'mood');
     put('inner');
     this.why(entry, '她认出的时刻', [moment.budget ? '本机认出一个时刻，她自己决定说不说（走互动余额）' : '到点的约定提醒（不走互动余额）']);
@@ -323,7 +365,7 @@ export class OpeningHost {
     const loop = this.options.loop, now = this.now();
     const cue: MoodCue = { id: `${opportunityId}-b`, kind: 'speech', at: entry.cue.at, until: now + FALLBACK_CUE_MS };
     const innerOn = safe(() => this.options.innerOn()), quiet = safe(() => loop.quietNow().quiet, true);
-    const mood = innerOn && safe(() => loop.canTake(cue, 'mood'));
+    const mood = innerOn && !this.visitorThere() && safe(() => loop.canTake(cue, 'mood')); // someone sat down meanwhile: nothing of her own
     const play = mood && !quiet && !!this.options.play && safe(() => this.options.play!(entry.characterId, quiet));
     const moment: OpeningNow = { ...entry.now, available: { listen: false, screen: false, mood, play } };
     const second = this.choose(entry.characterId, moment, ['screen']);
@@ -363,7 +405,7 @@ export class OpeningHost {
     let keepsakeMode: 'write' | 'tell' | null = null;
     if (!quiet.quiet && this.options.keepsake) { try { keepsakeMode = this.options.keepsake.peek(characterId); } catch { keepsakeMode = null; } }
     let last: { id: OpeningCandidateId; at: number } | null = null;
-    try { last = this.chooser.last(characterId); } catch { last = null; }
+    try { last = this.chooser.last(characterId); if (last && this.options.asOf) last = { ...last, at: this.options.asOf(last.at) }; } catch { last = null; }
     const snapshot = view?.snapshot ?? { primary: 'calm', companion: null, boredom: 0, lastInteractionAt: null };
     // 'tell' needs the inner loop to be able to take the cue (it speaks through it); 'write' does not.
     const keepsake = keepsakeMode === 'write' || (keepsakeMode === 'tell' && mood);

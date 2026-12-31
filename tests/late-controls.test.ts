@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 import ts from 'typescript';
 import { runStandIn, standInTimeout } from './helpers/app-stand-in/spawn';
+import { until } from './helpers/until';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -85,7 +86,7 @@ test('an action push is held until the page asked for its cards and got them, th
   assert.deepEqual(w.delivered, [], 'the pet asking for cards is not the control window being ready');
   await w.cards(w.controls);
   assert.deepEqual(w.delivered, [], 'not before the answer went out');
-  await tick();
+  await until(() => w.delivered.length >= 2);
   assert.equal(w.handle.state(), 'ready');
   assert.deepEqual(w.delivered, [['desk:unbound-say', 'hello'], ['desk:control-navigate', { destination: 'her-folder' }]]);
   w.controls.webContents.send('desk:codex-task-proposal', 'p');

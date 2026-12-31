@@ -59,8 +59,9 @@ export interface CardMilestoneView { readonly name: string; readonly notYet: str
 /**
  * The page's one write on the existing `herAlarms` window-to-host channel: clear it (the page confirms first; it goes into the recycle bin first). Reading it
  * moved to the archive's own read-only call (`getCharacterArchive`, shared/memory/archive.ts; I-208), so `milestone-view` is gone from this channel.
+ * `page`: whose profile page it was pressed on (its scopeId, null: none); refused when another is on stage by then.
  */
-export type CardMilestoneRequest = { readonly action: 'milestone-clear' };
+export type CardMilestoneRequest = { readonly action: 'milestone-clear'; readonly page: string | null };
 export function isCardMilestoneRequest(value: unknown): value is CardMilestoneRequest {
   const action = value && typeof value === 'object' ? (value as { action?: unknown }).action : null;
   return action === 'milestone-clear';

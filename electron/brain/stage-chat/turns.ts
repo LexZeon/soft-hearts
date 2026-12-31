@@ -33,10 +33,19 @@ export interface ChimeTurnPorts {
   character(id: string): { persona: string; language?: string; speech?: CardLanguage } | null;
   /** Her own mood line (CompanionService mood chatContext for her). */
   mood(id: string): string;
+  /** I-306: her five against her baseline for the decision (facts.ts chimeNumbers); '' or absent: nothing is said. */
+  numbers?(id: string): string;
   /** What was said on stage lately, from her own archive (names in it). */
   history(id: string): string;
   /** The perception facts everyone on stage reads (perceive.ts); '' when none. */
   sight?(id: string): string;
+  /** The numbers on the help card, in her card's language; also told with a guest there: it is about this computer, not about the user. */
+  help?(language?: CardLanguage): string;
+  /** I-309: what the user said that she keeps ('' when nothing), and a number that changes when one of them is taken away (her line read it: dropped). */
+  kept?(id: string): string;
+  keptRevision?(id: string): number;
+  /** Someone other than the user clearly sits there now. Absent: the user. */
+  visitor?(): boolean;
   /** Claude is available. */
   available(): boolean;
   decide(prompt: string, signal: AbortSignal): Promise<string>;
@@ -85,21 +94,28 @@ export class ChimeTurns {
   private sleep(ms: number): Promise<void> { return this.ports.sleep ? this.ports.sleep(ms) : new Promise(resolve => { setTimeout(resolve, ms).unref?.(); }); }
   private safe<T>(read: () => T, fallback: T): T { try { return read(); } catch { return fallback; } }
 
+  private there(): boolean { return this.safe(() => this.ports.visitor?.() === true, false); }
+
   /** Her decision: true only for a clear yes; a failure is thrown (the round journals it 'failed'). */
   async ask(id: string, facts: ChimeFacts, signal: AbortSignal): Promise<boolean> {
     const character = this.safe(() => this.ports.character(id), null);
     if (!character || this.safe(() => this.ports.chatModel(), null) === null || !this.safe(() => this.ports.available(), false)) return false;
-    const raw = await this.bounded(signal, inner => this.ports.decide(chimeDecisionPrompt(character.persona, facts), inner));
+    const raw = await this.bounded(signal, inner => this.ports.decide(chimeDecisionPrompt(character.persona, facts, this.safe(() => this.ports.numbers?.(id) ?? '', '')), inner));
     return !signal.aborted && parseChimeDecision(raw);
   }
 
-  /** Her line: shown, read and archived once, or nothing at all. */
-  async speak(id: string, facts: ChimeFacts, signal: AbortSignal): Promise<ChimeLineOutcome> {
-    if (signal.aborted) return 'dropped';
+  /** Her line: shown, read and archived once, or nothing at all. `clear` (I-304, her follow-up): it also waits until the user is not answering. */
+  async speak(id: string, facts: ChimeFacts, signal: AbortSignal, clear: () => boolean = () => true, shown?: () => void): Promise<ChimeLineOutcome> {
+    const guest = this.there();
+    if (signal.aborted || (guest && (facts.waited || facts.alarm))) return 'dropped'; // waiting for the user, or her alarm: not for someone else
     const model = this.safe(() => this.ports.chatModel(), null), character = this.safe(() => this.ports.character(id), null);
     if (model === null || !character || !this.safe(() => this.ports.available(), false)) return 'failed';
-    const prompt = withSpeechLanguage(chimeLinePrompt({ persona: character.persona, language: character.language, mood: this.safe(() => this.ports.mood(id), ''),
-      history: this.safe(() => this.ports.history(id), ''), sight: this.safe(() => this.ports.sight?.(id) ?? '', ''), facts }), character.speech);
+    const revision = () => this.safe(() => this.ports.keptRevision?.(id) ?? 0, 0), read = revision();
+    // With a guest she still chimes in, told nothing of the user's own: her card and what was just said with them (chime-in.ts).
+    const own = (read: () => string) => guest ? '' : this.safe(read, '');
+    const prompt = withSpeechLanguage(chimeLinePrompt({ persona: character.persona, language: guest ? '' : character.language, mood: own(() => this.ports.mood(id)),
+      kept: own(() => this.ports.kept?.(id) ?? ''), history: own(() => this.ports.history(id)), sight: own(() => this.ports.sight?.(id) ?? ''),
+      help: this.safe(() => this.ports.help?.(character.speech) ?? '', ''), facts }), character.speech);
     let raw: string | null;
     try { raw = await this.bounded(signal, inner => this.ports.line(prompt, model, inner)); } catch { raw = null; }
     if (signal.aborted) return 'dropped';
@@ -108,12 +124,14 @@ export class ChimeTurns {
     if (text === null) return 'unreadable';
     if (text === 'quiet') return 'quiet';
     const here = () => this.safe(() => this.ports.onStage(id), false);
-    const quiet = await this.quiet(() => !signal.aborted && here());
+    const quiet = await this.quiet(() => !signal.aborted && here(), clear);
     if (signal.aborted) return 'dropped';
     if (!here()) return 'not-shown';
+    if (revision() !== read || (!guest && this.there())) return 'dropped'; // made with the user's things, someone else sat down
     if (!quiet) return 'busy';
     const lineId = `sense-chime-${(this.ports.createId ?? randomUUID)()}`.slice(0, 100), at = Math.floor(this.now());
     if (!this.safe(() => this.ports.show(id, lineId, text), false)) return 'not-shown';
+    this.safe(() => shown?.(), undefined);
     try { void Promise.resolve(this.ports.archive(id, lineId, text, at, here)).catch(() => undefined); } catch { /* the bubble stays; only the record is lost */ }
     // Her voice: once her bubble is proven on screen; then wait for it to start (a bound: the voice may be off) and to end. The user talking
     // over her (or leaving) ends her reading; the floor passes either way.
@@ -128,12 +146,12 @@ export class ChimeTurns {
   }
 
   /** The stage quiet for CHIME_SETTLE_MS (nothing said or read, no voice sounding); false when it never came within CHIME_FREE_MS or `current` ended. */
-  private async quiet(current: () => boolean): Promise<boolean> {
+  private async quiet(current: () => boolean, clear: () => boolean): Promise<boolean> {
     const deadline = this.now() + CHIME_FREE_MS;
     let since: number | null = null;
     for (;;) {
       if (!current()) return false;
-      if (this.safe(() => this.ports.free(), false) && !this.safe(() => this.ports.speaking(), true)) {
+      if (this.safe(clear, false) && this.safe(() => this.ports.free(), false) && !this.safe(() => this.ports.speaking(), true)) {
         since ??= this.now();
         if (this.now() - since >= CHIME_SETTLE_MS) return true;
       } else since = null;

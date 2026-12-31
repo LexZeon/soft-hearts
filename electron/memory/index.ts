@@ -10,6 +10,8 @@
 
 // The chat archive and recall: the store, recall matching late in a turn, the text-invitation id prefix.
 export { MemoryStore, TEXT_INVITATION_ID_PREFIX } from './memory';
+// How one reply ends, and the one time it counts (its closing line in the archive decides).
+export { TurnSettlement } from './turn-settlement';
 export { recallLateCheck } from './recall-late-check';
 export { DayReadStore } from './day-read';
 // The recycle bin and forgetting recoverably (the agent channel's memory bridge).
@@ -17,6 +19,7 @@ export { MemoryRecycleBin } from './memory-recycle-bin';
 export type { RecoverableForgetPorts } from './recoverable-forget';
 // Her diary: the writer, the local date key many hosts use, the data and limits a card conversion reads.
 export { DiaryWriter, generateDiaryWithClaude } from './diary/diary-writer';
+export { createDiaryCalls } from './diary/diary-calls';
 export { localDateKey } from './diary/diary-dates';
 export { DIARY_LIMITS, diaryText } from './diary/diary-data';
 export type { UserDiaryEntry } from './diary/diary-data';
@@ -43,11 +46,15 @@ export type { ReviewData, ReviewEntry } from './period-review/data';
 export { finishedWeeks, readyMonth } from './period-review/period';
 export { ReviewStore } from './period-review/store';
 export { PeriodReviewWriter } from './period-review/writer';
+export { allSaidWhileOn, type RecordedOnly, type Said } from './recording-gaps';
+export { recordingAllowed, type RecordingSwitch } from './recording-allowed';
+export type { TalkTime, TalkTimes } from './talk-times'; // I-312: times only
 // The relationship: the host, the nickname route, the file name, the backfill key.
 export { relationshipBackfillKey, relationshipCardOf, RelationshipHost } from './relationship/host';
 export type { RelationshipOpening } from './relationship/host';
 export { createNicknameRoute } from './relationship/nickname-route';
 export { relationshipFileName } from './relationship/store';
+export type { NameNews, UntoldNames } from './relationship/name-news';
 // Special days and upcoming plans.
 export { combineTellPorts, joinHintLines, SpecialDayHost } from './special-day/host';
 export { ProfileUpcomingBook } from './upcoming/book';
@@ -61,9 +68,10 @@ export { textMemorialReplyContext } from './text-memorials';
 export type { TextMemorialHumanTurn, TextMemorialTurn } from './text-memorials';
 // The profile of the user: the store, its context, management, reply collector and source; ids and markers the conversion reads.
 export { profileTextFingerprint, RECORDING_ON_MARKER, userProfileScopeId, UserProfileStore } from './user-profile';
-export type { UserProfileAcceptance, UserProfileEntry } from './user-profile';
+export type { UserProfileAcceptance, UserProfileEntry, UserProfileScope } from './user-profile';
+export type { BesideTurn } from './beside-profile';
 export { UserProfileContext } from './user-profile-context';
-export { UserProfileManagement } from './user-profile-management';
+export { PROFILE_PAGE_CHANGED, UserProfileManagement } from './user-profile-management';
 export { UserProfileReplyCollector } from './user-profile-reply';
 export { UserProfileSource } from './user-profile-source';
 // Read-only readers of one character's files (the card conversion and the archive page, I-208) and the archive's reader.

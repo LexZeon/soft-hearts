@@ -3,7 +3,7 @@ import { t } from '../../../shared/foundation/ui-language';
 import { parseTestCommand, TEST_NOTE_MAX, type TestCommandNote, type TestCommandOutcome } from '../../../shared/safety/test-command';
 import { appendBounded } from '../../brain';
 import { buildTestEntries, type TestCommandDeps, type TestEntries, type TestEntry } from './entries';
-import { entryById, matchTestEntry, testHelpLines } from './match';
+import { entryById, matchTestEntry, testHelpLines, testHelpNotes } from './match';
 import { pickTestEntry } from './model-pick';
 
 /** One developer diagnostic line: when, which entry, and how it was found. Never the user's words. */
@@ -74,7 +74,7 @@ export class TestCommandHost {
     const match = matchTestEntry(entries, body);
     if (match.kind === 'help') {
       this.record('help', 'help');
-      this.send(owner, id, [t('（测试：下面是所有的测试入口。打“测试：”加名字，或者大概的意思就行。）'), ...testHelpLines(entries, t)].join('\n'));
+      for (const text of testHelpNotes(t('（测试：下面是所有的测试入口。打“测试：”加名字，或者大概的意思就行。）'), testHelpLines(entries, t), TEST_NOTE_MAX)) this.send(owner, id, text);
       return;
     }
     if (match.kind === 'entry') {

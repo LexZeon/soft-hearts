@@ -1,5 +1,5 @@
 .agent-channel-status { min-height: 1.9em; }
-.agent-channel-setup summary { cursor: pointer; font-size: 10px; color: var(--sh-muted); margin: 6px 0; }
+.agent-channel-setup summary { cursor: pointer; font-size: 12px; color: var(--sh-muted); margin: 6px 0; }
 .agent-channel-snippet {
   margin: 6px 0;
   padding: 8px 10px;
@@ -7,7 +7,7 @@
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-all;
-  font: 10px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font: 12px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
   color: var(--sh-text);
   background: var(--sh-field);
   border: 1px solid var(--line);

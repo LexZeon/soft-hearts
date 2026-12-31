@@ -25,9 +25,9 @@ test('reentry cancels the deadline and a late callback cannot hide a newly hover
   f.hover.leave(); f.advance(1000); assert.equal(f.visible, false);
 });
 test('a held drag stays visible outside, then gets one full second after release', () => {
-  const f = fixture(); f.hover.enter(); f.hover.hold(true); f.hover.leave(); f.advance(4000);
+  const f = fixture(); f.hover.enter(); f.hover.hold(true, 'drag'); f.hover.leave(); f.advance(4000);
   assert.equal(f.visible, true); assert.equal(f.tasks.size, 0);
-  f.hover.hold(false); f.hover.leave(); assert.equal(f.tasks.size, 1);
+  f.hover.hold(false, 'drag'); f.hover.leave(); assert.equal(f.tasks.size, 1);
   f.advance(999); assert.equal(f.visible, true); f.advance(1); assert.equal(f.visible, false);
 });
 test('native hide/dispose reset cancels deadlines and keyboard focus is explicit', () => {
@@ -58,9 +58,9 @@ test('contact does not reveal a hidden toolbar and cancelling cannot replay an o
 });
 
 test('a held window operation or keyboard focus remains available after the contact deadline', () => {
-  const f = fixture(); f.hover.enter(); f.hover.contact(true); f.hover.hold(true); f.hover.leave();
+  const f = fixture(); f.hover.enter(); f.hover.contact(true); f.hover.hold(true, 'drag'); f.hover.leave();
   f.advance(3000); assert.equal(f.visible, true);
-  f.hover.hold(false); assert.equal(f.visible, false);
+  f.hover.hold(false, 'drag'); assert.equal(f.visible, false);
   f.hover.focus(true); assert.equal(f.visible, true); f.advance(5000); assert.equal(f.visible, true);
   f.hover.focus(false); assert.equal(f.visible, false);
 });
@@ -71,4 +71,16 @@ test('reset invalidates both leave and contact callbacks without resurrecting hi
   assert.equal(f.visible, false); assert.equal(f.tasks.size, 0);
   f.hover.enter(); f.hover.contact(true); f.advance(1999); assert.equal(f.visible, true);
   f.advance(1); assert.equal(f.visible, false);
+});
+test('each holder releases only its own: closing 「更多」 does not let go of the menu opened in it', () => {
+  const f = fixture(); f.hover.enter();
+  f.hover.hold(true, 'more'); f.hover.hold(true, 'sources'); f.hover.hold(false, 'more'); f.hover.leave(); f.advance(5000);
+  assert.equal(f.visible, true);
+  f.hover.hold(false, 'sources'); f.advance(1000); assert.equal(f.visible, false);
+});
+test('letting go of something that holds nothing releases nobody else', () => {
+  const f = fixture(); f.hover.enter(); f.hover.hold(true, 'sources');
+  for (const who of ['more', 'adjusting', 'drag'] as const) f.hover.hold(false, who);
+  f.hover.leave(); f.advance(5000); assert.equal(f.visible, true);
+  f.hover.reset(); f.hover.enter(); f.hover.leave(); f.advance(1000); assert.equal(f.visible, false, 'reset drops every hold');
 });

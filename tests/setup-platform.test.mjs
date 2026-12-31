@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import os from 'node:os';
 import { platformTarget, pinnedPnpm, checkNode, findOnPath, setupPlan, applicationEnvironment, packagingArguments, findUnixClaude, claudeVersion, claudeNextStep, findOtherAgents, otherAgentHint, OTHER_AGENTS,
-  CLAUDE_SESSION_MARKERS, CLAUDE_SESSION_PLUMBING, claudeSessionVariables, withoutClaudeSession, claudeLoggedIn } from '../scripts/setup-platform.mjs';
+  CLAUDE_SESSION_MARKERS, CLAUDE_SESSION_PLUMBING, claudeSessionVariables, withoutClaudeSession, claudeLoggedIn,
+  CHAT_AGENT, CLAUDE_CODE_COMMAND, findAgentProgram, editionSetup, findChatAgent, chatAgentLine, chatAgentReport } from '../scripts/setup-platform.mjs';
+import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 import * as sessionEnv from '../shared/brain/claude-session-env';
 import { skipUnlessClaudeCode } from './helpers/edition-skips';
 
@@ -119,4 +123,94 @@ test('other agents are recognised on PATH from a small table, only as a hint', a
   assert.match(otherAgentHint([]), /Install Claude Code.*PORTING/);
   const extra = await findOtherAgents({ PATH: path.resolve('/b') }, async f => f === path.resolve('/b/foo'), [...OTHER_AGENTS, { id: 'x', command: 'foo', label: 'Foo' }]);
   assert.deepEqual(extra.map(a => a.label), ['Foo']);
+});
+
+// I-272 step 1b: the editions for other agents on a Mac. The install script reads which agent this edition's chat uses from the
+// edition file; another edition's agent is looked up as a file and never started by the shared code.
+const OTHER = Object.freeze({ id: 'mumi-agent', command: 'mumi', program: 'Mumi CLI' });
+const only = files => async file => files.includes(file);
+test('the chat agent setup talks about is the edition file\'s chat slot', () => {
+  assert.deepEqual({ ...CHAT_AGENT }, { id: SLOT_AGENTS.chat.id, command: SLOT_AGENTS.chat.command, program: SLOT_AGENTS.chat.program });
+  assert.equal(CLAUDE_CODE_COMMAND, 'claude');
+});
+test('another agent\'s program: PATH first, then the usual install folders (Homebrew\'s only on a Mac); file metadata only', async () => {
+  const asked = [];
+  const isExecutable = files => async file => { asked.push(file); return files.includes(file); };
+  const mac = { platform: 'darwin', home: '/Users/u' };
+  assert.deepEqual(await findAgentProgram('mumi', { PATH: ':/first:/second:' }, { ...mac, isExecutable: isExecutable(['/second/mumi', '/opt/homebrew/bin/mumi']) }), { status: 'found', path: '/second/mumi' });
+  assert.deepEqual(asked, ['/first/mumi', '/second/mumi'], 'an empty PATH item never means the working directory');
+  // A Dock or Finder start: only the short system PATH.
+  const short = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' };
+  assert.equal((await findAgentProgram('mumi', short, { ...mac, isExecutable: only(['/Users/u/.local/bin/mumi', '/opt/homebrew/bin/mumi']) })).path, '/Users/u/.local/bin/mumi');
+  assert.equal((await findAgentProgram('mumi', short, { ...mac, isExecutable: only(['/opt/homebrew/bin/mumi']) })).path, '/opt/homebrew/bin/mumi');
+  assert.equal((await findAgentProgram('mumi', short, { ...mac, isExecutable: only(['/usr/local/bin/mumi']) })).path, '/usr/local/bin/mumi');
+  assert.deepEqual(await findAgentProgram('mumi', short, { platform: 'linux', home: '/home/u', isExecutable: only(['/opt/homebrew/bin/mumi']) }), { status: 'missing', path: null });
+  assert.equal((await findAgentProgram('mumi', { PATH: '/x', HOME: '/home/h' }, { platform: 'linux', isExecutable: only(['/home/h/.local/bin/mumi']) })).path, '/home/h/.local/bin/mumi', 'the home folder is HOME when none is given');
+  // A command that is not a plain program name is never turned into a path.
+  for (const odd of ['../mumi', 'a/b', '', 'Mumi', 'mumi run']) assert.deepEqual(await findAgentProgram(odd, short, { ...mac, isExecutable: async () => true }), { status: 'missing', path: null }, odd);
+});
+test('the edition\'s own part of setup is its own file under scripts/editions/<id>; an edition without one brings nothing', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'sh-setup-unix-'));
+  try {
+    assert.deepEqual(await editionSetup(root, 'mumi'), {});
+    await mkdir(path.join(root, 'scripts', 'editions', 'mumi'), { recursive: true });
+    await writeFile(path.join(root, 'scripts', 'editions', 'mumi', 'setup-unix.mjs'), "export default { pathVariable: 'MUMI_PATH', signedIn: async file => ['asked ' + file] };\n");
+    const own = await editionSetup(root, 'mumi');
+    assert.equal(own.pathVariable, 'MUMI_PATH');
+    assert.deepEqual(await own.signedIn('/x/mumi'), ['asked /x/mumi']);
+    assert.deepEqual(await editionSetup(root, 'other'), {}, 'another edition\'s file is not this edition\'s');
+    assert.deepEqual(await editionSetup(root, 'mumi', async () => ({})), {}, 'a file with no default export brings nothing');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+test('where the chat agent is: Claude Code its own way, another agent by its edition\'s lookup or the plain one', async () => {
+  const mac = { platform: 'darwin', home: '/Users/u' };
+  assert.deepEqual(await findChatAgent({ PATH: '/bin' }, { agent: OTHER, ...mac, isExecutable: only(['/opt/homebrew/bin/mumi']) }), { status: 'found', path: '/opt/homebrew/bin/mumi' });
+  const seen = [];
+  const own = { find: async (env, options) => { seen.push([env.PATH, options.platform]); return { status: 'found', path: '/own/place/mumi' }; } };
+  assert.deepEqual(await findChatAgent({ PATH: '/bin' }, { agent: OTHER, own, ...mac }), { status: 'found', path: '/own/place/mumi' });
+  assert.deepEqual(seen, [['/bin', 'darwin']]);
+  // Claude Code keeps its own discovery (CLAUDE_PATH and all), whatever an edition file brings; another agent never reads CLAUDE_PATH.
+  const claude = { id: 'claude-code', command: CLAUDE_CODE_COMMAND, program: 'Claude Code' };
+  const io = fakeIo(['/explicit/claude']);
+  assert.deepEqual(await findChatAgent({ PATH: '/nope', CLAUDE_PATH: '/typo' }, { agent: claude, own, platform: 'linux', home: '/home/u', io }), { status: 'invalid-override', path: null });
+  assert.deepEqual(await findChatAgent({ PATH: '/nope', CLAUDE_PATH: '/explicit/claude' }, { agent: OTHER, ...mac, isExecutable: async () => false }), { status: 'missing', path: null });
+});
+test('another edition\'s agent is never started by setup: one line, and only the edition\'s own check adds more (not for a later start)', async () => {
+  const never = async () => { throw new Error('the shared setup started or asked the agent'); };
+  const base = { agent: OTHER, env: { PATH: '/bin' }, otherAgents: never, version: never, loggedIn: never };
+  assert.deepEqual(await chatAgentReport({ ...base, found: { status: 'found', path: '/opt/homebrew/bin/mumi' } }), ['Mumi CLI: /opt/homebrew/bin/mumi']);
+  assert.deepEqual(await chatAgentReport({ ...base, found: { status: 'missing', path: null } }),
+    ['Mumi CLI (mumi) was not found. The app can start, but chat needs Mumi CLI installed and signed in (see START-HERE.md).']);
+  const asked = [];
+  const own = { signedIn: async (file, env) => { asked.push([file, env.PATH]); return ['Mumi CLI is signed in.']; } };
+  assert.deepEqual(await chatAgentReport({ ...base, own, found: { status: 'found', path: '/x/mumi' } }), ['Mumi CLI: /x/mumi', 'Mumi CLI is signed in.']);
+  assert.deepEqual(asked, [['/x/mumi', '/bin']]);
+  assert.deepEqual(await chatAgentReport({ ...base, own, start: true, found: { status: 'found', path: '/x/mumi' } }), ['Mumi CLI: /x/mumi'], 'a later start only starts her');
+  assert.deepEqual(await chatAgentReport({ ...base, own, found: { status: 'missing', path: null } }).then(lines => lines.length), 1, 'nothing to ask when the program is not there');
+  assert.equal(asked.length, 1);
+  assert.match(chatAgentLine(OTHER, { status: 'invalid-override', path: null }, 'MUMI_PATH'), /^Mumi CLI: MUMI_PATH points at something that is not an executable file\..*no fallback/);
+});
+test('Claude Code is still asked for its version and whether it is signed in, with the same sentences', async () => {
+  const claude = { id: 'claude-code', command: CLAUDE_CODE_COMMAND, program: 'Claude Code' };
+  const base = { agent: claude, env: { PATH: '/bin' }, version: async () => '2.1.316', otherAgents: async () => [] };
+  // An edition's own check is never used for Claude Code.
+  const own = { signedIn: async () => { throw new Error('not for Claude Code'); } };
+  const found = { status: 'found', path: '/u/.local/bin/claude' };
+  assert.deepEqual(await chatAgentReport({ ...base, own, found, loggedIn: async () => true }), ['Claude Code: /u/.local/bin/claude (version 2.1.316)',
+    'Claude Code reports that you are signed in. Chat will use your own login; this does not prove a reply works yet.']);
+  const out = await chatAgentReport({ ...base, found, loggedIn: async () => false });
+  assert.match(out[1], /^Claude Code is installed but not signed in\. Sign in once: run "claude" in a terminal/);
+  assert.equal((await chatAgentReport({ ...base, found, loggedIn: async () => null })).length, 1, 'cannot tell: no sentence about signing in');
+  const missing = await chatAgentReport({ ...base, found: { status: 'missing', path: null }, loggedIn: async () => { throw new Error('nothing to ask'); } });
+  assert.match(missing[0], /Install Claude Code/);
+  assert.match(missing[1], /^Claude Code: missing\. Claude Code was not found on CLAUDE_PATH, PATH/);
+});
+test('the found program is passed on in the agent\'s own variable, or not at all when it has none', () => {
+  const node = path.resolve('/node/bin/node');
+  const withOwn = applicationEnvironment({ PATH: '/tools' }, node, '/opt/homebrew/bin/mumi', 'MUMI_PATH');
+  assert.equal(withOwn.MUMI_PATH, '/opt/homebrew/bin/mumi');
+  assert.equal(withOwn.CLAUDE_PATH, undefined);
+  const none = applicationEnvironment({ PATH: '/tools' }, node, '/opt/homebrew/bin/mumi', null);
+  assert.deepEqual(Object.keys(none), ['PATH'], 'no variable: the app looks the program up itself');
+  assert.equal(applicationEnvironment({ PATH: '/tools' }, node, null, 'MUMI_PATH').MUMI_PATH, undefined);
 });

@@ -14,7 +14,7 @@ export function pauseTalkNow(view: MoodView, persona: string, at: number): Pause
   const p = view.parameters, s = view.snapshot;
   return { characterId: view.characterId, persona: String(persona ?? '').slice(0, PAUSE_TALK_KNOBS.personaChars * 2),
     personality: { playful: p.weights.playful, close: p.weights.close, comfortable: p.weights.comfortable, cautious: p.weights.cautious },
-    label: MOOD_LABELS[s.primary] ?? '', values: { ...s.values }, fatigue: FATIGUE_WORDS[view.fatigue?.phase ?? ''] ?? '',
+    label: MOOD_LABELS[s.primary] ?? '', values: { ...s.values }, baseline: p.baseline && { ...p.baseline }, fatigue: FATIGUE_WORDS[view.fatigue?.phase ?? ''] ?? '',
     shy: !!s.blush && s.blush.amount >= SHY_MIN_AMOUNT, at };
 }
 

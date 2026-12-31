@@ -20,6 +20,7 @@
 import { HEAD_RHYTHM_KNOBS, type HeadRhythmKnobs, type HeadRhythmSize } from '../../shared/behaviors/head-rhythm/knobs';
 import { TalkCalm } from '../../shared/behaviors/talk-calm/talk-calm';
 import type { HeadRhythmLevel } from '../../shared/foundation/settings';
+import { boredomLeft, hurtNow, type MissingYouSource } from '../../shared/foundation/missing-you';
 import { SeededRandom, hashSeed } from './life-noise';
 
 const RAD = Math.PI / 180;
@@ -56,8 +57,8 @@ export class Quintic {
 
 /** The numbers procedural life already has of her mood (LifeParameters; only these are read). */
 export interface HeadLifeParameters { amplitude: number; speed: number; lookAtUser: number; lookAway: number; gazeDown: number }
-/** Her mood's numbers (MoodSnapshot): tension (C) and boredom (0..100). */
-export interface HeadMood { values?: { C?: number } | null; boredom?: number }
+/** Her mood's numbers (MoodSnapshot): tension (C), boredom (0..100), and missing you, which takes the boredom's restless looks aside away (hurt: not). */
+export interface HeadMood extends MissingYouSource { values?: { C?: number } | null; boredom?: number }
 export type HeadWeights = Partial<Record<'playful' | 'cautious' | 'comfortable' | 'close', number>>;
 export interface HeadTemper {
   /** How often (times), how quick a move is, how big. */
@@ -66,15 +67,21 @@ export interface HeadTemper {
   aside: number; down: number; user: number; bow: number; peek: number;
 }
 
-/** Continuous in every input, no mood names: what her numbers do to the rhythm. */
-export function headTemper(p: Readonly<HeadLifeParameters>, mood: HeadMood | null | undefined, weights: HeadWeights | null | undefined): HeadTemper {
-  const tension = clamp((finite(mood?.values?.C, 50) - 50) / 50, 0, 1), bored = clamp01(finite(mood?.boredom) / 100);
+/**
+ * Continuous in every input, no mood names: what her numbers do to the rhythm. `join` (I-302, shared/behaviors/motion-style/): what the
+ * owner dragged her disposition sliders away from her card (its often and speed, 0.8–1.2); absent or 1: the card's own rhythm, unchanged.
+ * Her size is already joined through procedural life's amplitude (intensity.posture).
+ */
+export function headTemper(p: Readonly<HeadLifeParameters>, mood: HeadMood | null | undefined, weights: HeadWeights | null | undefined,
+  join?: { often: number; speed: number } | null): HeadTemper {
+  const tension = clamp((finite(mood?.values?.C, 50) - 50) / 50, 0, 1), bored = clamp01(boredomLeft(finite(mood?.boredom), mood?.longing, hurtNow(mood)) / 100);
   const w = (value: unknown) => clamp(finite(value, 1) - 1, -1, 1.5);
   const lively = 0.16 * w(weights?.playful) - 0.1 * w(weights?.cautious) - 0.06 * w(weights?.comfortable);
   const speed = clamp(finite(p.speed, 1), 0.3, 1.8), away = clamp01(finite(p.lookAway)), low = clamp(-finite(p.gazeDown), 0, 0.12);
+  const often = join && join.often !== 1 && join.often > 0 ? join.often : 1, quick = join && join.speed !== 1 && join.speed > 0 ? join.speed : 1;
   return {
-    often: clamp(speed * (1 + lively) * (1 + 0.25 * bored), 0.4, 1.9),
-    quick: clamp(0.7 + 0.3 * speed + 0.35 * tension, 0.7, 1.6),
+    often: often === 1 ? clamp(speed * (1 + lively) * (1 + 0.25 * bored), 0.4, 1.9) : clamp(speed * (1 + lively) * (1 + 0.25 * bored) * often, 0.4, 1.9),
+    quick: quick === 1 ? clamp(0.7 + 0.3 * speed + 0.35 * tension, 0.7, 1.6) : clamp((0.7 + 0.3 * speed + 0.35 * tension) * quick, 0.7, 1.6),
     size: clamp((0.5 + 0.5 * clamp(finite(p.amplitude, 1), 0, 2)) * (1 + 0.5 * lively) * (1 - 0.3 * tension), 0.3, 1.25),
     aside: 1 + 1.2 * bored + 1.2 * away, down: 1 + 12 * low, user: clamp(0.6 + 0.9 * finite(p.lookAtUser, 0.35) - 0.6 * away, 0.2, 1.4),
     bow: 0.4 * low, peek: away,

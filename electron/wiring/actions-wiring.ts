@@ -21,14 +21,18 @@ import { BundledAssets } from '../actions/bundled-assets';
 import { relocateBundledModel } from '../cards';
 import type { CompanionService } from '../brain';
 import type { BlushCalibrationStore } from '../mood';
-import { publicSettings, type SettingsStore } from '../settings';
+import { publicSettings, withoutTriedMotion, withPickedMotion, type SettingsStore } from '../settings';
 import type { AssetRegistry } from '../foundation/assets';
 import type { PartIpc } from './ipc-wiring';
 import { startUnit, startUnitSync, type PartHandle } from './parts-wiring';
+import { whileSheChanges } from './cards-sync-wiring';
+import { modelLoadOutcome, modelNeedingPictures, putModelOnStage } from './model-trial-wiring';
+import type { SensesProvides } from './senses-wiring';
 import { broadcast, windows } from './shell-wiring';
 import { connectUnboundMotions, unboundShowsHer } from './unbound-wiring'; // batch C: her motions out in full-screen Unbound
 import { herActionAnswerCounts } from '../unbound';
 import { windowGestureRefusal } from '../../shared/brain';
+import { connectHalfActions } from './half-gesture-wiring';
 import { MODEL_DIALOG_EXTENSIONS, isModelFileExtension } from '../../shared/foundation/model-format'; // I-152
 
 /** What the actions wiring reads (getters electron/main.ts gives; each read when it is used). */
@@ -46,6 +50,8 @@ export interface ActionsNeeds {
   sync(exclude?: number): void;
   /** 角色卡 C1: a loaded model picks its card. */
   adoptCharacterForModel(model: { path: string } | null | undefined): Promise<string | undefined>;
+  /** I-298: a call goes on while a loaded model picks her card. */
+  readonly voiceHost: SensesProvides['voiceHost'];
   /** The control window's command context (settings): the coverage answers only for the context it was asked in. */
   companionCommandContext(sender: number): string;
 }
@@ -120,6 +126,7 @@ export function wireActions(needs: ActionsNeeds): PartHandle<ActionsProvides> & 
     petVisible: () => (!!needs.pet && !needs.pet.isDestroyed() && needs.pet.isVisible() && !needs.pet.isMinimized()) || unboundShowsHer(),
     refuse: action => windowGestureRefusal(action, undefined, unboundShowsHer()), // 2026-11-24: the small window has no 「抱抱」 for now (one knob with the kiss and hug)
     library: { resolvePreview: (packId, motionId) => motionLibrary.resolvePreview(packId, motionId) }, register: file => needs.assets.register(file) });
+  connectHalfActions(id => herActions.play(id)); // 半个暗号: the wave after a closed parting, the nod and wink of a body that cannot raise a hand
   function herActionFromPet(sender: number, outcome: unknown): void {
     if (needs.pet && !needs.pet.isDestroyed() && sender === needs.pet.webContents.id && herActionAnswerCounts('companion', unboundShowsHer())) herActions.report(outcome);
   }
@@ -231,18 +238,16 @@ export function wireActions(needs: ActionsNeeds): PartHandle<ActionsProvides> & 
         const extension = path.extname(selected.filePaths[0]).toLowerCase();
         if (!(kind === "model" ? isModelFileExtension(extension) : extension === ".vmd"))
           throw new Error("不支持的资源格式。");
-        const asset = await assets.register(selected.filePaths[0]);
+        const asset = await assets.register(selected.filePaths[0], undefined, modelNeedingPictures());
         motionSelectionGeneration++;
         await mutate(async () => {
-          await store.persist(kind === "model"
-            ? { ...store.current, model: asset, motion: null, motionLayers: undefined }
-            : isMotionLayer(layer) ? withMotionLayer(store.current, layer, asset)
-            : { ...store.current, motion: asset, motionLayers: undefined });
-          if (kind === 'model') await adoptCharacterForModel(asset); // C1: the model picks its card
+          if (kind === 'model') return putModelOnStage(asset); // its card follows once she stands there (C1; modelLoadOutcome below)
+          await store.update(current => withPickedMotion(current, layer, asset));
         });
         sync();
         return asset;
       });
+      host('modelLoadOutcome', (url: unknown) => modelLoadOutcome(String(url)));
       const motionTrackCoverage = new MotionTrackCoverageHost({ catalog: motionTrackCoverageCatalog as MotionCatalog,
         context: sender => !controls || controls.isDestroyed() || controls.webContents.id !== sender
           || !controls.isVisible() || controls.isMinimized() ? null : companionCommandContext(sender) + ':' + needs.bodyModelGeneration,
@@ -288,15 +293,15 @@ export function wireActions(needs: ActionsNeeds): PartHandle<ActionsProvides> & 
         // Preview grants a local resource to the controls only; settings and companion playback are unchanged.
         return asset;
       });
-      host("useBundledModel", () => mutate(async () => {
+      host("useBundledModel", () => mutate(() => whileSheChanges(needs.voiceHost, async () => {
         motionSelectionGeneration++;
         motionLibrary.cancel();
         const defaults = await bundledAssets.getDefaultAssets();
-        const saved = await store.persist({ ...store.current, ...defaults, motionLayers: undefined, camera: structuredClone(DEFAULT_SETTINGS.camera) });
+        const saved = await store.update(current => ({ ...current, ...defaults, motionLayers: undefined, camera: structuredClone(DEFAULT_SETTINGS.camera) }));
         sync();
         // C1: the preinstalled Gene goes with the Gene card.
         return await adoptCharacterForModel(store.current.model) === undefined ? saved : publicSettings(store.current);
-      }));
+      })));
       // Her default stand when no pose is picked, read by both windows' stages (src/stage/rest-stand.ts; docs/claude/2026-11-21-window-idle-pose.md).
       host("getRestStand", () => bundledAssets.getDefaultMotion(), false);
       scopedHost("installMotionPack", async (sender, packId, motionId, layer) => {
@@ -314,11 +319,10 @@ export function wireActions(needs: ActionsNeeds): PartHandle<ActionsProvides> & 
             if (stale()) throw expired();
             const asset = await assets.register(file);
             if (stale()) throw expired();
-            const previousMotion = { motion: store.current.motion, motionLayers: store.current.motionLayers };
-            await store.persist(isMotionLayer(layer) ? withMotionLayer(store.current, layer, asset)
-              : { ...store.current, motion: asset, motionLayers: undefined });
+            let before!: AppSettings, tried!: AppSettings;
+            await store.update(current => tried = withPickedMotion(before = current, layer, asset));
             if (stale()) {
-              await store.persist({ ...store.current, ...previousMotion });
+              await store.update(current => withoutTriedMotion(current, tried, before));
               sync();
               throw expired();
             }
@@ -334,7 +338,7 @@ export function wireActions(needs: ActionsNeeds): PartHandle<ActionsProvides> & 
         if (!isMotionLayer(layer)) throw new Error("动作通道不正确。");
         motionSelectionGeneration++;
         motionLibrary.cancel();
-        const saved = await store.persist(withMotionLayer(store.current, layer, null));
+        const saved = await store.update(current => withMotionLayer(current, layer, null));
         sync();
         return saved;
       }));

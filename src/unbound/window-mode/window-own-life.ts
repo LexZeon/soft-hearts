@@ -10,17 +10,18 @@
  * crying timeline and the tear surface.
  */
 import type { AnimationClip, Bone, SkinnedMesh } from 'three';
-import type { LifeActivity, StageOptions } from '../../stage';
+import type { LifeActivity, MusicFace, StageOptions } from '../../stage';
 import type { UnboundFigure, FigureMotionLayer } from '../figure';
 import { figureBone } from '../model/figure-bones';
 import type { HerLifeMotionResource } from '../../../shared/stage';
-import type { MoodView } from '../../../shared/mood';
+import { wantsHoldsBody, type MoodView } from '../../../shared/mood';
 import { loadLibraryClip, type WindowMotionEnv } from './window-motions';
 import type { WindowStageHost } from './host-ports';
 import type { StageMotionRetarget } from '../../actions';
 import type { VmdDataTransform } from '../../foundation/vmd';
 import { WindowHerLife, windowHerLifeGates, windowHerLifeLoader } from './window-her-life';
-import { WindowMusic, type WindowMusicEnv, type WindowMusicPorts } from './window-music';
+import { musicShoulders } from './window-music-body';
+import { WindowMusic, type MusicClock, type WindowMusicEnv, type WindowMusicPorts } from './window-music';
 import { WindowCrying } from './window-tears';
 import { WindowUnderLayer } from './window-under-layer';
 import type { WindowBlush } from './window-blush';
@@ -35,7 +36,8 @@ import type { WindowFace } from './window-face';
 export function musicEnvOf(env: WindowMotionEnv): WindowMusicEnv {
   const b = env.blocks;
   return { view: env.view, shown: env.shown, speaking: env.speaking, adjusting: env.adjusting, behaviorBlocked: env.behaviorBlocked,
-    touched: env.pat || env.feeding || env.pinch || env.hover || env.pulled, manualHead: b.head && (b.manualPose || b.manualGesture), asleep: env.asleep };
+    touched: env.pat || env.feeding || env.pinch || env.hover || env.pulled, manualHead: b.head && (b.manualPose || b.manualGesture), asleep: env.asleep, ...(env.thinking || env.preparing ? { answering: true } : {}),
+    ...(env.hover && !(env.pat || env.feeding || env.pinch || env.pulled) ? { hoverOnly: true } : {}) };
 }
 
 export interface WindowOwnLifeModel {
@@ -53,7 +55,7 @@ export interface WindowOwnLifeFrame {
   /** Her own life's activity: the games' base (null: none). */
   activity: LifeActivity | null;
   /** The nod and the listening look for procedural life, and whether the dance holds her. */
-  music: { beat: { headX: number; headZ: number; bodyZ: number } | null; dancing: boolean };
+  music: { beat: { headX: number; headZ: number; bodyZ: number } | null; dancing: boolean; face?: Readonly<MusicFace> | null; song?: boolean };
 }
 
 /**
@@ -64,7 +66,7 @@ export function windowOwnLifeFor(options: Pick<StageOptions, 'onMusicReaction' |
   face: Pick<WindowFace, 'musicFace' | 'hasSpeechFace'>, danceStarts: () => void): WindowOwnLife {
   return new WindowOwnLife({ face: () => face.musicFace(), hasFace: () => face.hasSpeechFace, told: (intent, scale) => options.onMusicReaction?.(intent, scale),
     tier: (tier, score) => options.onMusicTier?.(tier, score), verdict: flip => options.onMusicVerdict?.(flip), taste: () => options.musicTaste?.(),
-    memory: () => options.songMemory, danceStarts });
+    memory: () => options.songMemory, danceStarts, ended: () => options.onMusicReaction?.('ending', 1) });
 }
 
 export class WindowOwnLife {
@@ -93,7 +95,7 @@ export class WindowOwnLife {
       resolve: (id, token) => model.resolve(id, token), load: (url, owner) => model.load(url, owner), unfit: sha => model.unfit(sha) }));
     const bone = (names: string[]): Bone | null => figureBone(mesh, names);
     // ui-zh-ok: MMD bone names inside the model file, not interface text
-    this.music.attach({ center: bone(['センター', 'center']), chest: bone(['上半身2', 'chest', '上半身']), head: model.figure.head, height: model.figure.heightUnits });
+    this.music.attach({ center: bone(['センター', 'center']), chest: bone(['上半身2', 'chest', '上半身']), head: model.figure.head, height: model.figure.heightUnits, shoulders: musicShoulders(mesh) });
     model.figure.setMotionLayer(this.under.over(model.clips));
   }
 
@@ -109,11 +111,11 @@ export class WindowOwnLife {
 
   /** One frame, before the games (see the top). `env`: her motions' environment this frame; `lifeGates`: their gates of her own life. */
   frame(delta: number, input: { owner: object | null; env: WindowMotionEnv; lifeGates: Parameters<typeof windowHerLifeGates>[0]; reactionHoldsBody: boolean;
-    armsHeld: boolean; nowMs: number }): WindowOwnLifeFrame {
-    this.music.frame(delta, musicEnvOf(input.env));
+    armsHeld: boolean; nowMs: number; /** 分级倾听 (window-stage-listening.ts): this frame's own time and the rate it slows what she does by (`delta` has it already). */ clock?: MusicClock }): WindowOwnLifeFrame {
+    this.music.frame(delta, musicEnvOf(input.env), input.clock);
     const activity = this.herLife.frame(delta, { owner: input.owner, view: input.env.view, nowMs: input.nowMs,
-      gates: windowHerLifeGates(input.lifeGates, { reactionHoldsBody: input.reactionHoldsBody, armsHeld: input.armsHeld }) });
-    return { activity, music: { beat: this.music.beat, dancing: this.music.moving } };
+      gates: windowHerLifeGates(input.lifeGates, { reactionHoldsBody: input.reactionHoldsBody, armsHeld: input.armsHeld, wish: wantsHoldsBody(input.env.view) }) });
+    return { activity, music: { beat: this.music.beat, dancing: this.music.moving, face: this.music.face, song: this.music.song } };
   }
 
   /** After her face: the crying timeline (its own gates) and the tear surface on her face (none without a painter: a VRM). */

@@ -75,8 +75,8 @@ async function fixture(run: (f: F) => Promise<void>, options: { recording?: bool
         writers.push(writer); return writer;
       },
       diary: async (...days) => { for (const day of days) assert.equal(await profiles.saveDiary(profiles.diaryTicket()!, day, `${day} 和你一起过的一天。`), true); },
-      until: async (condition, what) => { const stop = Date.now() + 30_000; while (!condition() && Date.now() < stop) await new Promise(resolve => setTimeout(resolve, 2)); assert.ok(condition(), what); },
-      settle: async writer => { const until = Date.now() + 10_000; while (writer.busy && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 2)); assert.equal(writer.busy, false); await review.settled(); },
+      until: async (condition, what) => { const stop = Date.now() + 60_000; while (!condition() && Date.now() < stop) await new Promise(resolve => setTimeout(resolve, 2)); assert.ok(condition(), what); },
+      settle: async writer => { const until = Date.now() + 60_000; while (writer.busy && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 2)); assert.equal(writer.busy, false); await review.settled(); },
       items: async () => (await review.ensure(scopeId))!.items.map(item => `${item.kind}:${item.key}`),
       seed: async (...entries) => { for (const item of entries) assert.equal(await review.change(scopeId, state => withWritten(state, item)), true); },
     });

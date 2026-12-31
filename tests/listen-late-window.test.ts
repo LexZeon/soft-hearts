@@ -265,7 +265,7 @@ test('electron/main.ts: the 一起听 block comes from askTurn and the prompt an
     assert.equal(bodies.length, 1, `one ${name} getter on the typed chat path`);
     assert.match(bodies[0], /listenAsk\.current\(turn!\.withCurrentRecall\(turnFrames\.recompose\(/, name);
   }
-  assert.match(source, /const listenAsk = listenTogether\?\.askTurn\(request\.messages\.at\(-1\)\?\.content, companion\?\.conversationId \?\? '', media\.state\.screenSharing === true\) \?\? NO_LISTEN_ASK;/); // I-047: and the conversation the window belongs to
+  assert.match(source, /const listenAsk = listenTogether\?\.askTurn\(request\.messages\.at\(-1\)\?\.content, companion\?\.conversationId \?\? '', media\.state\.screenSharing === true, !nodded\) \?\? NO_LISTEN_ASK;/); // I-047: and the conversation the window belongs to
   assert.match(source, /turn\.persona \+= listenAsk\.block;/);
   assert.doesNotMatch(source, /listenTogether\?\.askContext\(/, 'no turn takes the block without its check');
 });

@@ -187,14 +187,18 @@ function unfence(raw: string): string {
   return fenced ? fenced[1] : trimmed;
 }
 
+/** The fields of an answer as they came, checked by nobody yet; null: it is no answer at all. */
+export function answerFields(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== 'string' || raw.length > 2_000) return null;
+  try { const data: unknown = JSON.parse(unfence(raw)); return plainObject(data) ? data : null; } catch { return null; }
+}
+
 /**
  * haiku 的原文 → 答案；不合格就是 null。`scorings` 是交给它的那几类候选：选的反应必须在它说的那一类的候选里。
  */
 export function parseReactionAnswer(raw: unknown, scorings: readonly ReactionScoring[], knobs: Pick<ReactionKnobs, 'maxPicks' | 'maxDelta'> = REACTION_KNOBS,
   options: { senses?: boolean; danger?: boolean } = {}): ReactionAnswer | null {
-  if (typeof raw !== 'string' || raw.length > 2_000) return null;
-  let data: unknown;
-  try { data = JSON.parse(unfence(raw)); } catch { return null; }
+  let data: unknown = answerFields(raw);
   if (!plainObject(data)) return null;
   // I-040: an extra "senses" field is read on its own (a bad one is "nothing needed", never a lost reaction); only when it was asked.
   let senses: ReactionAnswer['senses'];

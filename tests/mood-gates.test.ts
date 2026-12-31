@@ -134,10 +134,10 @@ test('blush stage: the pet window\'s blush cue goes to the mood host (it decides
 // ---------------------------------------------------------------- direct interaction and the mood host's handlers
 
 test('direct interaction (pat, pinch, snack): only the visible, undragged pet window with a model; it counts as the user being active', () => {
-  const world = { visible: true, minimized: false, dragging: false, activity: 0, interactions: [] as unknown[] };
+  const world = { visible: true, minimized: false, dragging: false, activity: 0, causes: [] as unknown[], interactions: [] as unknown[] };
   const pet = { webContents: { id: 1 }, isVisible: () => world.visible, isMinimized: () => world.minimized };
   const env = { pet, petWindowDrag: { get active() { return world.dragging; } }, store: { current: { model: { path: 'a.pmx' } } },
-    companion: { mood: { interaction: (value: unknown) => { world.interactions.push(value); return { ok: true }; } } }, noteVisionUserActivity: () => { world.activity++; } };
+    companion: { mood: { interaction: (value: unknown) => { world.interactions.push(value); return { ok: true }; } } }, noteVisionUserActivity: (cause: unknown) => { world.activity++; world.causes.push(cause); } };
   const interact = handler<(sender: number, value: unknown) => unknown>('moodInteraction', env);
   assert.throws(() => interact(2, { type: 'pat' }), /只有可交互的桌宠窗口/u, 'the control window cannot pat her');
   world.visible = false; assert.throws(() => interact(1, { type: 'pat' }), /只有可交互的桌宠窗口/u, 'hidden'); world.visible = true;
@@ -147,6 +147,7 @@ test('direct interaction (pat, pinch, snack): only the visible, undragged pet wi
   assert.deepEqual(interact(1, { type: 'pat' }), { ok: true });
   assert.deepEqual(world.interactions, [{ type: 'phase', phase: 'idle' }, { type: 'pat' }]);
   assert.equal(world.activity, 2);
+  assert.deepEqual(world.causes, ['touch', 'touch'], 'as your hand, not your words: her answer to a pinch is not refused by the pinch');
 });
 
 test('mood parameters: developer mode and the role they were read for are checked before anything is saved; then card, mood host, windows', async () => {
@@ -158,7 +159,7 @@ test('mood parameters: developer mode and the role they were read for are checke
     characterCards: { getActive: () => ({ id: 'her' }), saveMoodParameters: async (id: string) => { log.push(`card ${id}`); return 'cards'; } },
     companion: { mood: { assertParameterIdentity: () => { if (!world.identityOk) throw new Error('角色已切换'); }, isDeveloperMode: () => world.developer,
       applyTemplate: (id: string) => { log.push(`template ${id}`); }, get: () => 'view' } },
-    broadcast: (channel: string) => { log.push(`broadcast ${channel}`); },
+    publishCharacters: () => { log.push('broadcast desk:characters'); }, // electron/wiring/card-voice-owed-wiring.ts: the one way a card state reaches the windows
   };
   const save = evaluate<(value: unknown, expected: unknown) => Promise<unknown>>(`${wiringFunction('saveActiveMoodParameters')}\nreturn saveActiveMoodParameters;`, env);
   world.developer = false; await assert.rejects(save({}, 'her'), /开发者模式/u); world.developer = true;
@@ -169,11 +170,11 @@ test('mood parameters: developer mode and the role they were read for are checke
 });
 
 test('her automatic expression switched off counts as user activity; the music tier is the pet window\'s alone', () => {
-  let activity = 0;
+  const activity: string[] = [];
   const setExpressions = handler<(enabled: boolean) => { expressions: boolean }>('setMoodExpressions',
-    { companion: { mood: { setExpressions: (enabled: boolean) => ({ expressions: enabled }) } }, noteVisionUserActivity: () => { activity++; } });
-  setExpressions(true); assert.equal(activity, 0);
-  setExpressions(false); assert.equal(activity, 1);
+    { companion: { mood: { setExpressions: (enabled: boolean) => ({ expressions: enabled }) } }, noteVisionUserActivity: (cause: string) => { activity.push(cause); } });
+  setExpressions(true); assert.deepEqual(activity, []);
+  setExpressions(false); assert.deepEqual(activity, ['app'], 'a switch is not you typing to her');
   const tiers: unknown[] = [];
   const tier = handler<(sender: number, value: unknown) => unknown>('noteMusicTier', { pet: { webContents: { id: 1 } },
     companion: { mood: { moments: { musicTier: (value: unknown) => { tiers.push(value); } } } }, appJournal: { musicTier: () => true }, journalCharacterId: () => 'her',

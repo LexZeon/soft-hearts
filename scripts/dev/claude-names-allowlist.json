@@ -42,7 +42,7 @@
    "why": "the string is the key of a t()/tr() call: the English dictionary is keyed by this exact text, and t() swaps the name itself"
   },
   "shared/brain/chat-availability.ts": {
-   "count": 7,
+   "count": 8,
    "class": "t-call",
    "why": "the string is the key of a t()/tr() call: the English dictionary is keyed by this exact text, and t() swaps the name itself"
   },
@@ -66,23 +66,53 @@
    "class": "t-call",
    "why": "the string is the key of a t()/tr() call: the English dictionary is keyed by this exact text, and t() swaps the name itself"
   },
-  "shared/foundation/ui-copy.panel.en.ts": {
-   "count": 18,
+  "shared/foundation/ui-copy.gaps.en.ts": {
+   "count": 2,
    "class": "t-dictionary",
    "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts)"
   },
+  "shared/foundation/ui-copy.panel.en.ts": {
+   "count": 20,
+   "class": "t-dictionary",
+   "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts)"
+  },
+  "shared/foundation/ui-copy.agent-channel.en.ts": {
+   "count": 22,
+   "class": "t-dictionary",
+   "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts): the Claude internal channel page"
+  },
+  "shared/foundation/ui-copy.card-convert.en.ts": {
+   "count": 4,
+   "class": "t-dictionary",
+   "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts): the character conversion's popup"
+  },
+  "shared/foundation/ui-copy.channel-dialogs.en.ts": {
+   "count": 2,
+   "class": "t-dictionary",
+   "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts): the internal channel's dialogs"
+  },
   "shared/foundation/ui-copy.assistant.en.ts": {
-   "count": 10,
+   "count": 20,
+   "class": "t-dictionary",
+   "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts)"
+  },
+  "shared/foundation/ui-copy.character-card.en.ts": {
+   "count": 22,
    "class": "t-dictionary",
    "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts)"
   },
   "shared/foundation/ui-copy.character.en.ts": {
-   "count": 54,
+   "count": 32,
    "class": "t-dictionary",
    "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts)"
   },
+  "shared/foundation/ui-copy.choice-settings.en.ts": {
+   "count": 2,
+   "class": "t-call",
+   "why": "the string is the key of a t()/tr() call: the English dictionary is keyed by this exact text, and t() swaps the name itself (the 她主动找你说话 hint, moved here from ui-copy.en.ts unchanged)"
+  },
   "shared/foundation/ui-copy.en.ts": {
-   "count": 28,
+   "count": 22,
    "class": "t-call",
    "why": "the string is the key of a t()/tr() call: the English dictionary is keyed by this exact text, and t() swaps the name itself"
   },
@@ -97,7 +127,7 @@
    "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts); split from ui-copy.journal.en.ts (size check, 2026-11-25): the internal channel, start-gate and stream-kind lines, and (2026-11-25) the session-variables line"
   },
   "shared/foundation/ui-copy.listen.en.ts": {
-   "count": 2,
+   "count": 6,
    "class": "t-dictionary",
    "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts)"
   },
@@ -107,7 +137,7 @@
    "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts)"
   },
   "shared/foundation/ui-copy.outage.en.ts": {
-   "count": 16,
+   "count": 18,
    "class": "t-dictionary",
    "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts)"
   },
@@ -145,6 +175,11 @@
    "count": 6,
    "class": "t-dictionary",
    "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts)"
+  },
+  "shared/foundation/ui-copy.voice-settings.en.ts": {
+   "count": 2,
+   "class": "t-dictionary",
+   "why": "English dictionary keyed by the Chinese source text; t() swaps the name when the screen text is built (shared/foundation/ui-language.ts); moved here from ui-copy.en.ts unchanged (size check, 2026-12-22)"
   },
   "shared/initiative/inner-loop.ts": {
    "count": 1,
@@ -296,8 +331,13 @@
    "class": "t-window",
    "why": "window text that reaches the screen through uiText()/t()/uiHtml(), which swap the name"
   },
-  "src/senses/ListenTogetherSwitch.ts": {
+  "src/senses/ListenTogetherPanel.ts": {
    "count": 1,
+   "class": "t-window",
+   "why": "window text that reaches the screen through uiText()/t()/uiHtml(), which swap the name"
+  },
+  "src/senses/ListenTogetherSwitch.ts": {
+   "count": 2,
    "class": "t-window",
    "why": "window text that reaches the screen through uiText()/t()/uiHtml(), which swap the name"
   },

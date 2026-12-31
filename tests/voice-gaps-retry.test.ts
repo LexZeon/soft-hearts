@@ -108,7 +108,7 @@ test('the host\'s Drama 3 synthesizer is the budgeted one with the retry: a requ
   // No directory: the budget admits nothing, so the first call is refused as a quota and never reaches the service.
   await assert.rejects(fishVoiceSynthesizer(budget, fake, noWait)(config, 't', new AbortController().signal, () => {}), (e: unknown) => e instanceof TtsError && e.failure === 'quota');
   assert.equal(tries, 0, 'a refused request is not tried at all, and not retried');
-  const open = new FishBudget({ directory: () => 'C:/nowhere-for-test', write: async () => {}, read: () => { throw new Error('none'); } });
+  const open = new FishBudget({ directory: () => 'C:/nowhere-for-test', write: async () => {}, read: () => { throw Object.assign(new Error('none'), { code: 'ENOENT' }); } });
   const result = await fishVoiceSynthesizer(open, fake, noWait)({ ...config, fishMonthlyCapUsd: 5 }, 't', new AbortController().signal, () => {});
   assert.deepEqual([tries, accepted, result.audioBytes], [2, 1, 2]);
 });

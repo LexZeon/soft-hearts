@@ -134,10 +134,10 @@ test('actual renderer binds accepted card and invalidates first identity as well
       if(ts.isPropertyAssignment(p)&&['getCharacterId','onScopeInvalidated'].includes(p.name.getText(ast)))options[p.name.getText(ast)]=p.initializer.getText(ast);
     ts.forEachChild(n,visit);
   }visit(ast);assert.equal(Object.keys(options).length,2);
-  const resets:string[]=[],clears:string[]=[],refills:boolean[]=[];let stageInvalidations=0,voiceChecks=0;
+  const resets:string[]=[],clears:string[]=[],refills:boolean[]=[];let stageInvalidations=0,voiceChecks=0,previewChanges=0;
   const ctx=install(declarations(ast,['applyCharacterCards'])+`\nvar getAccepted=${options.getCharacterId};var invalidate=${options.onScopeInvalidated};`,{
-    petFramingController:null,characterState:null,characterName:'',characterControls:null,characterPage:null,emotionalVoiceControls:null,ambientTranscriptHistory:null,memoryPanel:null,
-    feedCuePrefetch:{voiceContextChanged:()=>{voiceChecks++;}},noteVoicePlan:()=>{},
+    previewFeedback:{change:()=>{previewChanges++;}},petFramingController:null,readCalledUser(){},characterState:null,characterName:'',characterControls:null,characterPage:null,emotionalVoiceControls:null,instrumentMigrationRow:null,ambientTranscriptHistory:null,memoryPanel:null,
+    feedCuePrefetch:{voiceContextChanged:()=>{voiceChecks++;}},noteVoicePlan:()=>{},noteInstrumentIntro:()=>{},tellSetAside:()=>{},isPet:false, // no-pet-ok: the renderer's existing window flag
     moodCompanion:{reset:(reason:string)=>resets.push(reason)},stage:{invalidateMoodScope:()=>stageInvalidations++},
     compileCharacterPersona:()=>'',clearChat:()=>clears.push('clear'),refillChat:(greeting:boolean)=>refills.push(greeting),showCharacterGreeting:()=>{},notify:()=>{},$:()=>null,history:[],activeChat:null,
   });
@@ -148,5 +148,6 @@ test('actual renderer binds accepted card and invalidates first identity as well
   assert.deepEqual(refills,[true,true],'C2: the first card state and a switch refill the window with her conversation (greeting only for one who never opened)');
   assert.equal(voiceChecks,3,'B06: every accepted card state lets the cue prefetch check for a new character voice');
   ctx.applyCharacterCards({revision:1,activeId:'a',cards:[card('a')]});assert.equal(ctx.getAccepted(),'b','late old card state is ignored');
+  assert.equal(previewChanges,2,'T-719: a character switch (and the first card state) ends the preview feedback of the old one; metadata alone does not');
   ctx.invalidate();assert.equal(stageInvalidations,1);
 });

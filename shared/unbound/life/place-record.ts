@@ -11,7 +11,13 @@
 import { placementAcross, type Placement, type WorldView } from '../world';
 import { sizeAtDepth, type LookSpot, type ScreenFrame } from '../screen-terms';
 
-export interface SavedLook { version: 2; across: number; size: number }
+/**
+ * I-297 step 2: the display she stood on, kept with her last place: Electron's id and
+ * the display's rectangle (DIP). A machine fact like companion-place.json's, nothing about the user. A record without it (one display, or written no-pet-ok: the existing file name
+ * before step 2) reads as before; anything malformed in it is left out, never the place itself.
+ */
+export interface SavedDisplay { id: number; bounds: { x: number; y: number; width: number; height: number } }
+export interface SavedLook { version: 2; across: number; size: number; display?: SavedDisplay }
 export interface SavedDepth { version: 1; across: number; depthM: number }
 export type SavedPlace = SavedLook | SavedDepth;
 /** What the full-screen panel shows about the user's default place (2026-11-23): one is set, and she can be kept where she stands now. */
@@ -42,9 +48,19 @@ export function parseSavedPlace(value: unknown, sizeRange: PlaceSizeRange = SAVE
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   if (!inRange(v.across, SAVED_PLACE_RANGES.across)) return null;
-  if (v.version === 2 && !('places' in v)) return inRange(v.size, sizeRange) ? { version: 2, across: v.across, size: v.size } : null;
+  if (v.version === 2 && !('places' in v)) { const display = parseSavedDisplay(v.display); return inRange(v.size, sizeRange) ? { version: 2, across: v.across, size: v.size, ...(display ? { display } : {}) } : null; }
   if (v.version === 1) return inRange(v.depthM, SAVED_PLACE_RANGES.depthM) ? { version: 1, across: v.across, depthM: v.depthM } : null;
   return null;
+}
+
+/** A kept display (I-297 step 2), or null for anything else: a safe integer id and a rectangle of finite numbers with a size. */
+export function parseSavedDisplay(value: unknown): SavedDisplay | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>, b = v.bounds as Record<string, unknown> | null | undefined;
+  if (!Number.isSafeInteger(v.id) || !b || typeof b !== 'object') return null;
+  const n = (k: string) => typeof b[k] === 'number' && Number.isFinite(b[k]) && Math.abs(b[k] as number) < 1e6;
+  if (!['x', 'y', 'width', 'height'].every(n) || !((b.width as number) > 0) || !((b.height as number) > 0)) return null;
+  return { id: v.id as number, bounds: { x: b.x as number, y: b.y as number, width: b.width as number, height: b.height as number } };
 }
 
 /** The record for a look (null when it is outside what may be kept). */

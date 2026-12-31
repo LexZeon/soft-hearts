@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { MoodViewLifetime } from '../src/mood/mood-view-lifetime';
 import { uiText, uiTemplate } from '../src/foundation/ui-language';
+import { sameMoodContext } from '../shared/mood/mood-context';
 
 const source = readFileSync(new URL('../src/mood/MoodCompanion.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('MoodCompanion.ts', source, ts.ScriptTarget.Latest, true);
@@ -11,7 +12,7 @@ const klass = ast.statements.find(n => ts.isClassDeclaration(n) && n.name?.text 
 const wanted = ['applyView', 'refreshView', 'clearFatigueView', 'reset'];
 const methods = wanted.map(name => klass.members.find(n => ts.isMethodDeclaration(n) && n.name.getText(ast) === name)!.getText(ast));
 const compiled = ts.transpileModule(`const Wrapper = class { ${methods.join('\n')} };`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-const Wrapper = new Function('matchesDirectContactCancellation', 'uiText', 'uiTemplate', `${compiled}\nreturn Wrapper;`)(() => false, uiText, uiTemplate);
+const Wrapper = new Function('matchesDirectContactCancellation', 'uiText', 'uiTemplate', 'sameMoodContext', `${compiled}\nreturn Wrapper;`)(() => false, uiText, uiTemplate, sameMoodContext);
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 const defer = () => { let resolve!: (v: any) => void; const promise = new Promise<any>(done => { resolve = done; }); return { promise, resolve }; };
 const view = (characterId: string, token: string, revision: number) => ({ characterId, token, revision, expressions: true, developerMode: false,
@@ -22,7 +23,7 @@ function fixture() {
   const object = Object.create(Wrapper.prototype) as any;
   Object.assign(object, { disposed: false, view: null, visible: true, lastSession: '', speechIds: [], viewLifetime: new MoodViewLifetime(),
     options: { isPet: false, getCharacterId: () => role, onView: (v: any) => applied.push(v), onScopeInvalidated() {} },
-    inputQueue: { setToken: (token: string) => tickets.push(token), invalidate() {}, push: async () => {} }, touchChannel: { invalidate() {} },
+    inputQueue: { setContext: (view: { token: string } | null) => { tickets.push(view?.token ?? ''); return true; }, invalidate() {}, push: async () => {} }, touchChannel: { invalidate() {} },
     api: { getMood: () => pending[reads++].promise }, panel: { clearFatigue: () => { clears++; }, update() {}, setVisible() {} },
     storage: {}, container: {}, expressions: { setAttribute() {} }, resetLocal() {}, positionCompact() {}, error() {},
   });

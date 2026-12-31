@@ -88,10 +88,18 @@ class PeekLensPerformance implements Performance {
   /** 2026-11-23: a large pull took her: "home" is wherever she stands from now on (she is not walked back; the pull walks her). */
   private placeFree = false;
   yieldPlace(): void { this.placeFree = true; }
+  /** I-297: where she stands for the lens is solved again for the new screen's camera. */
+  private solveAgain = false;
+  changeFloor(carry: (point: { x: number; z: number }) => { x: number; z: number }): void {
+    this.home = carry(this.home);
+    if (this.stand) { this.stand = carry(this.stand); this.solveAgain = true; }
+  }
 
   next(dt: number, world: DirectorWorld, sense: BodySense | null, body: DirectorBody): { intent: MotionIntent; t: number } {
     this.t += Math.max(0, Math.min(0.1, dt));
     const lens = world.lens, plan = this.plan;
+    if (this.solveAgain && sense?.frame && this.stand) this.stand = this.solve(lens, sense)!;
+    this.solveAgain = false;
     if (this.placeFree && sense) { this.home = { x: sense.root.x, z: sense.root.z }; this.stand = null; }
     switch (this.phase) {
       case 'notice': {
@@ -158,11 +166,20 @@ class PeekLensPerformance implements Performance {
 
   /** End of the notice: which eye, how far to lean, where to stand; walk there if it is more than a few cm. */
   private decide(world: DirectorWorld, sense: BodySense): void {
-    const plan = this.plan, lens = world.lens;
+    const lens = world.lens;
     // One eye filling the screen, as decided in I-104; ARRIVAL_KNOBS.peekEyes = 2 (an option, off):
     // both eyes in the frame, the point between them on the axis (I-192 follow-up, Codex T-263).
-    this.eye = ARRIVAL_KNOBS.peekEyes >= 2 ? 'both' : chooseEye(lens, sense.root.x, sense.root.z, plan.otherEye);
-    if (!sense.frame) { this.cancelled = 'timeout'; this.go('back'); return; } // no eye bones: nothing to bring to the lens
+    this.eye = sense.oneEye ?? (ARRIVAL_KNOBS.peekEyes >= 2 ? 'both' : chooseEye(lens, sense.root.x, sense.root.z, this.plan.otherEye)); // T-1265: a one-eyed model, its own eye
+    const stand = this.solve(lens, sense);
+    if (!stand) { this.cancelled = 'timeout'; this.go('back'); return; } // no eye bones (or no lean pivot): nothing to bring to the lens
+    this.stand = stand;
+    if (Math.hypot(sense.root.x - stand.x, sense.root.z - stand.z) > PEEK_BEATS.walkFromM) this.go('walk');
+    else this.startLean(world, sense);
+  }
+  /** How near her eye comes to this lens, how far she leans for it, and where she stands for that (null: no eyes to bring). */
+  private solve(lens: LensView, sense: BodySense): { x: number; z: number } | null {
+    const plan = this.plan;
+    if (!sense.frame) return null;
     // How close: so that her eye takes the planned share of the screen's height (the model's own eye size), else the plan's distance;
     // both eyes: and far enough that both fit across the window.
     this.boneDistance = peekDistance(plan, sense.eyeSizeM, lens);
@@ -176,9 +193,7 @@ class PeekLensPerformance implements Performance {
     const target = onAxis(lens, this.boneDistance);
     this.lean = leanFor(sense.frame, this.eye, target.y, plan.leanRad, sense.tiptoeRise * PEEK_BEATS.tiptoeShare);
     const stand = standFor(sense.frame, this.eye, target, this.lean, facingLens(lens));
-    this.stand = { x: stand.x, z: stand.z };
-    if (Math.hypot(sense.root.x - stand.x, sense.root.z - stand.z) > PEEK_BEATS.walkFromM) this.go('walk');
-    else this.startLean(world, sense);
+    return { x: stand.x, z: stand.z };
   }
   private startLean(world: DirectorWorld, sense: BodySense): void {
     const eye = eyePoint(sense.eyes, this.eye);

@@ -19,7 +19,8 @@ import { closeReading, NEUTRAL_TEMPERAMENT, type CloseAct, type CloseTemperament
 import { chooseCloseExtras, parseCloseExtras, type CloseExtra } from './extras';
 import type { CloseMomentKnobs } from './knobs';
 import type { MoodLabel } from '../../foundation/mood';
-import { ARRIVAL_KNOBS, arrivalHoldS, type ArrivalKnobs } from '../arrival'; // I-192: her own hold, the face's yaw
+import { ARRIVAL_KNOBS, arrivalHoldS, type ArrivalKnobs, type ScreenSpot } from '../arrival'; // I-192: her own hold, the face's yaw
+import { planForehead } from './forehead';
 
 export interface CloseMomentPlan {
   action: 'close-moment';
@@ -47,6 +48,9 @@ export interface CloseMomentPlan {
   seed: number;
   /** I-203: her own choices on top of the line (closed words: extras.ts); none fixed in the timeline. */
   extras: CloseExtra[];
+  /** I-278, a forehead only: how far her head bows at the closest (rad) and where in the window her forehead goes. */
+  bowRad?: number;
+  spot?: ScreenSpot;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
@@ -56,10 +60,13 @@ const clamp01 = (v: number) => clamp(v, 0, 1);
 export function planCloseMoment(input: { kind: CloseAct; after: AfterBeat; via: CloseVia; mood: MoodReading; label: MoodLabel | null;
   temperament?: CloseTemperament; knobs?: CloseMomentKnobs; arrival?: ArrivalKnobs;
   /** I-203: her own choices when her words name them (closed words); absent: drawn from her mood (chooseCloseExtras). */
-  extras?: readonly CloseExtra[] }, random: () => number): CloseMomentPlan {
+  extras?: readonly CloseExtra[];
+  /** I-278: where your pointer waits, for a forehead; how much a shy step back shows (she is hurt: no blush, no smile). */
+  spot?: ScreenSpot | null; show?: number }, random: () => number): CloseMomentPlan {
+  if (input.kind === 'forehead') return planForehead(input, random);
   const t = input.temperament ?? NEUTRAL_TEMPERAMENT, a = input.arrival ?? ARRIVAL_KNOBS;
   const r = closeReading(input.mood, input.label, t), rnd = () => clamp01(random());
-  const side = rnd() < 0.5 ? 1 : -1, show = clamp01(0.35 + 0.65 * t.intensity.expression / 100);
+  const side = rnd() < 0.5 ? 1 : -1, show = clamp01(input.show ?? 0.35 + 0.65 * t.intensity.expression / 100);
   const base = { action: 'close-moment' as const, kind: input.kind, after: input.after, via: input.via, show, seed: rnd() };
   if (input.kind === 'shy') return { ...base, noticeS: 0.35, walkSpeedMps: 0.55, approachS: 0.7, holdS: clamp(0.5 + 0.4 * r.tension, 0.4, 1), backS: 0.9,
     afterS: clamp(1 + 0.8 * (1 - r.boldness), 0.8, 2.2), leanRad: -clamp(0.05 + 0.04 * r.tension, 0.03, 0.1), tiltRad: side * 0.06, yawRad: 0, extras: [] };
@@ -90,13 +97,20 @@ export function parseCloseMomentPlan(value: unknown): CloseMomentPlan | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   const n = (key: string, lo: number, hi: number) => typeof v[key] === 'number' && Number.isFinite(v[key]) && (v[key] as number) >= lo && (v[key] as number) <= hi;
-  if (v.action !== 'close-moment' || !['kiss', 'hug', 'shy'].includes(v.kind as string) || !(AFTER_BEATS as readonly unknown[]).includes(v.after)
-    || !['own', 'pulled', 'chat'].includes(v.via as string)) return null;
+  if (v.action !== 'close-moment' || !['kiss', 'hug', 'shy', 'forehead'].includes(v.kind as string) || !(AFTER_BEATS as readonly unknown[]).includes(v.after)
+    || !['own', 'pulled', 'chat', 'waited'].includes(v.via as string)) return null;
   if (!(n('noticeS', 0.1, 2) && n('walkSpeedMps', 0.3, 1) && n('approachS', 0.3, 3) && n('holdS', 0.2, 30) && n('backS', 0.3, 3) && n('afterS', 0, 4)
     && n('leanRad', -0.2, 0.4) && n('tiltRad', -0.3, 0.3) && n('yawRad', -1.5, 1.5) && n('show', 0, 1) && n('seed', 0, 1))) return null;
   // I-203: her extras are closed words only (absent from an older host: none).
   const extras = v.extras === undefined ? [] : parseCloseExtras(v.extras, v.kind as CloseAct);
   if (!extras) return null;
+  // I-278: a forehead needs its bow and its place in the window; nothing else carries them.
+  const forehead: Pick<CloseMomentPlan, 'bowRad' | 'spot'> = {};
+  if (v.kind === 'forehead') {
+    const at = v.spot as Record<string, unknown> | null | undefined, in1 = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 1;
+    if (!n('bowRad', 0, 0.6) || !at || typeof at !== 'object' || !in1(at.u) || !in1(at.v)) return null;
+    forehead.bowRad = v.bowRad as number; forehead.spot = { u: at.u as number, v: at.v as number };
+  }
   const keys = ['action', 'kind', 'after', 'via', 'noticeS', 'walkSpeedMps', 'approachS', 'holdS', 'backS', 'afterS', 'leanRad', 'tiltRad', 'yawRad', 'show', 'seed'];
-  return { ...Object.fromEntries(keys.map(key => [key, v[key]])), extras } as unknown as CloseMomentPlan;
+  return { ...Object.fromEntries(keys.map(key => [key, v[key]])), extras, ...forehead } as unknown as CloseMomentPlan;
 }

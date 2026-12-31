@@ -2,7 +2,7 @@
 // middle-and-radius the bubble, the user's line, the senses light and the small input box keep clear of.
 import { Vector3, type PerspectiveCamera } from 'three';
 import type { HeadSpot } from '../../shared/unbound/typing';
-import { pixelsPerUnit } from './camera';
+import { aheadOf, pixelsPerUnit } from './camera';
 import type { UnboundFigure } from './figure';
 
 type Frustum = Parameters<typeof pixelsPerUnit>[0];
@@ -33,7 +33,7 @@ export class HeadLocator {
     if (!figure?.head) return null;
     figure.head.getWorldPosition(this.centre);
     this.centre.y += figure.heightUnits * 0.055; // the head bone is at the base of the head; the middle of the head is a little higher
-    const ahead = this.camera.position.z - this.centre.z;
+    const ahead = aheadOf(this.camera, this.centre);
     if (!(ahead > 1e-3)) return null;
     const p = this.centre.project(this.camera);
     const x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight;

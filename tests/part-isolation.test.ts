@@ -60,10 +60,12 @@ const chatCompleted = (report: StandInReport) => {
 const unitEntry = (unit: string) => unit.replace(':', '/');
 /** 「允许记录」 turned off from the control window (no revision: refused by its own check when nothing refuses it before). */
 const RECORDING_OFF = 'setUserProfileEnabled={"enabled":false}';
+/** 「把已经记下的也删掉」 (no page named: refused by its own check when nothing refuses it before). */
+const ERASE_RECORDED = 'eraseRecorded={}';
 
 let baseline: StandInReport;
 test('without a failure: the app runs in isolate mode, nothing is off, she chats, the clock ticks', { timeout: standInTimeout(1) }, async () => {
-  baseline = await runStandIn({ methods: ['restoreRecycleEntry', RECORDING_OFF] });
+  baseline = await runStandIn({ methods: ['restoreRecycleEntry', RECORDING_OFF, ERASE_RECORDED] });
   assert.deepEqual(baseline.dialogs, []);
   assert.equal(baseline.quit, false);
   assert.equal(baseline.health?.mode, 'isolate');
@@ -72,12 +74,13 @@ test('without a failure: the app runs in isolate mode, nothing is off, she chats
   assert.ok((baseline.clock ?? []).length >= 8, `the clock ran: ${baseline.clock}`);
   assert.match(String(baseline.methods?.restoreRecycleEntry?.error), /回收站里没有这一项/, 'with every part on the bin answers as before');
   assert.ok(!String(baseline.methods?.setUserProfileEnabled?.error ?? '').includes(PRIVACY_PART_OFF_MESSAGE), '「允许记录」 off is not refused with every part on');
+  assert.match(String(baseline.methods?.eraseRecorded?.error), /用户画像操作格式不正确/, 'nor is deleting what was noted');
   assert.ok(FACTS.starts.length >= 30, `units with a start: ${FACTS.starts.length}`);
 });
 
 test('each unit with a start, failing: only it is off; she still chats; the clock is the same minus it; its handlers answer PART_OFF', { timeout: 1_800_000 }, async () => {
   assert.ok(baseline, 'the run without a failure came first');
-  const results = await inBatches(FACTS.starts, 4, async unit => ({ unit, report: await runStandIn({ failPart: unit, methods: [...(FACTS.ipc.get(unit) ?? []), 'restoreRecycleEntry', RECORDING_OFF] }) }));
+  const results = await inBatches(FACTS.starts, 4, async unit => ({ unit, report: await runStandIn({ failPart: unit, methods: [...(FACTS.ipc.get(unit) ?? []), 'restoreRecycleEntry', RECORDING_OFF, ERASE_RECORDED] }) }));
   const problems: string[] = [];
   for (const { unit, report } of results) {
     const say = (what: string) => problems.push(`${unit}: ${what}`);
@@ -94,10 +97,14 @@ test('each unit with a start, failing: only it is off; she still chats; the cloc
     if (!report.partHealthIpc?.value?.off.some(entry => `${entry.part}:${entry.unit}` === unit)) say('getPartHealth does not say it is off');
     const bin = String(report.methods?.restoreRecycleEntry?.error);
     if (FACTS.privacy.has(unit) ? !bin.endsWith(PRIVACY_PART_OFF_MESSAGE) : bin.includes(PRIVACY_PART_OFF_MESSAGE)) say(`the bin answered ${bin}`);
-    // 「允许记录」 off: refused before the switch flips while a data owner is off (user-profiles itself answers PART_OFF)
+    // 「允许记录」 off deletes nothing, so no part that is off keeps the user from it (user-profiles itself answers PART_OFF)
     const recording = String(report.methods?.setUserProfileEnabled?.error ?? '');
-    if (unit === 'memory:user-profiles' ? !/PART_OFF/.test(recording) : FACTS.privacy.has(unit) ? !recording.endsWith(PRIVACY_PART_OFF_MESSAGE) : recording.includes(PRIVACY_PART_OFF_MESSAGE))
+    if (unit === 'memory:user-profiles' ? !/PART_OFF/.test(recording) : recording.includes(PRIVACY_PART_OFF_MESSAGE))
       say(`「允许记录」 off answered ${recording}`);
+    // 「把已经记下的也删掉」: everything or nothing, so it is refused while a data owner is off
+    const erase = String(report.methods?.eraseRecorded?.error ?? '');
+    if (unit === 'memory:user-profiles' ? !/PART_OFF/.test(erase) : FACTS.privacy.has(unit) ? !erase.endsWith(PRIVACY_PART_OFF_MESSAGE) : erase.includes(PRIVACY_PART_OFF_MESSAGE))
+      say(`「把已经记下的也删掉」 answered ${erase}`);
     if (report.uncaught.length) say(`uncaught ${JSON.stringify(report.uncaught)}`);
   }
   assert.deepEqual(problems, []);

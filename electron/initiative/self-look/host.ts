@@ -84,6 +84,8 @@ export class SelfLookHost {
   private readonly lastRow = new Map<SelfLookResult, number>();
   private timer: unknown = null;
   private disposed = false;
+  /** How many times the camera stopped allowing what she sees. */
+  private offs = 0;
   private readonly knobs: SelfLookKnobs;
   private readonly clock: () => number;
   private readonly timers: SelfLookTimers;
@@ -341,9 +343,13 @@ export class SelfLookHost {
   /** The camera switches or a "别看" changed (main.ts mediaChanged): a line the camera no longer allows goes, and a look under way stops. */
   mediaChanged(): void {
     if (this.camera() === 'on') return;
+    this.offs++;
     this.drop();
     this.abortLook();
   }
+
+  /** Asked when a line of hers is handed what she saw: the answer is false once the camera has gone off (or "别看") since, also when it is on again. */
+  sensedNow(): () => boolean { const offs = this.offs; return () => this.offs === offs; }
 
   /** A new conversation, another character, the vision context cleared: nothing seen belongs to the new one. */
   cancel(): void { this.drop(); this.abortLook(); }

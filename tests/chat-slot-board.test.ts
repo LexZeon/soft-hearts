@@ -25,6 +25,7 @@ import { classifyClaudeFailure } from '../shared/brain/claude-failure';
 import { EDITION, SLOT_AGENTS, parseEdition } from '../shared/foundation/edition.mjs';
 import { fakeClaudeChildren, fakeClaudeText } from './helpers/fake-claude-child';
 import { skipUnlessClaudeCode } from './helpers/edition-skips';
+import { until as waitUntil } from './helpers/until';
 
 const never = { set: () => ({}), clear: () => {} };
 const WORDS = CLAUDE_BOARD_WORDS;
@@ -179,7 +180,7 @@ test('Claude 版里板子是第二道：读法被改坏时，单次调用（stre
       for (const [scene, message, shownExpected] of [['tools-at-start', CLAUDE_TOOLS_NOT_OFF_MESSAGE, ''], ['wants-tool', CLAUDE_TOOL_REQUEST_MESSAGE, '先说']] as const) {
         let shown = '';
         await assert.rejects(streamClaude({ kind: 'chat', model: 'sonnet', workingDirectory: '', writable: false, prompt: fakeClaudeText(scene) }, new AbortController().signal,
-          (type, text) => { if (type === 'delta') shown += text; }, 'claude', [], { gate: new ClaudeStartGate({ timers: never }) }),
+          (type, text) => { if (type === 'delta') shown += text; }, 'claude', [], { firstResponseTimeoutMs: 180_000, gate: new ClaudeStartGate({ timers: never }) }),
         (error: unknown) => (error as { unsafe?: boolean }).unsafe === true && (error as Error).message === message, scene);
         assert.equal(shown, shownExpected, scene);
       }
@@ -192,7 +193,7 @@ test('Claude 版里板子的首次回应时限：比读法自己的晚一秒；�
   const timers = { set: (callback: () => void, ms: number) => { const timer = { callback, ms }; pending.push(timer); return timer; }, clear: (handle: unknown) => { const at = pending.indexOf(handle as never); if (at >= 0) pending.splice(at, 1); } };
   const { process } = await claudeProcess(timers);
   const turn = process.runTurn(claudeInput({ prompt: fakeClaudeText('silent') }), new AbortController().signal, () => {});
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await waitUntil(() => pending.some(timer => timer.ms === CLAUDE_FIRST_RESPONSE_TIMEOUT_MS));
   assert.ok(pending.some(timer => timer.ms === CLAUDE_FIRST_RESPONSE_TIMEOUT_MS), 'the reader\'s own window');
   const board = pending.find(timer => timer.ms === CLAUDE_FIRST_RESPONSE_TIMEOUT_MS + BOARD_DEADLINE_GRACE_MS);
   assert.ok(board, 'the board\'s deadline, a grace after it');
@@ -221,7 +222,7 @@ test('程序从哪起：聊天插口给出用户自己的 Claude Code，前面�
     const chat = new PersistentClaudeChat({ enabled: true, provider: () => ({ kind: 'claude', model: 'sonnet' }), chattedBefore: () => true, timers: never,
       startProcess: async options => { started = options; throw new Error('not started in this test'); } });
     chat.prewarm('start');
-    for (let waited = 0; started === null && waited < 10_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20)); // until the start is asked for (a fixed 20 ms was too short under load, 2026-11-27)
+    await waitUntil(() => started !== null); // until the start is asked for (a fixed 20 ms was too short under load, 2026-11-27)
     chat.dispose();
     assert.equal(started!.binary, program);
     assert.equal('binaryArgs' in started!, false, 'no leading arguments: the options keep their old shape');
@@ -230,7 +231,7 @@ test('程序从哪起：聊天插口给出用户自己的 Claude Code，前面�
     const line = new WarmLine({ systemPrompt: () => '判定', allowed: () => true, timers: never, startProcess: async options => { warm = options; throw new Error('not started'); } });
     line.want(0);
     line.check();
-    for (let waited = 0; warm === null && waited < 10_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
+    await waitUntil(() => warm !== null);
     line.dispose();
     assert.equal(warm!.binary, program);
     assert.equal('binaryArgs' in warm!, false);
@@ -244,7 +245,7 @@ test('程序从哪起：单次调用（streamClaude）也从聊天插口起', { 
     try {
       let text = '';
       await streamClaude({ kind: 'chat', model: 'sonnet', workingDirectory: '', writable: false, prompt: fakeClaudeText('reply') }, new AbortController().signal,
-        (type, value) => { if (type === 'delta') text += value; }, undefined, [], { gate: new ClaudeStartGate({ timers: never }) });
+        (type, value) => { if (type === 'delta') text += value; }, undefined, [], { firstResponseTimeoutMs: 180_000, gate: new ClaudeStartGate({ timers: never }) });
       assert.deepEqual(children.files, [program]);
       assert.ok(text.length > 0);
     } finally { delete (globalThis as Record<string, unknown>)[CLAUDE_LAUNCH_HOOK]; }

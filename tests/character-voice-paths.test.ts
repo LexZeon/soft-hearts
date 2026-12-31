@@ -12,7 +12,7 @@ const STYLE_READERS = new Map([
   ['shared/voice/tts.ts', 'defines it'],
   ['shared/voice/character-voice-resolver.ts', 'the resolver builds on the style layer'],
   ['src/wiring/voice-wiring.ts', 'the voice panel shows her saved instruction and acting style (panelTtsConfig), not a fallback'],
-  ['electron/safety/agent-channel/tools/voice.ts', 'set_voice_style reads and writes the saved style of the binding'],
+  ['electron/safety/agent-channel/tools/voice-style.ts', 'set_voice_style reads and writes the saved style of the binding'],
 ]);
 
 function files(dir: string): string[] {

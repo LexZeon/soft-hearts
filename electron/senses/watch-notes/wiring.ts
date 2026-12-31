@@ -5,13 +5,15 @@
 // Brain interface (docs/claude/brain-interface.md): the two model calls here are `quickLineWithClaude` (single tool-less haiku call,
 // the picture inline for a frame). Everything else is plain code and files under the profile directory given.
 
+import type { ForgetAround } from '../../foundation/keyed-part';
 import { quickLineWithClaude } from '../../initiative';
 import { KeywordIndexStore } from '../../memory';
 import { KeywordRecall } from '../../memory';
+import { sameData } from '../../memory/recycle/safe-steps'; // direct: the recycle pieces are not on the part's index (it would load the cards with them)
 import { ScreenshotCache } from './screenshots';
 import { WatchNotesStore, type WatchNote } from './store';
 import { RecallTexts } from './recall-texts';
-import { WatchSession, emptyWatchStats, type WatchConditions, type WatchHearing } from './session';
+import { WatchSession, emptyWatchStats, type WatchConditions, type WatchHearing, type WatchSessionPorts } from './session';
 import { WatchOffDetector } from '../watch-off-notice';
 import type { WatchOffWhy } from '../../../shared/senses';
 import type { ListenCoreDeps } from '../listen-together/core';
@@ -22,6 +24,8 @@ export interface WatchTogetherPorts {
   /** The profile directory (the keyword index, watch notes and screenshots live in their own folders under it). */
   directory: string;
   characterId(): string | null;
+  /** 「关掉屏幕共享就马上删截图」 as it is set now (absent: not ticked). */
+  deleteShotsAtOnce?(): boolean;
   /** 和她一起看 and the screen state, read at the moment (electron/main.ts). */
   conditions(): WatchConditions;
   /** One frame from the existing screen sampler (screenSnapshots.sampleOnce), as a data URL. */
@@ -30,12 +34,16 @@ export interface WatchTogetherPorts {
   prepare(dataUrl: string): { thumb: Uint8Array; picture: string } | null;
   /** A listen note by id (the listen core's readNote). */
   readListenNote(id: string): { gist: string; points: readonly string[]; characterId: string } | null;
+  /** The heard pieces that may be written up (the listen core's keptWords); absent: no heard word is (./session.ts). */
+  keptWords?: WatchSessionPorts['keptWords'];
   /** The lines before the user's current one, newest first (for the keyword match). */
   previousLines?(): readonly string[];
   now?(): number;
   knobs?: WatchTimelineKnobs;
   /** I-081: the frame call's screen interest goes to her gaze (electron/senses/user-gaze.ts); memory only. */
   interest?(kind: ScreenInterest | null): void;
+  /** 「一起看，像坐在旁边」 (electron/wiring/watch-together-wiring.ts); null: off. */
+  beside?: ListenCoreDeps['beside'];
   /** I-187: how the capture of the computer's sound stands while watching (the minute tally says why nothing was heard). */
   hearing?(): WatchHearing;
   /** 2026-11-24: 一起看 went from on to off; the cause is one closed word (electron/senses/watch-off-notice.ts). One call per change. */
@@ -98,6 +106,7 @@ export class WatchTogether {
       describe: async (picture, prompt, system, signal) => (await quickLineWithClaude(prompt, system, signal, undefined, [picture])).text,
       summarize: async (prompt, system, signal) => (await quickLineWithClaude(prompt, system, signal)).text,
       notes: this.notes, screenshots: this.screenshots, kept: (character, note) => this.texts.added(character, note), knobs, interest: kind => ports.interest?.(kind),
+      ...(ports.keptWords ? { keptWords: () => ports.keptWords!() } : {}),
       ...(ports.hearing ? { hearing: () => ports.hearing!() } : {}),
     });
   }
@@ -105,25 +114,51 @@ export class WatchTogether {
   /** Every second from the host timer (the work is asynchronous and never throws). */
   start(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => { this.offDetector?.tick(); void this.session.tick().catch(() => undefined); }, 1_000);
+    this.timer = setInterval(() => { this.followOption(); this.offDetector?.tick(); void this.session.tick().catch(() => undefined); }, 1_000);
     this.timer.unref?.();
-    void this.screenshots.sweep().catch(() => undefined); // screenshots past their time go at startup too
+    this.screenshots.deleteAll(); // at the start of a run: nothing lies there unless the last one crashed, and what would not go is asked again
+  }
+
+  /** Screen sharing as the last change left it, and the option as the last second saw it. */
+  private shared = false;
+  private atOnce = false;
+  private ticked(): boolean { try { return this.ports.deleteShotsAtOnce?.() === true; } catch { return false; } }
+  /** Ticked while sharing is already off: what is still there goes now. */
+  private followOption(): void {
+    const ticked = this.ticked();
+    if (ticked && !this.atOnce && !this.shared) this.screenshots.deleteAll();
+    this.atOnce = ticked;
   }
   async dispose(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.session.dispose();
+    await this.screenshots.close().catch(() => 0); // the privacy page: quitting deletes them; not after the model calls, which may take their time
     await this.session.settled().catch(() => undefined);
   }
+
+  /** The screen switch as a change left it (by whatever road): off with the option ticked deletes every screenshot now. */
+  screenSharing(on: boolean): void {
+    this.shared = on;
+    if (!on && this.ticked()) this.screenshots.deleteAll();
+  }
+
+  /** The user's message says 「别看」: with the option ticked, every screenshot goes now, shared or not. */
+  saidNoLook(): void { if (this.ticked()) this.screenshots.deleteAll(); }
 
   /** The ports the listen core and the listen host take. */
   listenPorts(): NonNullable<import('../listen-together/host').ListenTogetherDeps['ports']> {
     return {
       heard: (text, at) => this.session.heard(text, at),
+      heardCleared: () => this.session.clearHeard(),
+      timelineHeard: () => this.session.hasHeard(),
+      heardTaken: (character, ats, noteIds) => { const ids = this.session.takeHeard(character, ats); this.texts.gone(character, ids); if (noteIds.length) void this.keywords.remove(character, noteIds); return ids; },
       timeline: (character, options) => this.session.render(character, options),
       keywords: info => { void this.keywords.set(info.characterId, info.noteId, 'listen', info.at, info.keywords); },
       keywordsRemoved: (character, ids) => { void (ids === 'all' ? this.keywords.removeSource(character, 'listen') : this.keywords.remove(character, ids)); },
       recall: (text, character) => this.recall(text, character),
+      newTitle: () => this.session.sourceMoved(), // another film: the timeline of the one before goes, as when the source moves
+      ...(this.ports.beside ? { beside: this.ports.beside } : {}),
     };
   }
 
@@ -139,23 +174,31 @@ export class WatchTogether {
   }
 
   /** "Forget her memories" for a character: watch notes, keywords of every kind, cached screenshots (and what is running for her). */
-  async forgetCharacter(characterId: string): Promise<void> {
-    this.texts.forget(characterId);
-    await this.session.forget(characterId);
+  async forgetCharacter(characterId: string, around?: ForgetAround): Promise<void> {
+    await this.forgetWatch(characterId, around);
     await this.keywords.forgetCharacter(characterId);
   }
 
   /** Watch notes only (descriptions, summaries, their keywords, cached screenshots): gone now. */
-  async forgetWatch(characterId: string): Promise<void> {
+  async forgetWatch(characterId: string, around?: ForgetAround): Promise<void> {
     this.texts.forget(characterId);
-    await this.session.forget(characterId);
+    await this.session.forget(characterId, around);
+    this.texts.forget(characterId); // a note whose write was already queued told the lookup about itself meanwhile
   }
 
   /** The recycle bin's port (electron/memory/recoverable-forget.ts): the notes ride in the chat entry; the screenshot cache is ephemeral and just goes. */
-  recyclePort(): { snapshot(characterId: string): Promise<unknown[]>; remove(characterId: string): Promise<void>; restore(characterId: string, notes: readonly unknown[]): Promise<void> } {
+  recyclePort(): { snapshot(characterId: string): Promise<unknown[]>; take(characterId: string, expected: readonly unknown[]): Promise<{ done: boolean; now: unknown[] | null }>; restore(characterId: string, notes: readonly unknown[]): Promise<void> } {
     return {
       snapshot: characterId => this.notes.list(characterId),
-      remove: characterId => this.forgetWatch(characterId),
+      take: async (characterId, expected) => {
+        let newer: unknown[] | null = null;
+        const before = async () => {
+          const now = await this.notes.atThisMoment(characterId);
+          if (now.length && !sameData(now, expected)) { newer = now; throw new Error('something newer is there'); }
+        };
+        try { await this.forgetWatch(characterId, { before }); } catch (error) { if (!newer) throw error; return { done: false, now: newer }; }
+        return { done: true, now: null };
+      },
       restore: async (characterId, notes) => {
         for (const note of notes) {
           const item = note as WatchNote;

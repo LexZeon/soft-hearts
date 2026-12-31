@@ -1,5 +1,6 @@
+import { lastWrites, makeFolder } from '../foundation/at-once';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,readFile,stat,rename} from 'node:fs/promises';
+import { readFile, stat, rename } from 'node:fs/promises';
 import path from 'node:path';
 import {createAtomicFileWriter,type AtomicFileDependencies} from '../foundation/atomic-file';
 import {textMemorialRecord as record,textMemorialText as text,textMemorialInteger as integer,
@@ -103,7 +104,7 @@ export class TextMemorialStore {
       const marks=new Set(part.marks),next=structuredClone(base);
       next.blocked=next.blocked.filter(mark=>!marks.has(mark));next.entries.splice(Math.max(0,Math.min(next.entries.length,part.entry.at)),0,entry);next.revision=base.revision+1;
       if(shown){this.changed();await this.persist(shown,next,()=>true);}
-      else{validate(next,key);const bytes=JSON.stringify(next)+'\n';if(Buffer.byteLength(bytes)>MAX_BYTES)throw Error('文字纪念存档过大。');await mkdir(this.directory,{recursive:true,mode:0o700});await createAtomicFileWriter({...this.options.atomic})(this.file(key),bytes);}
+      else{validate(next,key);const bytes=JSON.stringify(next)+'\n';if(Buffer.byteLength(bytes)>MAX_BYTES)throw Error('文字纪念存档过大。');await makeFolder(this.directory, lastWrites, 0o700);await createAtomicFileWriter({...this.options.atomic})(this.file(key),bytes);}
       return true;
     });
   }
@@ -120,8 +121,8 @@ export class TextMemorialStore {
   private async persist(base:Stored,next:Stored,current:()=>boolean):Promise<void>{
     validate(next,next.scopeId);const bytes=JSON.stringify(next)+'\n';
     const valid=()=>!this.disposed&&this.active===base&&current();if(Buffer.byteLength(bytes)>MAX_BYTES||!valid())throw new StaleMemorial();
-    await mkdir(this.directory,{recursive:true,mode:0o700});const move=this.options.atomic?.rename??rename;
-    const writer=createAtomicFileWriter({...this.options.atomic,rename:async(from,to)=>{if(!valid())throw new StaleMemorial();await move(from,to);}});
+    await makeFolder(this.directory, lastWrites, 0o700);const move=this.options.atomic?.rename??rename;
+    const writer=createAtomicFileWriter({...this.options.atomic,stillWanted:valid,rename:async(from,to)=>{if(!valid())throw new StaleMemorial();await move(from,to);}});
     await writer(this.file(next.scopeId),bytes);if(this.active===base)this.active=next;
   }
   private serial<T>(work:()=>Promise<T>):Promise<T>{const result=this.queue.then(work,work);this.queue=result.catch(()=>{});return result;}

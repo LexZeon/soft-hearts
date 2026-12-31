@@ -1,7 +1,10 @@
 // scripts/dev/leftover-test-apps.mjs: which processes in a process table are test apps nobody owns any more.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { leftoverTestApps, strictlyInside, userDataDirOf } from '../scripts/dev/leftover-test-apps.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { leftoverRunFolders, leftoverTestApps, strictlyInside, SWEEP_GRACE_MS, testProfileRoots, testRunsDir, userDataDirOf, workFolders } from '../scripts/dev/leftover-test-apps.mjs';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
 const windowsOnly = { skip: process.platform !== 'win32' && 'Windows only: the leftover-test-app scan reads the Windows process table and returns nothing elsewhere' };
@@ -75,4 +78,55 @@ test('two orphan apps are each listed once (the main, not its children)', window
   const second = `${TMP}\\soft-smoke-def\\profile`;
   const table = [mainOf(200, 100, 2000), rendererOf(201, 200, 2100), mainOf(300, 100, 2200, 'soft hearts.exe'), rendererOf(301, 300, 2300, second, 'soft hearts.exe')];
   assert.deepEqual(ends(table), [200, 300]);
+});
+
+// 2026-12-21: two test copies stood on the user's desktop for four hours; their profiles were in the test-build cache's _runs, where this did not look.
+const RUNS = 'D:\\testbuilds\\_runs';
+test('an orphan whose profile is in the test-build cache is found too, beside the ones in the temporary folder', windowsOnly, () => {
+  const both = table => leftoverTestApps(table, { tmp: [TMP, RUNS] }).map(app => app.pid);
+  const inCache = `${RUNS}\\20261221202902-51b3e4\\profile`;
+  assert.deepEqual(both([mainOf(200, 100, 2000), rendererOf(201, 200, 2100, inCache), mainOf(300, 100, 2000), rendererOf(301, 300, 2100)]), [200, 300]);
+  assert.deepEqual(both([row(100, 1, 'node.exe', 'node check.mjs', 1000), mainOf(200, 100, 2000), rendererOf(201, 200, 2100, inCache)]), [], 'a run whose starter lives');
+  assert.deepEqual(both([mainOf(200, 100, 2000), rendererOf(201, 200, 2100, 'D:\\testbuilds\\47356b\\app\\x')]), [], 'only _runs, not the rest of the cache');
+});
+test('by default both folders are looked in', { skip: !testRunsDir() && 'the public snapshot has no test-build cache' }, () => {
+  assert.deepEqual(testProfileRoots(), [os.tmpdir(), testRunsDir(), ...workFolders()]);
+  assert.match(testRunsDir(), /_runs$/);
+});
+
+test('run folders nobody owns: the starter gone, not kept, not in use', windowsOnly, () => {
+  const runsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'soft-leftover-folders-')), started = Date.parse('2026-12-21T20:00:00Z');
+  const make = (name, owner) => { fs.mkdirSync(path.join(runsDir, name, 'profile'), { recursive: true }); if (owner) fs.writeFileSync(path.join(runsDir, name, 'owner.json'), JSON.stringify({ startedAt: new Date(started).toISOString(), ...owner })); };
+  try {
+    make('gone', { pid: 11 }); make('kept', { pid: 11, keep: true }); make('kept-old', { keep: true }); make('running', { pid: 12 }); make('reused', { pid: 13 }); make('used', { pid: 11 }); make('new-no-owner');
+    const table = [row(12, 1, 'node.exe', 'node a.mjs', started - 5_000), row(13, 1, 'node.exe', 'node b.mjs', started + 60_000), rendererOf(50, 49, started, path.join(runsDir, 'used', 'profile'))];
+    const names = options => leftoverRunFolders({ runsDir, table, ...options }).map(folder => path.basename(folder)).sort();
+    assert.deepEqual(names(), ['gone', 'reused']);
+    assert.deepEqual(names({ now: Date.now() + 3_600_000 }), ['gone', 'new-no-owner', 'reused'], 'without an owner file: after half an hour');
+    assert.deepEqual(names({ table: [] }), [], 'no process table: nothing is called an orphan');
+  } finally { fs.rmSync(runsDir, { recursive: true, force: true }); }
+});
+
+const leftoverPids = table => leftoverTestApps(table, { tmp: TMP }).map(app => app.pid);
+test('a process that already ended and is only not cleared away yet is not one left behind', windowsOnly, () => {
+  const ended = { ...mainOf(200, 100, 2000), handles: 0 }, endedChild = { ...rendererOf(201, 200, 2100), handles: 0 };
+  assert.deepEqual(leftoverPids([ended, endedChild]), []);
+  assert.deepEqual(leftoverPids([{ ...mainOf(200, 100, 2000), handles: 300 }, { ...rendererOf(201, 200, 2100), handles: 90 }]), [200]);
+});
+
+test('a sweep nobody asked for leaves an app alone that was started a short while ago; asked for by hand it goes', () => {
+  const now = 10_000_000, table = [mainOf(200, 100, now - 10 * 60_000), rendererOf(201, 200, now - 10 * 60_000 + 5)];
+  assert.deepEqual(leftoverTestApps(table, { tmp: TMP, now, olderThanMs: SWEEP_GRACE_MS }), [], 'ten minutes old: somebody may be trying it');
+  assert.deepEqual(leftoverTestApps(table, { tmp: TMP, now }).map(app => app.pid), [200], 'by hand: no grace');
+  assert.deepEqual(leftoverTestApps(table, { tmp: TMP, now: now + SWEEP_GRACE_MS, olderThanMs: SWEEP_GRACE_MS }).map(app => app.pid), [200], 'long enough: left behind');
+});
+
+test('a picture window a finished sub-agent left in a work folder of the repository is found; the app installed beside those folders is not', windowsOnly, () => {
+  const repo = 'D:\\code\\app', folders = workFolders(repo);
+  assert.deepEqual(folders, [`${repo}\\.local`, `${repo}\\.claude\\worktrees`]);
+  assert.deepEqual(workFolders(`${repo}\\.claude\\worktrees\\one`), folders, 'the same from inside a worktree');
+  const at = profile => leftoverTestApps([mainOf(200, 100, 2000), rendererOf(201, 200, 2100, profile)], { tmp: folders }).map(app => app.pid);
+  assert.deepEqual(at(`${repo}\\.claude\\worktrees\\one\\.local\\sheet\\ud-1`), [200]);
+  assert.deepEqual(at(`${repo}\\.local\\compare\\profile`), [200]);
+  assert.deepEqual(at(`${repo}\\release\\development\\profile`), [], 'nothing else in the repository counts');
 });

@@ -67,10 +67,26 @@ function sources(dir: string, wanted: RegExp): string[] {
   });
 }
 /** selector → declarations, for every rule of every stylesheet and of the html pages' own style blocks. */
+/** Every rule with the whole of its selector: `&:checked` inside `.camera-sharing-toggle` is `.camera-sharing-toggle:checked` (window-switches.css nests). */
+function flat(css: string): { selector: string; body: string }[] {
+  const out: { selector: string; body: string }[] = [], open: { selector: string; body: string }[] = [];
+  let text = '';
+  for (const sign of css) {
+    if (sign === '{') {
+      const cut = text.lastIndexOf(';') + 1, own = text.slice(cut).trim().replace(/\s+/g, ' '), around = open.at(-1);
+      if (around) around.body += text.slice(0, cut);
+      const parent = around && !around.selector.startsWith('@') ? around.selector : '';
+      open.push({ selector: !parent ? own : own.startsWith('@') ? parent : own.includes('&') ? own.replaceAll('&', () => parent) : `${parent} ${own}`, body: '' });
+      text = '';
+    } else if (sign === '}') { const rule = open.pop(); if (rule) out.push({ selector: rule.selector, body: rule.body + text }); text = ''; }
+    else text += sign;
+  }
+  return out;
+}
 const RULES = sources(path.join(root, 'src'), /\.(css|html)$/).filter(file => !file.endsWith('theme.css')).flatMap(file => {
   const raw = readFileSync(file, 'utf8');
   const css = (file.endsWith('.html') ? [...raw.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(found => found[1]).join('\n') : raw).replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\("[^"]*"\)/g, '""');
-  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(found => ({ file: path.relative(root, file).replace(/\\/g, '/'), selector: found[1].trim().replace(/\s+/g, ' '), body: found[2] }));
+  return flat(css).map(rule => ({ file: path.relative(root, file).replace(/\\/g, '/'), ...rule }));
 });
 const bodyOf = (selector: string): string => RULES.filter(rule => rule.selector.split(/,(?![^(]*\))/).map(part => part.trim()).includes(selector)).map(rule => rule.body).join(';');
 
@@ -79,7 +95,7 @@ const SENSE_SIGNS: readonly string[] = [
   '.pet-toolbar>:is(#pet-voice-input, #pet-screen-sharing, #pet-watch-together, #pet-camera-sharing, #pet-system-audio-sharing)[aria-pressed="true"]',
   '.ub-sense-bar>button[aria-pressed="true"]', '.ub-sense-bar>#ub-more[data-live="true"]::before', '.ub-sense-dot-icon',
   '.ub-more-panel :is(#pet-voice-input, #pet-screen-sharing, #pet-watch-together, #pet-camera-sharing, #pet-system-audio-sharing)[aria-pressed="true"]',
-  '.voice-call-dot', '.voice-action-slot .voice-call-mark', '.face-check-light', '.self-look-eye', '.pet-media-indicator', '.senses-state.on',
+  '.voice-call-dot', 'body.pet-mode.ub-call-dot-on .ub-call-dot', '.voice-action-slot .voice-call-mark', '.face-check-light', '.self-look-eye', '.pet-media-indicator', '.senses-state.on',
   '.ambient-audio-choices button[aria-pressed="true"]', '.listen-together-switch__status[data-active="true"]', '.camera-sharing-toggle input[type="checkbox"]',
   '.screen-sharing-options-toggle input[type="checkbox"]', '.toggle-row input:is(#runtime-voice, #runtime-screen, #runtime-camera-images, #runtime-camera):checked',
   ...['camera', 'microphone', 'screen', 'audio'].map(sense => `.unbound-sense-dot[data-sense="${sense}"]`),
@@ -94,8 +110,13 @@ test('every sign that a sense is on is painted with the sense colour, never the 
   }
 });
 
+test('a nested rule is read with the selector it stands in', () => {
+  assert.deepEqual(flat('@media x { .a { color: red; & > b { top: 1px } &:checked { left: 0 } } } .c { right: 0 }'),
+    [{ selector: '.a > b', body: ' top: 1px ' }, { selector: '.a:checked', body: ' left: 0 ' }, { selector: '.a', body: ' color: red; ' }, { selector: '@media x', body: ' ' }, { selector: '.c', body: ' right: 0 ' }]);
+});
+
 test('the sense colour means only that: no other rule uses it', () => {
-  const meant = /sense|voice-input|voice-call|face-check|self-look|media-indicator|look-screen|ambient-audio|audio-reading|audio-rhythm|listen-together|camera-sharing|screen-sharing|watch-together|runtime-/;
+  const meant = /sense|voice-input|voice-call|call-dot|face-check|self-look|media-indicator|look-screen|ambient-audio|audio-reading|audio-rhythm|listen-together|camera-sharing|screen-sharing|watch-together|runtime-/;
   const stray = RULES.filter(rule => /--sh-(?:on-)?sense/.test(rule.body) && !meant.test(rule.selector)).map(rule => `${rule.file}: ${rule.selector}`);
   assert.deepEqual(stray, [], 'teal is the privacy signal (docs/ui/design-system.md); use another token here, or add the new sense sign to this test');
 });

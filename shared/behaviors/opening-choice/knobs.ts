@@ -77,8 +77,8 @@ export const OPENING_CHOICE_KNOBS: OpeningChoiceKnobs = Object.freeze<OpeningCho
     keepsake: { label: '给你留点东西', base: 0.5,
       mood: { happy: 1.2, content: 1.2, close: 1.4, longing: 1.5, excited: 1.1, relieved: 1.1, sad: 0.7, concerned: 0.8, afraid: 0.8, disappointed: 0.6, 'tense-expectation': 0.7, upset: 0.4 },
       now: { close: 1.4, wistful: 1.5, playful: 1.1, cautious: 0.8 }, personality: { close: 0.5, playful: 0.2 }, moments: { gift: 6, busy: 0.75 } },
-    // 用户可能怎么说：她老递东西给我／她从来不递点心、不推靠垫（I-086，只在今天还能递、她不困不睡、你没让她安静时才有这一项）
-    // 怎么调：太多/太少 → base（0 = 从不挑它）；一天最多几次、两次隔多久在 shared/behaviors/give/knobs.ts；激素和心情数值让它多还是少
+    // 用户可能怎么说：她老递东西给我／她从来不递点心、不推靠垫（I-086，只在她这会儿还想递、不困不睡、你没让她安静时才有这一项）
+    // 怎么调：太多/太少 → base（0 = 从不挑它）；递过以后多久又想递（没有写死的次数）在 shared/behaviors/give/knobs.ts 的 willing；激素和心情数值让它多还是少
     //   （O、M 高更想递，N、C 高少递）也在那里（lean），这里不再按心情名字重复算一遍
     give: { label: '递给你点东西', base: 0.55,
       now: { close: 1.2, playful: 1.1, cautious: 0.8 }, personality: { close: 0.4 }, moments: { busy: 1.1, bored: 1.1 } },

@@ -14,7 +14,7 @@
       .box { position: absolute; inset: 8px; box-sizing: border-box; padding: 9px 12px 7px; border-radius: var(--sh-radius-l); background: var(--sh-overlay);
         border: 1px solid var(--sh-line); box-shadow: var(--sh-shadow-s); font: 14px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; color: var(--sh-text);
         display: flex; flex-direction: column; justify-content: center; gap: 2px; }
-      .box:has(.panel:not([hidden])) { justify-content: flex-start; }
+      .box:has(.panel:not([hidden])) { justify-content: flex-start; background: var(--sh-surface); } /* a list to read: nothing behind shows through */
       .row { display: flex; align-items: center; gap: 8px; }
       .call, .senses { flex: none; border: 0; border-radius: 12px; padding: 2px 10px; font-size: 12px; font-family: inherit; line-height: 1.5; color: var(--sh-text); background: var(--sh-raise); cursor: pointer; }
       .senses { padding: 2px 7px; }
@@ -29,15 +29,30 @@
       /* I-190: the senses panel (src/unbound/input-senses.ts) and the shared source list (src/foundation/source-menu.ts). */
       .panel { flex: 1; min-height: 0; overflow: auto; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--sh-line); font-size: 12.5px; }
       .panel[hidden] { display: none; }
-      .senses-title { font-weight: 600; margin-bottom: 4px; }
-      .senses-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; padding: 3px 0; }
+      .senses-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 2px; position: sticky; top: -6px; z-index: 1; background: var(--sh-surface); }
+      .senses-title { font-weight: 600; white-space: nowrap; }
+      .experimental-tag { margin-inline-start: .5em; padding: 0 .45em; border: 1px solid currentColor; border-radius: 4px; font-size: 12px; font-weight: 400; opacity: .68; }
+      .senses-ends { display: flex; align-items: center; gap: 6px; }
+      .senses-close { border: 0; border-radius: 10px; width: 26px; height: 24px; padding: 0; font: inherit; font-size: 17px; line-height: 22px; color: var(--sh-text); background: transparent; cursor: pointer; }
+      .senses-close:focus-visible { outline-offset: -3px; } /* at the panel's edge: a ring outside it would be cut off */
+      .senses-close:hover { background: var(--sh-hover-solid); }
+      .senses-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 3px 0; }
+      .senses-row:has(.senses-switch) { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+      .senses-switch { position: relative; width: 34px; height: 20px; padding: 0; border: 1px solid var(--sh-muted); border-radius: 10px; background: transparent; cursor: pointer; }
+      .senses-switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--sh-muted); transition: transform .12s; }
+      .senses-switch[aria-checked="true"] { border-color: var(--sh-sense); background: var(--sh-sense); }
+      .senses-switch[aria-checked="true"]::after { transform: translateX(14px); background: var(--sh-surface); }
+      .senses-switch[aria-disabled="true"] { opacity: .55; cursor: default; }
       .senses-state.on { color: var(--sh-sense); font-weight: 600; }
       .senses-state.off { color: var(--sh-muted); }
       .senses-pick { border: 0; border-radius: 10px; padding: 1px 8px; font: inherit; font-size: 12px; color: var(--sh-text); background: var(--sh-raise); cursor: pointer; }
+      .senses-back { font-size: 11px; white-space: nowrap; } /* one line beside the title, in English too */
+      .senses-pick:focus-visible { outline-offset: -2px; } /* the last column ends at the panel's edge */
       .senses-pick[aria-expanded="true"] { background: var(--sh-hover-solid); }
+      .senses-camera { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 4px; } /* I-271 */
       .senses-list { padding: 2px 0 6px 10px; }
       .senses-list[hidden] { display: none; }
-      .senses-note { margin: 6px 0 0; color: var(--sh-muted); font-size: 12px; }
+      .senses-note { margin: 4px 0 0; color: var(--sh-muted); font-size: 12px; }
       .senses-watch { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--sh-line); }
       .senses-mark { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--sh-warn); vertical-align: middle; }
       .senses-reason { margin: 0 0 2px; color: var(--sh-muted); font-size: 11.5px; }

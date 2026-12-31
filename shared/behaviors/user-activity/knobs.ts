@@ -35,7 +35,7 @@ export interface UserActivityKnobs {
     readonly backMinutes: number;
     readonly offInteractionMinutes: number;
     readonly unsureAfterSec: number;
-    readonly look: { readonly cacheMinutes: number; readonly perHour: number; readonly timeoutSec: number };
+    readonly look: { readonly cacheMinutes: number; readonly meetingHoldMinutes: number; readonly perHour: number; readonly timeoutSec: number };
     readonly heldMinutes: number;
     readonly greet: { readonly afterAwayMinutes: number; readonly base: number; readonly min: number; readonly max: number;
       readonly personality: Readonly<Partial<Record<MoodTendency, number>>> };
@@ -107,8 +107,8 @@ export const USER_ACTIVITY_KNOBS: UserActivityKnobs = Object.freeze<UserActivity
     unsureAfterSec: 120,
 
     // 用户可能怎么说：她看屏幕判断我在干什么看得太勤了／判断得太久不更新
-    // 怎么调：cacheMinutes＝看过一眼的结论照用几分钟；perHour＝一小时最多看几眼（每眼一次带图的 haiku 小调用）；timeoutSec＝看一眼最多等多久
-    look: { cacheMinutes: 3, perHour: 6, timeoutSec: 20 },
+    // 怎么调：cacheMinutes＝看过一眼的结论照用几分钟；meetingHoldMinutes＝看出开会后，会议软件一直在前台时最多再当开会多久（从最后一次看到开会算起）；perHour＝一小时最多看几眼（每眼一次带图的 haiku 小调用）；timeoutSec＝看一眼最多等多久
+    look: { cacheMinutes: 3, meetingHoldMinutes: 60, perHour: 6, timeoutSec: 20 },
 
     // 用户可能怎么说：我回来以后她说的是好久以前想说的话，很奇怪／我一回来她把攒的话都倒出来
     // 怎么调：你不在时她想说的话最多留多少分钟（只留 1 件，过了就算了）

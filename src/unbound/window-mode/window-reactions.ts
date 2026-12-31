@@ -18,6 +18,8 @@ import { readPoseReactionView, type PoseCoverCue } from '../../../shared/mood';
 import { isExpressionRecipe, type ExpressionRecipe, type ExpressionSupport } from '../../../shared/stage';
 import type { CollisionProxy } from '../../../shared/actions';
 import { withWave } from './window-capability';
+import type { TasteFaceCue } from '../../../shared/mood';
+import type { SecretSignalCue, SignalStep } from '../../../shared/mood';
 
 export interface WindowReactionInput {
   /** The mesh (a new one drops what plays); null: no model. */
@@ -44,15 +46,26 @@ export interface WindowReactionInput {
 /** The show for procedural life's preview channel this frame. */
 export interface ShowPreview { clip: string; elapsedMs: number; strength: number }
 
-interface Show { recipe: ExpressionRecipe; owner: object; start: number | null; requestedAt: number; strength: number; clock: ShowClock }
+/** No frame for this long (ms): she was not on screen. */
+const UNSEEN_MS = 2_000;
+
+interface Show { recipe: ExpressionRecipe; owner: object; start: number | null; requestedAt: number; askedAt: number; strength: number; clock: ShowClock }
 
 export class WindowReactions {
   private pose: PoseReactionStage | null = null;
   private show: Show | null = null;
   private ms = 0;
+  /** The wall clock of the last frame (null: none yet). */
+  private frameAt: number | null = null;
   private yawnSeen = '';
   private readonly euler = new Euler();
   private readonly turn = new Quaternion();
+
+  /** `taste`: her face layer's 尝出味道的脸 (window-taste.ts), absent where nothing recognises what she is fed. */
+  constructor(private readonly taste: (() => { active: boolean; play(cue: TasteFaceCue): boolean }) | null = null,
+    /** 暗号: her answer to your signal (window-secret.ts), absent where there is none. */
+    private readonly secret: ((steps: readonly SignalStep[]) => boolean) | null = null,
+    private readonly wallNow: () => number = Date.now) {}
 
   /** A reaction to your pose is playing (face shapes give way; the frame pace stays full). */
   get reacting(): boolean { return this.pose?.reacting === true; }
@@ -60,6 +73,8 @@ export class WindowReactions {
   get active(): boolean { return this.pose?.active === true; }
   /** A stretch or a wave moves her chest, shoulders or arm. */
   get holdsBody(): boolean { return this.pose?.holdsBody === true; }
+  /** The hand her wave back moves now, until it is down (one owner per hand: window-turn-hands.ts); null: none. */
+  get wavingHand(): 'left' | 'right' | null { return this.pose?.wavingHand ?? null; }
   /** A 惊喜 / 害羞 show is asked for or playing (a preview owner, as on the old stage). */
   get showing(): boolean { return this.show !== null; }
   getState() { return { pose: this.pose?.getState() ?? null, show: this.show ? { recipe: this.show.recipe, strength: this.show.strength } : null }; }
@@ -77,12 +92,12 @@ export class WindowReactions {
     if (show?.owner === owner && showRequest({ recipe: show.recipe, elapsedMs: show.clock.at(wall) }, recipe) === 'keep') {
       show.strength = Math.max(show.strength, s); show.clock.extend(wall); return result;
     }
-    this.show = { recipe, owner, start: null, requestedAt: this.ms, strength: s, clock: new ShowClock(recipe) };
+    this.show = { recipe, owner, start: null, requestedAt: this.ms, askedAt: this.wallNow(), strength: s, clock: new ShowClock(recipe) };
     return result;
   }
   /** I-037: one reaction cue from the host (the companion's performers decide; a running show is never restarted). */
   playReaction(cue: unknown, support: (recipe: ExpressionRecipe) => ExpressionSupport, owner: object | null) {
-    return playReactionCue(cue, { showingOther: () => false, playExpression: (recipe, strength) => this.playExpression(recipe, strength, support, owner) });
+    return playReactionCue(cue, { ...(this.secret ? { playSecret: (answer: SecretSignalCue) => this.secret!(answer.steps) } : {}), showingOther: () => this.taste?.().active === true, ...(this.taste ? { playTaste: (taste: TasteFaceCue) => this.taste!().play(taste) } : {}), playExpression: (recipe, strength) => this.playExpression(recipe, strength, support, owner) });
   }
 
   /**
@@ -91,6 +106,13 @@ export class WindowReactions {
    */
   frame(dt: number, input: WindowReactionInput, base: LifeActivity | null): LifeActivity | null {
     this.ms += Math.max(0, Number.isFinite(dt) ? dt : 0) * 1000;
+    // Their clocks stand still while nothing is drawn: a show or a reaction half played, or a show asked for while she was away, is over by now,
+    // never played late. A show asked for since she came back (before this first picture) is not old.
+    if (this.frameAt !== null && input.nowMs - this.frameAt > UNSEEN_MS) {
+      if (this.show && (this.show.start !== null || input.nowMs - this.show.askedAt > UNSEEN_MS)) this.show = null;
+      this.pose?.letGo();
+    }
+    this.frameAt = input.nowMs;
     const show = this.show;
     if (show && (show.owner !== input.owner || (show.start === null && this.ms - show.requestedAt > 3_000)
       || (show.start !== null && show.clock.at(this.ms - show.start) >= SHOW_MS[show.recipe]))) this.show = null;

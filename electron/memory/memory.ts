@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { atomicWriteFile, type AtomicFileWriter } from "../foundation/atomic-file";
 import { putListed, takeListed, type ListedPart } from "../foundation/keyed-part";
+import { recoverConnections } from './recover-connections';
+import { asideName } from '../foundation/unreadable-file';
 import {
   DEFAULT_MEMORY_CONFIG, MEMORY_CATEGORIES, deriveMemoryMetadata, isMemoryTopicChange, isSpecificMemoryTag,
   memoryRecallMatch, memoryWeightAt, validateMemoryConfig,
@@ -13,9 +15,18 @@ import {
 } from "../../shared/memory/memory";
 import type { ProactiveOrigin } from '../../shared/foundation/chat';
 import { validateProactiveOrigin } from './proactive-origin';
+import type { JournalEvent, RecallEpisode, StoredRecord } from './memory-events';
+import { ArchiveFile, readArchive, unreadWithoutChats, unreadWithoutScope } from './archive-file';
+import { OpenSettlements, type TurnEnding, type TurnSettlement } from './turn-settlement';
+import { releasedContinuations } from './released-continuations';
 import { recallExcerpt } from './recall-excerpt';
+import { keepOutOfStage, latestTalk, talkActivity } from './ordinary-talk';
+import { lastMessageAt, talkTimesOf, type TalkTimes } from './talk-times';
 import { STAGE_CONVERSATION, checkStageLine, chatWindowLines, stageMessage, stageRecordValid, tellStageLine, type StageLineEvent, type WindowLine } from './stage-lines';
-import { speakerOf, visitorContent } from '../../shared/senses';
+import { speakerOf } from '../../shared/senses';
+import { recentTurns, turnMessages, type RecentTurn } from './recent-turns';
+import { conversationLines, type ConversationLine } from './conversation-lines';
+import { keptTalk, userCharsOf, userWordsOf, type UserWords } from './user-words';
 import { validSpeaker, type MemorySpeaker } from '../../shared/memory/speaker';
 import { RecallCooldown, matterBonus, recallMatter } from '../../shared/memory/memory-notes/matter';
 import { MEMORY_NOTES_KNOBS } from '../../shared/memory/memory-notes/knobs';
@@ -30,46 +41,8 @@ import type { MemoryNoteHint, MemoryNoteUpdate, MemoryRecallHints, NoteSegmentIn
  * a model name; the journal's own format and writes are unchanged.
  */
 export const MEMORY_SCOPES_FILE = 'memory-scopes.json';
-interface ScopeOwner { characterId: string; providerScope: string }
-
-interface StoredRecord {
-  id: string;
-  scopeKey: string;
-  conversationId: string;
-  title: string;
-  tags: string[];
-  category: MemorySummary["category"];
-  manual: { title: boolean; tags: boolean; category: boolean };
-  createdAt: number;
-  updatedAt: number;
-  lastFinishedAt: number;
-  weight: number;
-  weightAt: number;
-  mentions: MemoryMention[];
-  messages: MemoryMessage[];
-  sealed: boolean;
-  continuationOf?: string;
-  origin?: ProactiveOrigin;
-  /** I-209 step 4: a stage line (electron/memory/stage-lines.ts). */
-  stage?: true;
-}
-interface RecallEpisode {
-  id: string;
-  targets: string[];
-  topicTags: string[];
-  lastAt: number;
-}
-type JournalEvent =
-  | { type: "header"; version: 1; config: MemoryConfig; tombstones: string[]; recalls?: [string, RecallEpisode][]; noteIds?: [string, string[]][] }
-  | { type: "record"; record: StoredRecord }
-  | { type: "begin"; recordId: string; record?: StoredRecord; previousId?: string; user: MemoryMessage; assistant: MemoryMessage; metadata: Required<MemoryEdit> }
-  | { type: "delta"; scopeKey: string; turnId: string; delta: string; at: number }
-  | { type: "finish"; scopeKey: string; turnId: string; status: MemoryMessageStatus; at: number }
-  | { type: "seal"; scopeKey: string }
-  | { type: "edit"; scopeKey: string; recordId: string; edit: MemoryEdit }
-  | { type: "mention"; scopeKey: string; recordId: string; mention: MemoryMention; weight: number }
-  | { type: "recall"; scopeKey: string; eventId: string; episode: RecallEpisode; mentions: { recordId: string; mention: MemoryMention; weight: number }[] }
-  | { type: "configure"; config: MemoryConfig };
+/** `closed`: turn ids of the talks 「新对话」 closed here (ids only); the chat page does not bring those back. */
+interface ScopeOwner { characterId: string; providerScope: string; closed?: string[] }
 
 function identity(value: unknown, name: string, limit = 256): string {
   if (typeof value !== "string" || !value || value.length > limit || value.includes("\0")) throw new Error(`记忆${name}不正确。`);
@@ -86,13 +59,10 @@ function scopeKey(scope: MemoryScope): string {
 }
 const turnKey = (scope: string, id: string) => `${scope}:${id}`;
 const copy = <T>(value: T): T => structuredClone(value);
+const CLOSED_TURNS = 200;
+const closedTurns = ({ closed }: Partial<ScopeOwner>): { closed?: string[] } => Array.isArray(closed)
+  ? { closed: closed.filter(id => typeof id === 'string').slice(-CLOSED_TURNS) } : {};
 /** Opaque manual-management selector only; stored record/scope identities are unchanged. */
-/** I-135: a record's messages without a visitor's turns (the visitor's line and her reply to it): what the user's own day, notes and facts are made from. */
-function notVisitor<T extends { role: string; turnId: string; speaker?: 'visitor' }>(messages: readonly T[]): T[] {
-  const visitorTurns = new Set(messages.filter(message => message.role === 'user' && message.speaker === 'visitor').map(message => message.turnId));
-  return visitorTurns.size ? messages.filter(message => !visitorTurns.has(message.turnId)) : [...messages];
-}
-
 export const TEXT_INVITATION_ID_PREFIX = 'text-invitation:';
 /** I-144b: one record as the bin keeps it (MemoryStore.recordCopy); opaque to everything but this store. */
 export interface MemoryRecordPart {
@@ -102,7 +72,7 @@ export interface MemoryRecordPart {
   recalls: { key: string; before: { targets: string[]; topicTags: string[] }; after: { targets: string[]; topicTags: string[] } }[];
 }
 /** 2026-11-23: the cut marker of a shown reply (electron/brain/speech-beats/archive.ts cutShown), or undefined. */
-const cutOf = (cut: ((turnId: string, length: number) => { at: number; label: string } | null) | undefined, turn: { reply: { content: string }; turn: string }) => cut?.(turn.turn, turn.reply.content.length) ?? undefined;
+const cutOf = (cut: ((turnId: string, length: number) => { at: number; label: string } | null) | undefined, turn: { reply?: { content: string }; turn: string }) => (turn.reply ? cut?.(turn.turn, turn.reply.content.length) : undefined) ?? undefined;
 const boundedInteger = (value: unknown, fallback: number, minimum: number, maximum: number): number =>
   typeof value === "number" && Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, Math.floor(value))) : fallback;
 
@@ -119,10 +89,14 @@ export interface ReviewRecallSource {
 }
 
 export class MemoryStore {
-  private readonly file: string;
+  private readonly file: ArchiveFile;
+  /** Lines of the file that do not read (archive-file.ts): kept through every rewrite, gone with the chat they belong to. */
+  private unread: string[] = [];
   private records = new Map<string, StoredRecord>();
   private turns = new Map<string, string>();
   private active = new Map<string, string>();
+  /** How each open reply may end (turn-settlement.ts): asked right before its closing line is written. */
+  private readonly settlements = new OpenSettlements();
   private tombstones = new Set<string>();
   private recalls = new Map<string, RecallEpisode>();
   private noteIds = new Map<string, Set<string>>();
@@ -136,7 +110,7 @@ export class MemoryStore {
   private readonly recallCooldown = new RecallCooldown();
   private removalListener: ((recordIds: readonly string[], how: RecordsRemoval) => void) | null = null;
   /** Told which turns left with a deleted record (scope key = the hash the journal keys records by): 边说边演's beats, I-186 her warm chat process. */
-  private readonly turnsRemovedListeners = new Set<(scopeKey: string, turnIds: readonly string[]) => void>();
+  private readonly turnsRemovedListeners = new Set<(scopeKey: string, turnIds: readonly string[], conversationIds: readonly string[]) => void>();
   /** I-088 第 1 条: her weekly and monthly look-backs. Only asked during retrieve; it never writes this journal. */
   private reviewSource: ReviewRecallSource | null = null;
   /** P-001: told when a user message is archived into a segment (never for a retried turn): which segment, and whether it began that segment. */
@@ -153,7 +127,7 @@ export class MemoryStore {
     // indexer) can fail that rename for a moment, which the shared atomic writer waits out.
     private readonly writeAtomic: AtomicFileWriter = atomicWriteFile) {
     if (journal !== 'conversation' && journal !== 'text-invitations') throw new Error('未知的主机文字归档。');
-    this.file = path.join(directory, journal === 'text-invitations' ? 'text-invitations.jsonl' : 'memories.jsonl');
+    this.file = new ArchiveFile(path.join(directory, journal === 'text-invitations' ? 'text-invitations.jsonl' : 'memories.jsonl'));
   }
 
   async load(): Promise<void> {
@@ -161,54 +135,38 @@ export class MemoryStore {
       if (this.loaded) return;
       await mkdir(this.directory, { recursive: true });
       await this.loadOwners();
-      let source: string;
-      try { source = await readFile(this.file, "utf8"); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("聊天记忆无法读取，原文件已保留。");
-        await writeFile(this.file, this.line({ type: "header", version: 1, config: this.config, tombstones: [] }), { encoding: "utf8", flag: "wx", mode: 0o600 });
+      const source = await this.file.read().catch(() => { throw new Error("聊天记忆无法读取，原文件已保留。"); });
+      if (source === null) {
+        await this.file.create(this.line({ type: "header", version: 1, config: this.config, tombstones: [] }));
         this.loaded = true;
         return;
       }
-      const rows = source.split("\n");
-      let incompleteTail = false;
+      const name = path.basename(this.file.path);
+      let cut = false;
       try {
-        for (let index = 0; index < rows.length; index++) {
-          const line = rows[index];
-          if (!line.trim()) continue;
-          let event: JournalEvent;
-          try { event = JSON.parse(line); }
-          catch (error) {
-            // A process/power loss can leave only the last append incomplete. Never
-            // skip corruption inside the archive or overwrite the source silently. L-02 #4: invitations too, after a readable header.
-            if ((this.journal === 'conversation' || index > 0) && index === rows.length - 1 && !source.endsWith("\n")) { incompleteTail = true; break; }
-            throw error;
-          }
-          if (index === 0 && (event.type !== "header" || event.version !== 1)) throw new Error("Missing memory header");
-          this.apply(event);
-        }
-        if (!rows[0]?.trim()) throw new Error("Empty memory archive");
+        ({ unread: this.unread, cut } = readArchive(source, {
+          apply: (event, first) => { if (first && (event.type !== "header" || event.version !== 1)) throw new Error("Missing memory header"); this.apply(event); },
+          placed: event => event.type === 'begin' ? !!event.record || this.records.has(event.recordId) : event.type === 'delta' || event.type === 'finish' ? !!this.assistant(event.scopeKey, event.turnId) : true,
+        }));
       } catch {
         this.records.clear(); this.turns.clear(); this.active.clear(); this.tombstones.clear(); this.recalls.clear(); this.noteIds.clear();
-        throw new Error(`聊天记忆格式不正确，原文件已保留，请检查 ${path.basename(this.file)}。`);
+        throw new Error(`聊天记忆格式不正确，原文件已保留，请检查 ${name}。`);
       }
       this.loaded = true;
       const interrupted: JournalEvent[] = [];
-      for (const record of this.records.values()) {
-        for (const message of record.messages) {
-          if (message.role === "assistant" && message.status === "streaming") {
-            interrupted.push({ type: "finish", scopeKey: record.scopeKey, turnId: message.turnId, status: "interrupted", at: message.updatedAt });
-          }
-        }
-      }
-      if (incompleteTail) {
+      for (const record of this.records.values()) for (const message of record.messages)
+        if (message.role === "assistant" && message.status === "streaming") interrupted.push(this.unfinished(record.scopeKey, message));
+      if (cut) {
         // Only complete journal operations were acknowledged. An incomplete last
         // operation cannot be replayed; retain all preceding originals without a
         // second hidden archive which could undermine individual deletion.
         this.recoveryNotice = this.journal === 'conversation' ? "检测到异常退出留下的未完成写入，已恢复此前完整写入的聊天文字；最后未完成的片段可能缺失。"
           : "主动邀请记录里有一条在异常退出时没写完，已恢复此前完整的记录；最后那一条可能缺失。";
-        await this.compact();
+        // Refused now (a full disk): the next line written starts on a line of its own, so nothing is lost with the cut one.
+        await this.compact().catch(() => {});
       }
-      for (const event of interrupted) await this.commit(event);
+      if (this.unread.length) this.recoveryNotice = [this.recoveryNotice, `${name} 里有 ${this.unread.length} 行读不出来，其余的都读出来了；读不出来的原样留在文件里。`].filter(Boolean).join(' ');
+      for (const event of interrupted) await this.commit(event).catch(() => this.apply(event)); // read the same way at the next start
     });
   }
 
@@ -223,7 +181,8 @@ export class MemoryStore {
     });
   }
 
-  beginTurn(scope: MemoryScope, input: MemoryTurnStart): Promise<MemoryTurnHandle> {
+  /** `settlement`: how this reply may end; finishTurn asks it inside the queue, whoever calls (none: the ending asked for). */
+  beginTurn(scope: MemoryScope, input: MemoryTurnStart, settlement?: TurnSettlement): Promise<MemoryTurnHandle> {
     if (this.journal === 'text-invitations') throw new Error('主动邀请归档不接受普通对话轮次。');
     const key = scopeKey(scope);
     const id = identity(input.id, "轮次编号");
@@ -235,7 +194,10 @@ export class MemoryStore {
       const composite = turnKey(key, id);
       if (this.tombstones.has(composite)) throw new Error("该轮聊天已删除，不能通过重试恢复。");
       const existing = this.turns.get(composite);
-      if (existing) return { recordId: existing, turnId: id };
+      if (existing) {
+        if (this.assistant(key, id)?.status === 'streaming') this.settlements.hold(composite, settlement);
+        return { recordId: existing, turnId: id };
+      }
       let record = this.records.get(this.active.get(key) ?? "");
       if (record?.messages.some(message => message.role === "assistant" && message.status === "streaming")) throw new Error("上一轮聊天记忆尚未结束。");
       const previous = record;
@@ -260,8 +222,9 @@ export class MemoryStore {
       const assistant: MemoryMessage = { id: randomUUID(), turnId: id, role: "assistant", content: "", createdAt: input.at, updatedAt: input.at, status: "streaming", ...this.by(scope, input.by) };
       await this.own(scope, key, true);
       await this.commit({ type: "begin", recordId: record!.id, ...(newRecord ? { record: record! } : {}), ...(newRecord && previous ? { previousId: previous.id } : {}), user, assistant, metadata });
+      this.settlements.hold(composite, settlement);
       try { this.turnListener?.({ recordId: record!.id, first: newRecord }); } catch { /* A listener never changes what is archived. */ }
-      this.tell({ kind: 'begin', scope, turnId: id, at: input.at });
+      this.tell({ kind: 'begin', scope, turnId: id, at: input.at, ...(user.speaker ? { speaker: user.speaker } : {}) });
       return { recordId: record!.id, turnId: id };
     });
   }
@@ -334,7 +297,7 @@ export class MemoryStore {
   private tell(event: StageLineEvent): void { if (this.journal === 'conversation' && this.stageListeners.size) tellStageLine(this.stageListeners, event); }
   private saidTurn(scope: MemoryScope, key: string, turnId: string, at: number): void {
     const record = this.records.get(this.turns.get(turnKey(key, turnId)) ?? ''), user = record?.messages.find(m => m.turnId === turnId && m.role === 'user'), reply = this.assistant(key, turnId);
-    if (reply?.content.trim()) this.tell({ kind: 'said', scope, turnId, at, text: reply.content, ...(user && user.speaker !== 'visitor' ? { user: { text: user.content, at: user.createdAt } } : {}) });
+    if (reply?.content.trim()) this.tell({ kind: 'said', scope, turnId, at, text: reply.content, ...(user && user.speaker !== 'visitor' ? { user: { text: user.content, at: user.createdAt, ...(user.updatedAt > user.createdAt ? { until: user.updatedAt } : {}) } } : {}) });
   }
 
   /** Host-only lookup for a linked observation/comment lifecycle; scope remains mandatory. */
@@ -344,6 +307,12 @@ export class MemoryStore {
     const recordId = this.turns.get(turnKey(key, turnId));
     const record = recordId ? this.find(key, recordId) : undefined;
     return record?.origin?.id === turnId ? { recordId: record.id, turnId } : null;
+  }
+
+  /** The archive has this message's number already (kept, or deleted and not to come back): asking again with it starts nothing. */
+  hasTurn(scope: MemoryScope, turnId: string): boolean {
+    const turn = turnKey(scopeKey(scope), turnId);
+    return this.turns.has(turn) || this.tombstones.has(turn);
   }
 
   /** Host archive reconciliation only; the existing v1 tombstone stays authoritative. */
@@ -371,6 +340,7 @@ export class MemoryStore {
       message.content = canonicalText; message.updatedAt = Math.max(message.updatedAt, at);
       updated.updatedAt = Math.max(updated.updatedAt, at);
       await this.commit({ type: 'record', record: updated });
+      try { this.turnListener?.({ recordId: record.id, first: false }); } catch { /* A listener never changes what is archived. */ } // words added later count as said then
       return true;
     });
   }
@@ -387,14 +357,24 @@ export class MemoryStore {
     });
   }
 
-  finishTurn(scope: MemoryScope, turnId: string, status: "complete" | "stopped" | "error", at: number): Promise<boolean> {
+  /** The one closing line of a reply: false when it has ended already (or is gone). A reply no longer live does not end complete (turn-settlement.ts). */
+  finishTurn(scope: MemoryScope, turnId: string, status: TurnEnding, at: number): Promise<boolean> {
     const key = scopeKey(scope); identity(turnId, "轮次编号"); time(at);
     if (!["complete", "stopped", "error"].includes(status)) throw new Error("聊天完成状态不正确。");
     return this.mutate(async () => {
       this.ready();
-      if (this.assistant(key, turnId)?.status !== "streaming") return false;
-      await this.commit({ type: "finish", scopeKey: key, turnId, status, at });
-      if (status !== 'error') this.saidTurn(scope, key, turnId, at);
+      const turn = turnKey(key, turnId);
+      if (this.assistant(key, turnId)?.status !== "streaming") { this.settlements.drop(turn); return false; }
+      const ending = this.settlements.ending(turn, status);
+      try { await this.commit({ type: "finish", scopeKey: key, turnId, recordId: this.turns.get(turn), status: ending, at }); }
+      catch (error) {
+        // It still ends, or no next reply could begin: worth nothing, and as the next start will read it (no closing line: interrupted).
+        this.apply(this.unfinished(key, this.assistant(key, turnId)!));
+        this.settlements.close(turn, 'error');
+        throw error;
+      }
+      this.settlements.close(turn, ending);
+      if (ending !== 'error') this.saidTurn(scope, key, turnId, at);
       return true;
     });
   }
@@ -455,7 +435,7 @@ export class MemoryStore {
       if (!record) return false;
       // Build the replacement first: on write failure the in-memory archive remains intact.
       const remaining = [...this.records.values()].filter(item => item.id !== id);
-      const released = this.releasedContinuations(record, remaining);
+      const released = releasedContinuations(record, remaining);
       const nextRecords = remaining.map(item => released.get(item.id) ?? item);
       const nextTombstones = new Set(this.tombstones);
       for (const message of record.messages) nextTombstones.add(turnKey(key, message.turnId));
@@ -467,7 +447,7 @@ export class MemoryStore {
         }
         return [episodeKey, next] as const;
       }));
-      await this.compact(nextRecords, nextTombstones, nextRecalls);
+      await this.compact(nextRecords, nextTombstones, nextRecalls, unreadWithoutChats(this.unread, key, [id, ...record.messages.map(message => message.turnId)]));
       this.records.delete(id);
       for (const updated of released.values()) this.records.set(updated.id, updated);
       for (const message of record.messages) this.turns.delete(turnKey(key, message.turnId));
@@ -475,35 +455,32 @@ export class MemoryStore {
       this.tombstones = nextTombstones;
       this.recalls = nextRecalls;
       this.notifyRemoved([id], { recoverable: false });
-      this.notifyTurnsRemoved(key, record.messages);
+      this.notifyTurnsRemoved(key, [record]);
       return true;
     });
   }
 
   /** C2 角色页, host only: when this scope last chatted (the newest message time), or null. */
   lastActivity(scope: MemoryScope): number | null {
-    this.ready(); const key = scopeKey(scope);
-    let last: number | null = null;
-    if (this.journal !== 'conversation') return null;
-    for (const record of this.records.values()) {
-      if (record.scopeKey !== key || record.origin) continue;
-      for (const message of record.messages) if (message.content?.trim() && (last === null || message.createdAt > last)) last = message.createdAt;
-    }
-    return last;
+    this.ready(); return this.journal === 'conversation' ? lastMessageAt(this.records.values(), scopeKey(scope)) : null;
   }
+  /** I-312: when the user talked with whom since `since`, under any connection. Times only (./talk-times.ts). */
+  talkTimes(since: number): Map<string, TalkTimes> { this.ready(); return talkTimesOf(this.journal === 'conversation' ? this.records.values() : [], key => this.owners.get(key)?.characterId, since); }
 
   /**
    * C2 删除角色时"同时删除她的记忆", host only: every record of this scope goes, compacted out of the journal like
    * a single delete (no original survives behind a tombstone). Resolves to how many records went.
    */
-  forgetScope(scope: MemoryScope, keep?: (records: unknown[]) => Promise<void>): Promise<number> {
+  forgetScope(scope: MemoryScope, keep?: (records: unknown[]) => Promise<void>, gone?: (whole: unknown) => void): Promise<number> {
     const key = scopeKey(scope);
     return this.mutate(async () => {
       this.ready();
       const doomed = [...this.records.values()].filter(record => record.scopeKey === key);
-      if (!doomed.length) return 0;
+      const unread = unreadWithoutScope(this.unread, key, [...this.records.values()].filter(record => record.scopeKey !== key).map(record => record.id));
+      if (!doomed.length) { if (unread.length < this.unread.length) await this.compact(undefined, undefined, undefined, unread); return 0; }
       // I-014 回收站: the records are handed over (copies) before anything is removed; if keeping them fails, nothing goes.
       if (keep) await keep(doomed.map(record => copy(record)));
+      gone?.(this.scopeCopy(key)); // C-517: a whole character's deletion asks whether the bin has exactly this (it throws when not)
       const ids = new Set(doomed.map(record => record.id));
       const nextRecords = [...this.records.values()].filter(record => !ids.has(record.id));
       const nextTombstones = new Set(this.tombstones);
@@ -516,7 +493,7 @@ export class MemoryStore {
         }
         return [episodeKey, next] as const;
       }));
-      await this.compact(nextRecords, nextTombstones, nextRecalls);
+      await this.compact(nextRecords, nextTombstones, nextRecalls, unread);
       for (const record of doomed) {
         this.records.delete(record.id);
         for (const message of record.messages) this.turns.delete(turnKey(key, message.turnId));
@@ -526,7 +503,7 @@ export class MemoryStore {
       this.recalls = nextRecalls;
       // Handed to `keep` (the recycle bin): they may come back, so the notebook keeps what the user decided about their notes.
       this.notifyRemoved([...ids], { recoverable: !!keep });
-      this.notifyTurnsRemoved(key, doomed.flatMap(record => record.messages));
+      this.notifyTurnsRemoved(key, doomed);
       return doomed.length;
     });
   }
@@ -580,13 +557,13 @@ export class MemoryStore {
    */
   recycleCopy(scope: MemoryScope): Promise<{ records: ListedPart<unknown>; recall?: unknown } | null> {
     const key = scopeKey(scope);
-    return this.mutate(async () => {
-      this.ready();
-      const records = takeListed([...this.records.values()], record => record.scopeKey === key);
-      if (!records) return null;
-      const recall = this.recalls.get(key);
-      return { records, ...(recall ? { recall: copy(recall) } : {}) };
-    });
+    return this.mutate(async () => { this.ready(); return this.scopeCopy(key); });
+  }
+  private scopeCopy(key: string): { records: ListedPart<unknown>; recall?: unknown } | null {
+    const records = takeListed([...this.records.values()], record => record.scopeKey === key);
+    if (!records) return null;
+    const recall = this.recalls.get(key);
+    return { records, ...(recall ? { recall: copy(recall) } : {}) };
   }
 
   /** Puts what recycleCopy copied back at the same places (a record whose id is there again is left as it is). Resolves to how many came back. */
@@ -634,7 +611,7 @@ export class MemoryStore {
       const all = [...this.records.values()], at = all.findIndex(record => record.id === id && record.scopeKey === key);
       if (at < 0) return null;
       const record = all[at]!, remaining = all.filter(item => item.id !== id);
-      const released = [...this.releasedContinuations(record, remaining).values()].map(next => {
+      const released = [...releasedContinuations(record, remaining).values()].map(next => {
         const now = this.records.get(next.id)!;
         return { id: next.id, before: { continuationOf: now.continuationOf ?? null, tags: [...now.tags] }, after: { continuationOf: next.continuationOf ?? null, tags: [...next.tags] } };
       });
@@ -701,13 +678,33 @@ export class MemoryStore {
     return takeListed([...this.owners.values()], owner => owner.characterId === characterId);
   }
   /** Takes this character out of MEMORY_SCOPES_FILE (删角色并勾选「同时删除她的记忆」). */
-  forgetOwners(characterId: string): Promise<void> {
+  forgetOwners(characterId: string, gone?: (whole: unknown) => void): Promise<void> {
     return this.mutate(async () => {
       if (this.journal !== 'conversation') return;
+      gone?.(this.ownersCopy(characterId));
       const kept = [...this.owners].filter(([, owner]) => owner.characterId !== characterId);
       if (kept.length === this.owners.size) return;
       this.owners = new Map(kept); this.ownersDirty = true;
       await this.saveOwners();
+    });
+  }
+  /** Deleting her: an index that could not be opened is opened again. Still not: her chats under other model names cannot be found, so this rejects. */
+  ownersOpened(): Promise<void> {
+    return this.mutate(async () => {
+      if (!this.ownersReadOnly) return;
+      const learned = [...this.owners];
+      await this.loadOwners();
+      for (const [key, owner] of learned) if (!this.owners.has(key)) { this.owners.set(key, owner); this.ownersDirty = true; }
+      if (this.ownersReadOnly) throw new Error('The index of her connections cannot be opened.');
+    });
+  }
+  verifyOwners(id: string, listed: readonly string[]): Promise<void> {
+    return this.mutate(async () => {
+      this.ready();
+      if (this.ownersReadOnly) throw new Error('Incomplete connection index');
+      const found = await recoverConnections(this.directory, MEMORY_SCOPES_FILE, this.owners, this.records.values(), id, listed, scopeKey);
+      for (const [key, owner] of found) { this.owners.set(key, owner); this.ownersDirty = true; }
+      if (this.ownersDirty) await this.saveOwners();
     });
   }
   /** Puts what ownersCopy copied back at its places. */
@@ -717,7 +714,7 @@ export class MemoryStore {
       const value = part as ListedPart<ScopeOwner> | null;
       if (!value || !Array.isArray(value.items) || value.items.some(item => item?.value?.characterId !== characterId || typeof item.value.providerScope !== 'string'))
         throw new Error('回收站里这一项的数据不完整，原文件已保留。');
-      const owners = putListed([...this.owners.values()], { items: value.items.map(item => ({ at: item.at, value: { characterId, providerScope: item.value.providerScope } })) },
+      const owners = putListed([...this.owners.values()], { items: value.items.map(item => ({ at: item.at, value: { characterId, providerScope: item.value.providerScope, ...closedTurns(item.value) } })) },
         (a, b) => a.characterId === b.characterId && a.providerScope === b.providerScope);
       this.owners = new Map(owners.map(owner => [scopeKey(owner), owner])); this.ownersDirty = true;
       await this.saveOwners();
@@ -725,8 +722,7 @@ export class MemoryStore {
   }
   private async saveOwners(): Promise<void> {
     if (this.ownersReadOnly) return;
-    await atomicWriteFile(path.join(this.directory, MEMORY_SCOPES_FILE), JSON.stringify({ version: 1,
-      scopes: [...this.owners.values()].map(owner => ({ characterId: owner.characterId, providerScope: owner.providerScope })) }));
+    await atomicWriteFile(path.join(this.directory, MEMORY_SCOPES_FILE), JSON.stringify({ version: 1, scopes: [...this.owners.values()] }));
     this.ownersDirty = false;
   }
 
@@ -735,14 +731,8 @@ export class MemoryStore {
    * record's conversation id) and when, or null. Host initiatives are observations, never a conversation of their own.
    */
   latestConversation(scope: MemoryScope): { id: string; at: number } | null {
-    this.ready(); const key = scopeKey(scope);
-    if (this.journal !== 'conversation') return null;
-    let newest: StoredRecord | null = null;
-    for (const record of this.records.values()) {
-      if (record.scopeKey !== key || record.origin || !record.messages.length) continue;
-      if (!newest || record.updatedAt > newest.updatedAt || (record.updatedAt === newest.updatedAt && record.createdAt > newest.createdAt)) newest = record;
-    }
-    return newest ? { id: newest.conversationId, at: newest.updatedAt } : null;
+    this.ready();
+    return this.journal === 'conversation' ? latestTalk(this.records.values(), scopeKey(scope)) : null; // never a stage line's (electron/memory/ordinary-talk.ts)
   }
 
   /**
@@ -764,13 +754,13 @@ export class MemoryStore {
   /**
    * C2/C3 continuity (pretrial fixes 2026-11-03), host only: one conversation of this scope (every ordinary record with
    * that conversation id) as finished turns, oldest first, the last `limit` messages (the chat window's own bound). A turn
-   * counts when her reply has text and finished or was stopped (what the window keeps); a failed or still streaming reply
-   * leaves its turn out. Host initiatives (screen, camera, ambient) are observations, never part of it. No new storage:
+   * counts when her reply has text and finished or was stopped (what the window keeps); stopped before her first word, only the user's
+   * line does (./recent-turns.ts); a failed or still streaming reply leaves its turn out. Host initiatives (screen, camera, ambient) are observations, never part of it. No new storage:
    * the records are the chat memory the user already has.
    */
   recentConversation(scope: MemoryScope, conversationId: string, limit = 24, visitorMark?: string): RecentChatMessage[] { // I-139: `visitorMark` replaces VISITOR_MARK under the switch
     const bound = boundedInteger(limit, 24, 1, 200);
-    return this.recentTurns(scope, conversationId, visitorMark).flatMap(turn => [turn.user, turn.reply]).slice(-bound);
+    return this.recentTurns(scope, conversationId, visitorMark).flatMap(turnMessages).slice(-bound);
   }
 
   /**
@@ -779,41 +769,24 @@ export class MemoryStore {
    */
   recentShown(scope: MemoryScope, conversationId: string, limit: number, visitorMark: string | undefined, grey: (turnId: string) => string | null, cut?: (turnId: string, length: number) => { at: number; label: string } | null): RecentChatShown[] {
     const bound = boundedInteger(limit, 24, 1, 200);
-    return this.recentTurns(scope, conversationId, visitorMark, grey).flatMap(turn => [turn.user, turn.performed ? { ...turn.reply, performed: true as const } : { ...turn.reply, ...(cutOf(cut, turn) ? { cut: cutOf(cut, turn) } : {}) }]).slice(-bound);
+    return this.recentTurns(scope, conversationId, visitorMark, grey).flatMap(turn => !turn.reply ? [turn.user] : [turn.user, turn.performed ? { ...turn.reply, performed: true as const } : { ...turn.reply, ...(cutOf(cut, turn) ? { cut: cutOf(cut, turn) } : {}) }]).slice(-bound);
   }
 
-  private recentTurns(scope: MemoryScope, conversationId: string, visitorMark?: string, grey?: (turnId: string) => string | null): { user: RecentChatMessage; reply: RecentChatMessage; performed?: true; turn: string }[] {
-    this.ready(); const key = scopeKey(scope);
-    if (this.journal !== 'conversation' || typeof conversationId !== 'string' || !conversationId) return [];
-    const records = [...this.records.values()].filter(record => record.scopeKey === key && !record.origin && record.conversationId === conversationId)
-      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
-    const turns: { user: RecentChatMessage; reply: RecentChatMessage; performed?: true; turn: string }[] = [];
-    for (const record of records) {
-      for (const user of record.messages) {
-        if (user.role !== 'user' || !user.content.trim()) continue;
-        const reply = record.messages.find(message => message.role === 'assistant' && message.turnId === user.turnId);
-        if (!reply || (reply.status !== 'complete' && reply.status !== 'stopped')) continue;
-        const said = { role: 'user' as const, content: user.speaker === 'visitor' ? visitorContent(user.content, visitorMark) : user.content }; // I-135: a visitor's line is marked
-        if (reply.content.trim()) turns.push({ user: said, reply: { role: 'assistant', content: reply.content }, turn: user.turnId });
-        else { const line = grey?.(user.turnId); if (line) turns.push({ user: said, reply: { role: 'assistant', content: line }, performed: true, turn: user.turnId }); }
-      }
-    }
-    return turns;
+  /** I-300: the user's own last `limit` finished turns (c599: a visitor's line and her reply to it left out), oldest first: messages and send times. Nothing stored. */
+  recentOwnTurns(scope: MemoryScope, conversationId: string, limit = 8): { messages: RecentChatMessage[]; times: number[] } {
+    const turns = this.recentTurns(scope, conversationId, undefined, undefined, true).slice(-boundedInteger(limit, 8, 1, 200));
+    return { messages: turns.flatMap(turnMessages), times: turns.map(turn => turn.at) };
   }
 
-  /**
-   * L3 diary source, host only: this scope's ordinary chat originals whose own time falls in
-   * [start, end), oldest first. Host initiatives (screen, camera, ambient audio and any other
-   * `origin` record) are observations rather than chat between the two, so they never appear.
-   */
-  conversationMessages(scope: MemoryScope, start: number, end: number): Pick<MemoryMessage, "role" | "content" | "createdAt">[] {
+  private recentTurns(scope: MemoryScope, conversationId: string | null, visitorMark?: string, grey?: (turnId: string) => string | null, own = false): RecentTurn[] {
+    this.ready();
+    return this.journal === 'conversation' ? recentTurns(this.records.values(), scopeKey(scope), conversationId, { visitorMark, grey, own }) : [];
+  }
+
+  /** Host only: what the two of them said in [start, end), oldest first; `recordId`: of that stretch of chat only (conversation-lines.ts). */
+  conversationMessages(scope: MemoryScope, start: number, end: number, recordId?: string): ConversationLine[] {
     this.ready(); const key = scopeKey(scope); time(start); time(end);
-    if (this.journal !== 'conversation' || end <= start) return [];
-    return [...this.records.values()].filter(record => record.scopeKey === key && !record.origin)
-      .flatMap(record => notVisitor(record.messages)) // I-135: a visitor's lines (and her replies to them) are not the user's day
-      .filter(message => message.createdAt >= start && message.createdAt < end && typeof message.content === "string" && message.content.trim())
-      .sort((a, b) => a.createdAt - b.createdAt || (a.role === b.role ? 0 : a.role === "user" ? -1 : 1))
-      .map(message => ({ role: message.role, content: message.content, createdAt: message.createdAt }));
+    return this.journal !== 'conversation' || end <= start ? [] : conversationLines(this.records.values(), key, start, end, recordId, scope.characterId);
   }
 
   /**
@@ -835,25 +808,16 @@ export class MemoryStore {
     return record?.scopeKey === key ? record.messages.find(message => message.role === 'user' && message.turnId === turnId)?.createdAt ?? null : null;
   }
 
+  /** I-309: the user's own words to her in this turn (`key`: noteScope), or null (./user-words.ts). */
+  userWords(key: string, turnId: string): UserWords | null { this.ready(); return this.journal === 'conversation' ? userWordsOf(this.records.get(this.turns.get(turnKey(key, turnId)) ?? ''), key, turnId) : null; }
+
   /**
    * Relationship backfill (electron/memory/relationship/), host only: when this scope's ordinary chat began, and per local day
-   * (named by `dayOf`) how many of the user's messages got a finished reply. Host initiatives never count.
+   * (named by `dayOf`) how many of the user's messages got a finished reply. Host initiatives and stage lines never count.
    */
   chatActivity(scope: MemoryScope, dayOf: (ms: number) => string): { first: number | null; rounds: Map<string, number> } {
-    this.ready(); const key = scopeKey(scope);
-    const rounds = new Map<string, number>();
-    let first: number | null = null;
-    if (this.journal !== 'conversation') return { first, rounds };
-    for (const record of this.records.values()) {
-      if (record.scopeKey !== key || record.origin) continue;
-      for (const message of record.messages) {
-        if (message.role !== 'user' || !message.content?.trim() || message.speaker === 'visitor') continue; // I-135: not the user's days
-        if (first === null || message.createdAt < first) first = message.createdAt;
-        const answered = record.messages.some(other => other.role === 'assistant' && other.turnId === message.turnId && other.status === 'complete' && !!other.content?.trim());
-        if (answered) { const day = dayOf(message.createdAt); rounds.set(day, (rounds.get(day) ?? 0) + 1); }
-      }
-    }
-    return { first, rounds };
+    this.ready();
+    return talkActivity(this.journal === 'conversation' ? this.records.values() : [], scopeKey(scope), dayOf);
   }
 
   retrieve(scope: MemoryScope, text: string, options: MemoryRecallOptions = {}, now = Date.now()): MemoryRecall[] {
@@ -868,7 +832,7 @@ export class MemoryStore {
     // I-021: her notes add to the literal score (names, places, events, near words, "那家店去了吗") and point at the words to
     // excerpt around; what is handed over is still the original, inside the same record and character budget. With no notes
     // every score, order and excerpt is exactly what it was.
-    const hint = this.recallHintsFor(text);
+    const hint = this.recallHintsFor(text, scope.characterId);
     // I-088 第 1 条: at most one of her weekly or monthly look-backs (a period word, or what it names) takes one record's place and its share of
     // the character budget; with none every score, order and excerpt is exactly what it was.
     const review = this.reviewRecallFor(scope, text, now, budget);
@@ -910,6 +874,9 @@ export class MemoryStore {
     return review ? [review, ...result] : result;
   }
 
+  /** I-257: `retrieve` for words she may never answer: the same memories, and no mark that she was handed them. */
+  previewRecall(scope: MemoryScope, text: string): MemoryRecall[] { return this.recallCooldown.aside(() => this.retrieve(scope, text)); }
+
   /** I-088 第 1 条: her look-backs (electron/memory/period-review/) answer during retrieve (local, never awaited); null detaches them. */
   setReviewRecall(source: ReviewRecallSource | null): void { this.reviewSource = source; this.recallEpoch++; }
   private reviewRecallFor(scope: MemoryScope, text: string, now: number, budget: number): MemoryRecall | null {
@@ -933,7 +900,7 @@ export class MemoryStore {
    */
   onRecordsRemoved(listener: ((recordIds: readonly string[], how: RecordsRemoval) => void) | null): void { this.removalListener = listener; }
   /** Adds a listener (null removes them all); each is told on its own, a throwing one never stops the others. */
-  onTurnsRemoved(listener: ((scopeKey: string, turnIds: readonly string[]) => void) | null): void { if (listener) this.turnsRemovedListeners.add(listener); else this.turnsRemovedListeners.clear(); }
+  onTurnsRemoved(listener: ((scopeKey: string, turnIds: readonly string[], conversationIds: readonly string[]) => void) | null): void { if (listener) this.turnsRemovedListeners.add(listener); else this.turnsRemovedListeners.clear(); }
   /** P-001: the plan memory marks a segment "may record" when its first message arrives with the recording switch on. */
   onTurnBegun(listener: ((info: { recordId: string; first: boolean }) => void) | null): void { this.turnListener = listener; }
   /** I-209 step 2: who said a line (shared/memory/speaker.ts). */
@@ -957,6 +924,22 @@ export class MemoryStore {
     return `${this.recallEpoch}.${notes}`;
   }
 
+  /** For the chat page only (electron/brain/recent-chat.ts): what this scope said last, across app runs, back to the last 「新对话」. */
+  lastTalk(scope: MemoryScope, visitorMark?: string, grey?: (turnId: string) => string | null): RecentTurn[] {
+    const turns = this.recentTurns(scope, null, visitorMark, grey), closed = new Set(this.owners.get(scopeKey(scope))?.closed);
+    return turns.slice(turns.map(turn => closed.has(turn.turn)).lastIndexOf(true) + 1);
+  }
+  /** The user pressed 「新对话」. Many turns are noted, so deleting the newest of them does not bring the earlier ones back. */
+  closeTalk(scope: MemoryScope): Promise<void> {
+    return this.mutate(async () => {
+      this.ready();
+      const owner = this.owners.get(scopeKey(scope));
+      if (!owner) return;
+      owner.closed = this.recentTurns(scope, null, undefined, () => ' ').slice(-CLOSED_TURNS).map(turn => turn.turn);
+      this.ownersDirty = true;
+      if (!this.ownersReadOnly) await this.saveOwners();
+    });
+  }
   // ---- I-021 删除一致性: which character each scope belongs to (MEMORY_SCOPES_FILE) ----
 
   /**
@@ -985,11 +968,7 @@ export class MemoryStore {
     }
     if (!this.ownersDirty || this.ownersReadOnly) return;
     // Its own file, written whole; a failed save never blocks a chat turn and is tried again at the next turn.
-    try {
-      await atomicWriteFile(path.join(this.directory, MEMORY_SCOPES_FILE), JSON.stringify({ version: 1,
-        scopes: [...this.owners.values()].map(owner => ({ characterId: owner.characterId, providerScope: owner.providerScope })) }));
-      this.ownersDirty = false;
-    } catch { /* Kept in memory; saved with the next one. */ }
+    try { await this.saveOwners(); } catch { /* Kept in memory; saved with the next one. */ }
   }
   private async loadOwners(): Promise<void> {
     this.owners.clear(); this.ownersDirty = false; this.ownersReadOnly = false;
@@ -1005,12 +984,12 @@ export class MemoryStore {
       for (const item of value.scopes.slice(0, 100_000) as Partial<ScopeOwner>[]) {
         try {
           const owner = { characterId: identity(item?.characterId, '角色编号'), providerScope: identity(item?.providerScope, '连接范围', 4096) };
-          this.owners.set(scopeKey(owner), owner);
+          this.owners.set(scopeKey(owner), { ...owner, ...closedTurns(item) });
         } catch { /* One bad row is dropped. */ }
       }
     } catch {
       // Unreadable: set aside beside it (never overwritten); the list is learned again as she is used.
-      await rename(file, `${file}.unreadable-${Date.now()}`).catch(() => { this.ownersReadOnly = true; });
+      await rename(file, await asideName(file)).catch(() => { this.ownersReadOnly = true; });
     }
   }
 
@@ -1030,14 +1009,13 @@ export class MemoryStore {
     const record = typeof id === 'string' ? this.records.get(id) : undefined;
     if (this.journal !== 'conversation' || !record || record.origin) return null;
     return { info: this.segmentInfo(record, now),
-      messages: notVisitor(record.messages).filter(message => message.content.trim()).map(message => ({ role: message.role, content: message.content })) };
+      messages: keptTalk(record.messages).filter(message => message.content.trim()).map(message => ({ role: message.role, content: message.content })) };
   }
   private segmentInfo(record: StoredRecord, now: number): NoteSegmentInfo {
-    let characters = 0, userChars = 0, replies = 0, complete = 0, streaming = false;
+    let characters = 0, replies = 0, complete = 0, streaming = false;
     for (const message of record.messages) {
       characters += message.content.length;
-      if (message.role === 'user') { if (message.speaker !== 'visitor') userChars += Array.from(message.content.trim()).length; }
-      else {
+      if (message.role === 'assistant') {
         if (message.content.trim()) replies++;
         if (message.status === 'complete') complete++;
         if (message.status === 'streaming') streaming = true;
@@ -1045,69 +1023,25 @@ export class MemoryStore {
     }
     const ended = !streaming && (record.sealed || now - record.lastFinishedAt >= this.config.segmentGapMinutes * 60_000 || complete >= this.config.segmentTurns);
     return { id: record.id, scope: record.scopeKey, createdAt: record.createdAt, lastAt: record.lastFinishedAt, ended,
-      source: `${record.messages.length}.${characters}.${record.updatedAt}`, userChars, replies };
+      source: `${record.messages.length}.${characters}.${record.updatedAt}`, userChars: userCharsOf(record.messages), replies };
   }
-  private recallHintsFor(text: string): (recordId: string) => MemoryNoteHint | null {
+  private recallHintsFor(text: string, characterId?: string): (recordId: string) => MemoryNoteHint | null {
     const hints = this.recallHints;
     if (!hints || this.journal !== 'conversation') return () => null;
     let lookup: (recordId: string) => MemoryNoteHint | null;
-    try { lookup = hints.prepare(text); } catch { return () => null; }
+    try { lookup = hints.prepare(text, characterId); } catch { return () => null; }
     return recordId => { try { return lookup(recordId); } catch { return null; } };
   }
-  private notifyTurnsRemoved(key: string, messages: readonly { turnId: string }[]): void {
+  private notifyTurnsRemoved(key: string, gone: readonly StoredRecord[]): void {
     if (this.journal !== 'conversation') return;
-    const turnIds = [...new Set(messages.map(message => message.turnId))];
-    for (const listener of [...this.turnsRemovedListeners]) { try { listener(key, turnIds); } catch { /* what describes a reply is dropped on the next look */ } }
+    const turnIds = [...new Set(gone.flatMap(record => record.messages.map(message => message.turnId)))], talks = gone.map(record => record.conversationId);
+    for (const listener of [...this.turnsRemovedListeners]) { try { listener(key, turnIds, talks); } catch { /* what describes a reply is dropped on the next look */ } }
   }
   private notifyRemoved(recordIds: string[], how: RecordsRemoval): void {
     if (this.journal !== 'conversation' || !recordIds.length) return;
     this.recallEpoch++;
     try { this.removalListener?.(recordIds, how); } catch { /* The notebook catches up on its next look (reconcile). */ }
   }
-  /**
-   * I-021 删除一致性: a continuation took the tags of the segment it carried on from (beginTurn). When that segment is deleted,
-   * its tags that the continuation's own words do not bear out go from it and from the continuations after it, so the deleted
-   * segment cannot still be found by them (list by tag, recall); a tag the user set by hand stays. The continuation then links
-   * to what the deleted one carried on from, if that is still here. Originals, titles and times are untouched. Copies.
-   */
-  private releasedContinuations(removed: StoredRecord, remaining: readonly StoredRecord[]): Map<string, StoredRecord> {
-    const released = new Map<string, StoredRecord>();
-    const children = new Map<string, StoredRecord[]>();
-    for (const record of remaining) {
-      if (record.scopeKey !== removed.scopeKey || !record.continuationOf) continue;
-      children.set(record.continuationOf, [...(children.get(record.continuationOf) ?? []), record]);
-    }
-    if (!children.has(removed.id)) return released;
-    const inherited = new Set(removed.tags);
-    const ids = new Set(remaining.map(record => record.id));
-    const known = [...new Set(remaining.filter(record => record.scopeKey === removed.scopeKey).flatMap(record => record.tags))];
-    const queue = [...children.get(removed.id)!], seen = new Set<string>([removed.id]);
-    while (queue.length) {
-      const record = queue.shift()!;
-      if (seen.has(record.id)) continue;
-      seen.add(record.id);
-      queue.push(...(children.get(record.id) ?? []));
-      const next = copy(record);
-      let changed = false;
-      if (next.continuationOf === removed.id) {
-        if (removed.continuationOf && ids.has(removed.continuationOf)) next.continuationOf = removed.continuationOf; else delete next.continuationOf;
-        changed = true;
-      }
-      if (!next.manual.tags) {
-        const own = next.messages.filter(message => message.role === 'user' && message.content).map(message => message.content);
-        const kept = next.tags.filter(tag => !inherited.has(tag) || own.some(text => memoryRecallMatch(text, { title: '', tags: [tag] }).score > 0));
-        if (kept.length !== next.tags.length) {
-          const derived = own.flatMap(text => deriveMemoryMetadata(text, known).tags);
-          next.tags = [...new Set([...kept, ...derived])].slice(0, 5);
-          if (!next.tags.length) next.tags = ['日常'];
-          changed = true;
-        }
-      }
-      if (changed) released.set(next.id, next);
-    }
-    return released;
-  }
-
   reinforce(scope: MemoryScope, id: string, mention: MemoryMention): Promise<number | undefined> {
     const key = scopeKey(scope); identity(id, "记录编号"); this.validateMention(mention);
     return this.mutate(async () => {
@@ -1192,7 +1126,7 @@ export class MemoryStore {
   }
 
   /** Wait for preceding streaming appends during a graceful application shutdown. */
-  async flush(): Promise<void> { await this.queue; }
+  flush(): Promise<void> { return this.mutate(() => this.file.settle()).catch(() => {}); }
 
   private ready(): void { if (!this.loaded) throw new Error("聊天记忆尚未载入。"); }
   private mutate<T>(operation: () => Promise<T>): Promise<T> {
@@ -1200,14 +1134,20 @@ export class MemoryStore {
   }
   private line(event: JournalEvent): string { return `${JSON.stringify(event)}\n`; }
   private async commit(event: JournalEvent): Promise<void> {
-    await appendFile(this.file, this.line(event), { encoding: "utf8", mode: 0o600 });
+    await this.file.append(this.line(event));
     this.apply(event);
   }
-  private async compact(records = [...this.records.values()], tombstones = this.tombstones, recalls = this.recalls): Promise<void> {
+  /** The ending of a reply whose closing line is not on disk: at the next start, or right away when that line could not be written. */
+  private unfinished(key: string, message: MemoryMessage): JournalEvent {
+    return { type: "finish", scopeKey: key, turnId: message.turnId, recordId: this.turns.get(turnKey(key, message.turnId)), status: "interrupted", at: message.updatedAt };
+  }
+  private async compact(records = [...this.records.values()], tombstones = this.tombstones, recalls = this.recalls, unread = this.unread): Promise<void> {
     const header: JournalEvent = { type: "header", version: 1, config: this.config, tombstones: [...tombstones],
       recalls: [...recalls], noteIds: [...this.noteIds].map(([key, ids]) => [key, [...ids]]) };
     // Same exclusive temporary file beside the journal, then rename; a failed attempt removes its temporary file.
-    await this.writeAtomic(this.file, this.line(header) + records.map(record => this.line({ type: "record", record })).join(""));
+    const text = this.line(header) + records.map(record => this.line({ type: "record", record })).join("") + unread.map(row => `${row}\n`).join("");
+    await this.writeAtomic(this.file.path, text);
+    this.file.replaced(text); this.unread = unread;
   }
   private find(key: string, id: string): StoredRecord | undefined {
     const record = this.records.get(id); return record?.scopeKey === key ? record : undefined;
@@ -1223,7 +1163,7 @@ export class MemoryStore {
       createdAt: record.createdAt, updatedAt: record.updatedAt, weight: record.origin ? 0 : memoryWeightAt(record.weight, record.weightAt, now, this.config),
       messageCount: record.messages.length, turnCount: record.messages.filter(message => message.role === "user").length,
       sealed: record.sealed, ...(record.continuationOf ? { continuationOf: record.continuationOf } : {}),
-      ...(record.origin ? { origin: copy(record.origin) } : {}) };
+      ...(record.origin ? { origin: copy(record.origin) } : {}), ...(record.stage ? { stage: true } : {}) };
   }
   private queryText(value: unknown, limit: number): string {
     if (value === undefined) return "";
@@ -1259,6 +1199,7 @@ export class MemoryStore {
         || record.createdAt !== record.origin.at || Array.from(record.messages[0].content).length > 2000) throw new Error('Invalid initiative record');
     }
     if (record.stage && (record.origin || !stageRecordValid(record))) throw new Error('Invalid stage record');
+    keepOutOfStage(record);
     for (const message of record.messages) { if (!message || typeof message.content !== "string") throw new Error("Invalid memory text"); if (message.by !== undefined && !validSpeaker(message.by)) delete message.by; if (message.to !== undefined && !record.stage) delete message.to; }
   }
   private apply(event: JournalEvent): void {
@@ -1278,6 +1219,9 @@ export class MemoryStore {
         break;
       }
       case "begin": {
+        // The same turn twice in the file (two copies put together by hand): read once. A second one would never end, and a chat's opening would start it over, empty.
+        const of = event.record?.scopeKey ?? this.records.get(event.recordId)?.scopeKey;
+        if (of && this.turns.has(turnKey(of, event.user?.turnId ?? ""))) break;
         if (event.record) this.apply({ type: "record", record: event.record });
         const record = this.records.get(event.recordId);
         if (!record || typeof event.user?.content !== "string" || event.user.role !== "user" || event.assistant?.role !== "assistant") throw new Error("Invalid memory turn");

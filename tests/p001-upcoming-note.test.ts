@@ -17,7 +17,8 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 // Taken from the build just before P-001 (git c9d0dd34): the writer's system prompt and the user prompt of a two-line conversation.
 // I-089 item 1 added the optional felt field to the system prompt (new hash); what this test pins is that marking or not marking a segment changes nothing else.
 // I-089 item 2 added the optional changes field to the system prompt (hash updated on purpose, again only the system prompt changed).
-const SYSTEM_PROMPT_BEFORE = '535bff87bf6445a470b3f8a4c47065e784a5799bf03ae06d3beded828267e637';
+// 2026-12-30 added `life` (the names in the user's own life); hash updated on purpose, only the system prompt changed.
+const SYSTEM_PROMPT_BEFORE = '3bf9c93a71883186caaf81f243f8496187bd6f5e1e7638947ac6bb9b489edbd1';
 const NOTE_PROMPT_BEFORE = '0788317ba625e05e960d9b671915b747b9b6facafeeb765c2d1d22442bbbda79';
 const CONVERSATION = [{ role: 'user' as const, content: '我明天下午有个面试，好紧张' }, { role: 'assistant' as const, content: '别紧张，我陪着你。' }];
 const T0 = new Date(2026, 10, 11, 23, 50).getTime();

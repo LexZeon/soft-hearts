@@ -1,0 +1,1298 @@
+{
+ "one display, no ids (as before I-297)": [
+  [
+   "main",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.549186,
+    "d": 2.104424,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "a",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -0.166383,
+    "d": 2.264678,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "b",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -1.025223,
+    "d": 3.007647,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "keys",
+   [
+    "__main",
+    "vrm-a",
+    "pmx-b"
+   ]
+  ],
+  [
+   "views",
+   [
+    {
+     "present": 3,
+     "self": "__main",
+     "focus": "__main",
+     "leave": false,
+     "others": [
+      [
+       "vrm-a",
+       0.2,
+       6
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "vrm-a",
+     "focus": "__main",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "pmx-b",
+     "focus": "__main",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "vrm-a",
+       0.2,
+       6
+      ]
+     ]
+    }
+   ]
+  ],
+  [
+   "stack",
+   [
+    "__main",
+    "pmx-b",
+    "vrm-a"
+   ]
+  ],
+  [
+   "raised",
+   20
+  ],
+  [
+   "after-push",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.549186,
+    "d": 2.104424,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.6,
+    "d": 6.5,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -1.025223,
+    "d": 3.007647,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "focus",
+   [
+    {
+     "present": 3,
+     "self": "__main",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "vrm-a",
+       0.6,
+       6.5
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "vrm-a",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "pmx-b",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "vrm-a",
+       0.6,
+       6.5
+      ]
+     ]
+    }
+   ]
+  ],
+  [
+   "b-back",
+   {
+    "present": 3,
+    "self": "pmx-b",
+    "focus": "vrm-a",
+    "leave": true,
+    "others": [
+     [
+      "__main",
+      -1,
+      9
+     ],
+     [
+      "vrm-a",
+      0.6,
+      6.5
+     ]
+    ]
+   },
+   {
+    "present": 3,
+    "self": "__main",
+    "focus": "vrm-a",
+    "leave": false,
+    "others": [
+     [
+      "vrm-a",
+      0.6,
+      6.5
+     ],
+     [
+      "pmx-b",
+      1.2,
+      8
+     ]
+    ]
+   },
+   [
+    "__main",
+    "vrm-a",
+    "pmx-b"
+   ]
+  ],
+  [
+   "b-gone",
+   [
+    "__main",
+    "vrm-a"
+   ],
+   [
+    {
+     "present": 2,
+     "self": "__main",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "vrm-a",
+       0.6,
+       6.5
+      ]
+     ]
+    },
+    {
+     "present": 2,
+     "self": "vrm-a",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ]
+     ]
+    }
+   ]
+  ],
+  [
+   "mouth",
+   [
+    [
+     true
+    ],
+    []
+   ]
+  ],
+  [
+   "left",
+   [],
+   true
+  ],
+  [
+   "again",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.549186,
+    "d": 2.104424,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -0.166383,
+    "d": 2.264678,
+    "eye": 1.727489,
+    "start": null
+   },
+   [
+    "__main",
+    "vrm-a"
+   ]
+  ],
+  [
+   "bounds",
+   [
+    [],
+    [],
+    [],
+    [],
+    []
+   ]
+  ]
+ ],
+ "one display, no ids, place files": [
+  [
+   "main",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.549186,
+    "d": 2.104424,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "a",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -0.166383,
+    "d": 2.264678,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "b",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -1.025223,
+    "d": 3.007647,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "keys",
+   [
+    "__main",
+    "vrm-a",
+    "pmx-b"
+   ]
+  ],
+  [
+   "views",
+   [
+    {
+     "present": 3,
+     "self": "__main",
+     "focus": "__main",
+     "leave": false,
+     "others": [
+      [
+       "vrm-a",
+       0.2,
+       6
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "vrm-a",
+     "focus": "__main",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "pmx-b",
+     "focus": "__main",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "vrm-a",
+       0.2,
+       6
+      ]
+     ]
+    }
+   ]
+  ],
+  [
+   "stack",
+   [
+    "__main",
+    "pmx-b",
+    "vrm-a"
+   ]
+  ],
+  [
+   "raised",
+   20
+  ],
+  [
+   "after-push",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.549186,
+    "d": 2.104424,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.6,
+    "d": 6.5,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -1.025223,
+    "d": 3.007647,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "focus",
+   [
+    {
+     "present": 3,
+     "self": "__main",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "vrm-a",
+       0.6,
+       6.5
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "vrm-a",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "pmx-b",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "vrm-a",
+       0.6,
+       6.5
+      ]
+     ]
+    }
+   ]
+  ],
+  [
+   "b-back",
+   {
+    "present": 3,
+    "self": "pmx-b",
+    "focus": "vrm-a",
+    "leave": true,
+    "others": [
+     [
+      "__main",
+      -1,
+      9
+     ],
+     [
+      "vrm-a",
+      0.6,
+      6.5
+     ]
+    ]
+   },
+   {
+    "present": 3,
+    "self": "__main",
+    "focus": "vrm-a",
+    "leave": false,
+    "others": [
+     [
+      "vrm-a",
+      0.6,
+      6.5
+     ],
+     [
+      "pmx-b",
+      1.2,
+      8
+     ]
+    ]
+   },
+   [
+    "__main",
+    "vrm-a",
+    "pmx-b"
+   ]
+  ],
+  [
+   "b-gone",
+   [
+    "__main",
+    "vrm-a"
+   ],
+   [
+    {
+     "present": 2,
+     "self": "__main",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "vrm-a",
+       0.6,
+       6.5
+      ]
+     ]
+    },
+    {
+     "present": 2,
+     "self": "vrm-a",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ]
+     ]
+    }
+   ]
+  ],
+  [
+   "mouth",
+   [
+    [
+     true
+    ],
+    []
+   ]
+  ],
+  [
+   "left",
+   [],
+   true
+  ],
+  [
+   "again",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.549186,
+    "d": 2.104424,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.104186,
+    "d": 6.5,
+    "eye": 1.727489,
+    "start": null
+   },
+   [
+    "__main",
+    "vrm-a"
+   ]
+  ],
+  [
+   "bounds",
+   [
+    [],
+    [],
+    [],
+    [],
+    []
+   ]
+  ]
+ ],
+ "one display with its id, the cursor on it, place files": [
+  [
+   "main",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.549186,
+    "d": 2.104424,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "a",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -0.166383,
+    "d": 2.264678,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "b",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -1.025223,
+    "d": 3.007647,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "keys",
+   [
+    "__main",
+    "vrm-a",
+    "pmx-b"
+   ]
+  ],
+  [
+   "views",
+   [
+    {
+     "present": 3,
+     "self": "__main",
+     "focus": "__main",
+     "leave": false,
+     "others": [
+      [
+       "vrm-a",
+       0.2,
+       6
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "vrm-a",
+     "focus": "__main",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "pmx-b",
+     "focus": "__main",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "vrm-a",
+       0.2,
+       6
+      ]
+     ]
+    }
+   ]
+  ],
+  [
+   "stack",
+   [
+    "__main",
+    "pmx-b",
+    "vrm-a"
+   ]
+  ],
+  [
+   "raised",
+   20
+  ],
+  [
+   "after-push",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.549186,
+    "d": 2.104424,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.6,
+    "d": 6.5,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -1.025223,
+    "d": 3.007647,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "after-metrics",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.549186,
+    "d": 2.104424,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.6,
+    "d": 6.5,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": -1.025223,
+    "d": 3.007647,
+    "eye": 1.727489,
+    "start": null
+   }
+  ],
+  [
+   "focus",
+   [
+    {
+     "present": 3,
+     "self": "__main",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "vrm-a",
+       0.6,
+       6.5
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "vrm-a",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "pmx-b",
+       1.2,
+       8
+      ]
+     ]
+    },
+    {
+     "present": 3,
+     "self": "pmx-b",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ],
+      [
+       "vrm-a",
+       0.6,
+       6.5
+      ]
+     ]
+    }
+   ]
+  ],
+  [
+   "b-back",
+   {
+    "present": 3,
+    "self": "pmx-b",
+    "focus": "vrm-a",
+    "leave": true,
+    "others": [
+     [
+      "__main",
+      -1,
+      9
+     ],
+     [
+      "vrm-a",
+      0.6,
+      6.5
+     ]
+    ]
+   },
+   {
+    "present": 3,
+    "self": "__main",
+    "focus": "vrm-a",
+    "leave": false,
+    "others": [
+     [
+      "vrm-a",
+      0.6,
+      6.5
+     ],
+     [
+      "pmx-b",
+      1.2,
+      8
+     ]
+    ]
+   },
+   [
+    "__main",
+    "vrm-a",
+    "pmx-b"
+   ]
+  ],
+  [
+   "b-gone",
+   [
+    "__main",
+    "vrm-a"
+   ],
+   [
+    {
+     "present": 2,
+     "self": "__main",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "vrm-a",
+       0.6,
+       6.5
+      ]
+     ]
+    },
+    {
+     "present": 2,
+     "self": "vrm-a",
+     "focus": "vrm-a",
+     "leave": false,
+     "others": [
+      [
+       "__main",
+       -1,
+       9
+      ]
+     ]
+    }
+   ]
+  ],
+  [
+   "mouth",
+   [
+    [
+     true
+    ],
+    []
+   ]
+  ],
+  [
+   "left",
+   [],
+   true
+  ],
+  [
+   "again",
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.549186,
+    "d": 2.104424,
+    "eye": 1.727489,
+    "start": null
+   },
+   {
+    "window": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "workArea": {
+     "x": 0,
+     "y": 0,
+     "width": 1536,
+     "height": 912
+    },
+    "x": 0.104186,
+    "d": 6.5,
+    "eye": 1.727489,
+    "start": null
+   },
+   [
+    "__main",
+    "vrm-a"
+   ]
+  ],
+  [
+   "bounds",
+   [
+    [
+     {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 912
+     }
+    ],
+    [
+     {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 912
+     }
+    ],
+    [
+     {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 912
+     }
+    ],
+    [],
+    []
+   ]
+  ]
+ ]
+}

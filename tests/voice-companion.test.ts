@@ -197,15 +197,15 @@ test('an emptied leg is never rewarded, even when a caller settles it as complet
   });
 });
 
-test('an emptied leg that is stopped, cancelled or outlived by a context change is not turned into a failure', async () => {
-  // Stopped: the filter's verdict is never asked for.
+test('an emptied leg that is stopped, cancelled or outlived by a context change stays a stop; with not a word of hers its archive is an unanswered try', async () => {
+  // Stopped: the filter's verdict is never asked for. The user's words go back to the box, so the line is filed like a failed try, not kept as said.
   await fixture(async service => {
     const group = await service.beginVoiceGroup('voice-group', '夸你一下', '公开角色');
     const only = await group.beginLeg(leg(1, '夸你一下'), () => {});
     only.push(reply(only.persona, PLANS[0]));
     assert.equal((await only.finish('stopped')).status, 'stopped');
     await group.settle(settled(1, '夸你一下', null));
-    assert.equal(service.memory.read(group.scope, group.recordId)!.messages[1].status, 'stopped');
+    assert.equal(service.memory.read(group.scope, group.recordId)!.messages[1].status, 'error');
   });
   // The context changed before the leg finished: a late finish stays a stop.
   await fixture(async service => {
@@ -218,7 +218,7 @@ test('an emptied leg that is stopped, cancelled or outlived by a context change 
     assert.equal((await only.finish('complete')).status, 'stopped');
     await group.finish('stopped').catch(() => {});
     assert.deepEqual(events, ['chat']);
-    assert.equal(service.memory.read(scope, recordId)?.messages[1]?.status, 'stopped');
+    assert.equal(service.memory.read(scope, recordId)?.messages[1]?.status, 'error');
   });
   // Emptied, then the user cancelled before the settlement: the later stop wins, archived once.
   await fixture(async service => {
@@ -227,7 +227,7 @@ test('an emptied leg that is stopped, cancelled or outlived by a context change 
     only.push(reply(only.persona, PLANS[0]));
     assert.equal((await only.finish('complete')).status, 'error');
     await group.finish('stopped');
-    assert.equal(service.memory.read(group.scope, group.recordId)!.messages[1].status, 'stopped');
+    assert.equal(service.memory.read(group.scope, group.recordId)!.messages[1].status, 'error');
     assert.equal(group.speechMood(), null);
   });
   // Emptied, settled, and the context changed before the archive was closed: a stop, like any outdated reply.
@@ -240,7 +240,7 @@ test('an emptied leg that is stopped, cancelled or outlived by a context change 
     const settling = group.settle(settled(1, '夸你一下', null));
     const changing = service.context('other', provider, '另一角色');
     await settling; await changing;
-    assert.equal(service.memory.read(scope, recordId)!.messages[1].status, 'stopped');
+    assert.equal(service.memory.read(scope, recordId)!.messages[1].status, 'error');
   });
 });
 

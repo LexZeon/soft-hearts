@@ -58,7 +58,7 @@ test('only one hint is on screen at a time; plain lines fold away and the next o
   time.advance(1001); assert.deepEqual(view.lines, [], 'the last one folds away and nothing is left behind');
 });
 
-test('the question goes first and nothing pushes it off until it is answered', () => {
+test('the question goes first and nothing pushes it off until it is answered (folded or not)', () => {
   const { view, time, queue } = setup(1000);
   queue.connected(); queue.firstTurnDone();
   queue.line('hint');
@@ -66,7 +66,7 @@ test('the question goes first and nothing pushes it off until it is answered', (
   queue.card('change the microphone?', value => { answered = value; queue.clear(); });
   assert.deepEqual(view.lines, ['change the microphone?'], 'the question took the place of the hint at once');
   queue.line('another hint'); time.advance(60_000);
-  assert.deepEqual(view.lines, ['change the microphone?'], 'a long time passes: still the question, no timeout');
+  assert.deepEqual(view.lines, ['麦克风可以换一个'], 'a long time passes: folded, still in its place');
   view.answer('no');
   assert.equal(answered, 'no');
   assert.deepEqual(view.lines, ['hint'], 'after the answer the hint that gave way comes back');
@@ -170,7 +170,7 @@ test('CallControls: nobody talks after connecting: the first hint comes after se
 test('CallControls (small window): one status line; she is talking → the button\'s line says so, then back to listening', async () => {
   const call = await callWindow('pet');
   call.connect();
-  assert.equal(call.mark.textContent, VOICE_CALL_TEXT.listening);
+  assert.equal(call.mark.textContent, VOICE_CALL_TEXT.connecting, 'nothing is heard yet: it does not say 在听 (2026-12-22)');
   const her = (await import('../shared/foundation/ui-language')).t('voice.capture.callReading');
   assert.equal(call.controls.voiceLine(her), '', 'the line below the chat stays quiet');
   assert.equal(call.mark.textContent, VOICE_CALL_TEXT.herTurn);
@@ -185,4 +185,21 @@ test('CallControls (control window): the voice status line is left alone', async
   const her = (await import('../shared/foundation/ui-language')).t('voice.capture.callReading');
   assert.equal(call.controls.voiceLine(her), her);
   assert.equal(call.mark.textContent, VOICE_CALL_TEXT.listening);
+});
+
+// 2026-12-30: nobody clicked, so the question stops taking room.
+test('an unanswered question folds to one line; 「看看」 opens it again and then it stays', () => {
+  const view = screen(), time = clock();
+  let open: (() => void) | undefined;
+  const queue = new CallBarQueue({ timers: time, noticeMs: 1000, settleMs: 5000,
+    inner: { ...view.inner, line: (text, action) => { view.inner.line(text); open = action?.run; } } });
+  queue.connected(); queue.firstTurnDone();
+  queue.card('change the microphone?', () => {});
+  time.advance(999); assert.deepEqual(view.lines, ['change the microphone?']);
+  time.advance(2); assert.deepEqual(view.lines, ['麦克风可以换一个']);
+  open!(); assert.deepEqual(view.lines, ['change the microphone?']);
+  time.advance(60_000); assert.deepEqual(view.lines, ['change the microphone?']);
+  queue.hangUp(); assert.deepEqual(view.lines, []);
+  queue.connected(); queue.firstTurnDone(); queue.card('again?', () => {}); queue.clear();
+  time.advance(2000); assert.deepEqual(view.lines, [], 'answered: no folded line comes back');
 });

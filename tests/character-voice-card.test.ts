@@ -61,7 +61,7 @@ test('a voice saved for the active character moves her card; the others keep the
   // binding naming Drama 3 (the agent channel's set_voice_style) is hers: her card follows (description kept).
   const toFish: VoiceSettings = { ...previous, tts: { ...base, provider: 'fish', fishVoiceId: 'g6two',
     styleBindings: [{ characterId: 'akiko', modelPath: MUMI_MODEL, voice: 'longanlingxin_v3.1', instruction: '', emotion: 'custom', rate: 1, fishVoiceId: 'g6two', provider: 'fish' }] } };
-  assert.deepEqual(followedVoice(previous, toFish, akiko), { provider: 'fish', voiceId: 'g6two', description: '困困的女孩' });
+  assert.deepEqual(followedVoice(previous, toFish, akiko), { provider: 'fish', voiceId: 'g6two', description: '困困的女孩', kept: { system: { voiceId: 'a' } } });
   assert.equal(followedVoice(previous, { ...previous, tts: { ...base, provider: 'fish', fishVoiceId: 'g6two' } }, akiko), null, 'the default alone moves nobody');
   // The system voice list picks another voice for her.
   assert.deepEqual(followedVoice(previous, { ...previous, voice: { voiceURI: 'b' } }, akiko), { provider: 'system', voiceId: 'b', description: '困困的女孩' });
@@ -108,7 +108,7 @@ test('a voice on the preinstalled Gene does not make her a "changed" preset (her
     };
     const first = await open(), geneId = first.publicState().activeId;
     // I-172: a fresh Gene now carries the Drama 3 voice the user picked (the migration has nothing to settle for her).
-    assert.deepEqual(first.getActive().voice, { provider: 'fish', voiceId: '395e6370541e49948220a7af1a60bfae' });
+    assert.deepEqual(first.getActive().voice, { provider: 'fish', voiceId: '395e6370541e49948220a7af1a60bfae', instrument: 'square' }); // I-288 batch 2: and her instrument
     await first.setVoices(voicesToSettle({}, first.publicState().cards, { id: geneId, modelPath: 'bundled:gene' }));
     // Her voice is local (like the model link): the user choosing another one for her does not make the preset "changed".
     await first.setVoices(new Map([[geneId, { provider: 'system' as const, voiceId: '' }]]));

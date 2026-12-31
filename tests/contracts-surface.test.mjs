@@ -36,7 +36,7 @@ test('the golden is not empty where it matters', () => {
   assert.ok(live.counts.desktopApiMembers > 400);
   assert.ok(live.desktopApi.every((m) => m.kind === 'method'), 'every DesktopAPI member is a method signature');
   assert.ok(live.desktopApi.some((m) => m.name === 'chat' && m.type === '(request: ChatRequest) => Promise<void>'));
-  assert.deepEqual(live.desktopApi.filter((m) => m.optional).map((m) => m.name).sort(), ['ackUnboundSay', 'askUnboundAgain', 'getChannelGates', 'getUnbound', 'onUnbound', 'onUnboundSay', 'setChannelGates', 'setUnbound', 'toggleUnbound', 'voiceKeep']);
+  assert.deepEqual(live.desktopApi.filter((m) => m.optional).map((m) => m.name).sort(), ['ackUnboundSay', 'askUnboundAgain', 'getChannelGates', 'getUnbound', 'onUnbound', 'onUnboundSay', 'setChannelGates', 'setUnbound', 'toggleUnbound', 'tookHalfLine', 'voiceKeep']);
 });
 
 // ---- The per-part slices (step 1): DesktopAPI declares nothing itself; it extends one slice per part, shared/<part>/desktop-api.ts. ----

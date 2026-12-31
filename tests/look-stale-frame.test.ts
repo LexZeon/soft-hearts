@@ -71,7 +71,7 @@ test('屏幕：取图返回后关掉共享再提交，0 张图到 Claude，文�
   assert.equal(h.last().text, '你看看我屏幕');
   assert.deepEqual(h.last().images, []);
   assert.doesNotMatch(h.last().sight, /附了画面/);
-  assert.match(h.last().sight, /屏幕共享没开，你看不到画面/);
+  assert.match(h.last().sight, /屏幕共享没开，你看不到屏幕画面/);
 });
 
 test('摄像头（旧的逐帧共享）：取图返回后关掉摄像头再提交，0 张图到 Claude，感知行说看不到', async () => {
@@ -131,7 +131,7 @@ test('换了上下文（换角色、桌宠藏起来等清掉视觉上下文）�
   h.look.abort(); // electron/main.ts clearVisionContext
   h.chat(sent);
   assert.deepEqual(h.last().images, []);
-  assert.match(h.last().sight, /用户开着屏幕共享，你能看，只是这一轮没看画面/);
+  assert.match(h.last().sight, /屏幕共享开着，这一轮没拿到屏幕画面/);
 });
 
 test('入口检查过了、适配器写消息之前关掉共享：这一帧也不发，发出去的感知行改成没附画面', async () => {
@@ -182,17 +182,19 @@ const mainSource = wiringSource();
 const main = ts.createSourceFile('main.ts', mainSource, ts.ScriptTarget.Latest, true);
 
 test('electron/main.ts：聊天入口先问一次，写感知行前再问一次，交给 Claude 的帧和人设都按这一轮的帧现读', () => {
-  let handler: ts.ArrowFunction | undefined;
+  let handler: ts.ArrowFunction | ts.FunctionExpression | undefined;
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && node.expression.getText(main) === 'scopedHost' && ts.isStringLiteral(node.arguments[0])
-      && node.arguments[0].text === 'chat' && node.arguments[1] && ts.isArrowFunction(node.arguments[1])) handler = node.arguments[1];
+      && node.arguments[0].text === 'chat' && node.arguments[1] && (ts.isArrowFunction(node.arguments[1]) || ts.isFunctionExpression(node.arguments[1]))) handler = node.arguments[1];
     else ts.forEachChild(node, visit);
   };
   visit(main);
   assert.ok(handler && ts.isBlock(handler.body), 'the chat handler');
   // Wiring rewrite step 4h: the moved turn first reads what it uses from 大脑's needs (one destructuring, no call); then the same three lines.
   // 2026-11-23: the full-screen line gate (electron/brain/handed-line-gate.ts) sits before them; it only reads the request.
-  const statements = handler.body.statements.map(statement => statement.getText(main)).filter(text => !/^const {[^}]*} = needs;$/.test(text) && !text.startsWith('const handed = admitHandedLine('));
+  // 2026-12-23: before anything of the turn, the line waits for a stopped reply still ending (electron/brain/reply-ending.ts), then comes in from the top.
+  // 2026-12-27 (I-316): what the line before was about is dropped as the new one comes in (chat-settings.ts newWords); it reads no frame and no request.
+  const statements = handler.body.statements.map(statement => statement.getText(main)).filter(text => !/^const {[^}]*} = needs;$/.test(text) && !text.startsWith('const handed = admitHandedLine(') && !text.startsWith('const ending = stageTurn.left(companion, to) ?? stoppedReplyEnding(') && !text.startsWith('const to = typeof held') && !text.startsWith('if (ending) return ') && text !== 'chatSettings.newWords();');
   assert.equal(statements[0], 'const request = validateChatRequest(value);');
   assert.equal(statements[1], 'const turnFrames = lookAttachments.admit(request.attachments);');
   assert.equal(statements[2], 'request.attachments = turnFrames.current();');
@@ -204,9 +206,16 @@ test('electron/main.ts：聊天入口先问一次，写感知行前再问一次�
     if (ts.isGetAccessorDeclaration(node) && ts.isIdentifier(node.name)) getters[node.name.text] = node.body?.getText(main) ?? '';
     ts.forEachChild(node, collect);
   };
-  collect(handler);
+  // The task handed to her chat process is sendToHerProcess's (electron/wiring/brain-chat-send-wiring.ts); the handler hands it this turn's frames.
+  assert.match(body, /await sendToHerProcess\(\{[^}]*\bturnFrames,\s*sightAgain,/);
+  let sender: ts.FunctionDeclaration | undefined;
+  const findSender = (node: ts.Node): void => { if (ts.isFunctionDeclaration(node) && node.name?.text === 'sendToHerProcess') sender = node; else ts.forEachChild(node, findSender); };
+  findSender(main);
+  assert.ok(sender?.body, 'the part that hands the turn to her chat process');
+  collect(sender);
   assert.match(getters.imageDataUrls ?? '', /turnFrames\.current\(\)\.map\(attachment => attachment\.dataUrl\)/);
   assert.match(getters.persona ?? '', /turnFrames\.recompose\(request\.attachments, settings\.persona, sightAgain\)/);
   assert.ok(!/imageDataUrls:\s*request\.attachments/.test(body), 'no frame list fixed before the adapter writes the message');
+  assert.ok(!/imageDataUrls:\s*request\.attachments/.test(sender.body.getText(main)), 'nor where the task is made');
   assert.match(mainSource, /new LookAttachments\(lookTurns, \{[\s\S]{0,600}opening: source => media\.openings\[source\]/);
 });

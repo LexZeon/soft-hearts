@@ -1,4 +1,8 @@
-import { ownLineYields } from '../shared/behaviors/interrupt/own-line';
+import { USER_SPEAKING } from '../shared/senses';
+import { offerSetting } from '../electron/brain/she-hears/offer';
+import { isTouchCause, ownLineYields, touchAnswerHold } from '../shared/behaviors/interrupt/own-line';
+import { giveTypedReplyToVoice } from '../electron/voice/typed-reply-voice';
+import { completeReading } from '../electron/mood';
 import { i139ChatEdge } from '../electron/brain/i139-chat';
 import { interconnectTurnLine } from '../electron/brain/interconnect-line';
 import { lookOfferFor, perceptionTurnLine, perceptionTurnState } from '../shared/brain/perception-rule';
@@ -26,7 +30,8 @@ import { UserProfileSource } from '../electron/memory/user-profile-source';
 import { UserProfileReplyCollector } from '../electron/memory/user-profile-reply';
 import { VisualSelfRuntime } from '../electron/senses/visual-self-runtime';
 import { validateChatRequest } from '../electron/settings/validation';
-import { admitHandedLine } from '../electron/brain/handed-line-gate'; // 2026-11-23: the chat handler's full-screen line gate
+import { leaveDoor, stoppedReplyEnding } from '../electron/brain/reply-ending';
+import { admitHandedLine, handedLineUnanswered, handedLineVoiced, voicedLineOnTheWay } from '../electron/brain/handed-line-gate'; // 2026-11-23: the chat handler's full-screen line gate
 import { stageTurn } from '../electron/brain/turn-owner/stage-turn'; // I-209 step 3: whose turn (the chat handler's one name for it)
 import { sharedSight } from '../electron/brain/stage-chat/perceive'; // I-209 step 4: one screen description for everyone on stage
 import { validateUserProfileExpected } from '../shared/memory/user-profile-ui';
@@ -47,9 +52,14 @@ import { scanFramingRequest } from '../shared/stage/framing-request';
 import { scanStopReadoutRequest } from '../shared/voice/stop-readout-request';
 import { SingleEmojiCues, type SingleEmojiCue } from '../electron/stage/single-emoji-cues';
 import { DEFAULT_EMOJI_SETTINGS, readEmojiSettings } from '../shared/stage/single-emoji';
+import { carryCare } from '../electron/mood/recent-care';
+import { admitChatCommand, answerChatCommand } from '../electron/wiring/brain-command-turn-wiring';
 import { WIRING_PRELUDE, wiringFunction, wiringHandler, wiringRegistration } from './helpers/wiring-source';
 import { SpeechBeatsHost } from '../electron/brain/speech-beats/host';
 import { SpeechBeatArchive } from '../electron/brain/speech-beats/archive';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 type Mode = 'complete' | 'partial-error' | 'stop' | 'late-model';
 // Wiring rewrite step 4h: the chat turn is 大脑's (electron/wiring/brain-chat-wiring.ts); read across main.ts and electron/wiring/*.ts,
@@ -60,12 +70,12 @@ const expressions: string[] = [wiringHandler('chat')];
 // still exactly one (wiringFunction); what they read from its needs comes from this fixture's names (WIRING_PRELUDE below).
 const helpers = ['currentProfileMessage', 'acceptProfileMessage', 'visualSelfData', 'chatContextData',
   'companionCommandContext', 'companionCommandTarget', 'noteCompanionTopmostWrite', 'commitCompanionTopmost', 'cancelProactiveVision', 'noteVisionUserActivity',
-  'singleEmojiContext', 'refreshSingleEmojiContext'].map(name => wiringFunction(name));
+  'singleEmojiContext', 'refreshSingleEmojiContext', 'sendToHerProcess', 'afterHerReply'].map(name => wiringFunction(name));
 helpers.unshift(WIRING_PRELUDE);
 // The accepted chat route now uses the real command admission before ordinary chat.
 // Extract its actual helpers and retain the real ledger/classifier; ordinary-profile
 // cases have no native windows. An unexpected published command fails this fixture.
-const commandDependencies = `let userInputUntil=0,visionGeneration=0,lastVisionSpeech=null;
+const commandDependencies = `let userInputUntil=0,userTypingUntil=0,visionGeneration=0,lastVisionSpeech=null;
 let companionCommandRevision = 0;
 let companionCommandObservedTop;
 let bodyModelGeneration = 0, observedEmojiContext = '';
@@ -160,10 +170,11 @@ async function fixture(run: (f: {
     singleEmojiCues:SingleEmojiCues; singleEmojiContext():string; refreshSingleEmojiContext():void;
     setEmojiModelGeneration(value:number):void;
   };
-  const env = { ownLineYields, // I-174 item 3: the rule noteVisionUserActivity asks
+  const env = { byEarWant: () => {}, byEarHear: () => {}, // I-317: off
+    admitChatCommand, answerChatCommand, ownLineYields, isTouchCause, touchAnswerHold, // I-174 item 3: the rule noteVisionUserActivity asks
     createHash, randomUUID, CompanionCommandHost, classifyCompanionCommand, formatCompanionCommandReceipt, scanBreathRequest, scanFramingRequest, scanStopReadoutRequest, pet: null,
     SingleEmojiCues, emojiSettings, emojiBoundary,
-    r20ProactiveOffers:null, rps: { host: { chatTurn: () => null, chatDone: () => {} } }, moduleRouter: { userTurn: () => {} }, moodJudge: { host: { userText: () => {} } }, reactions: { userTurn: () => {}, firstChar: () => {}, host: { asking: () => false } }, selfLook: { hint: () => '', afterMessage: () => false, typed() {}, cancel() {}, mediaChanged() {} }, seeAndSay: null, senseRouter: { userTurn() {}, cancel() {}, firstChar() {}, hint: () => '', replyDone() {} }, unboundNoticedLine: () => '', unboundOutsideTurnLine: () => '', pauseTalk: { userTurn: () => null, delta() {}, cancel() {} }, journalCharacterId: () => null, textMemorialHost:memorial,textMemorialReplyContext,
+    r20ProactiveOffers:null, nodTurn: () => false, rps: { host: { chatTurn: () => null, chatDone: () => {} } }, moduleRouter: { userTurn: () => {} }, moodJudge: { host: { userText: () => {} } }, realLookHeard: () => {}, realLookSpoke: () => {}, reactions: { came: () => {}, userTurn: () => {}, firstChar: () => {}, host: { asking: () => false } }, selfLook: { hint: () => '', afterMessage: () => false, typed() {}, cancel() {}, mediaChanged() {} }, seeAndSay: null, senseRouter: { userTurn() {}, cancel() {}, firstChar() {}, hint: () => '', replyDone() {} }, unboundNoticedLine: () => '', unboundOutsideTurnLine: () => '', beatTurnSpeaking: (_speaker: string | null, run: () => unknown) => run(), unboundHeardCut: (cut: unknown) => cut, pauseTalk: { userTurn: () => null, delta() {}, cancel() {} }, journalCharacterId: () => null, textMemorialHost:memorial,textMemorialReplyContext,
     // 识图第 1 步 (electron/main.ts chat handler): this turn's perception line and her offer to look; sharing off here.
     media: { state: { screenSharing: false, cameraSharing: false }, revision: 0, sharesCameraFrames: () => false }, perceptionTurnState, perceptionTurnLine, lookOfferFor, lookOfferTarget, cameraLookJournal: { turn() {}, sensed() {} }, lookScope: () => '', lookTurns: new LookTurns(), herState: { chatTurn: () => undefined }, turnAwareness: { line: () => '' },
     roughForTurn: () => undefined, // 屏幕只读大概: sharing off here, so nothing about what the user does
@@ -173,7 +184,7 @@ async function fixture(run: (f: {
       revision: () => 0, generation: () => 0, opening: () => 0, captureScreen: async () => null, captureCamera: async () => null }),
     listenTogether: null, // I-016 一起听: not started in this fixture (a question about what she heard adds nothing)
     NO_LISTEN_ASK, // I-021: what a turn gets without 一起听 (tests/listen-late-window.test.ts)
-    validateChatRequest, admitHandedLine, stageTurn, sharedSight, stageIds: () => [], UserProfileReplyCollector, userProfiles: profiles, userProfileManagement: management,
+    validateChatRequest, admitHandedLine, handedLineUnanswered, handedLineVoiced, voicedLineOnTheWay, leaveDoor, stoppedReplyEnding, stageTurn, sharedSight, stageIds: () => [], UserProfileReplyCollector, userProfiles: profiles, userProfileManagement: management,
     userProfileContext: context, userProfileSource: new UserProfileSource(), companion: service,
     visualSelfRuntime, refreshVisualSelfContext: () => {},
     store: { current: settings, directory }, pending, structuredClone, Date,
@@ -193,8 +204,9 @@ async function fixture(run: (f: {
       operations.set(id, result);
     },
     ambientComments: undefined, ambientAudio: undefined, proactiveSpeechGate: memorialGate,
-    speechScope: () => service.currentSpeechScope(), replySpeechStyles: speechStyles ?? { begin: () => {}, complete: () => false }, replyRhythm: new ReplyRhythmHost(),
+    speechScope: () => service.currentSpeechScope(), giveTypedReplyToVoice, completeReading, voiceCall: null, replySpeechStyles: speechStyles ?? { begin: () => {}, complete: () => false }, replyRhythm: new ReplyRhythmHost(),
     // The ordinary route always uses the persistent Claude session (Claude-only edition); this stands in for it.
+    herLastSaid: () => null, herReply: (_chat: unknown, stream: unknown) => stream, // asking once more: tests/reply-again.test.ts
     claudeChat: { async stream(task: { replyId: string; session: { persona: string; messages: ChatRequest['messages'] } }, signal: AbortSignal,
       push: (type: StreamEvent['type'], text: string) => void) {
       const request = { id: task.replyId, messages: task.session.messages }, emit = (text: string) => push('delta', text);
@@ -214,15 +226,15 @@ async function fixture(run: (f: {
     chatSettings: new ChatSettingProposals({ settings: () => settings, send: () => { throw Error('Settings cards are outside this target'); } }),
     takeMeThere: new TakeMeThere({ send: () => {}, open: () => { throw Error('Take-me-there is outside this target'); } }),
     herFolder: { beginTurn: async () => null, offer: () => false, beginHint: () => null, hintDone: () => false }, // I-050/I-056: her folder is outside this target (off: no turn, no write, no mention)
-    faceTurnFor: async () => ({ visitor: false, line: null }), faceCheck: undefined, // I-135: no face check in this target
+    faceTurnFor: async () => ({ ...USER_SPEAKING, line: null }), faceCheck: undefined, // I-135: no face check in this target
     interconnectTurnLine, agentInterconnected: () => true, // I-137: the 三方互通 fact line (the real one)
     i139Chat: i139ChatEdge({ on: () => false, card: () => null }), // I-139: its switch off here (the real edge)
-    specialDay: { beginHint: () => null, hintDone: () => false }, joinHintLines: (...lines: (string | null | undefined)[]) => lines.filter(Boolean).join('\n') || undefined, // I-059: no special day in this target
+    specialDay: { beginHint: () => null, hintDone: () => false }, offerSetting, joinHintLines: (...lines: (string | null | undefined)[]) => lines.filter(Boolean).join('\n') || undefined, // I-059: no special day in this target
     streamCodex: () => { throw Error('Claude execution forbidden in this target'); },
-    memoryProviderScope, voiceHost: { history: null, capture: undefined }, cancelReplyStyle: () => {},
+    memoryProviderScope, voiceHost: { history: null, capture: undefined, typed() {} }, cancelReplyStyle: () => {},
     characterCards: { getActive: () => ({ id: 'synthetic-character' }) }, personalizeLanguage: undefined,
     effectiveTtsConfig: () => DEFAULT_TTS_CONFIG, characterTtsConfig: () => DEFAULT_TTS_CONFIG, DEFAULT_TTS_CONFIG,
-    composeSpeechConfig: () => DEFAULT_TTS_CONFIG, characterSpeechPersona: () => '', completedFatigueFeeling: () => undefined,
+    composeSpeechConfig: () => DEFAULT_TTS_CONFIG, characterSpeechPersona: () => '', completedFatigueFeeling: () => undefined, carryCare,
     completedReplySpeech: speechPlan ?? { beginCommit: () => ({}), append: () => {}, cancelPending: () => {},
       record: () => { throw Error('Voice is outside this target'); } },
     // R27 developer-mode timing probe (electron/brain/reply-latency.ts) is outside this target.

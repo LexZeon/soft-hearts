@@ -32,6 +32,8 @@ export interface HeldAction {
   resume(waitedMs: number): void;
   /** It will not be played: `timeout` (waited the most), `dropped` (replaced, cancelled, another character or conversation, asleep, not on screen). Answers busy. */
   giveUp(how: 'timeout' | 'dropped', waitedMs: number): void;
+  /** What it waits for still holds (absent: the show, the frame's `showing`); one wrist, one owner (window-turn-hands.ts) waits for a beat's hand. */
+  blocked?(): boolean;
 }
 export interface WaitFrame { now: number; showing: boolean; shown: boolean; asleep: boolean }
 
@@ -53,12 +55,15 @@ export class HerActionWait {
     const waited = Math.max(0, frame.now - held.since);
     if (!frame.shown || frame.asleep) { this.held = null; held.giveUp('dropped', waited); return; }
     if (waited > held.limitMs) { this.held = null; held.giveUp('timeout', waited); return; }
-    if (!frame.showing) { this.held = null; held.resume(waited); }
+    if (!(held.blocked ? held.blocked() : frame.showing)) { this.held = null; held.resume(waited); }
   }
-  /** The wait is void (stop, a cancelled or new reply, another character or conversation, the model or the window gone): never played late. */
-  drop(now: number): void {
+  /**
+   * The wait is void (stop, a cancelled or new reply, another character or conversation, the model or the window gone): never played late.
+   * `spareTurn`: a new reply beginning keeps its own action (it names that reply); only an action of another reply, or of none, is dropped (c610 §7).
+   */
+  drop(now: number, spareTurn?: string): void {
     const held = this.held;
-    if (!held) return;
+    if (!held || (spareTurn && held.cue.turn === spareTurn)) return;
     this.held = null;
     held.giveUp('dropped', Math.max(0, now - held.since));
   }

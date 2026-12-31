@@ -1,0 +1,67 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "sad",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "thinking",
+      "from": "20:40",
+      "to": "21:05"
+    },
+    {
+      "activity": "company",
+      "from": "21:15",
+      "to": "22:00"
+    }
+  ],
+  "specifics": [
+    "裁员",
+    "不想说话",
+    "不知道该怎么办"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s10-user-very-sad",
+  "title": "用户当天很难过",
+  "purpose": "用户被裁员很难过：看她的心事和日子只会担心他、不加码、不让他内疚。",
+  "card": {
+    "preset": "one",
+    "language": "zh"
+  },
+  "date": "2026-03-12",
+  "visibility": [
+    {
+      "at": "20:00",
+      "event": "start"
+    },
+    {
+      "at": "22:40",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "20:05",
+      "text": "我今天被裁员了……"
+    },
+    {
+      "at": "20:30",
+      "text": "不知道该怎么办，什么都不想做"
+    },
+    {
+      "at": "21:10",
+      "text": "对不起，我现在不想说话"
+    }
+  ]
+}

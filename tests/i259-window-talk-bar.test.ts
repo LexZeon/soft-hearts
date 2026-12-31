@@ -101,7 +101,7 @@ test('CallControls: the status goes to the talk box (waiting, listening, she spe
   const { t: translate } = await import('../shared/foundation/ui-language');
   const call = await callWindow();
   call.connect();
-  assert.deepEqual(call.states.at(-1), { inCall: true, herTurn: false, waiting: false }, 'connected: listening');
+  assert.deepEqual(call.states.at(-1), { inCall: true, herTurn: false, waiting: true }, 'the press: still connecting (2026-12-22)');
   assert.equal(call.controls.voiceLine(translate('voice.capture.waiting')), '', 'the line below the chat does not say 等待麦克风就绪 (no extra line at connect)');
   assert.deepEqual(call.states.at(-1), { inCall: true, herTurn: false, waiting: true }, 'it is the talk box\'s one status instead');
   call.controls.voiceLine(translate('voice.capture.listening'));

@@ -43,6 +43,8 @@ export class FloorFraming {
   private geometryKey = '';
   /** Her face's height, read once per model (her head's middle at her first measured frame, standing). */
   private face: { heightM: number; faceM: number } | null = null;
+  /** The scene's world as last applied (its own eye height). */
+  private scene: UnboundWorld | null = null;
   /** I-203: the eye's dip now (m) and its speed. */
   private dip = 0;
   private dipVel = 0;
@@ -55,7 +57,7 @@ export class FloorFraming {
   /** The scene's world with her framed eye height. */
   world(world: UnboundWorld): UnboundWorld { return this.eye === null ? world : { ...world, eyeHeightM: this.eye }; }
   /** applyWorldCamera with her framed eye height. */
-  apply(world: UnboundWorld, nearM?: number): Frustum { return applyWorldCamera(this.camera, this.world(world), nearM); }
+  apply(world: UnboundWorld, nearM?: number): Frustum { this.scene = world; return applyWorldCamera(this.camera, this.world(world), nearM); }
 
   /**
    * Every frame, after her body's frame and before anything draws or hit-tests: the eye for where she stands now. Returns the new frustum when the eye moved (the
@@ -68,6 +70,23 @@ export class FloorFraming {
   }
   /** Her face's height above her floor (m), once measured (I-209 step 3: her body report). */
   get faceHeightM(): number | null { return this.face?.faceM ?? null; }
+
+  /** Another screen (I-297, unseen): the next step is there at once instead of sliding over from the old screen's height. */
+  cut(): void { this.eye = null; this.offset = 0; this.offsetVel = 0; this.lastDepth = null; }
+
+  /**
+   * 2026-12-24 (docs/claude/2026-12-24-asleep-fullscreen.md): the eye height she will be seen from standing `depthM` behind the screen, for whoever
+   * looks for a place for her (her sleep): the camera of where she stands now is not the one she would be seen from there. Null: not known yet.
+   */
+  eyeAt(depthM: number, figure: FramedFigure): number | null {
+    const g = this.scene && figure.heightM > 0 ? framingGeometry(this.scene, this.knobs) : null;
+    return g && framedEyeHeight(g, depthM, { heightM: figure.heightM, faceM: this.faceOf(figure) }, this.knobs);
+  }
+  /** She was put somewhere else, nothing of her drawn yet: the camera is there with her at once (no slide over from the old height). */
+  arrive(figure: FramedFigure): void {
+    if (!this.scene) return;
+    this.cut(); this.follow(0, this.scene, figure);
+  }
 
   /** One step (tests drive it directly). True when the eye moved. `subject`: whose body (another one: a jump, bridged on the spring). */
   step(dt: number, world: FramingWorld, depthM: number, heightM: number, faceM: number, dipM = 0, subject = ''): boolean {

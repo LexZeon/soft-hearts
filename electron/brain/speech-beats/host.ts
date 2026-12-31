@@ -12,6 +12,7 @@ import { SpeechBeatTurn, type SpeechBeatCloseGate, type SpeechBeatCut } from './
 import { cleanCut, type CutRecord } from '../../../shared/foundation/reply-cut';
 
 export { SpeechBeatTurn, type SpeechBeatCloseGate, type SpeechBeatCut, type SpeechBeatOutcome } from './turn';
+export { greyLineForUi } from '../../../shared/behaviors/speech-beats/grey-line';
 export { SpeechBeatArchive, SPEECH_BEATS_FILE } from './archive';
 
 /** Her chat archive as the long-chat window reads it (electron/brain/long-chat/host.ts LongChatArchive), with the reply hook. */
@@ -50,23 +51,23 @@ export class SpeechBeatsHost {
    * this reply's stream waits behind a kiss / hug (the typed and voice-input chat turn awaits its end); a call's legs stream through the call's
    * own reading and do not.
    */
-  begin(on: boolean, send: (event: SpeechBeatsEvent) => void, ordered = false): SpeechBeatTurn {
+  begin(on: boolean, send: (event: SpeechBeatsEvent) => void, ordered = false, owner?: string): SpeechBeatTurn {
     let now: SpeechBeatSituation | null = null;
     if (on === true && this.situation) { try { now = this.situation() ?? null; } catch { now = null; } }
     // Only where she walks up for them (full-screen Unbound, shown): the window plays them in place over her words.
-    return new SpeechBeatTurn(on === true, send, now, ordered === true && on === true && now?.surface === 'full' && now.shown ? this.gate : null, this.cardLanguage());
+    return new SpeechBeatTurn(on === true, send, now, ordered === true && on === true && now?.surface === 'full' && now.shown ? this.gate : null, this.cardLanguage(owner));
   }
 
   /** Her archive for the long-chat window: with the switch on, her replies come back as she wrote them (markers in place). */
   longChatArchive<A extends ChatWindowArchive>(memory: A | null | undefined, on: boolean, language?: CardLanguage | null): { chatWindowSource: LongChatSource } | null {
     if (!memory) return null;
-    return { chatWindowSource: (scope, excludeTurnId) => memory.chatWindowSource(scope, excludeTurnId, this.archive.replyFor(scope, on, language ?? this.cardLanguage())) };
+    return { chatWindowSource: (scope, excludeTurnId) => memory.chatWindowSource(scope, excludeTurnId, this.archive.replyFor(scope, on, language ?? this.cardLanguage(scope.characterId))) };
   }
 
-  /** Her chat's language, for the cut marker of a cut reply (the companion sets it; absent: the marker reads in Chinese). */
-  languageFrom(read: (() => CardLanguage | null) | null): void { this.language = typeof read === 'function' ? read : null; }
-  private language: (() => CardLanguage | null) | null = null;
-  cardLanguage(): CardLanguage | null { try { return this.language?.() ?? null; } catch { return null; } }
+  /** Her card language, for the cut marker of a cut reply and the beats' sentence (none: the desktop companion's; absent: reads in Chinese). */
+  languageFrom(read: ((characterId?: string) => CardLanguage | null) | null): void { this.language = typeof read === 'function' ? read : null; }
+  private language: ((characterId?: string) => CardLanguage | null) | null = null;
+  cardLanguage(characterId?: string): CardLanguage | null { try { return this.language?.(characterId) ?? null; } catch { return null; } }
 }
 
 const hosts = new Map<string, SpeechBeatsHost>();

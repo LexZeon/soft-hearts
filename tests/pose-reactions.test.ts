@@ -29,6 +29,9 @@ import { buildJournalEntry, describeJournalEntry } from '../shared/memory/journa
 import { poseInput } from '../electron/memory/journal/sources';
 import { seeded } from './helpers/seeded';
 import { PoseReactionStage } from '../src/mood/pose-reaction-stage';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const MINUTE = 60_000;
 const character = (over: Partial<PoseCharacter> = {}): PoseCharacter => ({ weights: { playful: 1, close: 1, comfortable: 1, cautious: 1 }, mood: 'calm',

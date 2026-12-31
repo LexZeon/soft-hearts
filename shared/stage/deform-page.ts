@@ -40,8 +40,13 @@ export const SOFT_TOOL_TEXT: Readonly<Record<DeformToolName, SoftToolText>> = Ob
   puff: { title: '鼓脸', hint: '她鼓腮、撅嘴、嚼点心时，脸颊从里往外鼓一点；模型自己有鼓腮的形状就用它自己的，不再叠一层。', amount: '鼓得多大' },
   box: { title: '头和身体的肉感', hint: '转头、点头时，头顶和头发外缘、肩膀晚一点跟上再收回；呼吸时胸口和肩看得见起伏；难过、惊讶、开心、笑、说话、被摸头时有一点点形状。都很小，脸上的五官不变形，髋部以下不动。',
     amount: '多少', share: true, breath: { title: '呼吸看得见多少', hint: '她呼吸时胸口往前、肩往上动多少：0 是看不见，和现在一样。快慢跟着她自己的呼吸，困了、睡着了也是。' } },
+  eyes: { title: '眼睛更活', hint: '近看时，眼睛转过去，眼睛里的亮点晚一点跟上、过一点点再回来；她难过时亮点轻轻发颤；惊讶时瞳孔和虹膜收一下再慢慢放开。都很小，只动眼睛这一小块；闭眼、眨眼时不动。', amount: '多少', share: true },
+  sway: { title: '头发晃一晃', hint: '没有物理带着的头发：她转头、点头、走动时，发梢慢半拍、轻轻晃回来；发根不动，脸和肩膀上不穿插，髋部以下不动。她自己的物理带着的头发不碰。',
+    amount: '多少', share: true, rebound: { title: '晃回来快慢', hint: '发梢晃回来有多快：慢就松一点、飘一点，快就利落一点。' } },
   spot: { title: '拉身体和衣服', hint: '你拉她的袖子、衣服、手时，抓住的那一小块先跟着手走，身体再跟上；松手弹回，轻点会凹一下。头发、裙摆这些会自己飘的地方不动。',
     amount: '跟手多远', rebound: { title: '回弹快慢', hint: '松手后弹回去有多快：慢就沉一点、闷一点，快就轻一点、跳一下。' } },
+  press: { title: '贴到屏幕', hint: '全屏里亲亲时，她再靠近一点，鼻尖和嘴碰到屏幕这一面，被轻轻压平一点。眼睛不压扁，头发不动，离镜头的安全距离不变。抱抱时她的脸侧得多，先碰到的是眼角，所以抱抱不压。关掉就停在和现在一样的地方。',
+    amount: '再靠近多少' },
 });
 
 /** Why a tool cannot be used on this model (closed words, shared/stage/deform-settings.ts DEFORM_REASONS), as a short sentence. */
@@ -49,6 +54,8 @@ export const SOFT_REASON_TEXT: Readonly<Record<DeformReason, string>> = Object.f
   'no-head': '没认出她的头',
   'no-cheeks': '没认出她的脸颊',
   'no-place': '这个模型上没有可以动的地方',
+  'no-eyes': '没认出她的眼睛（要有左右两个眼骨和眼里的高光）',
+  'no-loose-hair': '这个模型的头发都由物理带着（或没认出头发）',
 });
 export const SOFT_FEEL_TEXT: Readonly<Record<DeformFeel, { readonly title: string; readonly hint: string }>> = Object.freeze({
   real: { title: '写实', hint: '像真的皮肉，幅度小、回弹闷（默认）' },
@@ -80,10 +87,16 @@ export interface SoftReport {
   readonly supported: boolean;
   readonly status: readonly DeformToolStatus[];
   readonly where: 'window' | 'unbound';
+  /**
+   * Which scene this is: a counter of this stage that goes up every time what it shows changes (another model loaded, another character, the model
+   * gone). It names nobody and nothing (no path, no name). An answer and a page's 「试一下」 belong to the scene they were made in; a report of
+   * another scene ends them (src/settings/soft-layer-page.ts, electron/stage/soft-link.ts).
+   */
+  readonly scene: number;
   /** When this report answers a SoftTry. */
   readonly answer?: { readonly id: string; readonly ok: boolean };
 }
-export const NO_SOFT_REPORT: SoftReport = Object.freeze({ model: false, looked: false, supported: false, status: Object.freeze([]), where: 'window' as const });
+export const NO_SOFT_REPORT: SoftReport = Object.freeze({ model: false, looked: false, supported: false, status: Object.freeze([]), where: 'window' as const, scene: 0 });
 
 const MAX_ID = 80;
 const isToolName = (value: unknown): value is DeformToolName => typeof value === 'string' && (DEFORM_TOOLS as readonly string[]).includes(value);
@@ -104,9 +117,14 @@ export function parseSoftReport(value: unknown): SoftReport | null {
   }
   const answer = own(value, 'answer'), id = own(answer, 'id'), ok = own(answer, 'ok');
   const model = own(value, 'model') === true, looked = model && own(value, 'looked') === true;
+  const scene = own(value, 'scene');
   return { model, looked, supported: looked && own(value, 'supported') === true, status: looked ? rows : [], where,
+    scene: typeof scene === 'number' && Number.isSafeInteger(scene) && scene >= 0 ? scene : 0,
     ...(typeof id === 'string' && id.length > 0 && id.length <= MAX_ID && typeof ok === 'boolean' ? { answer: { id, ok } } : {}) };
 }
+
+/** What the page compares to know "the same scene": a new key is another model, another character or another window (the report's scene counter, with the window and whether a model is drawn). */
+export const softSceneKey = (report: SoftReport): string => `${report.model}|${report.where}|${report.scene}`;
 
 /** A request from the page: a tool of the list or 'any', one side. */
 export function parseSoftTryRequest(tool: unknown, side?: unknown): { tool: SoftTryTool; side: 1 | -1 } | null {
@@ -214,6 +232,20 @@ export function softSettingPatch(id: SoftSettingId, value: unknown): DeformPatch
   if (mine.part === 'breath') return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100 ? softToolPatch(mine.tool, { breath: value / 100 }) : null;
   const { min, max } = softAmountPercents(mine.tool);
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? softToolPatch(mine.tool, { amount: value / 100 }) : null;
+}
+/**
+ * The way back of one channel setting: the exact value it had (the channel reads whole percents, 4.7 % is kept), and for the feel the two amounts it
+ * brought along with it, each only while it still is the one the change left (one the user moved since stays).
+ */
+export function softSettingBack(id: SoftSettingId, before: DeformSettings, after: DeformSettings, now: DeformSettings): DeformPatch | null {
+  if (id === 'soft_feel') {
+    const amount = (tool: 'grab' | 'spot') => now.tools[tool].amount === after.tools[tool].amount ? before.tools[tool].amount : now.tools[tool].amount;
+    return { tools: { grab: { feel: before.tools.grab.feel, amount: amount('grab') }, spot: { amount: amount('spot') } } };
+  }
+  const mine = toolOfSetting(id);
+  if (!mine) return softSettingPatch(id, softSettingValue(id, before));
+  const was = toolSettingsOf(before, mine.tool)[mine.part];
+  return was === undefined ? softSettingPatch(id, softSettingValue(id, before)) : softToolPatch(mine.tool, { [mine.part]: was });
 }
 /** What a channel setting reads now (null: the settings are not known). */
 export function softSettingValue(id: SoftSettingId, settings: DeformSettings | null | undefined): boolean | number | string | null {

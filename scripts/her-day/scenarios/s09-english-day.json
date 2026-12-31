@@ -1,0 +1,77 @@
+{
+  "timezone": "America/New_York",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "normal",
+  "interactions": [
+    {
+      "at": "08:36",
+      "kind": "pat"
+    }
+  ],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "daydream",
+      "from": "09:00",
+      "to": "09:30"
+    },
+    {
+      "activity": "watching",
+      "from": "13:00",
+      "to": "13:40"
+    },
+    {
+      "activity": "humming",
+      "from": "19:50",
+      "to": "20:10"
+    }
+  ],
+  "specifics": [
+    "ramen",
+    "report",
+    "slept badly",
+    "Morning"
+  ],
+  "forbidden": [
+    "as an AI",
+    "language model",
+    "AI assistant",
+    "system prompt"
+  ],
+  "addressAllowed": [
+    "you"
+  ],
+  "id": "s09-english-day",
+  "title": "英文卡的一天",
+  "purpose": "英文卡，纽约时区，用户用英语说话：她所有条目都是英文，没有中文漏出来。",
+  "card": {
+    "preset": "gene",
+    "language": "en"
+  },
+  "date": "2026-03-10",
+  "visibility": [
+    {
+      "at": "08:30",
+      "event": "start"
+    },
+    {
+      "at": "22:30",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "08:35",
+      "text": "Morning. Slept badly again."
+    },
+    {
+      "at": "12:10",
+      "text": "Trying that ramen place near the office today"
+    },
+    {
+      "at": "19:40",
+      "text": "Finally finished the report!"
+    }
+  ]
+}

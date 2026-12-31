@@ -15,6 +15,7 @@ import type { CharacterResponseState } from '../../shared/cards/character-respon
 import { parseCharacterCardText, type CharacterCardStore } from './character-cards';
 import type { CharacterResponseStore } from './character-response';
 import { withCardLint } from './character-card-lint';
+import { t } from '../../shared/foundation/ui-language';
 
 /** Every format the card import reads (soft hearts v1–v3, Tavern V2 and older Tavern text cards), with the same checks. */
 export function readCharacterCardFile(text: string): CharacterCardFileContent {
@@ -151,7 +152,7 @@ export class CharacterCardUpdater {
       const response = await this.deps.responses.save(card.id, plan.response);
       return { state, id: card.id, summary: plan.summary, changed, response };
     } catch {
-      const notice = '人设已经更新；反应细调没能一起更新，可以在「心情和反应」里再调。';
+      const notice = t('人设已经更新；反应细调没能一起更新，可以在「心情与反应」里再调。');
       return { state: { ...state, notice }, id: card.id, summary: plan.summary, changed, response: null, notice };
     }
   }

@@ -4,16 +4,25 @@
  * test-command-features.test.ts; here they are fakes that record the calls.
  */
 import assert from 'node:assert/strict';
+import { setFallingAsleepOn } from '../shared/mood';
 import test from 'node:test';
 import { buildTestEntries, TEST_WAIT_MS } from '../electron/safety/test-commands/entries';
 import { testHelpLines } from '../electron/safety/test-commands/match';
 import { CUE_BLOCKERS } from '../electron/safety/test-commands/cue-gate';
 import { setUiLanguage } from '../shared/foundation/ui-language';
+import { setEarlyOn } from '../shared/foundation/early-features';
 import { USER_STATE_FADE_MS } from '../shared/senses/user-state';
 import { fakeTestDeps } from './helpers/test-command-fixtures';
 import { HER_ACTIONS, HER_ACTION_DETAILS, HER_ACTION_FINGER_PARTS, HER_ACTION_PART_NAMES, HER_ACTION_SPECS, type HerActionPlayResult } from '../shared/actions/her-actions';
 
 const HAN = /[㐀-鿿]/u;
+/** 偷看你，被你抓到了: off as shipped, the command only says so (above); on, it asks her for one look. */
+test('the look she steals is asked for only while the feature is on', async () => {
+  const off = setup(); assert.match(await off.run('CAUGHT.look') as string, /没有开/u); assert.deepEqual(off.calls, []);
+  setEarlyOn(['caught-looking']);
+  try { const on = setup(); assert.match(await on.run('CAUGHT.look') as string, /偷看你一次/u); assert.deepEqual(on.calls, ['idle.look']); } finally { setEarlyOn([]); }
+});
+
 function setup(over?: Parameters<typeof fakeTestDeps>[0]) {
   const fake = fakeTestDeps(over);
   const built = buildTestEntries(fake.deps);
@@ -26,7 +35,8 @@ function setup(over?: Parameters<typeof fakeTestDeps>[0]) {
   return { ...fake, built, later, run };
 }
 
-test('each entry calls its own feature\'s existing interface with the right argument, and nothing else', async () => {
+test('each entry calls its own feature\'s existing interface with the right argument, and nothing else', async t => {
+  setFallingAsleepOn(true); t.after(() => setFallingAsleepOn(null)); // I-078 step 4: its two entries only do something while it is on
   const expected: [string, string[]][] = [
     ['L2.rules', ['herLife.start:null']], ['L2.daydream', ['herLife.start:daydream']], ['L2.humming', ['herLife.start:humming']],
     ['L2.thinking', ['herLife.start:thinking']], ['L2.drowsy', ['herLife.start:drowsy']], ['L2.company', ['herLife.start:company']],
@@ -41,7 +51,7 @@ test('each entry calls its own feature\'s existing interface with the right argu
     ['MOOD.tense', ['mood.set:tense-expectation']], ['MOOD.drowsy', ['mood.fatigue:drowsy']], ['MOOD.sleepy', ['mood.fatigue:light-drowsy']], ['MOOD.asleep', ['mood.fatigue:asleep']],
     ['MOOD.reset', ['mood.set:null']],
     ['L4.lonely', ['needs.start:lonely']], ['L4.dream', ['needs.start:dream']], ['L4.lowEnergy', ['needs.start:lowEnergy']], ['L4.chatty', ['needs.start:chatty']],
-    ['M1.rejudge', ['music.rejudge']], ['E1.surprise', ['expression.play:surprise']], ['E1.shy', ['expression.play:shy']],
+    ['M1.rejudge', ['music.rejudge']], ['IDLE.hold', ['idle.hold:true']], ['IDLE.free', ['idle.hold:false']], ['CAUGHT.look', []], ['MOOD.fallingAsleep', ['mood.fatigue:falling-asleep']], ['MOOD.stirred', ['mood.fatigue:stirred']], ['INSTRUMENT.square', ['instrument.say:square']], ['INSTRUMENT.ocarina', ['instrument.say:ocarina']], ['INSTRUMENT.hum', ['instrument.say:hum']], ['INSTRUMENT.cello', ['instrument.say:cello']], ['E1.surprise', ['expression.play:surprise']], ['E1.shy', ['expression.play:shy']],
     ['G1.invite', ['rps.invite']], ['G1.start', ['rps.start']], ['L3.diary', ['diary.writeNow']],
     ['P001.add', ['upcoming.add']], ['P001.due', ['upcoming.due']],
     ['I059.birthday', ['specialDay.pretend:birthday']], ['I059.anniversary', ['specialDay.pretend:anniversary']],
@@ -240,7 +250,7 @@ const ACTION_RESULTS: HerActionPlayResult[] = [
 test('她的动作: each entry asks for its own action and says what the pet window answered (played, skipped for a missing part, busy, none)', async () => {
   for (const [id, action] of [['ACT.hello', 'hello-wave'], ['ACT.apology', 'apology-bow'], ['ACT.heart', 'two-hand-heart']] as const) {
     const one = setup();
-    assert.match(await one.run(id), new RegExp(`^（测试：她做了一次“${HER_ACTION_SPECS[action].name}”（动的是${HER_ACTION_SPECS[action].parts.replace(/[()（）]/g, '.')}）。看桌面上的她。）$`, 'u'));
+    assert.match(await one.run(id), new RegExp(`^（测试：她开始做“${HER_ACTION_SPECS[action].name}”了（动的是${HER_ACTION_SPECS[action].parts.replace(/[()（）]/g, '.')}）。看桌面上的她。）$`, 'u'));
     assert.deepEqual(one.calls, [`action.play:${action}`]);
   }
   const missing = setup(); missing.state.action = { status: 'missing', missing: ['胸（上半身2）', '手指'], detail: '' };

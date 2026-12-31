@@ -5,6 +5,7 @@ import { DEFAULT_MEMORY_CONFIG, type MemoryPage, type MemoryReadQuery, type Memo
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
 import { ENGLISH_TASKS_UI_COPY } from '../shared/foundation/ui-copy.tasks.en';
 import type { MemoryNoteBody, MemoryNoteState } from '../shared/memory/memory-notes/interface';
+import { until } from './helpers/until';
 
 // A narrow text/action DOM fixture. Requests run through the real panel; the
 // fixture supplies no generation, pagination or context-reset implementation.
@@ -122,6 +123,18 @@ test('English memory labels leave private titles, tags, originals and stored cat
   } finally { f.restore(); setUiLanguage('zh-CN'); }
 });
 
+test('a memory in the list shows its day and tags, not the number the program keeps; without tags no empty dots', async () => {
+  const records: MemorySummary[] = [{ ...summary, weight: 2.96 }, { ...summary, id: 'bare', tags: [], weight: 0 }];
+  const f = fixture({ async list() { return { ...listPage(), records }; } });
+  try {
+    await f.panel.init();
+    const rows = all(byId(f.root, 'memory-list')).filter(node => node.dataset.recordId), line = (node: Element) => node.children[1].textContent;
+    assert.deepEqual(rows.map(line), [`${new Date(1000).toLocaleString('zh-CN')} · OLD_PRIVATE_TAG`, new Date(1000).toLocaleString('zh-CN')]);
+    assert.doesNotMatch(text(f.root), /权重|3\.0/u);
+    assert.deepEqual(rows.map(node => (node as unknown as { title?: string }).title ?? ''), ['她记得有多牢：3.0（最浅 20，最深 100；再提起会更牢，久了会淡）', ''], 'the number is there for who stops at it');
+  } finally { f.restore(); }
+});
+
 test('ordinary list refreshes leave an open long original and subsequent message pagination usable', async () => {
   const f = fixture();
   try {
@@ -182,7 +195,7 @@ test('C2: a read that arrives while a character switch commits is retried quietl
   try {
     await f.panel.refresh();
     assert.deepEqual(f.errors, [], 'the switch is not a failure');
-    await new Promise(resolve => setTimeout(resolve, 260)); await flush();
+    await until(() => calls >= 2); await flush();
     assert.equal(calls, 2, 'read again a moment later');
     assert.ok(text(byId(f.root, 'memory-list')).includes('Old private title'));
     // Any other failure is still reported.
@@ -298,4 +311,80 @@ test('2026-11-26: a deletion that fails shows no sentence; the English sentence 
     assert.ok(!/[㐀-鿿]/u.test(shown(f.root)));
     assert.equal(all(residueOf(f.root)).find(node => node.tagName === 'button')!.textContent, 'there');
   } finally { f.restore(); setUiLanguage('zh-CN'); }
+});
+
+test('English: the labels the program wrote on a record reach the list and the detail translated', async () => {
+  setUiLanguage('en');
+  const origin = { kind: 'initiative', labels: ['开场问候'] } as unknown as NonNullable<MemorySummary['origin']>;
+  const records: MemorySummary[] = [{ ...summary, title: '主动 · hi', tags: ['角色主动'], origin }, { ...summary, id: 'stage', title: '同框 · yo', tags: ['三人同框'], stage: true }];
+  const f = fixture({ async list() { return { ...listPage(), records, tags: ['角色主动', '三人同框'] }; }, async read() { return { ...firstPage(), title: '主动 · hi', origin }; } });
+  try {
+    await f.panel.init();
+    const list = text(byId(f.root, 'memory-list'));
+    for (const line of ['Initiated · hi', 'On stage · yo', 'Companion-initiated', 'Three on stage', 'Opening greeting']) assert.ok(list.includes(line), line);
+    assert.doesNotMatch(list, /主动|同框|开场问候/);
+    assert.deepEqual(byId(f.root, 'memory-tag').children.map(node => node.textContent), ['All tags', 'Companion-initiated', 'Three on stage']);
+    openOldRecord(f.root); await flush();
+    assert.ok(text(byId(f.root, 'memory-detail')).includes('Opening greeting'));
+  } finally { f.restore(); setUiLanguage('zh-CN'); }
+});
+
+test('a list asked for before the character changed fails quietly; a failure of the list on screen is still told', async () => {
+  const gate = deferred<void>();
+  let calls = 0, notifications = 0;
+  const f = fixture({
+    async list() {
+      if (++calls === 1) {
+        await gate.promise;
+        throw Error('synthetic 角色或对话正在切换'); // fixed recognizer marker, no recorded error
+      }
+      return { records: [], total: 0, offset: 0, limit: 20, tags: [], notice: 'NEXT_OK' };
+    },
+    error() { notifications++; },
+  });
+  try {
+    const old = f.panel.refresh();
+    f.panel.reset();
+    await flush();
+    assert.equal(calls, 2);
+    assert.ok(text(f.root).includes('NEXT_OK'));
+    assert.equal(notifications, 0);
+    gate.resolve();
+    await old;
+    assert.ok(text(f.root).includes('NEXT_OK'));
+    assert.equal(notifications, 0, 'obsolete switch rejection reached the notification port');
+  } finally { f.restore(); }
+});
+
+test('a failure of the list on screen is still told', async () => {
+  let notifications = 0;
+  const f = fixture({ async list() { throw Error('synthetic'); }, error() { notifications++; } });
+  try {
+    await f.panel.refresh();
+    assert.equal(notifications, 1);
+  } finally { f.restore(); }
+});
+
+test('the hover says how deep a memory can go, from the parameters in force', async t => {
+  const f = fixture({ async config() { return { ...DEFAULT_MEMORY_CONFIG, baseWeight: 10, maxWeight: 80 }; } });
+  t.after(() => f.restore());
+  await f.panel.init(); await flush();
+  const row = all(f.root).find(node => node.dataset.recordId === summary.id)!;
+  assert.equal((row as unknown as { title: string }).title, '她记得有多牢：20.0（最浅 10，最深 80；再提起会更牢，久了会淡）');
+});
+
+test('filler words among the tags are not listed, filtered by or typed over; saving keeps them in the store', async t => {
+  const record = { ...summary, tags: ['are', 'Kyoto', 'you'] }, saved: unknown[] = [];
+  const f = fixture({
+    async list() { return { ...listPage(), records: [record], tags: ['Kyoto', 'are', 'you'] }; },
+    async read() { return { ...firstPage(), tags: [...record.tags] }; },
+    async edit(_id, edit) { saved.push(edit.tags); },
+  });
+  t.after(() => f.restore());
+  await f.panel.init(); await flush();
+  assert.doesNotMatch(text(f.root), /\b(are|you)\b/);
+  openOldRecord(f.root); await flush();
+  assert.equal(byId(f.root, 'memory-tags').value, 'Kyoto');
+  byId(f.root, 'memory-save').click(); await flush();
+  assert.deepEqual(saved, [['are', 'Kyoto', 'you']]);
 });

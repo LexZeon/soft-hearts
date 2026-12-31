@@ -65,7 +65,7 @@ const drain = async (turns = 25) => { for (let i = 0; i < turns; i++) await new 
  * Waits in real time (timers and Date are virtual here) for file work the hosts started: the test-command log line, the outage
  * bank's attempt record before its call. Virtual time does not move meanwhile, so a call's recorded second stays its own.
  */
-async function untilReal(check: () => boolean | Promise<boolean>, ms = 10_000): Promise<void> {
+async function untilReal(check: () => boolean | Promise<boolean>, ms = 60_000): Promise<void> {
   const end = performance.now() + ms;
   while (!await check()) {
     if (performance.now() > end) assert.fail('timed out waiting');

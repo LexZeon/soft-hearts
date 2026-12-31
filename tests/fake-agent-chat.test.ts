@@ -79,9 +79,9 @@ test('假 agent：每一轮的用量交到同一个出口：成功的带数字�
   assert.deepEqual(small.map((entry: { known: boolean }) => entry.known), [true, true, false], 'two answered small calls, then the refused picture');
 });
 
-test('Claude 版：小调用插口接的是 Claude Code 那一块（就是 streamClaude），反应判断照旧有待命进程', { skip: skipUnlessClaudeCode('smallCalls') }, () => {
+test('Claude 版：小调用插口接的是 Claude Code 那一块（走 streamClaude），反应判断照旧有待命进程', { skip: skipUnlessClaudeCode('smallCalls') }, () => {
   assert.equal(pluggedSmallCalls(), claudeSmallCalls);
-  assert.equal(claudeSmallCalls.run, streamClaude);
+  assert.equal(typeof claudeSmallCalls.run, 'function'); // streamClaude, its text in one piece (tests/refused-reply.test.ts)
   assert.equal(smallCallsKeepWarm(), true);
   assert.equal(reactionsWantWarmLine({}), true);
   assert.equal(reactionsWantWarmLine({ ask: async () => '' }), false, 'a test that hands in its own call gets no warm process, as before');

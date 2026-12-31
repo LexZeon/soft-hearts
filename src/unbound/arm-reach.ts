@@ -10,64 +10,40 @@
  *
  * Written after the body's other residuals and before the leg IK (figure.ts), on bones the figure remembers and restores.
  */
-import { Bone, Matrix4, Quaternion, Vector3, type SkinnedMesh } from 'three';
+import { Bone, Quaternion, Vector3, type SkinnedMesh } from 'three';
 import { Spring, type SpringSpec } from './dynamics';
+import { limbChain, limbChainFault } from '../../shared/foundation/bone-chain';
 import { MMD_UNIT_M } from '../../shared/unbound/world';
-import { signedSurfaceDistanceM } from './face-region';
 import { measureHead, restPosition, type HeadShape } from './arm-reach-head';
+import { chestFront, type ChestSource } from './chest-front';
+import { measureArmHead, type ArmHeadSource } from './measured-arm-head';
+import { aimProbe, markedAimCarried, type AimMark } from './aim-marks';
+import { figureBone } from './model/figure-bones';
+import { aimGoal, frameOf, type HandGoal } from './arm-reach-math';
+import { gestureGoal } from './arm-reach-goal';
+import { pointAtGoal } from './body-acts/point-goal';
+import { HandReceipts, type HandMissingReason, type HandSide } from './arm-ability';
+import { REACH_FINGERS as FINGERS, fingerNumbering, handMissingReason, handThumbJoints, thumbShapeRows } from './arm-finger-roots';
+import { HandOwnership } from '../../shared/foundation/hand-ownership';
+import { HANDOFF_ACCEL_M, HANDOFF_ARM_M, HANDOFF_TURN_ACCEL, HandHandoff, LET_GO_ACCEL_M, gestureTakesOver, holdTakesOver } from './arm-handoff';
+import { FAR_M, nextPush } from './arm-reach-push';
+import { HeadClearance, handSegments } from './arm-reach-clearance';
+import { solveArm, type Side } from './arm-reach-side';
+import { OffWorn } from './hand-off-worn';
 
-/**
- * 'aim' (I-154 batch 4, the window's games: 猜拳, 递东西, 牵手): the arm as a performer designed it (`HandTarget.aim`), already shaped in
- * time by that performer (minimum-jerk presence, the count strokes, the hand following your mouse); the springs here only follow it
- * closely (AIM_TRACK) so a jump in what a performer asks still eases.
- */
-export type HandPose = 'cheek' | 'cheek-back' | 'chin' | 'mouth' | 'wave-big' | 'wave-small' | 'tuck' | 'vsign' | 'heart' | 'point' | 'aim';
-
-/**
- * Round 11: hand shapes finger by finger (thumb 0–2, the others 1–3): per joint [curl toward the pads, spread toward the index
- * side] in degrees, as src/initiative/rps-performance.ts poses its hands. Blended in with the reach weight like the rest of the arm.
- */
-export type FingerShape = readonly (readonly [number, number])[];
-/** A whole hand: the thumb's joints 0–2, then index, middle, ring, little (joints 1–3). */
-export interface HandShapeTable { thumb: FingerShape; fingers: readonly [FingerShape, FingerShape, FingerShape, FingerShape] }
-type V3 = { x: number; y: number; z: number };
-/**
- * A designed arm (unit directions in her chest's rest frame: the model's own axes at rest): shoulder → elbow, elbow → wrist, the hand
- * (wrist → middle knuckle) and where its pads face. The elbow points the way `upper` does; the forearm twist is solved here.
- */
-export interface ArmAim { upper: V3; fore: V3; hand: V3; palm: V3 }
-const FIST: FingerShape = [[80, 0], [95, 0], [65, 0]];
-const FIST_THUMB: FingerShape = [[18, -28], [35, 0], [45, 0]];
-const STRAIGHT: FingerShape = [[0, 0], [4, 0], [3, 0]];
-export const HAND_SHAPES = {
-  // A V: index and middle up and a little apart, ring and little curled, the thumb over them.
-  vsign: { thumb: FIST_THUMB, fingers: [[[0, 9], [4, 0], [4, 0]], [[0, -9], [4, 0], [4, 0]], FIST, FIST] },
-  // A finger heart: the index bent at its base, the thumb laid across its tip; the others closed.
-  heart: { thumb: [[0, -10], [10, 0], [5, 0]], fingers: [[[50, 0], [45, 0], [10, 0]], FIST, FIST, FIST] },
-  // Pointing: the index straight, the others closed, the thumb on them.
-  point: { thumb: FIST_THUMB, fingers: [STRAIGHT, FIST, FIST, FIST] },
-} as const satisfies Record<string, { thumb: FingerShape; fingers: readonly [FingerShape, FingerShape, FingerShape, FingerShape] }>;
-export type HandShapeName = keyof typeof HAND_SHAPES;
-export interface HandTarget {
-  /** 0..1: how much of the reach replaces the motion's arm (eased by its own spring). */
-  weight: number;
-  pose: HandPose;
-  /** Wave swing −1..1 (already shaped in time by the performer); its size per pose below. */
-  wave: number;
-  /** Round 9, 'tuck' (hair behind the ear): 0 at her temple … 1 behind her ear (already shaped in time by the performer). */
-  slide?: number;
-  /** This beat's own variation: the hand's place off the pose's point (m, her frame) and a turn about the palm (rad). */
-  offset?: { x: number; y: number; z: number }; roll?: number;
-  /** 'aim': the designed arm (required for it; ignored by the other poses). */
-  aim?: ArmAim;
-  /** 'aim': the hand's shape this frame (degrees per joint, already shaped in time); absent: the fingers as the motion has them. */
-  fingers?: HandShapeTable;
-}
-export type HandTargets = { left: HandTarget | null; right: HandTarget | null };
+export * from './arm-reach-types';
+import type { HandPose, HandTarget, HandTargets } from './arm-reach-types';
 
 const UNITS = 1 / MMD_UNIT_M;
 const WEIGHT_SPRING: SpringSpec = { hz: 1.0, eased: true }; // round 5: up in about a second, so a 2–3 s hand beat reads
 const POINT_SPRING: SpringSpec = { hz: 2.0, eased: true };
+/**
+ * The push off her face reaches the drawn hand through this, not through the point springs (wrist round 3): at their 2 Hz a hand closing in on
+ * a turned head went 8.5 mm through her before the push arrived (Codex T-1864); at 7 Hz it is turned aside in time (0 crossings at 60 fps).
+ * Faster still adds an unexpected step (R29d) with little more clearance; a lead on the closing speed was tried and dropped (30 and 60 fps
+ * drifted 17 mm apart; docs/claude/2026-12-20-one-wrist-one-owner.md, round 3).
+ */
+const PUSH_SPRING: SpringSpec = { hz: 7, eased: true };
 const AXIS_SPRING: SpringSpec = { hz: 2.2, eased: true };
 /**
  * 'aim' follows a performer that already eases its arm: the weight, the hand's place and its turn follow it this closely (two springs
@@ -77,80 +53,85 @@ const AXIS_SPRING: SpringSpec = { hz: 2.2, eased: true };
 export const AIM_TRACK: SpringSpec = { hz: 8, eased: true };
 /** The weight counts as caught up with the performer within this. */
 const AIM_CAUGHT = 0.02;
-/** Palm (its pads) off the face surface (m): the palm's own thickness plus a small gap. */
-const FACE_GAP_M = 0.028;
-/** A full curl per finger joint (rad), shared out 0.6 / 1 / 0.8 from the knuckle out. */
-const CURL_RAD = 75 * Math.PI / 180;
-/** The fingers are kept this far off her surface (m), measured as drawn (a margin: the hand is still arriving when it is measured). */
-const CLEAR_MIN_M = 0.02; // round 6: 1.2 cm left a chin touch 3 mm in while her head nodded into the hand
 /** A hand counts as down (its reach weight) below this: a new gesture may start fresh. */
 const ARM_DOWN = 0.01;
-/** How far a forearm turns about itself (rad). */
-const TWIST_MAX = 110 * Math.PI / 180;
-/** Half a finger's thickness (m): a fingertip bone sits this far inside the skin. */
-const FINGER_HALF_M = 0.006;
-/** Wave swing: degrees about the palm's normal and meters across, per pose. */
-const WAVE = { 'wave-big': { deg: 24, m: 0.035 }, 'wave-small': { deg: 16, m: 0.02 } } as const;
-
-const FINGERS = ['人指', '中指', '薬指', '小指'];
-const DIGITS = ['１', '２', '３'];
-
-interface Side {
-  s: 1 | -1;
-  upper: Bone; twistUpper: Bone | null; elbow: Bone; twist: Bone | null; wrist: Bone;
-  l1: number; l2: number;
-  /** Rest vectors (model units): shoulder → elbow, elbow → wrist; the elbow's hinge axis (it bends the forearm forward). */
-  upperRest: Vector3; foreRest: Vector3; hinge: Vector3;
-  /** The axis a finger joint bends about toward the pads (hand-local, rest). */
-  curlAxis: Vector3;
-  /** Hand-local axes at rest: toward the middle knuckle, and across the palm (index → little). The palm's pad side is their cross. */
-  fingerLocal: Vector3; acrossLocal: Vector3; palmLocal: Vector3;
-  fingerBones: Bone[]; tips: Bone[];
-  weight: Spring; point: [Spring, Spring, Spring];
-  /** The hand's orientation (chest frame: finger along x, pads along y), turned toward the goal on the shortest arc each sub-step (two axis springs would pass through nothing when the palm turns over). */
-  frame: Quaternion; frameGoal: Quaternion;
-  pose: HandPose | null; wave: number; slide: number; started: boolean; offset: { x: number; y: number; z: number }; roll: number;
-  /** The forearm twist last frame (rad, unwrapped), null when the arm is down. */
-  twistAngle: number | null;
-  /** How far the face goal is pushed out (m) because the fingers came too close to the surface. */
-  push: number;
-  /** Round 11: every finger joint (thumb 0–2, then index … little 1–3) with its curl and spread axes (hand-local rest). */
-  shapeJoints: { bone: Bone; finger: number; joint: number; curl: Vector3; spread: Vector3 }[];
-  /** 'aim': the designed arm and hand shape last handed, and whether the springs track the performer (AIM_TRACK) or still catch up. */
-  aim: ArmAim | null; fingers: HandShapeTable | null; tracking: boolean;
-  /** The palm's centre from the wrist at rest (model units, hand-local): 0.55 of the way to the middle knuckle, ~1 cm toward the pads. */
-  palmRest: Vector3;
-}
+/** The hold's handoff draws the hold whole until the reach's presence is this close to whole. */
+const HELD_WHOLE = 0.999;
 
 
-const find = (mesh: SkinnedMesh, name: string) => mesh.skeleton.bones.find(b => b.name === name) ?? null;
+// The one lookup of every arm writer and of her body (shared/foundation/bone-lookup.ts): the exact name, else the part it stands for, so a PMX
+// with renamed bones (RightArm, RightHand, RightIndex1) has the arms its performers find too (2026-12-14, DeepSeek C-552's naming note).
+const find = (mesh: SkinnedMesh, name: string) => figureBone(mesh, [name]);
+/** Goals of her own trunk: they need her bones only, no face. */
+const isWave = (pose: HandPose | undefined): boolean => pose === 'wave-big' || pose === 'wave-small' || pose === 'chest';
+/** A hand that is down keeps nothing of its last gesture: its springs start where the next goal is, its push and its blend's way afresh. */
+const settle = (side: Side): void => { side.at = null; side.started = false; side.twistAngle = null; side.push = 0; side.pushSeen.reset(0); side.ways.clear(); };
 
 export class ArmReach {
   private readonly sides: Side[] = [];
+  /** A hand the constructor built no side for, and why (the 'missing' receipt's reason). */
+  private readonly noSide: Partial<Record<HandSide, HandMissingReason>> = {};
   private readonly head: Bone | null;
   private readonly chest: Bone | null;
   private readonly shape: HeadShape | null;
+  /** I-313: the front of her chest, read the first time a hand goes there (chest-front.ts). */
+  private offWorn: OffWorn | null | undefined; private chestAt: Vector3 | null = null; private chestSource: ChestSource | null = null;
+  /** The hand's clearance against her own triangles (arm-reach-clearance.ts). */
+  private readonly clear: HeadClearance | null;
   private targets: HandTargets = { left: null, right: null };
   private readonly v = { a: new Vector3(), b: new Vector3(), c: new Vector3(), d: new Vector3(), e: new Vector3() };
   private readonly q = { a: new Quaternion(), b: new Quaternion(), c: new Quaternion() };
 
-  constructor(private readonly mesh: SkinnedMesh) {
+  /** The head surface came from the model's own skin through `source`, not from this skeleton's geometry (a VRM's standard body has none). */
+  private readonly measuredOnly: boolean;
+
+  constructor(private readonly mesh: SkinnedMesh, source?: ArmHeadSource) {
     this.head = find(mesh, '頭');
     this.chest = find(mesh, '上半身2') ?? find(mesh, '上半身');
+    // Whose finger each bone is, once for this model (2026-12-20, hand-ownership.ts): a finger name finds only a bone of its own hand.
+    const hands = new HandOwnership(mesh.skeleton.bones);
     for (const [prefix, s] of [['左', 1], ['右', -1]] as const) {
-      const upper = find(mesh, `${prefix}腕`), elbow = find(mesh, `${prefix}ひじ`), wrist = find(mesh, `${prefix}手首`);
-      const middle = find(mesh, `${prefix}中指１`), index = find(mesh, `${prefix}人指１`), little = find(mesh, `${prefix}小指１`);
-      if (!upper || !elbow || !wrist || !middle || !index || !little) continue;
+      const upper = find(mesh, `${prefix}腕`), elbow = find(mesh, `${prefix}ひじ`), wrist = find(mesh, `${prefix}手首`), bones = mesh.skeleton.bones;
+      // Each finger from the bone on the wrist, as the model numbers it (DeepSeek c598 #6: a finger numbered from 0; arm-finger-roots.ts); null: unreadable.
+      const numbered = wrist ? FINGERS.map(f => fingerNumbering(bones, wrist, find(mesh, `${prefix}${f}１`))) : [];
+      const [index, middle, , little] = numbered.map(n => n?.root ?? null);
+      // The middle root is the only one that may be missing (Codex T-718): the palm is then estimated between the index and little roots.
+      // Another numbering (中指1) is a different naming, not a missing bone: that side is left alone. ui-zh-ok: PMX bone name, not UI text
+      // One reason per side, in a stable order, the same whichever finger carries the fault (arm-finger-roots.ts handMissingReason; DeepSeek c606, c607 #6).
+      const why = handMissingReason(hands, prefix, { upper, elbow, wrist }, numbered);
+      if (why || !upper || !elbow || !wrist || !index || !little) { this.noSide[s === 1 ? 'left' : 'right'] = why ?? 'no-arm-chain'; continue; }
+      // T-718: only one arm by these names, each joint under the one before; else the side is left alone. The knuckles hang under this wrist by
+      // construction now (a finger name finds only a bone of this hand: hand-ownership.ts), so a helper of the same name elsewhere no longer counts.
+      // Round 3 of finger ownership: a name another bone shares (a twin of the wrist's name under her chest) is said as unclear names, as the card says it.
+      const fault = limbChainFault(bones, upper, elbow, wrist);
+      if (fault) { this.noSide[s === 1 ? 'left' : 'right'] = fault === 'shared-name' ? 'finger-names-unclear' : 'nonstandard-chain'; continue; }
       const rest = (bone: Bone) => restPosition(mesh, bone);
       const l1 = rest(elbow).distanceTo(rest(upper)), l2 = rest(wrist).distanceTo(rest(elbow));
       // MMD bones rest with no rotation of their own, so local axes are model axes at rest.
-      const fingerLocal = rest(middle).sub(rest(wrist)).normalize();
+      const knuckle = middle ? rest(middle) : rest(index).lerp(rest(little), 0.5);
+      const fingerLocal = knuckle.clone().sub(rest(wrist)).normalize();
       const acrossLocal = rest(little).sub(rest(index)).normalize();
       const palmLocal = new Vector3().crossVectors(fingerLocal, acrossLocal).normalize();
       // The pads face down in an A-pose (−y); flip if the cross came out the other way.
       if (palmLocal.y > 0) palmLocal.negate();
-      const fingerBones = FINGERS.flatMap(f => DIGITS.map(d => find(mesh, `${prefix}${f}${d}`))).filter((b): b is Bone => !!b);
+      const sound = Number.isFinite(l1 + l2) && Math.min(l1, l2) > 1e-5 && palmLocal.lengthSq() > 0.99;
+      const fingerSlots = FINGERS.flatMap((f, k) => numbered[k]!.digits.map((d, joint) => ({ bone: find(mesh, `${prefix}${f}${d}`), joint })));
+      const fingerBones = fingerSlots.flatMap(slot => slot.bone ? [slot.bone] : []), fingerJoints = fingerSlots.flatMap(slot => slot.bone ? [slot.joint] : []);
       const tips = ['人指先', '中指先', '小指先', '親指先', '中指２', '人指２'].map(n => find(mesh, `${prefix}${n}`)).filter((b): b is Bone => !!b);
+      // The thumb's own joints, lowest number first, whatever its numbering (DeepSeek c601 #6, c603 #4; arm-finger-roots.ts thumbJoints), the last
+      // joint's fallback only among this hand's finger bones (round 4, Codex T-1945: a bare joint on the wrist is off the chain there too).
+      const thumb = handThumbJoints(hands, s === 1 ? 'left' : 'right', name => find(mesh, name));
+      // T-1301: a finger with no tip bone (先) ends at its last joint; measure that too, or such a hand is measured at two knuckles and its last joints go into her unseen.
+      for (const [k, f] of ['親指', ...FINGERS].entries()) {
+        if (find(mesh, `${prefix}${f}先`)) continue;
+        const last = k === 0 ? thumb.at(-1)?.bone : [...numbered[k - 1]!.digits].reverse().map(d => find(mesh, `${prefix}${f}${d}`)).find((bone): bone is Bone => !!bone);
+        if (last && !tips.includes(last)) tips.push(last);
+      }
+      // Wrist round 3: every segment of the hand, finger by finger from the wrist (the thumb first), each to its tip bone where it has one.
+      // ui-zh-ok: PMX bone names inside the model file (tip suffix), not interface text
+      const tipOf = (f: string) => find(mesh, `${prefix}${f}先`);
+      const hand = handSegments(wrist, [thumb.map(j => j.bone), ...FINGERS.map((f, k) => numbered[k]!.digits.map(d => find(mesh, `${prefix}${f}${d}`)).filter((b): b is Bone => !!b))],
+        ['親指', ...FINGERS].map(tipOf), tips); // ui-zh-ok: PMX bone name (thumb), not interface text
       const spring3 = (spec: SpringSpec): [Spring, Spring, Spring] => [new Spring(spec), new Spring(spec), new Spring(spec)];
       const upperRest = rest(elbow).sub(rest(upper)), foreRest = rest(wrist).sub(rest(elbow));
       const hinge = new Vector3().crossVectors(foreRest.clone().normalize(), new Vector3(0, 0, 1)).normalize();
@@ -159,45 +140,124 @@ export class ArmReach {
       const shapeJoints: Side['shapeJoints'] = [];
       const towardIndex = acrossLocal.clone().negate();
       ['親指', ...FINGERS].forEach((name, finger) => {
-        const numbers = finger === 0 ? ['０', '１', '２'] : DIGITS;
-        const chain = numbers.map(d => find(mesh, `${prefix}${name}${d}`) ?? find(mesh, `${prefix}${name}${'０１２３'.indexOf(d)}`)).filter((b): b is Bone => !!b);
+        // Each found bone keeps its own joint (T-1106): a missing middle joint must not hand the last joint the middle one's shape. The thumb by its
+        // own joints, rows from its first (DeepSeek c603 #4: a thumb numbered 1-3 skipped its last joint and took the rows one off).
+        const found = finger === 0 ? thumbShapeRows(thumb) : numbered[finger - 1]!.digits.map((d, joint) => ({ bone: find(mesh, `${prefix}${name}${d}`) ?? find(mesh, `${prefix}${name}${'０１２３'.indexOf(d)}`), joint }));
+        const chain = found.flatMap(slot => slot.bone ? [slot.bone] : []), joints = found.flatMap(slot => slot.bone ? [slot.joint] : []);
         const tipBone = find(mesh, `${prefix}${name}先`);
-        chain.forEach((bone, joint) => {
-          const next = chain[joint + 1] ?? tipBone, from = rest(bone);
-          const dir = next ? rest(next).sub(from) : joint > 0 ? from.clone().sub(rest(chain[joint - 1])) : fingerLocal.clone();
+        chain.forEach((bone, k) => {
+          const next = chain[k + 1] ?? tipBone, from = rest(bone), joint = joints[k];
+          const dir = next ? rest(next).sub(from) : k > 0 ? from.clone().sub(rest(chain[k - 1])) : fingerLocal.clone();
           if (dir.lengthSq() < 1e-12) return;
           dir.normalize();
           const curl = dir.clone().cross(palmLocal).normalize(), spread = dir.clone().cross(towardIndex).normalize();
           if (curl.lengthSq() < 0.5 || spread.lengthSq() < 0.5) return;
-          shapeJoints.push({ bone, finger, joint, curl, spread });
+          shapeJoints.push({ bone, finger, joint, curl, spread, ...(finger === 0 ? { dir } : {}) });
         });
       });
-      const palmRest = rest(fingerBones[3] ?? wrist).sub(rest(wrist)).multiplyScalar(0.55).addScaledVector(palmLocal, 0.01 * UNITS);
-      this.sides.push({ s, upperRest, foreRest, hinge, curlAxis, upper, twistUpper: find(mesh, `${prefix}腕捩`), elbow, twist: find(mesh, `${prefix}手捩`), wrist, l1, l2, fingerLocal, acrossLocal, palmLocal, fingerBones, tips,
-        weight: new Spring(WEIGHT_SPRING), point: spring3(POINT_SPRING), frame: new Quaternion(), frameGoal: new Quaternion(), pose: null, wave: 0, slide: 0, started: false, twistAngle: null, push: 0, offset: { x: 0, y: 0, z: 0 }, roll: 0, shapeJoints,
-        aim: null, fingers: null, tracking: false, palmRest });
+      // Codex T-1103: the palm from the knuckle found by name above (fingerBones is filtered, so a place in it is not the middle root on a
+      // hand missing a joint: an index without its last joint made the middle's second joint the palm, 19.8 mm off; roots only: 30.8 mm).
+      const palmRest = knuckle.clone().sub(rest(wrist)).multiplyScalar(0.55).addScaledVector(palmLocal, 0.01 * UNITS);
+      // A twist bone is written only where it sits in this arm's own chain (upper → 腕捩 → elbow, elbow → 手捩 → wrist), as the performers'
+      // rigs require; a helper bone found by its name elsewhere (an English-named one through the alias table) is left alone (DeepSeek C-560).
+      const twistUpper = find(mesh, `${prefix}腕捩`), twist = find(mesh, `${prefix}手捩`);
+      const twistUpperOwn = twistUpper && limbChain(bones, upper, twistUpper, elbow) ? twistUpper : null, twistOwn = twist && limbChain(bones, elbow, twist, wrist) ? twist : null;
+      // Every bone this hand may write, for the hold's handoff (arm-handoff.ts): the arm, the fingers, the thumb.
+      const drawn = [...new Set([upper, twistUpperOwn, elbow, twistOwn, wrist, ...fingerBones, ...shapeJoints.filter(j => j.finger === 0).map(j => j.bone)].filter((b): b is Bone => !!b))];
+      this.sides.push({ s, upperRest, foreRest, hinge, curlAxis, upper, twistUpper: twistUpperOwn, elbow, twist: twistOwn, wrist, l1, l2, fingerLocal, acrossLocal, palmLocal, fingerBones, fingerJoints, tips, hand,
+        weight: new Spring(WEIGHT_SPRING), point: spring3(POINT_SPRING), frame: new Quaternion(), frameGoal: new Quaternion(), pose: null, wave: 0, slide: 0, high: 0, bend: 0, at: null, started: false, twistAngle: null, push: 0, pushSeen: new Spring(PUSH_SPRING), ways: new Map(), offset: { x: 0, y: 0, z: 0 }, roll: 0, shapeJoints, handAxes: [towardIndex.clone().addScaledVector(fingerLocal, -towardIndex.dot(fingerLocal)).normalize(), fingerLocal, palmLocal],
+        aim: null, fingers: null, tracking: false, palmRest, inferred: !middle, sound, handoff: new HandHandoff(drawn, wrist, HANDOFF_ARM_M / Math.max(1e-6, l1 + l2)), following: false, asked: 0, holding: false, drawnSince: 0 });
     }
-    this.shape = this.head ? measureHead(mesh, this.head) : null;
+    const own = this.head ? measureHead(mesh, this.head) : null;
+    this.measuredOnly = !own && !!source;
+    this.shape = own ?? (this.head && source && this.chest ? measureArmHead(mesh, this.head, source) : null);
+    this.clear = this.shape ? new HeadClearance(this.shape) : null;
+    this.chestSource = source ?? null;
   }
 
-  /** Both arms found and the head measured. */
-  get available(): boolean { return this.sides.length === 2 && !!this.shape; }
+  /**
+   * Codex T-820 (high five), 2026-12-14 (hold, pinky): this wrist can carry the aim `mark` (that performer's marked aim on a side this reach
+   * drives). False: the offer is not begun on this hand, so no click target ever shows on a hand that stays down (aim-marks.ts).
+   */
+  canAim(wrist: Bone, mark: AimMark): boolean {
+    const side = this.sides.find(s => s.wrist === wrist);
+    return !!side && side.sound && this.mayDrive(side, 'aim', aimProbe(mark));
+  }
+
+  /**
+   * 2026-12-15 (Codex T-1080, T-1086): per side and gesture pose, whether this hand would carry such a request on this model: the same rule
+   * advance applies (mayDrive), read before anything is asked. A side this reach did not find cannot. arm-ability.ts reads it for every pose.
+   */
+  can(side: HandSide, pose: HandPose): boolean {
+    const found = this.sides.find(s => s.s === (side === 'left' ? 1 : -1));
+    return !!found && this.mayDrive(found, pose);
+  }
+  /** Why the constructor built no side for this hand (undefined: it did). */
+  noHand(side: HandSide): HandMissingReason | undefined { return this.noSide[side]; }
+  /** Where this shoulder is now (scene units); null: no such arm. */
+  shoulder(side: HandSide): Vector3 | null { return this.sides.find(s => s.s === (side === 'left' ? 1 : -1))?.upper.getWorldPosition(new Vector3()) ?? null; }
+  /** What each side did with its latest request: wrote it (at least one frame), still waits, or refused it (arm-ability.ts). */
+  readonly receipts = new HandReceipts();
+
+  /** Both arms found (each with a measured palm) and the head measured. */
+  get available(): boolean { return !this.measuredOnly && this.sides.length === 2 && !!this.shape && this.sides.every(side => !side.inferred); }
+  /**
+   * A wave needs only the bones: her shoulder, chest and head height (no cheek, hair or clearance from the face's surface), so a
+   * hand whose palm is estimated, or a body whose head surface cannot be measured (a VRM's standard skeleton carries no vertices),
+   * may still wave; every other goal waits for a measured head and a measured palm (Codex T-733, T-718).
+   */
+  private mayDrive(side: Side, pose: HandPose | undefined, request?: HandTarget | null): boolean {
+    if (pose === 'point' && request?.at && side.sound && !!this.chest) return true; // I-128: pointing far from her face needs only the arm
+    if ((pose === 'hush' || pose === 'pinky') && !side.shapeJoints.some(j => j.finger === (pose === 'hush' ? 1 : 4) && j.joint === 0)) return false; // the finger that says it
+    if (this.shape && !this.measuredOnly && !side.inferred) return true;
+    if (isWave(pose) && !!this.head && !!this.chest && side.sound) return true;
+    // A head measured from the model's own skin (Codex T-753, T-756) carries the games' marked aims (rock-paper-scissors, give, the hand reach's
+    // high five, hold and pinky) on a hand whose palm is measured: one mark per aim with its finger rule (aim-marks.ts). No face goal, no mixed
+    // goal: those still need a head surface of the skeleton's own.
+    if (!this.measuredOnly || !this.shape || side.inferred || !side.sound || pose !== 'aim') return false;
+    return !request || markedAimCarried(request);
+  }
   /** The higher hand's weight as realized now (0..1). */
   get raised(): number { return this.sides.reduce((m, side) => Math.max(m, side.weight.value), 0); }
   /** Anything to write this frame. */
-  get active(): boolean { return this.sides.some(side => side.weight.value > 1e-4 || side.weight.target > 0); }
+  get active(): boolean { return this.sides.some(side => side.weight.value > 1e-4 || side.weight.target > 0 || side.handoff.running); }
 
   set(targets: HandTargets | undefined): void { this.targets = targets ?? { left: null, right: null }; }
 
+  /** Time since the arms were last written (s): the handoff's frame step. */
+  private sinceApply = 0;
+
   advance(h: number): void {
+    this.sinceApply += h;
+    // A hand the arm layer built no side for cannot be asked at all: say so (missing, with the constructor's reason), not the refusal of a side that exists (arm-ability.ts).
+    for (const hand of ['left', 'right'] as const) {
+      if (!this.sides.some(side => side.s === (hand === 'left' ? 1 : -1))) this.receipts.request(hand, this.targets[hand]?.pose ?? null, false, this.noSide[hand] ?? 'no-arm-chain');
+    }
     for (const side of this.sides) {
-      const t = side.s === 1 ? this.targets.left : this.targets.right;
+      const request = side.s === 1 ? this.targets.left : this.targets.right;
+      // A request this hand may not carry out is not taken (a successor that is blocked lets the wave before it fade).
+      const may = request && this.mayDrive(side, request.pose, request) ? request : null;
+      this.receipts.request(side.s === 1 ? 'left' : 'right', request?.pose ?? null, !!may);
+      // One on its way down begins nothing: only a hand already carrying its pose eases it out (Codex T-1176: a hold let go of while the beat's hand still came down).
+      let t = may && (!may.leaving || (side.pose === may.pose && side.started)) ? may : null;
+      // One on its way down that the hand never caught up with (its weight still easing in): the hand was never there, so it is not eased out
+      // of it (that went on lifting it toward the request's own presence: Codex T-1219, a hold let go of a frame after its first write).
+      if (t?.leaving && !side.tracking && side.handoff.ready) { this.comeDown(side); t = null; }
       side.weight.target = t ? Math.min(1, Math.max(0, t.weight)) : 0;
+      side.asked = side.weight.target; side.holding = !!t && t.pose === 'aim' && !!t.held && !t.leaving;
       // One gesture at a time per hand: a different one waits until this hand is down (a palm turning over in the air would
       // have to twist the forearm through a half turn). Down, the next one starts fresh from where its own goal is.
-      if (t && side.pose !== null && t.pose !== side.pose && side.weight.value > ARM_DOWN) side.weight.target = 0;
+      // Except the hold (you took her hand while it still carries another gesture): it takes the hand over from where it is drawn (arm-handoff.ts).
+      if (t && holdTakesOver(t, side.pose, side.started && side.weight.value > ARM_DOWN, side.handoff.ready)) {
+        side.pose = t.pose; side.started = false; side.twistAngle = null; side.push = 0; side.tracking = true;
+        side.weight.reset(1); side.following = side.handoff.begin();
+      } else if (t && gestureTakesOver(t, side.pose, side.started && side.weight.value > ARM_DOWN, side.handoff.ready)) {
+        // Any other gesture likewise (wrist round 3): from where the hand is drawn, its weight going on from where it is (arm-handoff.ts).
+        side.pose = t.pose; side.started = false; side.twistAngle = null; side.push = 0;
+        side.handoff.begin(true, HANDOFF_ACCEL_M, HANDOFF_TURN_ACCEL);
+      } else if (t && side.pose !== null && t.pose !== side.pose && side.weight.value > ARM_DOWN) side.weight.target = 0;
       else if (t && t.pose !== side.pose) {
-        side.pose = t.pose; side.started = false; side.twistAngle = null;
+        side.pose = t.pose; side.started = false; side.twistAngle = null; side.drawnSince = 0;
         // An aim on a free arm whose performer is only beginning: tracked from the start (both start at rest). Otherwise caught up first.
         side.tracking = t.pose === 'aim' && t.weight <= 0.05 && side.weight.value < ARM_DOWN;
       }
@@ -205,10 +265,13 @@ export class ArmReach {
       if (t && t.pose === side.pose) {
         side.wave = Math.min(1, Math.max(-1, t.wave));
         side.slide = Number.isFinite(t.slide) ? Math.min(1, Math.max(0, t.slide!)) : 0;
+        side.high = Number.isFinite(t.high) ? Math.min(1, Math.max(0, t.high!)) : 0;
         const o = t.offset, c = (v: number) => (Number.isFinite(v) ? Math.min(0.04, Math.max(-0.04, v)) : 0);
         side.offset = o ? { x: c(o.x), y: c(o.y), z: c(o.z) } : { x: 0, y: 0, z: 0 };
         side.roll = Number.isFinite(t.roll) ? Math.min(0.4, Math.max(-0.4, t.roll!)) : 0;
         if (t.pose === 'aim') { side.aim = t.aim ?? side.aim; side.fingers = t.fingers ?? null; }
+        side.bend = Number.isFinite(t.bend) ? t.bend! : 0;
+        side.at = t.pose === 'point' && t.at && Number.isFinite(t.at.x + t.at.y + t.at.z) ? t.at : null;
       }
       // 'aim' (I-154 batch 4): track the performer once caught up; anything else (or nothing) uses the usual springs again.
       const aiming = !!t && t.pose === 'aim' && side.pose === 'aim';
@@ -217,8 +280,12 @@ export class ArmReach {
       side.weight.retune(side.tracking ? AIM_TRACK : WEIGHT_SPRING);
       for (const spring of side.point) spring.retune(side.pose === 'aim' ? AIM_TRACK : POINT_SPRING);
       side.weight.advance(h);
+      // All the way down and nothing asked or handed over: the next gesture starts afresh (Codex T-1887: this was only cleared while drawing,
+      // and an idle figure draws nothing, so the last touch's push stayed and the next raise went toward a goal pushed out by it).
+      if (!(side.weight.value > 1e-4) && !(side.weight.target > 0) && !side.handoff.running) settle(side);
       if (side.started) {
         for (const spring of side.point) spring.advance(h);
+        side.pushSeen.advance(h);
         side.frame.slerp(side.frameGoal, 1 - Math.exp(-2 * Math.PI * (side.pose === 'aim' ? AIM_TRACK.hz : AXIS_SPRING.hz) * h));
       }
     }
@@ -228,44 +295,71 @@ export class ArmReach {
    * Writes the arms (call with every world matrix current). `remember(bone)` before a bone is changed (the figure restores it).
    */
   apply(remember: (bone: Bone) => void): void {
-    if (!this.shape || !this.head) return;
+    if (!this.head) return;
+    const dt = this.sinceApply;
+    this.sinceApply = 0;
     for (const side of this.sides) {
-      const w = side.weight.value;
-      if (!(w > 1e-4) && !(side.weight.target > 0)) { side.started = false; side.twistAngle = null; side.push = 0; continue; }
-      const goal = this.goal(side);
-      if (!goal) continue;
-      // The springs start where the goal is the first time (the weight eases the arm in from the motion's own pose).
-      const set3 = (springs: [Spring, Spring, Spring], v: Vector3) => { springs[0].target = v.x; springs[1].target = v.y; springs[2].target = v.z; };
-      if (!side.started) {
-        side.started = true;
-        const reset3 = (springs: [Spring, Spring, Spring], v: Vector3) => { springs[0].reset(v.x); springs[1].reset(v.y); springs[2].reset(v.z); };
-        reset3(side.point, goal.point); side.frame.copy(frameOf(goal.finger, goal.normal));
+      // The hold's handoff: the hold whole under the offset, until both the offset and the reach's own presence are done (then the springs go on
+      // from 1, which is where the request is).
+      if (side.following && !(side.pose === 'aim' && side.holding && (side.handoff.running || side.asked < HELD_WHOLE))) {
+        side.following = false;
+        // Let go before that (Codex T-1219): the hand is not eased out of a hold it never had whole. It comes down from where it is drawn,
+        // by a handoff of its own to the motion underneath (the arm layer writes nothing on this hand any more).
+        if (!side.holding) this.comeDown(side);
       }
-      set3(side.point, goal.point); side.frameGoal.copy(frameOf(goal.finger, goal.normal));
-      if (!(w > 1e-4)) continue;
-      const read = (springs: [Spring, Spring, Spring], out: Vector3) => out.set(springs[0].value, springs[1].value, springs[2].value);
-      // Spring values are in the chest's frame (so a lean or a turn carries the hand along); back to world here.
-      const chestQ = this.chest ? this.chest.getWorldQuaternion(this.q.c) : this.mesh.getWorldQuaternion(this.q.c);
-      const shoulder = side.upper.getWorldPosition(new Vector3());
-      const point = read(side.point, new Vector3()).applyQuaternion(chestQ).add(shoulder);
-      const finger = new Vector3(1, 0, 0).applyQuaternion(side.frame).applyQuaternion(chestQ).normalize();
-      const normal = new Vector3(0, 1, 0).applyQuaternion(side.frame).applyQuaternion(chestQ);
-      normal.addScaledVector(finger, -normal.dot(finger)).normalize();
-      this.solve(side, point, finger, normal, goal.pole.applyQuaternion(chestQ), w, goal.curl, remember, goal.shape);
-      // Never into her face (round 4: a palm on the cheek once went 1.8 cm in): measured on the fingers as drawn, the goal is
-      // pushed out along the face's normal by what is missing (through the point springs, so it moves, never jumps), and eases
-      // back slowly once there is room.
-      if (side.pose !== 'wave-big' && side.pose !== 'wave-small' && side.pose !== 'aim' && w > 0.3) {
-        const c = this.sideClearance(side);
-        if (c !== null && c < CLEAR_MIN_M) side.push = Math.min(0.06, side.push + (CLEAR_MIN_M - c) * 1.0);
-        else if (c !== null && c > CLEAR_MIN_M + 0.01) side.push = Math.max(0, side.push - 0.0003);
-      }
+      if (side.following) side.weight.carry(1, 0);
+      this.draw(side, remember, dt);
+      side.handoff.frame(dt, remember);
+      side.drawnSince++;
     }
   }
 
+  /** The hand comes down from where it is drawn: a handoff of its own to the motion underneath (this layer writes nothing on it any more). */
+  private comeDown(side: Side): void {
+    // The way it moved over the last two frames is carried on, unless this layer switched its gesture between them (that step is no motion).
+    // No two drawn frames to carry on from (DeepSeek c600 #1): the hand eases out of its pose by its weight, as any gesture does, from where it is drawn.
+    if (!side.handoff.begin(side.drawnSince >= 2, LET_GO_ACCEL_M)) { side.following = false; side.tracking = false; side.weight.target = 0; return; }
+    side.pose = null; side.started = false; side.twistAngle = null; side.push = 0; side.tracking = false; side.following = false;
+    side.weight.reset(0);
+  }
+
+  /** One hand: its goal, the springs started there the first time, the arm solved and blended in by the weight (call order: apply). */
+  private draw(side: Side, remember: (bone: Bone) => void, dt: number): void {
+    const w = side.weight.value;
+    if (!(w > 1e-4) && !(side.weight.target > 0)) { settle(side); return; }
+    const goal = this.goal(side);
+    if (!goal) return;
+    // The springs start where the goal is the first time (the weight eases the arm in from the motion's own pose).
+    const set3 = (springs: [Spring, Spring, Spring], v: Vector3) => { springs[0].target = v.x; springs[1].target = v.y; springs[2].target = v.z; };
+    if (!side.started) {
+      side.started = true;
+      const reset3 = (springs: [Spring, Spring, Spring], v: Vector3) => { springs[0].reset(v.x); springs[1].reset(v.y); springs[2].reset(v.z); };
+      reset3(side.point, goal.point); side.frame.copy(frameOf(goal.finger, goal.normal)); side.pushSeen.reset(side.push); side.ways.clear();
+    }
+    set3(side.point, goal.point); side.pushSeen.target = side.push; side.frameGoal.copy(frameOf(goal.finger, goal.normal));
+    if (!(w > 1e-4)) return;
+    const read = (springs: [Spring, Spring, Spring], out: Vector3) => out.set(springs[0].value, springs[1].value, springs[2].value);
+    // Spring values are in the chest's frame (so a lean or a turn carries the hand along); back to world here.
+    const chestQ = this.chest ? this.chest.getWorldQuaternion(this.q.c) : this.mesh.getWorldQuaternion(this.q.c);
+    const shoulder = side.upper.getWorldPosition(new Vector3());
+    const point = read(side.point, new Vector3());
+    if (goal.away) point.addScaledVector(goal.away, side.pushSeen.value / MMD_UNIT_M);
+    point.applyQuaternion(chestQ).add(shoulder);
+    const finger = new Vector3(1, 0, 0).applyQuaternion(side.frame).applyQuaternion(chestQ).normalize();
+    const normal = new Vector3(0, 1, 0).applyQuaternion(side.frame).applyQuaternion(chestQ);
+    normal.addScaledVector(finger, -normal.dot(finger)).normalize();
+    solveArm(side, point, finger, normal, goal.pole.applyQuaternion(chestQ), w, goal.curl, remember, goal.shape);
+    // The first-write rule: only a frame that wrote this pose with its own target above zero counts (T-1169: not another pose's residual tail).
+    if (side.pose && side.weight.target > 0) this.receipts.wrote(side.s === 1 ? 'left' : 'right', side.pose);
+    // Never into her face (round 4: a palm on the cheek once went 1.8 cm in): measured on the hand's segments as drawn, the hand is
+    // pushed out along the pose's own way off her face by what is missing on top of what it already has (through PUSH_SPRING, so it moves,
+    // never jumps), and eases back slowly by the second once there is room (arm-reach-push.ts, wrist round 3).
+    if (side.pose !== 'wave-big' && side.pose !== 'wave-small' && side.pose !== 'chest' && side.pose !== 'aim' && !side.at && w > 0.3) side.push = nextPush(side.push, this.sideClearance(side, FAR_M), dt, side.pushSeen.value);
+  }
+
   /**
-   * Fingers against her head (m): the smallest margin between any finger point and the head's surface along the same direction
-   * from its centre (negative: inside). null when no hand is up.
+   * The hand against her head (m): the smallest margin of any hand segment to her surface (negative: inside; arm-reach-clearance.ts). null when
+   * no hand is up.
    */
   clearance(): number | null {
     let best: number | null = null;
@@ -276,254 +370,17 @@ export class ArmReach {
     }
     return best;
   }
-  private sideClearance(side: Side): number | null {
-    if (!this.shape || !this.head) return null;
-    let best: number | null = null;
-    const inverse = new Matrix4().copy(this.head.matrixWorld).invert();
-    {
-      const { points, normals } = this.shape.surface;
-      for (const tip of side.tips) {
-        const p = tip.getWorldPosition(new Vector3()).applyMatrix4(inverse);
-        let nearest = -1, d2 = Infinity;
-        for (let i = 0; i < points.length; i += 3) {
-          const dx = p.x - points[i], dy = p.y - points[i + 1], dz = p.z - points[i + 2], d = dx * dx + dy * dy + dz * dz;
-          if (d < d2) { d2 = d; nearest = i; }
-        }
-        if (nearest < 0) continue;
-        const along = (p.x - points[nearest]) * normals[nearest] + (p.y - points[nearest + 1]) * normals[nearest + 1] + (p.z - points[nearest + 2]) * normals[nearest + 2];
-        // Round 16: only a tip close to her surface can be inside it (a far hand whose nearest point faces away from it read -17 to -28 cm; a fingertip is never 3 cm into her).
-        const margin = signedSurfaceDistanceM(Math.sqrt(d2), along, MMD_UNIT_M) - FINGER_HALF_M;
-        if (best === null || margin < best) best = margin;
-      }
-    }
-    return best;
+  /** This hand's margin to her surface (m) as drawn now; a reading past `beyondM` comes back as `beyondM` (arm-reach-clearance.ts). */
+  private sideClearance(side: Side, beyondM = Infinity): number | null {
+    return this.clear && this.head ? this.clear.measure(this.head, side.hand, beyondM) : null;
   }
 
   /** The goal for this side now, in the chest frame relative to the shoulder (point, units) and the hand axes there. */
-  private goal(side: Side): { point: Vector3; finger: Vector3; normal: Vector3; pole: Vector3; curl: number; shape?: HandShapeTable } | null {
-    const pose = side.pose, shape = this.shape!, head = this.head!;
-    if (!pose) return null;
-    if (pose === 'aim') return aimGoal(side);
-    const chestQ = this.chest ? this.chest.getWorldQuaternion(new Quaternion()) : this.mesh.getWorldQuaternion(new Quaternion());
-    const toChest = chestQ.clone().invert();
-    const shoulder = side.upper.getWorldPosition(new Vector3());
-    const s = side.s;
-    // curl: fingers −1 straight … 0 as the motion has them … 1 closed (a partial curl reads as a relaxed hand).
-    let point: Vector3, finger: Vector3, normal: Vector3, pole: Vector3, curl = 0, handShape: HandShapeTable | undefined;
-    if (pose === 'wave-big' || pose === 'wave-small') {
-      // In the chest frame (x = her left, y up, z forward): beside her face, or in front of her chest.
-      const big = pose === 'wave-big';
-      const swing = WAVE[pose], angle = side.wave * swing.deg * Math.PI / 180;
-      const headY = head.getWorldPosition(new Vector3()).sub(shoulder).applyQuaternion(toChest).y;
-      // Offsets from her shoulder (m → units): a little out to her side, at her face or below her chest, in front of her.
-      point = new Vector3((s * (big ? 0.06 : -0.02) + side.wave * swing.m) * UNITS, big ? headY - 0.03 * UNITS : -0.06 * UNITS /* round 5: the small wave at her collarbone (at the chest it was below the close framing) */, (big ? 0.2 : 0.2) * UNITS);
-      // Palm toward you (forward; the pads face away from her), fingers up, swinging about the palm's normal.
-      normal = new Vector3(0, 0.05, 1).normalize();
-      finger = new Vector3(0, 1, -0.1).normalize().applyAxisAngle(normal, -angle);
-      pole = new Vector3(s * 1, -0.45, -0.1);
-      curl = -0.85;
-    } else {
-      // On the face: the head's own points, off the surface, carried by the head (head-local → world → chest frame).
-      const m = head.matrixWorld, rot = head.getWorldQuaternion(new Quaternion());
-      const local = (v: Vector3) => v.clone().applyMatrix4(m);
-      const dir = (v: Vector3) => v.clone().applyQuaternion(rot).normalize();
-      if (pose === 'cheek' || pose === 'cheek-back') {
-        // Beside the cheek and outside the hair that hangs there (the side locks count as her surface), a little low and forward.
-        const cheek = s === 1 ? shape.cheek.left : shape.cheek.right, hair = s === 1 ? shape.hairSide.left : shape.hairSide.right;
-        // The palm lies flatter on the cheek than the back of a curled hand does: a little more room for it.
-        const extra = pose === 'cheek' ? 0.01 * UNITS : 0;
-        const lateral = Math.max(Math.abs(cheek.x - shape.center.x) + FACE_GAP_M * UNITS, hair - shape.center.x * s + 0.012 * UNITS) + extra;
-        // The palm's centre at the jaw, so the fingers lie along the cheek and end below the eye.
-        point = local(new Vector3(shape.center.x + s * lateral, cheek.y - 0.075 * UNITS, cheek.z + 0.005 * UNITS));
-        const out = dir(new Vector3(s, -0.1, 0.6));
-        finger = dir(new Vector3(s * 0.05, 1, -0.3));
-        // The palm against the cheek, or the back of the hand (fingers loosely curled, pads facing out).
-        normal = pose === 'cheek' ? out.clone().negate() : out.clone();
-        pole = new Vector3(s * 0.55, -1, 0.05);
-        curl = pose === 'cheek' ? 0.2 : 0.55;
-      } else if (pose === 'tuck') {
-        // Hair behind the ear (round 9, round 10 clearer). The hand starts at her temple in front of the side lock (inside her
-        // outline, at the edge of her face), passes over the side hair and ends just behind the ear (the performer shapes `slide`
-        // in time); the palm faces her head the whole way and the fingers curl as they pass the ear. The hair counts as her surface.
-        const cheek = s === 1 ? shape.cheek.left : shape.cheek.right, hair = s === 1 ? shape.hairSide.left : shape.hairSide.right;
-        const faceEdge = Math.abs(cheek.x - shape.center.x), hairEdge = Math.max(faceEdge, hair - shape.center.x * s);
-        const u = side.slide;
-        const lerp = (a: number, b: number) => a + (b - a) * u;
-        // The palm's centre: below and in front of the fingertips (the fingers point up and back along the head). A little bulge
-        // outward in the middle: over the side hair, not through it.
-        // Round 11: coming down, the hand first moves out from behind the ear (lowering from there swept it through her hair).
-        const leaving = side.weight.target === 0 ? 0.04 * UNITS : 0;
-        const lateral = lerp(faceEdge + 0.046 * UNITS, hairEdge + 0.033 * UNITS) + 0.02 * UNITS * Math.sin(Math.PI * u) + leaving;
-        point = local(new Vector3(shape.center.x + s * lateral, cheek.y + lerp(-0.03, -0.045) * UNITS, cheek.z + lerp(0.075, -0.06) * UNITS));
-        finger = dir(new Vector3(s * lerp(0.15, 0), lerp(0.8, 0.35), lerp(-0.55, -1)));
-        normal = dir(new Vector3(-s * lerp(0.35, 1), 0, lerp(-1, -0.15)));
-        pole = new Vector3(s * 0.7, -1, -0.1);
-        // The fingers curl as they pass the ear (round 9 kept them nearly straight: the pads face her head).
-        curl = 0.15 + 0.4 * Math.min(1, Math.max(0, (u - 0.55) / 0.45)) ** 2;
-      } else if (pose === 'vsign' || pose === 'heart' || pose === 'point') {
-        // Round 11, all three by her face (where the close framing sees them), carried by her head like the other face poses:
-        //  - a V beside her cheek, outside the side lock, the palm toward you and the two fingers up past her eye;
-        //  - a finger heart a little lower and further forward, the thumb and index toward you;
-        //  - pointing at you: the hand forward of her cheek, the index angled at the camera (straight on it would foreshorten to a knuckle).
-        const cheek = s === 1 ? shape.cheek.left : shape.cheek.right, hair = s === 1 ? shape.hairSide.left : shape.hairSide.right;
-        const lateral = Math.max(Math.abs(cheek.x - shape.center.x) + 0.035 * UNITS, hair - shape.center.x * s + 0.025 * UNITS);
-        if (pose === 'vsign') {
-          point = local(new Vector3(shape.center.x + s * lateral, cheek.y - 0.04 * UNITS, cheek.z + 0.045 * UNITS));
-          finger = dir(new Vector3(s * 0.12, 1, 0.08));
-          normal = dir(new Vector3(-s * 0.15, 0, 1));
-          pole = new Vector3(s * 0.7, -1, -0.05);
-        } else if (pose === 'heart') {
-          point = local(new Vector3(shape.center.x + s * lateral, cheek.y - 0.05 * UNITS, cheek.z + 0.06 * UNITS));
-          finger = dir(new Vector3(-s * 0.25, 1, 0.1));
-          normal = dir(new Vector3(-s * 0.3, 0, 1));
-          pole = new Vector3(s * 0.8, -1, -0.1);
-        } else {
-          point = local(new Vector3(shape.center.x + s * lateral, cheek.y - 0.06 * UNITS, cheek.z + 0.07 * UNITS));
-          finger = dir(new Vector3(-s * 0.35, 0.2, 1));
-          normal = dir(new Vector3(-s, 0.1, 0)); // the pads toward her middle, the thumb up: a neutral forearm can hold it
-          pole = new Vector3(s * 0.8, -1, -0.2);
-        }
-        handShape = HAND_SHAPES[pose];
-      } else if (pose === 'chin') {
-        // A fingertip at the chin: the hand below and in front of it, fingers half curled, palm toward her.
-        const out = dir(new Vector3(0, -0.35, 1));
-        point = local(shape.chin).addScaledVector(out, (FACE_GAP_M + 0.03) * UNITS).addScaledVector(dir(new Vector3(0, -1, 0)), 0.05 * UNITS);
-        finger = dir(new Vector3(-s * 0.3, 1, 0.15));
-        normal = dir(new Vector3(0, 0.25, -1));
-        pole = new Vector3(s * 0.25, -1, 0.5);
-        curl = 0.5;
-      } else {
-        // The palm over her mouth (a laugh she half hides): in front of it, a little to her side.
-        const out = dir(new Vector3(0, 0, 1));
-        point = local(shape.mouth).addScaledVector(out, (FACE_GAP_M + 0.012) * UNITS).addScaledVector(dir(new Vector3(-s, -1.2, 0)), 0.015 * UNITS).addScaledVector(dir(new Vector3(0, -1, 0)), 0.032 * UNITS); // round 4: fingertips at the nose, not over the eye; round 10: below the nose
-        finger = dir(new Vector3(-s * 0.85, 1, 0.08)); // round 10: across the mouth more than up the face, so no fingertip reaches the nose or an eye
-        normal = dir(new Vector3(0, 0, -1));
-        pole = new Vector3(s * 0.3, -1, 0.45);
-        curl = 0.3; // a relaxed hand, the fingers a little bent over the lips
-      }
-      point.addScaledVector(dir(pose === 'cheek' || pose === 'cheek-back' ? new Vector3(s, 0, 0.4) : pose === 'tuck' ? new Vector3(s * (0.4 + 0.6 * side.slide), 0, 1 - side.slide) : pose === 'vsign' || pose === 'heart' || pose === 'point' ? new Vector3(s, 0, 0.3) : new Vector3(0, -0.2, 1)), side.push * UNITS);
-      point.sub(shoulder).applyQuaternion(toChest);
-      finger.applyQuaternion(toChest); normal.applyQuaternion(toChest);
-    }
-    // This beat's own variation (chest frame: x her left, y up, z forward).
-    point.add(new Vector3(side.offset.x, side.offset.y, side.offset.z).multiplyScalar(UNITS));
-    finger.normalize(); normal.normalize();
-    if (side.roll) finger.applyAxisAngle(normal, side.roll);
-    return { point, finger, normal, pole: pole.normalize(), curl, shape: handShape };
+  private goal(side: Side): HandGoal | null {
+    const pose = side.pose;
+    if (pose === 'point' && side.at) return this.chest ? pointAtGoal(side, side.at, this.chest, side.slide, side.bend) : null; // I-128
+    if (!pose || !this.mayDrive(side, pose)) return null;
+    if (pose === 'aim') { const goal = aimGoal(side), off = side.aim?.off ?? 0; if (goal && off > 0 && this.chest) (this.offWorn === undefined ? this.offWorn = OffWorn.of(this.mesh) : this.offWorn)?.swing(goal, side.s, this.chest, side.upper.getWorldPosition(new Vector3()), off); return goal; }
+    return gestureGoal(side, pose, this.shape!, this.head!, this.chest, this.mesh, pose === 'chest' && this.chest ? this.chestAt ??= chestFront(this.mesh, this.chest, side.upper, this.chestSource) : undefined);
   }
-
-  private solve(side: Side, palmTarget: Vector3, finger: Vector3, normal: Vector3, pole: Vector3, w: number, curl: number, remember: (bone: Bone) => void, handShape?: HandShapeTable): void {
-    // Round 11: a hand shape also writes the thumb (its joints are only in shapeJoints).
-    const thumb = handShape ? side.shapeJoints.filter(j => j.finger === 0).map(j => j.bone) : [];
-    const bones = [side.upper, side.twistUpper, side.elbow, side.twist, side.wrist, ...side.fingerBones, ...thumb].filter((b): b is Bone => !!b);
-    for (const bone of bones) remember(bone);
-    const original = bones.map(b => b.quaternion.clone());
-    // The hand's wanted world rotation: its rest axes (finger, across) onto the wanted ones (finger, across = palm × finger with the pad side toward `normal`).
-    // Both bases right-handed (finger, pads, finger × pads), so the map is a rotation for either hand: rest pads → `normal`.
-    const handWorld = handRotation(side, finger, normal);
-    // Palm centre in hand-local (0.55 of the way to the knuckles, ~1 cm toward the pads): the wrist goes where that lands.
-    const palmOffset = side.palmRest.clone().applyQuaternion(handWorld);
-    const wristTarget = palmTarget.clone().sub(palmOffset);
-
-    // Two bones as a real arm: the elbow is a hinge (it only bends, forward), so its bend comes from the distance alone; then the
-    // whole bent arm is turned at the shoulder so the wrist lands on the target and the elbow points along the pole. No
-    // shortest-arc guesses, so the upper arm's roll is defined everywhere and moves continuously.
-    if (side.twistUpper) side.twistUpper.quaternion.identity();
-    if (side.twist) side.twist.quaternion.identity();
-    const S = side.upper.getWorldPosition(new Vector3());
-    const d0 = wristTarget.clone().sub(S), dist = Math.min((side.l1 + side.l2) * 0.995, Math.max(Math.abs(side.l1 - side.l2) + 1e-3, d0.length()));
-    const dir = d0.lengthSq() > 1e-12 ? d0.normalize() : new Vector3(0, -1, 0);
-    const cosInner = (side.l1 * side.l1 + side.l2 * side.l2 - dist * dist) / (2 * side.l1 * side.l2);
-    const bend = Math.PI - Math.acos(Math.min(1, Math.max(-1, cosInner)));
-    const hinge = new Quaternion().setFromAxisAngle(side.hinge, bend);
-    side.elbow.quaternion.copy(hinge);
-    // The bent arm in the upper arm's own frame (rest axes): shoulder → elbow, shoulder → wrist.
-    const elbowLocal = side.upperRest.clone(), wristLocal = side.upperRest.clone().add(side.foreRest.clone().applyQuaternion(hinge));
-    const a1 = wristLocal.clone().normalize(), a2 = elbowLocal.clone().addScaledVector(a1, -elbowLocal.dot(a1)).normalize();
-    const p = pole.clone().addScaledVector(dir, -pole.dot(dir));
-    if (p.lengthSq() < 1e-8) p.set(0, -1, 0).addScaledVector(dir, -dir.y);
-    p.normalize();
-    const have = new Matrix4().makeBasis(a1, a2, new Vector3().crossVectors(a1, a2));
-    const want = new Matrix4().makeBasis(dir, p, new Vector3().crossVectors(dir, p));
-    const upperWorld = new Quaternion().setFromRotationMatrix(want.multiply(have.transpose()));
-    const parentUpper = side.upper.parent ? side.upper.parent.getWorldQuaternion(new Quaternion()) : new Quaternion();
-    side.upper.quaternion.copy(parentUpper.invert().multiply(upperWorld));
-    side.upper.updateMatrixWorld(true);
-    // The hand: its wanted world rotation, the forearm twist bone taking half of the twist about the forearm.
-    const parentQ = side.wrist.parent!.getWorldQuaternion(new Quaternion());
-    let local = parentQ.clone().invert().multiply(handWorld);
-    if (side.twist) {
-      // The whole twist about the forearm goes to the forearm twist bone (made for it); the wrist keeps only its bend, so blending
-      // the wrist from the motion's pose never swings through a half turn.
-      const axis = side.wrist.position.clone().normalize();
-      // The twist: how far the palm has to turn about the forearm, measured between the palm's normal with no twist and the
-      // wanted one, both seen along the forearm (well defined unless the palm faces along the forearm, which no pose asks for;
-      // a swing-twist split of the wrist's rotation is not, near a half-turn swing).
-      const forearm = side.wrist.getWorldPosition(new Vector3()).sub(side.elbow.getWorldPosition(new Vector3())).normalize();
-      const palmNow = side.palmLocal.clone().applyQuaternion(parentQ);
-      const p0 = palmNow.addScaledVector(forearm, -palmNow.dot(forearm)), p1 = normal.clone().addScaledVector(forearm, -normal.dot(forearm));
-      let angle = Math.atan2(forearm.dot(new Vector3().crossVectors(p0, p1)), p0.dot(p1));
-      // Unwrapped against last frame's (passing a half turn never flips it to the other side) and held within what a forearm can
-      // turn (±110°); past that the wrist takes the rest.
-      if (side.twistAngle !== null) while (angle - side.twistAngle > Math.PI) angle -= 2 * Math.PI;
-      if (side.twistAngle !== null) while (angle - side.twistAngle < -Math.PI) angle += 2 * Math.PI;
-      side.twistAngle = angle;
-      const held = Math.max(-TWIST_MAX, Math.min(TWIST_MAX, angle));
-      side.twist.quaternion.multiply(new Quaternion().setFromAxisAngle(axis, held));
-      side.twist.updateMatrixWorld(true);
-      local = side.wrist.parent!.getWorldQuaternion(new Quaternion()).invert().multiply(handWorld);
-    }
-    side.wrist.quaternion.copy(local);
-    // Fingers: straighter for an open palm (their rest is straight).
-    const solved = bones.map(b => b.quaternion.clone());
-    const shaped = handShape ?? null;
-    bones.forEach((bone, i) => {
-      const f = side.fingerBones.indexOf(bone);
-      const joint = shaped ? side.shapeJoints.find(j => j.bone === bone) : undefined;
-      if (shaped && joint) {
-        // Round 11: this joint's place in the hand shape (spread, then curl about its own axes), from the motion's own by w.
-        const [c, sp] = (joint.finger === 0 ? shaped.thumb : shaped.fingers[joint.finger - 1])[Math.min(joint.joint, 2)];
-        const goal = new Quaternion().setFromAxisAngle(joint.spread, sp * Math.PI / 180).multiply(new Quaternion().setFromAxisAngle(joint.curl, c * Math.PI / 180));
-        bone.quaternion.copy(original[i]).slerp(goal, w);
-      } else if (f >= 0) {
-        // Fingers: straighter (their rest is straight) or curled toward the pads, each joint by its share; from the motion's own by w.
-        bone.quaternion.copy(original[i]).slerp(curl < 0 ? new Quaternion() : new Quaternion().setFromAxisAngle(side.curlAxis, curl * CURL_RAD * [0.6, 1, 0.8][f % 3]), Math.abs(curl) * w);
-      } else bone.quaternion.copy(original[i]).slerp(solved[i], w);
-    });
-    side.upper.updateMatrixWorld(true);
-  }
-}
-
-/**
- * The hand's rotation: its rest axes (finger, pads) onto the wanted ones. Both bases right-handed (finger, pads, finger × pads), so the
- * map is a rotation for either hand. In the frame `finger` and `normal` are given in (world for solve, the chest's for aimGoal).
- */
-function handRotation(side: Side, finger: Vector3, normal: Vector3): Quaternion {
-  const restPalm = side.palmLocal.clone().addScaledVector(side.fingerLocal, -side.palmLocal.dot(side.fingerLocal)).normalize();
-  const restBasis = new Matrix4().makeBasis(side.fingerLocal, restPalm, new Vector3().crossVectors(side.fingerLocal, restPalm));
-  const wantBasis = new Matrix4().makeBasis(finger, normal, new Vector3().crossVectors(finger, normal));
-  return new Quaternion().setFromRotationMatrix(wantBasis.multiply(restBasis.transpose()));
-}
-
-/**
- * 'aim' (I-154 batch 4): the designed arm as this side's goal, in the chest frame from the shoulder (units): the wrist at
- * upper·l1 + fore·l2, the palm's centre past it as the hand is turned, the elbow pointing along `upper`, the hand shape as handed.
- */
-function aimGoal(side: Side): { point: Vector3; finger: Vector3; normal: Vector3; pole: Vector3; curl: number; shape?: HandShapeTable } | null {
-  const a = side.aim;
-  if (!a) return null;
-  const unit = (v: V3) => { const out = new Vector3(v.x, v.y, v.z); return Number.isFinite(out.lengthSq()) && out.lengthSq() > 1e-12 ? out.normalize() : null; };
-  const upper = unit(a.upper), fore = unit(a.fore), finger = unit(a.hand), pads = unit(a.palm);
-  if (!upper || !fore || !finger || !pads) return null;
-  const normal = pads.addScaledVector(finger, -pads.dot(finger));
-  if (normal.lengthSq() < 1e-8) return null;
-  normal.normalize();
-  const point = upper.clone().multiplyScalar(side.l1).addScaledVector(fore, side.l2).add(side.palmRest.clone().applyQuaternion(handRotation(side, finger, normal)));
-  return { point, finger, normal, pole: upper, curl: 0, shape: side.fingers ?? undefined };
-}
-
-/** The rotation taking x to `finger` and y to `normal` (made orthogonal to it). */
-function frameOf(finger: Vector3, normal: Vector3): Quaternion {
-  const f = finger.clone().normalize(), n = normal.clone().addScaledVector(f, -normal.dot(f)).normalize();
-  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(f, n, new Vector3().crossVectors(f, n)));
 }

@@ -6,7 +6,7 @@ import type { JournalInput } from '../../../shared/memory/journal';
 import type { ReviewRecallSource } from '../memory';
 import { userProfileScopeId, type UserProfileScope, type UserProfileStore } from '../user-profile';
 import { ReviewStore } from './store';
-import { PeriodReviewWriter, type ReviewCharacter, type ReviewWriterEvent } from './writer';
+import { PeriodReviewWriter, type PeriodReviewWriterOptions, type ReviewCharacter, type ReviewWriterEvent } from './writer';
 import type { ReviewNoteLine } from './prompt';
 
 /** Beside the profile files, in the same folder (`review-<scopeId>.json`). */
@@ -33,6 +33,8 @@ export interface PeriodReviewWiring {
   store: ReviewStore;
   scope(): UserProfileScope | null;
   notes(scope: UserProfileScope, start: number, end: number): readonly ReviewNoteLine[];
+  /** The chat itself, only to see whether any of a note's was said while the switch was off (writer.ts). */
+  talk?: PeriodReviewWriterOptions['talk'];
   character(scope: UserProfileScope): ReviewCharacter | null;
   model(): string | null;
   generate(request: { prompt: string; model: string }, signal: AbortSignal): Promise<string>;
@@ -45,7 +47,7 @@ export interface PeriodReviewWiring {
 
 export function createPeriodReviewWriter(wiring: PeriodReviewWiring): PeriodReviewWriter {
   return new PeriodReviewWriter({
-    profiles: wiring.profiles, store: wiring.store, scope: wiring.scope, notes: wiring.notes, character: wiring.character, model: wiring.model,
+    profiles: wiring.profiles, store: wiring.store, scope: wiring.scope, notes: wiring.notes, ...(wiring.talk ? { talk: wiring.talk } : {}), character: wiring.character, model: wiring.model,
     generate: wiring.generate, diaryBusy: wiring.diaryBusy, written: () => wiring.changed(), ...(wiring.now ? { now: wiring.now } : {}),
     report: event => { try { wiring.journal(reviewJournalEntry(event, wiring.scope()?.characterId ?? null)); } catch { /* The journal never changes what she writes. */ } },
   });

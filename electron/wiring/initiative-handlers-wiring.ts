@@ -3,15 +3,17 @@
 // evaluated where it was (wireSurprisePreview), and its three handlers, control window only, registered where they were inside the agent
 // channel's recorder (registerSurprisePreview). A closed, hidden, minimized or reloaded control window stops its preview (electron/main.ts
 // windowEvents reads `surprisePreviewHost`, this file's live binding).
+// 寄放她这 (left-with-her-wiring.ts, default off) is started at the end of wireSurprisePreview: her folder and the help card are made by then.
 // No module-level side effects: nothing here runs before electron/main.ts has set the profile folder (app.setPath('userData')).
 import type { BrowserWindow } from 'electron';
 import { SurprisePreviewHost } from '../initiative';
 import type { SettingsStore } from '../settings';
 import type { PartIpc } from './ipc-wiring';
+import { wireLeftWithHer, type LeftWithHerNeeds } from './left-with-her-wiring';
 import { bodyModelGeneration, verifyVisualGeneTarget } from './stage-wiring';
 
 /** What the host reads (the part table in electron/main.ts gives getters; read when used). */
-export interface SurprisePreviewNeeds {
+export interface SurprisePreviewNeeds extends LeftWithHerNeeds {
   readonly store: SettingsStore | undefined;
   readonly controls: BrowserWindow | null;
 }
@@ -30,6 +32,7 @@ export function wireSurprisePreview(needs: SurprisePreviewNeeds): void {
     verifyTarget:verifyVisualGeneTarget,
     cancelled:(owner,id)=>{const { controls } = needs; /* read when called */ if(controls&&!controls.isDestroyed()&&controls.webContents.id===owner)controls.webContents.send('desk:surprise-preview-cancelled',{id});},
   });
+  wireLeftWithHer(needs);
 }
 
 export function registerSurprisePreview(ipc: PartIpc): void {

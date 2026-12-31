@@ -22,6 +22,7 @@ import { DEFAULT_MOOD_PARAMETERS, validateMoodParameters } from '../shared/found
 import { readHerNeedSaved } from '../shared/mood/her-needs';
 import { setUiLanguage, t } from '../shared/foundation/ui-language';
 import type { RpsGameRecord } from '../shared/initiative/rps-memory';
+import { steadyClock } from './helpers/steady-clock';
 
 const provider = { kind: 'claude' as const, baseUrl: 'https://card-update.invalid/v1', model: 'fixture' };
 const providerScope = memoryProviderScope(provider);
@@ -153,7 +154,8 @@ test('the confirmation: a different name comes first and is flagged; it says wha
 const game = (at: number): RpsGameRecord => ({ at, origin: 'user', result: 'her', rounds: [{ her: 'paper', user: 'rock', outcome: 'her' }] });
 function receipt(body: string, id: string) { return { requestId: id, messageId: 'message-' + id, source: 'text' as const, text: body, acceptedAt: Date.now() }; }
 
-test('in place: same id, and her chats, diary, 梗, profile, familiarity and nickname, her own life, little needs, match counts, mood state and picture stay hers byte for byte (real stores, read back)', async () => withDirectory(async directory => {
+test('in place: same id, and her chats, diary, 梗, profile, familiarity and nickname, her own life, little needs, match counts, mood state and picture stay hers byte for byte (real stores, read back)', async t => withDirectory(async directory => {
+  t.after(steadyClock(1, 12)); // noon: how many days they have known each other must not change on the way (a restart after midnight, 2026-12-25); her mood settles by itself as time passes: on a machine so busy that this took two minutes it had, by more than the one point allowed below
   // A character with a model and a picture.
   const cards = new CharacterCardStore(directory, 'legacy persona');
   await cards.load({ preinstalledGene: true, freshProfile: true });
@@ -196,7 +198,7 @@ test('in place: same id, and her chats, diary, 梗, profile, familiarity and nic
   assert.equal(await profiles.saveDiary(profiles.diaryTicket()!, yesterday, '今天他说起下雨天的书店。', '下雨天一起去书店'), true);
   const rps = new RpsStore({ file: () => path.join(directory, 'rps.json') });
   await rps.load(); rps.finish(id, game(Date.now() - 1000), true);
-  await Promise.all([companion.flush(), companion.relationship.flush(), companion.herLife.flush(), companion.herNeeds.flush(), rps.flush()]);
+  await Promise.all([companion.flush(), companion.relationship.flush(), companion.herLife.flush(), companion.herNeeds.flush(), rps.flush(), profiles.settled()]);
   const before = await snapshot(directory);
   for (const file of ['memories.jsonl', 'mood-state.json', `relationship/${id}.json`, 'her-life.json', 'her-needs.json', 'rps.json', `character-avatars/${id}.png`])
     assert.ok(before.has(file), `fixture wrote ${file}`);

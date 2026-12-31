@@ -20,7 +20,8 @@ import { HER_POSITION_KNOBS, type HerPositionKnobs } from './knobs';
 import { SEEN_WORDS, type HerSeenView } from './seen';
 import type { NearTable } from './reach';
 import type { GoOutcome } from './outcome';
-import { goOutcomeLine, metresText, screenFactsLine } from './screen-facts';
+import { fullSidesLine, goOutcomeLine, metresText, screenFactsLine } from './screen-facts';
+import type { FullSide } from './toward';
 
 export type HerSide = 'left' | 'middle' | 'right';
 export type HerRange = 'very-near' | 'near' | 'middle' | 'far';
@@ -42,6 +43,8 @@ export interface HerPositionFacts {
   table?: NearTable | null;
   /** I-193: how her go-markers since the last turn went (outcome.ts GoOutcomes.take); absent or empty: nothing said. */
   lastGo?: readonly GoOutcome[] | null;
+  /** Others on her screen have these sides: no place for her there now (toward.ts); absent or empty: nothing said. */
+  full?: readonly FullSide[] | null;
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -100,7 +103,7 @@ export function herPositionLine(spot: LookSpot | null | undefined, facts: HerPos
     if (view.length) line += seen ? `；用户看到的你：${view.join('，')}` : `，${view.join('，')}`;
     line += '。';
   }
-  return line + screenFactsLine(spot.size, seen, facts.table ?? null, en) + defaultPlaceLine(facts, en, knobs) + goOutcomeLine(facts.lastGo ?? null, en);
+  return line + screenFactsLine(spot.size, seen, facts.table ?? null, en) + defaultPlaceLine(facts, en, knobs) + fullSidesLine(facts.full, en) + goOutcomeLine(facts.lastGo ?? null, en);
 }
 
 /** The user's default place in the same terms ('' when none is set). */

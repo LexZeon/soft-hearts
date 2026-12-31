@@ -299,3 +299,28 @@ test('R29c controller: revoking a playing motion goes through release (stop once
     }
   } finally { controller.dispose(); }
 });
+
+test('taken away on a model still shown it hands her pose back, also for a new scope token; hidden it ends at once (c640 #13)', async () => {
+  for (const [name, token, change, handed] of [['a new token, she is shown', 'token-2', {}, true], ['a touch', 'token-1', { directContact: true }, true], ['hidden', 'token-1', { visible: false }, false]] as const) {
+    const log: string[] = [], player = mockPlayer();
+    const controller = new BodyMotionController({} as SkinnedMesh, { player: player.port, targetSupported: true, now: () => 1_000, getPlan: async () => closed,
+      resolve: async () => resource(), load: async () => source(), release: (_tracks, stop) => { log.push('handed back'); stop(); } });
+    controller.update(plan(), 'token-1', gates()); await settle();
+    assert.equal(controller.getState().active, true, name);
+    controller.update(plan(), token, { ...gates(), ...change });
+    assert.equal(controller.getState().active, false, name);
+    assert.deepEqual(log, handed ? ['handed back'] : [], name);
+    controller.dispose();
+  }
+});
+
+test('after the computer clock was put back an hour she moves again, and what was already played is not played again', async () => {
+  const h = harness({ resolve: async id => resource(cue({ id })) }), hour = 3_600_000, at = 2 * hour, back = at - hour;
+  const first = cue({ at, expiresAt: at + 11_500 });
+  h.setNow(at); h.controller.update(plan(first), 'token-1', gates()); await settle(); assert.equal(h.player.calls.length, 1);
+  h.setNow(back); h.controller.beforeUpdate(0.1, back, gates()); // the reading that notices: whatever was running ends
+  h.controller.update(plan(first), 'token-1', gates()); await settle(); assert.equal(h.player.calls.length, 1);
+  h.controller.update(plan(cue({ id: 'after', at: back, expiresAt: back + 11_500 })), 'token-1', gates()); await settle();
+  assert.equal(h.player.calls.length, 2, 'the next one the host sends is played');
+  h.controller.dispose();
+});

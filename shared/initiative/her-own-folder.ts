@@ -66,7 +66,7 @@ export function herOwnFolderLateNight(localMinute: number): boolean {
 }
 
 /** Why the moment is not recognised now (closed); null: it may be. */
-export type HerOwnFolderHold = 'switch' | 'state' | 'days' | 'today' | 'retry' | 'night' | 'user-low' | 'unbound' | 'card';
+export type HerOwnFolderHold = 'switch' | 'state' | 'days' | 'today' | 'retry' | 'night' | 'user-low' | 'upset' | 'unbound' | 'card';
 
 export interface HerOwnFolderAskInput {
   /** 「她可以开口向你要一个自己的文件夹」 (default off). */
@@ -83,6 +83,8 @@ export interface HerOwnFolderAskInput {
   readonly night: boolean;
   /** The user's state she read (shared/senses/user-state.ts), or null. */
   readonly userState: string | null;
+  /** She is still upset with the user (I-263, the mood view's hurt): asking for something of her own waits until that is over. */
+  readonly upset?: boolean;
   /** She is out in full-screen Unbound (the card shows only in the small window). */
   readonly unbound: boolean;
   /** A card of hers is still open. */
@@ -92,7 +94,7 @@ export interface HerOwnFolderAskInput {
 /**
  * The moment's own floor (typing, a call, asleep, hidden, away: the moments' one gate decides after this). Only a character that never
  * asked, from one effective day on (a long-known character after an update too), once a day at most, never at night, never when the
- * user is low or irritated (P-001's askFloor reading), only in the small window.
+ * user is low or irritated (P-001's askFloor reading), never while she is still upset with the user (I-307), only in the small window.
  */
 export function herOwnFolderAskHold(input: HerOwnFolderAskInput): HerOwnFolderHold | null {
   if (!input.allowAsk) return 'switch';
@@ -103,6 +105,7 @@ export function herOwnFolderAskHold(input: HerOwnFolderAskInput): HerOwnFolderHo
   if (input.sinceTried < HER_OWN_FOLDER_RETRY_MS) return 'retry';
   if (input.night) return 'night';
   if (input.userState === 'low' || input.userState === 'annoyed') return 'user-low';
+  if (input.upset) return 'upset';
   if (input.unbound) return 'unbound';
   return null;
 }
@@ -149,8 +152,8 @@ export function herOwnFolderReplyNotice(reply: HerOwnFolderReply, language: HerO
 /** I-056's one optional line, once more after 「不用」 or an unanswered card: the user's message is about writing or keeping something. */
 export function herOwnFolderAgainLine(unanswered: boolean, language: HerOwnFolderLanguage = 'zh-CN'): string {
   return language === 'en'
-    ? `(Optional this turn) Earlier you asked the user for a folder of your own; ${unanswered ? 'the user has not answered yet' : 'the user said no need then'}. If it fits what the user just said about writing or keeping something, you may bring it up once more in your own words; only this once, no pressing. If you do, the app shows the user the card again, and only a tap makes the folder. If it does not fit, leave it.`
-    : `（这一轮可选）你之前问过用户要一个只归你自己的文件夹，${unanswered ? '用户还没回答' : '用户当时说不用'}。如果和用户这句话有关，你可以用自己的话再提一次；只提这一次，别催。提了的话应用会再给用户看那张卡片，用户点了才建。和这句话无关就不提。`;
+    ? `(Optional this turn) Earlier you asked the user for a folder of your own; ${unanswered ? 'the user has not answered yet' : 'the user said no need then'}. If it fits what the user just said about writing or keeping something, you may bring it up once more; only this once. You still have no folder of your own. If you bring it up, the app shows the user the card again, and only a tap makes the folder. If it does not fit, leave it.`
+    : `（这一轮可选）你之前问过用户要一个只归你自己的文件夹，${unanswered ? '用户还没回答' : '用户当时说不用'}。如果和用户这句话有关，你可以再提一次；只提这一次。你现在还没有只归你的文件夹。提了的话应用会再给用户看那张卡片，用户点了才建。和这句话无关就不提。`;
 }
 
 // ---------------------------------------------------------------- the card beside her and the control page

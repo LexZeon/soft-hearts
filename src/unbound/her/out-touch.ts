@@ -13,6 +13,7 @@
 import { MoodInputQueue, MoodTouchSession, MoodViewLifetime, TouchInput, matchesDirectContactCancellation, type TouchHeadRegion,
   type TouchFeedback, type TouchInputState } from '../../mood';
 import type { MoodInput, MoodView } from '../../../shared/mood';
+import { handStays } from '../../../shared/mood';
 
 /** The page's narrow mood requests (electron/unbound/preload-api.ts). */
 export interface HerMoodApi {
@@ -23,6 +24,8 @@ export interface HerMoodApi {
 export interface HerTouchPorts {
   /** Her head region now (CSS px in the surface), or null (no model, her head off the window). */
   region(): TouchHeadRegion | null;
+  hairStart?(x: number, y: number): import('../../mood').HairHold | null;
+  blocksCheekStart?(x: number, y: number): boolean;
   /** She may be touched now (shown, not forced click-through, the page visible). */
   canTouch(): boolean;
   /** A new mood view (her face), or null when the scope was lost. */
@@ -56,6 +59,7 @@ export class HerOutTouch {
     this.session = new MoodTouchSession(input => { void this.queue.push(input); });
     this.input = new TouchInput(surface, {
       getHeadRegion: () => this.ports.region(),
+      claimCoveredCheek: !!ports.hairStart, hairStart: ports.hairStart, blocksCheekStart: ports.blocksCheekStart,
       canInteract: () => !!this.view && !this.disposed && this.ports.canTouch(),
       onState: state => this.state(state),
       onFeedback: feedback => { if (!this.disposed) this.ports.contact(feedback); },
@@ -63,7 +67,7 @@ export class HerOutTouch {
       onError: message => this.ports.notice?.(message),
       onCancel: reason => this.reset(reason),
       blocksPoint: (x, y) => this.ports.blocks?.(x, y) === true,
-      acceptsDrop: this.ports.dropZone ? (x, y) => this.ports.dropZone!(x, y) : undefined,
+      acceptsDrop: (x, y) => this.view?.snacks !== false && this.ports.dropZone?.(x, y) !== false,
       pinchStrength: this.ports.pinchStrength ? () => this.ports.pinchStrength!() : undefined,
     });
   }
@@ -76,7 +80,9 @@ export class HerOutTouch {
   }
 
   /** The press at (x, y) is the touch input's (a pinch on her cheek began): the page's own click and pull leave it alone. */
-  get pinching(): boolean { return this.input.state.phase === 'cheek'; }
+  get shielding(): boolean { return this.input.shielding; }
+  get pinching(): boolean { return (this.input.hairHeld && !this.shielding) || this.input.state.phase === 'cheek'; }
+  cancelHair(): void { if (this.input.hairHeld) this.input.reset(); }
   /** The touch input's phase now (for the developer view and tests). */
   get phase(): TouchInputState['phase'] { return this.input.state.phase; }
   /** The mood view her face shows (null: none yet or the scope was lost). */
@@ -85,15 +91,14 @@ export class HerOutTouch {
   private async refresh(): Promise<void> {
     const ticket = this.lifetime.ticket();
     try { this.apply(await this.api.getMood(), ticket); }
-    catch { if (!this.disposed && this.lifetime.isCurrent(ticket)) { this.lifetime.invalidate(); this.queue.setToken(''); } }
+    catch { if (!this.disposed && this.lifetime.isCurrent(ticket)) { this.lifetime.invalidate(); this.queue.setContext(null); } }
   }
 
   private apply(view: MoodView, ticket?: Parameters<MoodViewLifetime['accept']>[1]): void {
     if (this.disposed || !view || !this.lifetime.accept(view, ticket)) return;
-    const changed = this.view?.token !== view.token;
+    const before = this.view, changed = this.queue.setContext(view); // another character, mood token or conversation: the touch in progress ends with it
     this.view = view;
-    this.queue.setToken(view.token);
-    if (changed) this.resetLocal();
+    if (changed) this.resetLocal(before);
     else if (matchesDirectContactCancellation(view, this.session.lastSession)) this.reset('native-blur');
     this.ports.view(view);
   }
@@ -104,8 +109,10 @@ export class HerOutTouch {
     this.session.state(state);
   }
 
-  private resetLocal(): void {
+  /** The touch in progress ends here. `before`: her last view, when a new one moved the context: a hand still on her goes on as a new touch (nothing on screen lets go). */
+  private resetLocal(before: MoodView | null = null): void {
     this.session.resetLocal();
+    if (handStays(before, this.view) && this.input.renew()) return;
     this.suppress = true;
     try { this.input.reset(); } finally { this.suppress = false; }
     this.ports.contact(null); this.ports.interacting?.(false);
@@ -116,7 +123,7 @@ export class HerOutTouch {
     const sessionId = this.session.lastSession;
     this.queue.invalidate(); this.resetLocal();
     if (reason === 'context' || reason === 'character' || reason === 'disconnect') {
-      this.lifetime.invalidate(); this.queue.setToken(''); this.view = null; this.ports.view(null);
+      this.lifetime.invalidate(); this.queue.setContext(null); this.view = null; this.ports.view(null);
       if (reason !== 'disconnect') void this.refresh();
       return;
     }

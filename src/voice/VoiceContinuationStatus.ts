@@ -13,7 +13,8 @@ const labels: Record<VoiceContinuationState, VoiceUiKey> = {
 /** Presentation only: no provider IDs, acceptance authority, timers or retries. */
 export class VoiceContinuationStatus {
   private current: { epoch: string; group: string; seq: number; reply: string | null; state: VoiceContinuationState | null } | null = null;
-  constructor(private readonly output: HTMLElement) {
+  /** `unsent`: the box still holds speech that went to nobody; 「这段话已处理完成」 would be read as being about those words. */
+  constructor(private readonly output: HTMLElement, private readonly unsent: () => boolean = () => false) {
     output.setAttribute('role', 'status'); output.setAttribute('aria-live', 'polite');
     this.clear();
   }
@@ -22,6 +23,8 @@ export class VoiceContinuationStatus {
   refresh(): void {
     if (this.current) this.output.textContent = t(this.current.state ? labels[this.current.state] : 'voice.continuation.received');
   }
+  /** Words have just come back into the box: a "done" line already up goes. */
+  wordsGivenBack(): void { if (this.current?.state === 'settled') this.clear(); }
   receive(event: VoiceConversationEvent): void {
     if (event.type === 'row') {
       if (!this.current || this.current.epoch !== event.epoch || this.current.group !== event.groupId)
@@ -42,6 +45,7 @@ export class VoiceContinuationStatus {
     // A slow initial dispatch must not erase already queued supplementary text.
     if (event.state === 'request' && current.state === 'queued') return;
     current.state = event.state;
+    if (event.state === 'settled' && this.unsent()) { this.output.textContent = ''; this.output.hidden = true; return; }
     this.output.textContent = t(labels[event.state]); this.output.hidden = false;
   }
 }

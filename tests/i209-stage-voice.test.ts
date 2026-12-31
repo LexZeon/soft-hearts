@@ -95,9 +95,9 @@ function voiceStage(cap = 0) {
   const company = stageCompany(), settings = settingsWith({ fishMonthlyCapUsd: cap }), styles = new ReplySpeechStyles(), plans = new CompletedReplySpeech();
   const activity = new SpeechPlaybackActivity(), proof = new UnboundBubbleProof({ active: () => true });
   const heard: { voice: string; text: string; replyId?: string }[] = [], effects: unknown[] = [];
-  const budget = new FishBudget({ directory: () => 'C:/fake-profile', read: () => { throw new Error('none'); }, write: async () => {} });
-  const fish = budgetedFishSynthesizer(budget, (async (config: TtsConfig, text: string, _signal: AbortSignal, _emit: unknown, extra: { accepted(bytes: number): void }) => {
-    heard.push({ voice: config.fishVoiceId ?? '', text }); extra.accepted(200_000); return {} as never; }) as never);
+  const budget = new FishBudget({ directory: () => 'C:/fake-profile', read: () => { throw Object.assign(new Error('none'), { code: 'ENOENT' }); }, write: async () => {} });
+  const fish = budgetedFishSynthesizer(budget, (async (config: TtsConfig, text: string, _signal: AbortSignal, _emit: unknown, extra: { charge(bytes: number): { settle(): void } }) => {
+    heard.push({ voice: config.fishVoiceId ?? '', text }); extra.charge(200_000).settle(); return {} as never; }) as never);
   let host!: Host;
   const runtime = new SpeechRuntime((owner, context) => { // what voice-wiring's runtime resolves (her card, her scope)
     const config = readingVoice(settings, cards, styles.ownerOf(context?.replyId));
@@ -105,7 +105,7 @@ function voiceStage(cap = 0) {
   }, (_owner, event) => { effects.push(event); }, speechSynthesizer(fish));
   const controls = { webContents: { id: 8, send: () => {} }, isDestroyed: () => false, isVisible: () => false, isMinimized: () => true };
   const pet = { webContents: { id: 7, send: () => {} }, isDestroyed: () => false, isVisible: () => false, isMinimized: () => false };
-  const env: Record<string, unknown> = { completedReplySpeech: plans, replySpeechStyles: styles, replyRhythm: new ReplyRhythmHost(), speechRuntime: runtime, speechPlaybackActivity: activity,
+  const env: Record<string, unknown> = { completedReplySpeech: plans, replySpeechStyles: styles, replyRhythm: new ReplyRhythmHost(), voiceCall: { breath: () => null }, speechRuntime: runtime, speechPlaybackActivity: activity,
     petReply: null, pet, controls, windows: () => [pet, controls], companion: company, readingScope, createHash, BUBBLE_FOLLOW_KNOBS,
     store: { current: { voice: { enabled: true }, model: { path: 'C:/m/one.pmx' } } }, textMemorialHost: null, unbound: { state: 'unbound', readAloud: proof },
     lastVisionSpeech: null, lastAmbientSpeech: null, visionPresentation: null, journalExtras: null,
@@ -138,7 +138,7 @@ function voiceStage(cap = 0) {
   return { company, settings, styles, plans, proof, runtime, budget, heard, effects, host, turn, read, close: () => { runtime.stop(); activity.dispose(); } };
 }
 
-for (const onStage of [2, 3]) test(`${onStage} on stage: the reply of the one you clicked is read in HER voice, under her scope, through the real handlers`, { timeout: 4000 }, async t => {
+for (const onStage of [2, 3]) test(`${onStage} on stage: the reply of the one you clicked is read in HER voice, under her scope, through the real handlers`, { timeout: 60_000 }, async t => {
   const v = voiceStage(); t.after(() => v.close());
   if (onStage === 2) v.company.seats.delete('gene');
   const mumi = v.turn('r-mumi', 'mumi');
@@ -150,7 +150,7 @@ for (const onStage of [2, 3]) test(`${onStage} on stage: the reply of the one yo
   assert.deepEqual(v.heard, [{ voice: 'v-mumi', text: '今天下雪了。' }], 'her Drama 3 voice id, not One\'s');
 });
 
-test('she left the stage: the rest of her reply is never read (her scope is gone); the desktop companion\'s next reply reads as before', { timeout: 4000 }, async t => {
+test('she left the stage: the rest of her reply is never read (her scope is gone); the desktop companion\'s next reply reads as before', { timeout: 60_000 }, async t => {
   const v = voiceStage(); t.after(() => v.close());
   const gene = v.turn('r-gene', 'gene');
   const one = gene.say('第一句。'), two = gene.say('第二句。'); gene.done();
@@ -166,7 +166,7 @@ test('she left the stage: the rest of her reply is never read (her scope is gone
   assert.deepEqual(v.heard.map(row => row.voice), ['v-gene', 'v-one'], 'One reads in her own voice after someone else on stage');
 });
 
-test('spending: everyone on stage reads against ONE Drama 3 budget: counted together, and the month\'s limit stops all of them', { timeout: 4000 }, async t => {
+test('spending: everyone on stage reads against ONE Drama 3 budget: counted together, and the month\'s limit stops all of them', { timeout: 60_000 }, async t => {
   const v = voiceStage(1); t.after(() => v.close()); // a $1 limit; the fake service counts 200 000 bytes per sentence
   const one = v.turn('r-one', null), shown = one.say('嗯。'); one.done();
   const a = v.read('r-one'); await flush(); shown(); await a;

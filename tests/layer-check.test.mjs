@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildInventory, checkLayers, debtGrowth, wiringFilePart } from '../scripts/dev/structure-inventory.mjs';
+import { buildInventory, checkLayers, debtGrowth, layerExitCode, wiringFilePart } from '../scripts/dev/structure-inventory.mjs';
 import { PART_FOLDERS } from '../scripts/dev/structure-parts.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -127,4 +127,14 @@ test('a part wiring split over two files is checked as that part (wiring rewrite
   for (const skeleton of ['ipc', 'shell', 'lifecycle', 'clock', 'parts', 'ports']) assert.equal(wiringFilePart(`electron/wiring/${skeleton}-wiring.ts`), null, skeleton);
   assert.equal(wiringFilePart('electron/wiring/brainy-wiring.ts'), null, 'a prefix is a whole part id');
   assert.equal(wiringFilePart('electron/brain/pause-talk/wiring.ts'), null);
+});
+
+// 2026-12-04: the command's exit code. The sync tool's quick 'layers' check goes by it, and it used to be 0 on growth unless --strict.
+test('the command exits 1 when the debt grew, with or without --strict; without growth only --strict minds the debt that is left', () => {
+  assert.equal(layerExitCode({ strict: false, total: 95, grown: 1 }), 1);
+  assert.equal(layerExitCode({ strict: true, total: 95, grown: 2 }), 1);
+  assert.equal(layerExitCode({ strict: false, total: 94, grown: 0 }), 0);
+  assert.equal(layerExitCode({ strict: true, total: 94, grown: 0 }), 1);
+  assert.equal(layerExitCode({ strict: true, total: 0, grown: 0 }), 0);
+  assert.equal(layerExitCode({}), 0);
 });

@@ -1,6 +1,13 @@
 // I-144 回收站 (electron/memory/recycle/ports.ts): a character's part of a shared store, copied with its place so it can go back exactly where
 // it was (the shared file then reads byte for byte as before). In the foundation because stores of several parts use it. No I/O.
 
+/**
+ * What the bin does inside a store's own "forget", as one step of that store's write queue (electron/memory/recycle/ports.ts): `before` sees what is there
+ * with nothing of the queue still to come (when it throws, nothing goes and nothing held is dropped); `after` writes the bin's copy once what was there is
+ * gone. A save is then either before the step (in what `before` sees) or after it, never in between.
+ */
+export interface ForgetAround { before?(): Promise<void>; after?(): Promise<void> }
+
 /** A key's value and its place among the object's keys. */
 export interface KeyedPart<V = unknown> { at: number; value: V }
 

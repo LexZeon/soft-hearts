@@ -585,8 +585,10 @@ test('the page: the buttons send exactly the operation, and a markup-looking nam
   parts(root, 'delete')[0]!.onclick!(); await settle();
   assert.deepEqual(sent, []);
   assert.equal(parts(root, 'delete-confirm').length, 1);
+  assert.deepEqual(parts(root, 'delete-reaches').map(node => node.textContent), ['只从这一页和按叫法想起里去掉；聊天和笔记都不动，她还可能提到。去掉以后撤不回来。'], 'said before it is pressed, on this row only');
   parts(root, 'delete-confirm')[0]!.onclick!(); await settle();
   assert.deepEqual(sent, [{ kind: 'delete', key: 'k1' }]);
+  assert.equal(parts(root, 'delete-reaches').length, 0);
   // merge: pick the first, then "合并到这个" on the other
   sent.length = 0;
   parts(root, 'merge')[0]!.onclick!(); await settle();

@@ -4,15 +4,15 @@
 // reads a word of chat, an audio sample or a device/app name. A source writes nothing while the user's switch is off (the sink says).
 import type { FatiguePhase } from '../../../shared/mood';
 import { sendHeldBy, type ChatActionWord, type GestureBusyWhy, type GestureHow, type SendHeld, type SendWaits } from '../../../shared/brain';
-import { validateSpeechDiagnosticRecord, type CallLookFields, type SpeechDiagnosticRecord } from '../../../shared/voice';
+import { READING_LOST_BYS, validateSpeechDiagnosticRecord, type CallLookFields, type SpeechDiagnosticRecord } from '../../../shared/voice';
 import type {
-  BlushBlock, BlushSource, GestureAnswer, JournalInput, ReadingCancelBy, ReadingProvider, ReadingWhy, TextFirst, TopmostFixOutcome, VoiceTimeResult,
+  BlushBlock, BlushSource, GestureAnswer, JournalInput, ReadingCancelBy, ReadingProvider, ReadingWhy, OutputWhere, TextFirst, TopmostFixOutcome, VoiceTimeResult,
 } from '../../../shared/memory/journal';
 import type { DraftDrop, DraftKind } from '../../brain';
 import type { ReplyCheck } from '../../mood';
 import type { FirstCharReuse } from '../../../shared/memory/journal';
 import type { JournalSink } from './sources';
-import { LastReplyReading, ReadCancelCauses, ReadNotes, ReadingLedger, SegmentTimings } from '../../voice';
+import { LastReplyReading, ReadCancelCauses, ReadNotes, ReadingLedger, ReadingSteps, SegmentTimings } from '../../voice';
 
 const safely = (sink: JournalSink | null | undefined, input: JournalInput) => { try { sink?.record(input); } catch { /* Keeping a record never blocks her. */ } };
 const accepting = (sink: JournalSink): boolean => { try { return sink.accepting ? sink.accepting() === true : true; } catch { return false; } };
@@ -29,10 +29,14 @@ interface PendingReading {
   wakeHoldMs?: number;
   /** 2026-12-01: the audio device's wait and whether her words went first, from the reply's first sentence (src/voice/device-watch.ts). */
   deviceMs?: number; textFirst?: TextFirst;
+  /** 2026-12-21: where that sentence came out when it ended, as far as the page can know. */
+  output?: OutputWhere;
   /** 2026-11-24: the first cancelled sentence's own reason (the window says it), the reply's number, and each sentence's timing. */
   cancelBy?: ReadingCancelBy; reply: number | null; timings: SegmentTimings;
   /** I-209 stage voice: whose reply this is (someone else on the full-screen stage: hers), taken when its first record arrives. */
   characterId: string | null;
+  /** 2026-12-21: which reply (the window says it with each record; never written). */
+  replyId?: string;
 }
 
 /**
@@ -54,18 +58,26 @@ export class ReadingJournal {
     /** 2026-11-24: the reply's number and whether a failure came after a retry (electron/voice/read-notes.ts). */
     private readonly notes?: ReadNotes) {}
 
+  /** 2026-12-21: the ledger that settles each reply once (electron/voice/reading-ledger.ts): told of each record and row, asked before a row. */
+  settlement: Pick<ReadingLedger, 'recorded' | 'settled' | 'isSettled' | 'lateAfter'> | null = null;
+
+  /** 2026-12-24: where a reading stands that stopped short (electron/voice/reading-steps.ts). */
+  steps: Pick<ReadingSteps, 'stuck'> | null = null;
+
   /** A validated segment record (kind 'reply' only; previews and other speech are not replies). */
-  segment(record: Pick<SpeechDiagnosticRecord, 'kind' | 'provider' | 'segmentIndex' | 'textLength' | 'outcome' | 't' | 'wakeHoldMs'> & Partial<Pick<SpeechDiagnosticRecord, 'hostFirstAudioMs' | 'interSegmentGapMs' | 'cancelBy' | 'deviceMs' | 'textFirst'>>): void {
-    const starts = record.segmentIndex === null || record.segmentIndex === 0, who = starts || !this.pending ? this.whose() : this.pending.characterId;
+  segment(record: Pick<SpeechDiagnosticRecord, 'kind' | 'provider' | 'segmentIndex' | 'textLength' | 'outcome' | 't' | 'wakeHoldMs'> & Partial<Pick<SpeechDiagnosticRecord, 'hostFirstAudioMs' | 'interSegmentGapMs' | 'cancelBy' | 'deviceMs' | 'textFirst' | 'output'>>, replyId?: string): void {
+    if (record.kind === 'reply' && this.settlement?.recorded(replyId, record.outcome === 'cancelled' && record.t.playbackStart === undefined) === false) return; // its row exists, or it is still read late; whether or not the journal is on
+    const again = replyId !== undefined && this.pending?.replyId === replyId; // its first sentence once more: still the same reply, one row
+    const starts = !again && (record.segmentIndex === null || record.segmentIndex === 0), who = starts || !this.pending ? this.whose() : this.pending.characterId;
     try { this.last?.segment(who, record); } catch { /* never blocks speech */ }
     try {
       if (record.kind !== 'reply' || !accepting(this.sink)) return;
-      if (record.segmentIndex === null || record.segmentIndex === 0) { this.flush(); this.pending = null; }
+      if (starts) { this.flush(); this.pending = null; }
       if (!this.pending) {
         if (record.segmentIndex !== null && record.segmentIndex > 0) return; // the start of this reply was not seen (the switch was off)
         this.pending = { provider: record.provider, chars: 0, firstAudioMs: record.t.playbackStart ?? null, waitMs: record.t.request ?? null,
           ended: 0, cancelled: 0, failed: 0, heard: false, ...(record.wakeHoldMs ? { wakeHoldMs: record.wakeHoldMs } : {}),
-          ...(record.deviceMs !== undefined ? { deviceMs: record.deviceMs } : {}), ...(record.textFirst ? { textFirst: record.textFirst } : {}), reply: this.notes?.latest() ?? null, timings: new SegmentTimings(), characterId: who };
+          ...(record.deviceMs !== undefined ? { deviceMs: record.deviceMs } : {}), ...(record.textFirst ? { textFirst: record.textFirst } : {}), ...(record.output ? { output: record.output } : {}), reply: this.notes?.latest() ?? null, timings: new SegmentTimings(), characterId: who, ...(replyId === undefined ? {} : { replyId }) };
       }
       const p = this.pending;
       p.chars += record.textLength;
@@ -77,12 +89,14 @@ export class ReadingJournal {
   }
 
   /** A reply that was never handed to the voice: reading off, or the companion window not shown. */
-  unread(why: 'off' | 'hidden'): void {
+  unread(why: 'off' | 'hidden', replyId?: string): void {
+    if (this.settlement?.isSettled(replyId)) return;
     try { this.last?.unread(this.whose(), why); } catch { /* same */ }
     try {
       this.flush();
-      if (!accepting(this.sink)) return;
+      if (!accepting(this.sink)) { this.settlement?.settled(replyId); return; }
       this.write({ provider: 'system', chars: 0, firstAudioMs: null, waitMs: null, ended: 0, cancelled: 0, failed: 0, heard: false, reply: null, timings: new SegmentTimings(), characterId: this.whose() }, why);
+      this.settlement?.settled(replyId);
     } catch { /* same */ }
   }
 
@@ -90,12 +104,13 @@ export class ReadingJournal {
    * 2026-11-24 (12:26, a reply shown and never read): one 'unread' row for a reply that never got as far as a sentence record, with the cause
    * (a closed word). `preferNoted`: a cause a window noted since (the user stopped her, a drop the renderer told) wins over `by`.
    */
-  notRead(by: ReadingCancelBy, preferNoted: boolean, replyId?: string): void {
+  notRead(by: ReadingCancelBy, preferNoted: boolean, replyId?: string, heard = false): void {
     try { // not flush(): a reading in progress belongs to another reply
+      if ((READING_LOST_BYS as readonly string[]).includes(by)) this.last?.lost(this.notes?.ownerOf(replyId) ?? this.characterId()); // she may mention it next turn, as a failed one
       if (!accepting(this.sink)) return;
-      const noted = this.causes?.take() ?? null;
-      safely(this.sink, { type: 'reading-time', characterId: this.notes?.ownerOf(replyId) ?? this.characterId(), firstAudioMs: null, waitMs: null, chars: 0, provider: 'system', result: 'unread', why: 'cancelled',
-        firstSinceStart: this.lines++ === 0, cancelBy: preferNoted ? noted ?? by : by });
+      const noted = preferNoted ? this.causes?.take() ?? null : null, late = this.settlement?.lateAfter(replyId);
+      safely(this.sink, { type: 'reading-time', characterId: this.notes?.ownerOf(replyId) ?? this.characterId(), firstAudioMs: null, waitMs: null, chars: 0, provider: 'system', result: heard ? 'partial' : 'unread', why: 'cancelled',
+        firstSinceStart: this.lines++ === 0, cancelBy: noted ?? by, ...(late ? { lateAfter: late } : {}), ...this.steps?.stuck(replyId) });
     } catch { /* same */ }
   }
 
@@ -116,6 +131,7 @@ export class ReadingJournal {
   }
 
   private write(p: PendingReading, unread: 'off' | 'hidden' | null): void {
+    const late = this.settlement?.lateAfter(p.replyId);
     let why: ReadingWhy | null = unread;
     let cancelBy: ReadingCancelBy | null = null;
     let result: 'played' | 'partial' | 'unread';
@@ -124,8 +140,9 @@ export class ReadingJournal {
     else { result = p.heard || p.ended > 0 ? 'partial' : 'unread'; why = p.failed > 0 ? 'failed' : 'cancelled'; if (why === 'cancelled') cancelBy = this.causes?.take() ?? p.cancelBy ?? 'unlogged'; }
     safely(this.sink, { type: 'reading-time', characterId: p.characterId, firstAudioMs: p.firstAudioMs, waitMs: p.waitMs, chars: p.chars,
       provider: p.provider, result, why, firstSinceStart: this.lines++ === 0, ...(cancelBy ? { cancelBy } : {}), ...(p.wakeHoldMs ? { wakeHoldMs: p.wakeHoldMs } : {}),
-      ...(p.deviceMs !== undefined ? { deviceMs: p.deviceMs } : {}), ...(p.textFirst ? { textFirst: p.textFirst } : {}),
-      ...(why === 'failed' && this.notes?.takeRetriedFailure(p.reply) ? { afterRetry: true as const } : {}), ...(p.reply === null ? {} : { reply: p.reply }) });
+      ...(p.deviceMs !== undefined ? { deviceMs: p.deviceMs } : {}), ...(p.textFirst ? { textFirst: p.textFirst } : {}), ...(p.output ? { output: p.output } : {}),
+      ...(why === 'failed' && this.notes?.takeRetriedFailure(p.reply) ? { afterRetry: true as const } : {}), ...(p.reply === null ? {} : { reply: p.reply }), ...(late ? { lateAfter: late } : {}), ...this.steps?.stuck(p.replyId) });
+    this.settlement?.settled(p.replyId);
     const timings = p.timings.take(p.reply); // 2026-11-24: one more row per reply: each sentence's synthesis time and the silence before it played
     if (timings) safely(this.sink, { type: 'reading-segments', characterId: p.characterId, ...timings });
   }
@@ -283,7 +300,7 @@ const DRAFT_GROUP: Readonly<Record<DraftKind, 'english' | 'plan' | 'format' | 'g
   'protocol-talk': 'plan', 'draft-block': 'plan', 'speaker-label': 'plan',
   'wrapper-tag': 'format', 'stray-symbol': 'format',
   'garbled-start': 'garbled', 'stray-letter': 'garbled', mojibake: 'garbled',
-  'before-open': 'plan', 'internal-words': 'plan', 'role-ack': 'plan',
+  'before-open': 'plan', 'internal-words': 'plan', 'role-ack': 'plan', envelope: 'plan',
 };
 /** What the draft filter cut from one reply: counts per group and the characters cut, never the text. Null when it cut nothing. */
 export function draftFilterInput(characterId: string | null, drops: readonly DraftDrop[], whole: boolean, filled = false): JournalInput | null {
@@ -363,6 +380,8 @@ export class JournalExtras {
   /** 2026-11-24: every reply handed to her voice ends in a reading row or a row that says why not (electron/voice/reading-ledger.ts). */
   readonly readingLedger: ReadingLedger;
   readonly voiceTime: VoiceTimeJournal;
+  /** 2026-12-24: each reading's last step (the voice wiring notes it). */
+  readonly readSteps = new ReadingSteps();
   readonly replyClock: ReplyClock;
   /** I-161: the latest voice segment's look time, for the next call-turn line. */
   readonly callLook = new CallLookTime();
@@ -374,15 +393,17 @@ export class JournalExtras {
   constructor(private readonly ports: JournalExtrasPorts) {
     this.reading = new ReadingJournal(ports.sink, ports.characterId, ports.timers, this.lastReading, this.readCancel, this.readNotes);
     this.readingLedger = new ReadingLedger({ timers: ports.timers ?? { set: (callback, ms) => { const handle = setTimeout(callback, ms); handle.unref?.(); return handle; }, clear: handle => clearTimeout(handle as ReturnType<typeof setTimeout>) },
-      idleMs: READING_IDLE_MS, write: (by, preferNoted, replyId) => this.reading.notRead(by, preferNoted, replyId) });
+      idleMs: READING_IDLE_MS, write: (by, preferNoted, replyId, heard) => this.reading.notRead(by, preferNoted, replyId, heard) });
+    this.reading.settlement = this.readingLedger;
+    this.reading.steps = this.readSteps;
     this.voiceTime = new VoiceTimeJournal(ports.sink, ports.characterId, ports.engine);
     this.replyClock = new ReplyClock(Date.now() - ports.uptimeMs());
   }
 
   /** A per-segment speech timing record from the companion window (validated here; main.ts hands it over untouched). */
-  speechRecord(value: unknown): void {
+  speechRecord(value: unknown, replyId?: unknown): void {
     const record = validateSpeechDiagnosticRecord(value);
-    if (record) this.reading.segment(record);
+    if (record) this.reading.segment(record, typeof replyId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(replyId) ? replyId : undefined);
   }
 
   /**
@@ -390,14 +411,14 @@ export class JournalExtras {
    * (2026-11-09, docs/claude/2026-11-09-first-char-drift.md): for a Claude reply also whether its process was new, the turn inside
    * it, when Claude's first delta came, how many characters this turn sent and what the process had counted before. Numbers only.
    */
-  firstChar(record: { endedBy?: 'settle-timeout'; firstContentMs: number | null; firstBubbleMs: number | null; origin?: 'renderer-send' | 'host-receipt'; sendToHostMs?: number | null; sendWaits?: SendWaits;
+  firstChar(record: { endedBy?: 'settle-timeout'; firstContentMs: number | null; firstSentenceContentMs?: number | null; firstBubbleMs: number | null; origin?: 'renderer-send' | 'host-receipt'; sendToHostMs?: number | null; sendWaits?: SendWaits;
     claude?: { process: 'cold' | 'prewarmed' | 'warm'; sessionTurn: number; firstDeltaMs: number | null; inputChars?: number; sessionChars?: number; reuse?: FirstCharReuse; image?: boolean; model?: string } }):
-    { endedBy?: 'settle-timeout'; contentMs?: number; bubbleMs?: number; sendMs?: number; held?: SendHeld; heldMs?: number; sinceStartMs: number; sinceLastMs?: number; process?: 'cold' | 'prewarmed' | 'warm'; turn?: number; deltaMs?: number; inputChars?: number; sessionChars?: number; reuse?: FirstCharReuse; image?: boolean; model?: string } {
+    { endedBy?: 'settle-timeout'; contentMs?: number; sentenceMs?: number; bubbleMs?: number; sendMs?: number; held?: SendHeld; heldMs?: number; sinceStartMs: number; sinceLastMs?: number; process?: 'cold' | 'prewarmed' | 'warm'; turn?: number; deltaMs?: number; inputChars?: number; sessionChars?: number; reuse?: FirstCharReuse; image?: boolean; model?: string } {
     const c = record.claude;
     // 2026-11-22 (a first reply at 12 s, ≥4 s of it before the host had the message): the send → host span (settings save, the look, IPC).
     // And which of the window's waits held it longest (docs/claude/2026-11-22-typed-line-drops.md), so a slow turn names its cause.
     const send = record.origin === 'renderer-send' && typeof record.sendToHostMs === 'number' ? { sendMs: record.sendToHostMs, ...(sendHeldBy(record.sendToHostMs, record.sendWaits) ?? {}) } : {};
-    return { ...(record.endedBy === 'settle-timeout' ? { endedBy: record.endedBy } : {}), ...(record.firstContentMs === null ? {} : { contentMs: record.firstContentMs }), ...(record.firstBubbleMs === null ? {} : { bubbleMs: record.firstBubbleMs }), ...send,
+    return { ...(record.endedBy === 'settle-timeout' ? { endedBy: record.endedBy } : {}), ...(record.firstContentMs === null ? {} : { contentMs: record.firstContentMs }), ...(typeof record.firstSentenceContentMs === 'number' ? { sentenceMs: record.firstSentenceContentMs } : {}), ...(record.firstBubbleMs === null ? {} : { bubbleMs: record.firstBubbleMs }), ...send,
       ...this.replyClock.take(),
       ...(c ? { process: c.process, turn: c.sessionTurn, ...(c.firstDeltaMs === null ? {} : { deltaMs: c.firstDeltaMs }),
         ...(c.inputChars === undefined ? {} : { inputChars: c.inputChars }), ...(c.sessionChars === undefined ? {} : { sessionChars: c.sessionChars }),
@@ -422,8 +443,10 @@ export class JournalExtras {
       }
       if (kind === 'reading-dropped') { // 2026-11-24: a window dropped a reply's reading before it began; the word is the cause the ledger files if the voice is never asked (src/voice/reading-dropped.ts)
         const why = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>).why : null;
-        if (why !== 'not-shown' && why !== 'chat-busy' && why !== 'not-ready' && why !== 'switch') return false;
-        this.readCancel.note(why); return true;
+        if (why !== 'not-shown' && why !== 'chat-busy' && why !== 'not-ready' && why !== 'switch' && why !== 'voice-input') return false;
+        const id = (value as Record<string, unknown>).id; // 2026-12-21: which reply, when the window says so: then the word is that reply's alone
+        if (typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id)) this.readingLedger.cancelled(id, why); else this.readCancel.note(why);
+        return true;
       }
       if (kind === 'send-dropped') { // 2026-11-22: a typed line that did not go out (either window); shared/brain/journal-entries.ts keeps only the closed words and a number
         const v = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;

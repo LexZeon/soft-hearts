@@ -49,7 +49,7 @@ async function makeRig(dir: string) {
   const upcomingStore = new UpcomingStore(profileDir, { now: () => clock.t, recording: (): boolean => management.get()?.enabled === true });
   const profiles = new UserProfileStore(profileDir, { now: () => clock.t, upcoming: upcomingStore });
   const management: UserProfileManagement = new UserProfileManagement(profiles, () => {}, () => ({ characterId: shown.scope.characterId, providerScope: shown.scope.providerScope }),
-    (_scope, reason) => { if (reason === 'recording-off') void host.recordingOff(); });
+    { off: () => host.recordingOff(), erase: async () => { await Promise.all([upcomingStore.purgeAll(), host.eraseMarks()]); return 0; } });
   await management.activate(shown.scope);
   const memory = new MemoryStore(dir);
   await memory.load();
@@ -155,7 +155,7 @@ test('a segment is marked only if the switch was on for all of it', () => withRi
   await rig.host.marks.flush();
 }));
 
-test('turning the switch off by hand deletes every character\'s list and every mark at once', () => withRig(async rig => {
+test('turned off, every character\'s list and marks stay and nothing of them is read; 「把已经记下的也删掉」 deletes every one of them at once', () => withRig(async rig => {
   await rig.turnOn(true);
   const record = await rig.chat(scopeA, INTERVIEW.user, INTERVIEW.her);
   await rig.tick();
@@ -173,6 +173,13 @@ test('turning the switch off by hand deletes every character\'s list and every m
   await stat(path.join(rig.profileDir, UPCOMING_MARKS_FILE));
 
   await rig.turnOn(false);
+  const kept = await rig.everything();
+  assert.ok((await rig.upcomingText(scopeA)).includes('去面试') && (await rig.upcomingText(scopeB)).includes('"upcoming"') && kept.includes(record), 'all of it is still on the disk');
+  assert.deepEqual([list(rig), rig.book.due(), rig.management.get()?.upcoming], [[], [], []], 'and none of it is handed out');
+  await rig.turnOn(true); assert.equal(list(rig).length, 1, 'on again: as it was'); await rig.turnOn(false);
+
+  const page = rig.management.get()!;
+  await rig.management.eraseRecorded({ scopeId: page.scopeId, generation: page.generation, revision: page.revision }); await rig.host.marks.flush();
   const rest = await rig.everything();
   assert.ok(!rest.includes('upcoming'), 'no list file, no block mark, no marks file');
   assert.ok((await dirNames(rig.profileDir)).filter(name => name.startsWith('profile-')).length >= 1, 'the profiles themselves are untouched');

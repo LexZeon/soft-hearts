@@ -1,0 +1,69 @@
+/* 「她的一天」 (src/memory/HerDayPanel.ts; docs/claude/2026-12-11-i287-step1-her-day-page.md): only the tokens of src/foundation/theme.css, no colour of its own. A small diary, not a table:
+   quiet rows, one bar for the day, long words wrap and never push the window sideways. */
+#her-day[hidden], #her-day [hidden] { display: none; }
+#her-day, #her-day *:not(input[type=checkbox]) { min-width: 0; }
+#her-day .her-day-why { margin: var(--sh-space-1) 0 var(--sh-space-3); }
+#her-day .her-day-note { margin: var(--sh-space-2) 0; padding-left: var(--sh-space-2); border-left: 3px solid var(--sh-ok-line); color: var(--sh-text); overflow-wrap: anywhere; }
+#her-day .her-day-note.her-day-note-error, #her-day .hint.her-day-note-error { border-left-color: var(--sh-warn-line); color: var(--sh-text); }
+#her-day .her-day-section { margin: var(--sh-space-4) 0; }
+#her-day h4 { margin: var(--sh-space-4) 0 var(--sh-space-2); font-size: 14px; }
+#her-day h5 { margin: var(--sh-space-3) 0 var(--sh-space-1); font-size: 12px; color: var(--sh-muted); font-weight: 600; }
+#her-day .her-day-empty { margin: var(--sh-space-2) 0; }
+#her-day .her-day-earlier-note { margin: var(--sh-space-3) 0 var(--sh-space-2); }
+
+/* the day's bar: midnight to midnight; the part still to come is the empty track */
+#her-day .her-day-bar { position: relative; height: 22px; border-radius: var(--sh-radius-pill); background: var(--sh-raise); overflow: hidden; border: 1px solid var(--sh-line); }
+#her-day .her-day-seg { position: absolute; top: 0; bottom: 0; }
+#her-day .her-day-seg-with-you { background: var(--sh-heart); }
+#her-day .her-day-seg-seen { background: var(--sh-accent-line); }
+#her-day .her-day-seg-unseen { background: var(--sh-line-strong); }
+#her-day .her-day-seg-hole { background: repeating-linear-gradient(135deg, var(--sh-surface) 0 4px, var(--sh-line-strong) 4px 6px); border-left: 1px dashed var(--sh-muted); border-right: 1px dashed var(--sh-muted); }
+#her-day .her-day-axis { position: relative; height: 16px; margin: 2px 0 var(--sh-space-2); font-size: 12px; color: var(--sh-muted); }
+#her-day .her-day-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+#her-day .her-day-axis span:first-child { transform: none; }
+#her-day .her-day-axis span:last-child { transform: translateX(-100%); }
+#her-day .her-day-legend { display: flex; flex-wrap: wrap; gap: var(--sh-space-1) var(--sh-space-4); margin: var(--sh-space-1) 0 var(--sh-space-2); padding: 0; list-style: none; font-size: 12px; }
+#her-day .her-day-legend li { display: inline-flex; align-items: center; gap: var(--sh-space-2); }
+#her-day .her-day-swatch { position: static; display: inline-block; width: 14px; height: 14px; flex: none; border-radius: 4px; border: 1px solid var(--sh-line); }
+
+/* the days */
+#her-day .her-day-day { margin: var(--sh-space-2) 0; border: 1px solid var(--sh-line); border-radius: var(--sh-radius-m); background: var(--sh-surface); padding: 0 var(--sh-space-3) var(--sh-space-2); }
+#her-day .her-day-day > summary, #her-day .her-day-own > summary { cursor: pointer; padding: var(--sh-space-2) 0; }
+#her-day .her-day-day > summary { display: flex; align-items: baseline; gap: var(--sh-space-3); flex-wrap: wrap; }
+#her-day .her-day-count { color: var(--sh-muted); font-size: 12px; }
+#her-day .her-day-own { margin: var(--sh-space-2) 0 0; border-top: 1px dashed var(--sh-line); }
+#her-day .her-day-own > summary { color: var(--sh-text); font-size: 12px; }
+#her-day .her-day-entry { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sh-space-3); padding: var(--sh-space-2) var(--sh-space-2); border-radius: var(--sh-radius-s); background: var(--sh-tint); margin: var(--sh-space-1) 0; }
+#her-day .her-day-text { flex: 1 1 11em; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sh-space-1) var(--sh-space-3); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+#her-day .her-day-time { color: var(--sh-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#her-day .her-day-where { color: var(--sh-muted); font-size: 12px; }
+#her-day .her-day-words { flex: 1 1 14em; }
+#her-day .her-day-badge { display: inline-block; padding: 0 var(--sh-space-2); border-radius: var(--sh-radius-pill); background: var(--sh-accent-soft, var(--sh-raise)); color: var(--sh-text); font-size: 12px; line-height: 18px; border: 1px solid var(--sh-line); }
+#her-day .her-day-actions { display: flex; flex-wrap: wrap; gap: var(--sh-space-2); flex: none; align-items: center; }
+#her-day .her-day-next ul { margin: 0 0 var(--sh-space-2); padding-left: 1.2em; font-size: 13px; }
+#her-day .her-day-entry-form { display: grid; gap: var(--sh-space-2); margin: var(--sh-space-1) 0; padding: var(--sh-space-2); border: 1px solid var(--sh-accent-line); border-radius: var(--sh-radius-s); }
+#her-day .her-day-entry-form textarea, #her-day .her-day-banned-text { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.6; resize: vertical; } /* without it the lines of a long text sat on top of each other */
+#her-day .her-day-counter { margin: 0; }
+#her-day .her-day-counter.her-day-over { padding: var(--sh-space-1) var(--sh-space-2); border-left: 3px solid var(--sh-warn-line); background: var(--sh-warn-soft); color: var(--sh-text); font-size: 12px; font-weight: 600; }
+#her-day .her-day-save-why { margin: 0; color: var(--sh-text); }
+#her-day .her-day-deleted { margin: 0 0 var(--sh-space-2); padding-left: var(--sh-space-2); border-left: 3px solid var(--sh-ok-line); color: var(--sh-text); }
+#her-day .her-day-then { margin-left: 0.6em; }
+#her-day .her-day-go { margin: 0 0 var(--sh-space-3); }
+#her-day .her-day-actions button.danger { background: transparent; border-color: var(--sh-danger-line); }
+
+/* her world */
+#her-day .her-day-world-group { margin: var(--sh-space-2) 0; }
+#her-day .her-day-world-item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sh-space-3); padding: var(--sh-space-2); border-radius: var(--sh-radius-s); background: var(--sh-tint); margin: var(--sh-space-1) 0; }
+#her-day .her-day-world-text { flex: 1 1 11em; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sh-space-1) var(--sh-space-3); font-size: 13px; overflow-wrap: anywhere; }
+#her-day .her-day-world-note { color: var(--sh-muted); }
+#her-day .her-day-world-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sh-space-2); margin: var(--sh-space-2) 0; padding: var(--sh-space-2); border: 1px solid var(--sh-accent-line); border-radius: var(--sh-radius-s); }
+#her-day .her-day-world-form input, #her-day .her-day-world-form select { width: 100%; box-sizing: border-box; }
+#her-day .her-day-regenerate, #her-day .her-day-banned { margin-top: var(--sh-space-3); }
+#her-day .her-day-banned-list { margin: var(--sh-space-1) 0; font-size: 13px; overflow-wrap: anywhere; }
+
+/* files that cannot be read */
+#her-day .her-day-file { margin: var(--sh-space-2) 0; padding: var(--sh-space-3); border: 1px solid var(--sh-warn-line); border-radius: var(--sh-radius-m); background: var(--sh-warn-soft); }
+#her-day .her-day-file-says { margin: var(--sh-space-1) 0 var(--sh-space-2); overflow-wrap: anywhere; }
+#her-day .her-day-confirm { margin-top: var(--sh-space-2); }
+#her-day .her-day-recycle { margin-top: var(--sh-space-4); }
+#her-day button:focus-visible, #her-day input:focus-visible, #her-day select:focus-visible, #her-day textarea:focus-visible, #her-day summary:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; }

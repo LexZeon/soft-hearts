@@ -5,8 +5,10 @@
  * it, then a rename); the list is bounded (shared/initiative/our-things.ts addOurThing: records and total picture bytes); deleting a record
  * deletes its picture. Nothing here is ever uploaded.
  */
+import { makeFolder } from '../../foundation/at-once';
+import type { ForgetAround } from '../../foundation/keyed-part';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, flushFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { MutationQueue } from '../../foundation/mutation-queue';
@@ -73,6 +75,14 @@ export class OurThingsStore {
   list(characterId: string): OurThing[] { return (this.rows.get(characterId)?.items ?? []).map(item => ({ ...item })); }
   ledger(characterId: string): GiveLedger | null { const row = this.rows.get(characterId); return row ? { ...row.ledger } : null; }
 
+  /** The computer's clock was set: how long since she last handed something (or left a picture) stays as it was. The days counted stay. */
+  clockMoved(by: number): void {
+    for (const [characterId, row] of this.rows) {
+      const { lastAt, pictureAt } = row.ledger;
+      if (lastAt === null && pictureAt === null) continue;
+      void this.setLedger(characterId, { ...row.ledger, lastAt: lastAt === null ? null : Math.max(0, lastAt + by), pictureAt: pictureAt === null ? null : Math.max(0, pictureAt + by) }).catch(() => false);
+    }
+  }
   /** Writes the new ledger (how often she offered). */
   setLedger(characterId: string, ledger: GiveLedger): Promise<boolean> {
     return this.queue.run(async () => {
@@ -88,10 +98,11 @@ export class OurThingsStore {
    * Adds one record, with its picture when given (JPEG for a snack you fed her, PNG for her picture; checked by its first bytes and
    * size). The picture is written first under a new name; the list after; records pushed out by the bounds lose their pictures.
    */
-  add(characterId: string, thing: OurThing, picture?: Uint8Array | null): Promise<OurThing | null> {
+  add(characterId: string, thing: OurThing, picture?: Uint8Array | null, still?: () => boolean): Promise<OurThing | null> {
     return this.queue.run(async () => {
       await this.load(characterId);
       const row = this.rows.get(characterId), dir = this.filesDir(characterId);
+      if (still && !still()) return null; // 「允许记录」 went off while this waited its turn
       if (!row || !CHARACTER.test(characterId) || row.items.some(item => item.id === thing.id)) return null;
       let stored = thing;
       if (picture) {
@@ -99,7 +110,7 @@ export class OurThingsStore {
         const max = isPicture ? OUR_THING_PICTURE_MAX_BYTES : OUR_THING_THUMB_MAX_BYTES;
         if (!dir || picture.byteLength < 1 || picture.byteLength > max || format !== (isPicture ? 'png' : 'jpeg')) return null;
         const file = `${thing.id}.${isPicture ? 'png' : 'jpg'}`;
-        await mkdir(dir, { recursive: true });
+        await makeFolder(dir);
         const target = path.join(dir, file), temporary = `${target}.${randomBytes(6).toString('hex')}.tmp`;
         try { await writeFile(temporary, picture, { flag: 'wx', mode: 0o600 }); await flushFile(temporary); await rename(temporary, target); }
         catch { await rm(temporary, { force: true }).catch(() => {}); return null; }
@@ -137,13 +148,16 @@ export class OurThingsStore {
    * I-144 (删角色并勾选「同时删除她的记忆」, through the recycle bin): this character's list and every picture go, file and memory. Also
    * what the bin calls before writing her files back, so no copy held here writes over them.
    */
-  forget(characterId: string): Promise<void> {
+  forget(characterId: string, around?: ForgetAround): Promise<void> {
+    const drop = () => { this.rows.delete(characterId); this.blocked.delete(characterId); };
     return this.queue.run(async () => {
       if (!CHARACTER.test(characterId)) return;
-      this.rows.delete(characterId); this.blocked.delete(characterId);
+      await around?.before?.();
+      drop();
       const file = this.listFile(characterId), dir = this.filesDir(characterId);
       if (file) await rm(file, { force: true });
       if (dir) await rm(dir, { recursive: true, force: true });
+      if (around?.after) { await around.after(); drop(); }
     });
   }
 
@@ -176,7 +190,7 @@ export class OurThingsStore {
       if (row.items.some(item => item.id === thing.id)) return false;
       if (part.picture !== null && thing.file) {
         if (!dir || !isOurThingFile(thing.file)) throw new Error('回收站里这一项的数据不完整，原文件已保留。');
-        await mkdir(dir, { recursive: true });
+        await makeFolder(dir);
         const target = path.join(dir, thing.file), temporary = `${target}.${randomBytes(6).toString('hex')}.tmp`;
         try { await writeFile(temporary, Buffer.from(part.picture, 'base64'), { flag: 'wx', mode: 0o600 }); await flushFile(temporary); await rename(temporary, target); }
         catch (error) { await rm(temporary, { force: true }).catch(() => {}); throw error; }
@@ -229,7 +243,7 @@ export class OurThingsStore {
     const file = this.listFile(characterId), row = this.rows.get(characterId);
     if (!file || !row || this.blocked.has(characterId)) return false;
     try {
-      await mkdir(path.dirname(file), { recursive: true });
+      await makeFolder(path.dirname(file));
       await (this.options.write ?? atomicWriteFile)(file, JSON.stringify({ v: 1, items: row.items, ledger: row.ledger }));
       return true;
     } catch { return false; }

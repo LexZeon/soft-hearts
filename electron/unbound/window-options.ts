@@ -55,3 +55,12 @@ export function cardWindowOptions(bounds: Rect, preload: string, platform: NodeJ
     ...floatingWindowOptions(platform), // I-272: a panel on macOS (every Space, over full-screen apps); nothing elsewhere
   };
 }
+
+/**
+ * The help card (I-117) over the full screen (electron/unbound/help-card-window.ts): she is out, so the companion window is hidden and the control
+ * window is behind what the user is doing. As the card beside her: frameless, above everything, never takes the keyboard.
+ */
+export const HELP_CARD_PAGE = 'src/unbound/help-card.html';
+export const HELP_CARD_PRELOAD = 'unbound-help-card-preload.cjs';
+export const helpCardWindowOptions = (bounds: Rect, preload: string, platform: NodeJS.Platform = process.platform): BrowserWindowConstructorOptions =>
+  ({ ...cardWindowOptions(bounds, preload, platform), title: 'soft hearts · help card' });

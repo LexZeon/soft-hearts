@@ -27,6 +27,24 @@ test('mapper does not mutate snapshot or interpret card data as fatigue', () => 
   const raw = JSON.stringify(snap); assert.equal(fatiguePanelView(snap).entryReady,true); assert.equal(JSON.stringify(snap),raw);
 });
 
+test('the mood panel takes its preview buttons\' timer with it when it closes', t => {
+  const timers = new Set<number>(); let next = 0;
+  t.mock.method(globalThis, 'setInterval', () => { timers.add(++next); return next; });
+  t.mock.method(globalThis, 'clearInterval', (handle: number) => { timers.delete(handle); });
+  class Node {
+    className = ''; textContent = ''; dataset = {}; hidden = false; disabled = false; value: string | number = '';
+    setAttribute() {} addEventListener() {} removeEventListener() {} append() {} remove() {}
+  }
+  const scope = globalThis as { document?: unknown; window?: unknown }, before = { document: scope.document, window: scope.window };
+  Object.assign(globalThis, { document: { createElement: () => new Node() }, window: { desktop: { playExpressionPreview: async () => ({ sent: true, petVisible: true }) } } }); // no-pet-ok: petVisible is the desktop API's own field name
+  try {
+    const panel = new MoodPanel(new Node() as unknown as HTMLElement, { onApply() {}, onRestore() {}, onWake() {} });
+    assert.ok(timers.size > 0, 'the preview buttons look at the model again now and then');
+    panel.dispose();
+    assert.equal(timers.size, 0);
+  } finally { Object.assign(globalThis, before); }
+});
+
 test('actual panel clears unknown meter and disables wake on explicit disconnect', () => {
   class Node {
     className = ''; textContent = ''; dataset = {}; hidden = false; disabled = false;

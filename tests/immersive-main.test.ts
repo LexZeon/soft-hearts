@@ -2,6 +2,7 @@ import * as uiCopy from '../src/foundation/ui-language';
 const { uiText, uiHtml, uiMarkup, uiTemplate } = uiCopy;
 import test from 'node:test';import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';import vm from 'node:vm';import ts from 'typescript';import {transformSync} from 'esbuild';
+import {stageCaption} from '../src/stage/model-load-words';
 import {conciseFailure,NOTICE_ACTIONS} from '../src/settings/notice-policy';
 import { rendererSource as readRendererSource } from './helpers/renderer-source'; // overhaul step 5: src/main.ts and src/wiring/*.ts
 const text=readRendererSource(),ast=ts.createSourceFile('main.ts',text,ts.ScriptTarget.Latest,true);
@@ -18,25 +19,25 @@ test('actual early notice keeps bounded errors for details and accepts only fixe
   c.immersiveDeveloperMode=true;assert.equal(c.displayFailure(raw),raw);assert.equal(c.displayFailure('x'.repeat(5000)).length,4000);
 });
 test('actual stage status restores diagnostics only when developer mode is selected',()=>{
-  const calls:any[]=[];const c=context({immersiveDeveloperMode:false,lastStageStatus:'',isPet:false,text:(...v:unknown[])=>calls.push(v)},['updateStageStatus']);
-  const raw='VMD 播放中 · 身体 / 手势 / 表情独立';c.updateStageStatus(raw);assert.deepEqual(calls.at(-1),['stage-status','模型已就绪']);
-  c.immersiveDeveloperMode=true;c.updateStageStatus(c.lastStageStatus);assert.deepEqual(calls.at(-1),['stage-status',raw]);
+  const calls:any[]=[];const c=context({immersiveNotice:null,stageCaption,immersiveDeveloperMode:false,lastStageStatus:'',lastStagePhase:undefined,isPet:false,text:(...v:unknown[])=>calls.push(v)},['updateStageStatus']);
+  const raw='VMD 播放中 · 身体 / 手势 / 表情独立';c.updateStageStatus(raw,'ready');assert.deepEqual(calls.at(-1),['stage-status','模型已就绪']);
+  c.immersiveDeveloperMode=true;c.updateStageStatus(c.lastStageStatus,c.lastStagePhase);assert.deepEqual(calls.at(-1),['stage-status',raw]);
   c.immersiveDeveloperMode=false;c.updateStageStatus('GPU diagnostic raw');assert.deepEqual(calls.at(-1),['stage-status','']);
 });
 test('actual startup failure has reachable retry/details and never places raw errors in markup or destroys an initialized view',()=>{
   for(const mounted of [false,true]){
     const nodes=new Map(['startup-retry','startup-controls','startup-quit'].map(id=>[id,{onclick:null as null|(()=>void)}]));
-    let html='existing scene',appends=0,published:any,opened=0,quits=0,retries=0;
+    let html='existing scene',appends=0,published:any,opened=0,quits=0,retries=0,ready=0;
     const raw='<img src=x onerror=alert(1)>\nTypeError credential information';
     const app={get innerHTML(){return html;},set innerHTML(v:string){html=v;},insertAdjacentHTML(position:string,value:string){assert.equal(position,'afterbegin');appends++;assert.ok(!value.includes(raw));}};
     const presenter={publish:(...values:unknown[])=>published=values};
     const c=context({app,document:{getElementById:(id:string)=>id==='notice-details'&&mounted?{}:null},
       immersiveNotice:null,mountImmersiveNotice(){c.immersiveNotice=presenter;},conciseFailure,
-      $:(id:string)=>nodes.get(id),location:{reload:()=>retries++},notify:()=>{},
+      $:(id:string)=>nodes.get(id),isPet:false,location:{reload:()=>retries++},notify:()=>{},stageWork:{stageReady:()=>{ready++;}}, // no-pet-ok: existing name of the window flag
       window:{desktop:{openControls:async()=>{opened++;},quit:async()=>{quits++;}}},
     },['showStartupFailure']);
     c.showStartupFailure(raw);assert.equal(published[0],raw);assert.equal(published[1],true);assert.equal(published[2],conciseFailure(raw,'startup'));
     assert.ok(!html.includes(raw));assert.equal(appends,mounted?1:0);if(mounted)assert.equal(html,'existing scene');else assert.ok(html.includes('notice-details'));
-    assert.equal(opened+quits+retries,0,'presentation never performs recovery automatically');nodes.get('startup-retry')!.onclick!();assert.equal(retries,1);
+    assert.equal(opened+quits+retries,0,'presentation never performs recovery automatically');assert.equal(ready,1,'the host is told nothing more is loaded here (page-life)');nodes.get('startup-retry')!.onclick!();assert.equal(retries,1);
   }
 });

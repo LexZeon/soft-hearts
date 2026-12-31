@@ -43,7 +43,9 @@ export type AgentConsentReason = (typeof AGENT_CONSENT_REASONS)[number];
 export const AGENT_ALWAYS_DIALOG_TOOLS: readonly string[] = Object.freeze(['import_character_card', 'update_character_card', 'load_model', 'voice_preview',
   'delete_memories', 'clear_song_memory', 'set_perception', 'convert_character_language', 'delete_character',
   // 2026-11-24: a character's own voice set to a paid provider (spending; docs/claude/2026-11-24-channel-voice-spend.md).
-  'set_character_voice']);
+  'set_character_voice',
+  // 2026-12-25: a voice or provider set through it that turns free reading into paid reading (docs/claude/2026-12-25-small-paid.md).
+  'set_voice_style']);
 
 export interface AgentToolDescriptor {
   name: string;
@@ -59,16 +61,22 @@ export interface AgentToolDescriptor {
   inputSchema: { type: 'object'; properties: Record<string, unknown>; required?: string[]; additionalProperties: false };
 }
 
-export type AgentSettingId = 'read_aloud' | 'readout_volume' | 'pet_visible' | 'always_on_top' | 'follow_mouse' | 'breath' | 'fps' | 'slow_warm_up' | 'realer_emotions' | 'experience_journal'
+export type AgentSettingId = 'read_aloud' | 'readout_volume' | 'pet_visible' | 'always_on_top' | 'follow_mouse' | 'breath' | 'fps' | 'slow_warm_up' | 'realer_emotions' | 'her_day' | 'experience_journal'
   | 'voice_provider' | 'recycle_bin_days'
   // I-025 语音输入: the microphone switch and the local recognizer's download.
   | 'voice_input' | 'local_asr'
   // I-091 像打语音电话一样和她聊天: a call (the microphone listens continuously while it is on).
   | 'voice_call'
+  // I-298 通话多久没人说话就挂断 (0 = 永不, the default; direct, nothing private, no quota).
+  | 'voice_call_hang_up'
   // I-025 第 3 段: the rest of the settings window that the host can already change by itself.
   | 'click_through' | 'ui_language' | 'developer_mode' | 'music_strength' | 'music_always_dance' | 'voice_rate' | 'voice_mood_influence'
+  // I-316 (2026-12-29): the pace of the active character's own voice (Bailian, Drama 3, her system voice), the slider of 「她的声音」. voice_rate is the system voice's, for everyone.
+  | 'character_voice_rate'
   // I-029: where reading aloud starts (dev comparison of whole sentence vs the first comma).
   | 'voice_first_chunk'
+  // I-299: how her instrument voice plays (melody / harmony / letters / legacy).
+  | 'voice_instrument_style'
   // F7 停停说说 (default off; turning it on spends the user's Claude quota: one haiku call per reply).
   | 'pause_talk'
   | 'chat_model' | 'proactive_vision' | 'feed_recognition' | 'pose_sensing' | 'physics_hair' | 'physics_chest' | 'physics_quality'
@@ -76,12 +84,25 @@ export type AgentSettingId = 'read_aloud' | 'readout_volume' | 'pet_visible' | '
   | 'mood_judge'
   // I-006 第 1 步 「知道你是不是在忙」 (default on; turning it ON needs the user's own words, turning it off is direct).
   | 'user_activity'
+  // (off by default; turning it ON needs the user's own words and the dialog, turning it off is direct).
+  | 'window_places'
   // I-037 新的反应方式 (on by default in every version since 2026-11-07; turning it ON spends the user's Claude quota: one haiku call per message).
   | 'new_reactions'
   // 她主动找你说话：少一点 / 适中 / 多一点.
   | 'proactive_talk'
   // I-085 她自己看一眼 (default on; turning it ON spends the user's Claude quota: one haiku call per look, at most 4 an hour).
   | 'self_look'
+  // T-956 回看时松笑眼 (default off; a look only, nothing private or paid: direct).
+  | 'smile_eyes_on_return'
+  // I-292 她站着时松一点 (default on; a look only, nothing private or paid: direct).
+  | 'easy_stand'
+  | 'ground_shadow' | 'delete_shots_on_share_off'
+  // I-307 早开的新功能: one row of the register on or off again (value `<row>:on|off`; only in the run that opens early).
+  | 'early_feature'
+  // I-304 她会等你回答 (default off; turning it ON may spend one Claude call per wait: the user's own words).
+  | 'wait_for_answer'
+  // I-257 打电话时先想好 (default off; turning it ON spends more of the user's Claude quota: the user's own words).
+  | 'call_early_think'
   // I-117 所在地区（求助信息用）: which region's help line the safety card shows first (direct; no privacy or quota).
   | 'crisis_region'
   // I-264 外观: follow the system / light / dark (direct; nothing private).
@@ -89,7 +110,7 @@ export type AgentSettingId = 'read_aloud' | 'readout_volume' | 'pet_visible' | '
   // I-269 待着时头动得多少: off / low / mid / high (direct; nothing private, no quota).
   | 'head_rhythm'
   // (shared/stage/deform-page.ts SoftSettingId): the soft layer's master switch, overall feel and, per tool, its switch and amount (direct; nothing private, no quota).
-  | 'soft_layer' | 'soft_feel' | 'soft_grab' | 'soft_grab_amount' | 'soft_grab_rebound' | 'soft_puff' | 'soft_puff_amount' | 'soft_spot' | 'soft_spot_amount' | 'soft_spot_rebound' | 'soft_box' | 'soft_box_amount' | 'soft_box_breath'
+  | 'soft_layer' | 'soft_feel' | 'soft_grab' | 'soft_grab_amount' | 'soft_grab_rebound' | 'soft_puff' | 'soft_puff_amount' | 'soft_spot' | 'soft_spot_amount' | 'soft_spot_rebound' | 'soft_box' | 'soft_box_amount' | 'soft_box_breath' | 'soft_press' | 'soft_press_amount' | 'soft_eyes' | 'soft_eyes_amount' | 'soft_sway' | 'soft_sway_amount' | 'soft_sway_rebound'
   // 2026-11-23 全屏里她出来的位置: the place she starts at every time out in Unbound (default: set where she stands now; none: no default). Direct, nothing private.
   | 'unbound_default_place'
   // 2026-11-24 Drama 3 每月上限: spending, so every value needs the user's words AND the dialog (tier confirm).
@@ -124,11 +145,14 @@ export type AgentSettingView = AgentSettingSpec & { value: AgentSettingValue | n
 export const AGENT_SERVER_INFO: Readonly<{ name: string; title: string }> = Object.freeze({ ...catalog.server });
 export const AGENT_TOOLS: readonly AgentToolDescriptor[] = Object.freeze(catalog.tools as AgentToolDescriptor[]);
 export const AGENT_SETTINGS: readonly AgentSettingSpec[] = Object.freeze(catalog.settings as AgentSettingSpec[]);
+/** Settings kept on the active character's own card; every other one is the whole application's. A change is bound to the card that was active when it was asked for, and is not offered to someone else on stage. */
+export const CARD_SETTING_IDS: ReadonlySet<AgentSettingId> = new Set<AgentSettingId>(['slow_warm_up', 'realer_emotions', 'her_day', 'character_voice_rate']);
 export const AGENT_NEVER_EXPOSED: readonly string[] = Object.freeze([...catalog.neverExposed]);
 /** Values a setting can be in but cannot be set to (I-025 local_asr while it downloads, or on a computer it does not support). */
 export const AGENT_SETTING_STATE_LABELS: Readonly<Record<string, string>> = Object.freeze({ downloading: '正在下载', unsupported: '这台电脑用不了',
   // How a chat card names the state now, where the button's words would read oddly ("现在：下载").
-  'local_asr:installed': '已下载', 'local_asr:not-installed': '还没下载', 'pose_sensing:installed': '已下载', 'pose_sensing:not-installed': '还没下载' });
+  'local_asr:installed': '已下载', 'local_asr:not-installed': '还没下载', 'pose_sensing:installed': '已下载', 'pose_sensing:not-installed': '还没下载',
+  'voice_call:false': '没在通话', 'voice_call:true': '正在通话' });
 
 /**
  * 敏感操作弹窗: whether this setting's consent-needing values are sensitive (a dialog even with the user's words, 三方互通 on). Only an
@@ -225,6 +249,8 @@ export interface AgentClaudeCodeLink {
   claudeVersion?: string;
   /** Diagnostic only, `unverified` only (shared/safety/claude-link-diag.ts): a category and small numbers, never list text. */
   unreadable?: import('./claude-link-diag').LinkUnreadableFacts;
+  /** `stale` only: the entry is this profile's own, of another version, and nothing says the app made it (shared/safety/channel-link-attention.ts). */
+  ownOtherVersion?: true;
   /**
    * I-246 step 3: 'install' when this edition's agent registered the channel at install time (electron/safety/agent-channel/link-slot.ts):
    * the app only looks, so the panel offers no 「重新接上」. Absent on the Claude edition (the app registers by itself).

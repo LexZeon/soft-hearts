@@ -2,6 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { PetInteraction, type PetInteractionEvent, type PetInteractionFeedback } from '../src/mood/PetInteraction';
 import { PetInteractionCursor } from '../src/mood/PetInteractionCursor';
+import { stamped } from './helpers/stamped';
 
 class Style {
   [key: string]: unknown;
@@ -48,7 +49,7 @@ function fixture(t: TestContext) {
   t.after(() => input.dispose());
   function dispatch(type: string, clientX = 110, clientY = 120, at = clock) {
     clock = at;
-    const event = new Event(type, { cancelable: true });
+    const event = stamped(new Event(type, { cancelable: true }), clock);
     Object.assign(event, { clientX, clientY, buttons: 0, pointerType: 'mouse', isPrimary: true });
     if (type.startsWith('drag') || type === 'drop') Object.assign(event, { dataTransfer: { types: ['Files'], dropEffect: 'copy', files: [{ name: 'snack.png', type: 'image/png', size: 100 }] } });
     surface.dispatchEvent(event); return event as Event & { clientX: number; clientY: number };

@@ -98,7 +98,9 @@ function computeLoose(prep: Prep): Found<readonly LoosePart[]> {
     notes.push(`${KIND_NAME[kind]}：${count} 个点没有物理骨（${freeEnd} 个靠近自由端）`); // ui-zh-ok: why 是给记录和测试看的诊断文字，页面用封闭词（DEFORM_REASONS）
     if (mine.some(p => p.byShape)) sure = Math.min(sure, 0.5);
   }
+  // ui-zh-ok: the developer deform notes, Chinese only
   if (!parts.length) return none(notes.join('；'));
+  // ui-zh-ok: the developer deform notes, Chinese only
   return { part: parts, sure, why: notes.join('；') };
 }
 

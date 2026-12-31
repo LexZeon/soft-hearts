@@ -67,7 +67,7 @@ test('the knobs: "别看" holds nothing, clear frames stay; the app makes its Lo
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText)(...Object.values(env)) as LookTurns;
   assert.equal(made.holds, false, 'the app\'s own LookTurns holds nothing on a no');
   assert.equal(new LookTurns().holds, true, 'LookTurns alone keeps the rule before (the knob\'s undo)');
-  const see = wireSeeAndSay({ seeing: () => ({ camera: true, screen: true }), screenKey: () => 'k', thumbnail: async () => null, sampleCamera: async () => null,
+  const see = wireSeeAndSay({ seeing: () => ({ camera: true, screen: true }), visitor: () => false, screenKey: () => 'k', thumbnail: async () => null, sampleCamera: async () => null,
     language: () => 'zh-CN', fromDataURL: () => { throw new Error('unused'); }, journal: () => {} });
   assert.equal(see.lookPorts.keepClearFrames(), true, 'see-and-say\'s wiring hands LookAttachments the keep-clear port');
 });
@@ -116,7 +116,7 @@ test('her paragraph: one clause about "别看", only while a sense gives picture
 
 async function world(over: { keepClear?: boolean } = {}) {
   const claude = await fakeClaudeStream();
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, callGlances: { stays: true, cap: 40, outside: true } });
   const kit = lookKit({ keepClear: over.keepClear });
   const messages: ChatMessage[] = [];

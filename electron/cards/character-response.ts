@@ -1,10 +1,12 @@
-import { mkdir, readFile, stat } from 'node:fs/promises';
+import { makeFolder } from '../foundation/at-once';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   defaultCharacterResponseProfile, validateCharacterResponseProfile,
   type CharacterResponseProfile, type CharacterResponseState,
 } from '../../shared/cards/character-response';
 import { exportCharacterWithResponse, parseCharacterResponseImport } from '../../shared/cards/character-response-portable';
+import { t } from '../../shared/foundation/ui-language';
 import type { CharacterCardState } from '../../shared/foundation/character-card';
 import { CharacterCardStore } from './character-cards';
 import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-file';
@@ -37,7 +39,7 @@ export class CharacterResponseStore {
   ) { this.file = path.join(directory, SIDECAR_FILE); }
 
   async load(): Promise<void> {
-    await mkdir(this.directory, { recursive: true });
+    await makeFolder(this.directory);
     const profiles = new Map<string, CharacterResponseProfile>();
     let revision = 0;
     try {
@@ -191,7 +193,7 @@ export class CharacterResponseService {
         await this.responses.save(characterId, parsed.profile);
         return { state, characterId, responseSaved: true };
       } catch {
-        const notice = '角色卡已导入，反应细调尚未保存；请在这张新卡上重试保存细调，勿重复导入。';
+        const notice = t('角色卡已导入，反应细调尚未保存；请在这张新卡上重试保存细调，勿重复导入。');
         return { state: { ...state, notice }, characterId, responseSaved: false, notice,
           retryProfile: structuredClone(parsed.profile) };
       }
@@ -202,7 +204,7 @@ export class CharacterResponseService {
       const state = await this.cards.remove(id);
       try { await this.responses.remove(id); return state; }
       catch {
-        return { ...state, notice: '角色卡已删除，旧反应细调暂未清理；该编号已停用，不会影响其他角色。' };
+        return { ...state, notice: t('角色卡已删除，旧反应细调暂未清理；该编号已停用，不会影响其他角色。') };
       }
     });
   }

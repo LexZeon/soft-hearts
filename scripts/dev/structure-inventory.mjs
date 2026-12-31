@@ -783,7 +783,7 @@ function parseArgs(argv) {
 
 const BASELINE_FILE = 'scripts/dev/layer-debt.json';
 
-/** --check-layers: write layers.md, print the counts, compare with the committed baseline. Returns the exit code. */
+/** --check-layers: write layers.md, print the counts, compare with the committed baseline. Returns the exit code (layerExitCode). */
 function runLayerCheck(inv, { out, root, strict, updateBaseline }) {
   const layers = checkLayers(inv);
   fs.mkdirSync(out, { recursive: true });
@@ -792,6 +792,7 @@ function runLayerCheck(inv, { out, root, strict, updateBaseline }) {
   const file = path.join(root, BASELINE_FILE);
   let baseline = null;
   try { baseline = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none yet */ }
+  if (!baseline && !updateBaseline) { console.error(`no baseline (${BASELINE_FILE}) to compare with: nothing was checked`); return 1; }
   const total = Object.values(layers.counts).reduce((s, r) => s + r.total, 0);
   for (const [id, r] of Object.entries(LAYER_RULES)) console.log(`${r.title}: ${layers.counts[id].total}`);
   // A rule the baseline does not have yet is new: its first count becomes its baseline (printed), it is not "growth".
@@ -805,7 +806,18 @@ function runLayerCheck(inv, { out, root, strict, updateBaseline }) {
     console.log(`baseline written to ${BASELINE_FILE}`);
   } else if (grown.length) console.log(`above the baseline: ${grownText}`);
   console.log(`written ${path.join(out, 'layers.md')}`);
-  return strict && (total > 0 || grown.length) ? 1 : 0;
+  return layerExitCode({ strict, total, grown: grown.length });
+}
+
+/**
+ * The exit code of --check-layers: 1 when the debt grew above the committed baseline (so a quick check that goes by the exit code,
+ * scripts/dev/editions-sync.mjs CHECKS, fails on growth as tests/layer-check.test.mjs does), and with --strict also while any debt is
+ * left. Until 2026-12-04 growth only printed a line and returned 0 unless --strict was given: the sync tool's 'layers' check could
+ * never fail (found on the Mac, I-272 step 1b).
+ */
+export function layerExitCode({ strict = false, total = 0, grown = 0 }) {
+  if (grown > 0) return 1;
+  return strict && total > 0 ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

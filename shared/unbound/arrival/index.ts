@@ -9,7 +9,7 @@ export {
   type ArrivalLens, type ArrivalSolve, type V3, type WindowPerM,
 } from './solve';
 export { ARRIVAL_LOOP, ArrivalLoop, type LoopError, type LoopLimits } from './loop';
-export { alongToFit, frameWorst, headNow, inWindow, nearestAlong, settledShift, type ArrivalWindow, type FramedLens } from './frame';
+export { alongToFit, dipToFit, dipWant, frameWorst, headNow, inWindow, nearestAlong, settledShift, type ArrivalWindow, type FramedLens } from './frame';
 export { HoldClock, arrivalHoldS, holdBaseS, holdGoesOn, type HoldKind, type HoldReading, type HoldState } from './hold';
 // I-203: the end frames written as where her face sits on the screen (the kiss storyboard, the hug's last frame).
 export {

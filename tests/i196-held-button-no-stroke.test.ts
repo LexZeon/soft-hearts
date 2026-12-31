@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TouchInput } from '../src/mood';
+import { stamped } from './helpers/stamped';
 
 // I-196. A button held on her never strokes; no button strokes as before; after a release the stroke starts fresh.
 const head = { x: 100, y: 100, radius: 50 };
@@ -17,7 +18,7 @@ function rig(t: { after: (f: () => void) => void }) {
   const input = new TouchInput(surface as unknown as HTMLElement, { getHeadRegion: () => head, onState: s => states.push(s), onFeedback() {}, onEvent: e => { events.push(e); } });
   t.after(() => input.dispose());
   const fire = (type: string, x: number, at: number, buttons: number, button = 0) => {
-    clock = at; const event = new Event(type);
+    clock = at; const event = stamped(new Event(type), clock);
     Object.assign(event, { clientX: x, clientY: 100, buttons, button, pointerId: 1, pointerType: 'mouse', isPrimary: true, preventDefault() {} });
     surface.dispatchEvent(event);
   };

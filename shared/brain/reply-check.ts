@@ -5,12 +5,21 @@
  * How this turn's opening marker went:
  *   off      the turn asked for none (the switch is off): only the check of what was shown ran;
  *   ok       she wrote it, and her words after it are the reply;
- *   missing  she wrote no opening marker at all;
+ *   missing  she wrote no opening marker at all, or only named it in her planning (2026-12-21, `rules` then has 'marker');
  *   foreign  she wrote one with another turn's code, or one she made up (it does not count);
  *   empty    she wrote it, but nothing after it (the reply came before it).
  */
 export const REPLY_MARKER_STATES = ['off', 'ok', 'missing', 'foreign', 'empty'] as const;
 export type ReplyMarkerState = (typeof REPLY_MARKER_STATES)[number];
+
+/**
+ * What asking her once more came to, when nothing said that what she wrote was her reply (electron/brain/reply-again.ts):
+ *   taken       her second answer is the reply;
+ *   none        that one was not hers either (or it failed);
+ *   no-process  there was nobody to ask (no warm process): the reply was shown as it came.
+ */
+export const REPLY_AGAIN_OUTCOMES = ['taken', 'none', 'no-process'] as const;
+export type ReplyAgainOutcome = (typeof REPLY_AGAIN_OUTCOMES)[number];
 
 /**
  * Words that only the reply protocol uses, never her talk to the user (electron/brain/reply-opening.ts holds the patterns):

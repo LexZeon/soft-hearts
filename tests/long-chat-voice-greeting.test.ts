@@ -34,7 +34,7 @@ async function voiceTurn(longChatHistory: ((groupId: string) => ChatMessage[] | 
   voice.history = { scope: 'voice-scope', providerScope: memoryProviderScope(settings.provider), messages: [{ role: 'user', content: '界面里的上一句' }, { role: 'assistant', content: '界面里的回答' }] };
   const binding = voice.open(5, 'controls');
   voice.pipeline.submit(5, { captureSessionId: binding.captureSessionId, captureSeq: 1, wav: encodeWav(new Float32Array(4096).fill(0.1)) });
-  const deadline = Date.now() + 3000;
+  const deadline = Date.now() + 60_000;
   while (!events.some(event => event.type === 'terminal') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
   voice.dispose(); await voice.drain(); await companion.flush();
   await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -76,7 +76,7 @@ test('greeting: archived once as her own line while it is her newest line, again
     await memory.beginTurn(scope, { id: 't1', userText: '嗨', at: Date.now() + 10, conversationId: 'c1' });
     await memory.appendAssistant(scope, 't1', '嗨嗨', Date.now() + 11);
     await memory.finishTurn(scope, 't1', 'complete', Date.now() + 12);
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise(resolve => setTimeout(resolve, 20)); // pause-ok: the turn above is filed 12 ms ahead; longer does no harm
     assert.equal(await on.remember(), true, 'after chat, a new greeting is a new line');
     const source = memory.chatWindowSource(scope);
     assert.deepEqual(source.map(message => [message.role, message.content, message.origin?.sources[0] ?? null]),

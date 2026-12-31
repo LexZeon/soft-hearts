@@ -3,12 +3,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { privateTermsFile } from '../../scripts/lib/private-terms-file.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** Lower-cased terms from SOFT_HEARTS_BANNED_TERMS or .local/release-banned-terms.txt; an empty list when neither exists. */
+/** Lower-cased terms from SOFT_HEARTS_BANNED_TERMS or .local/release-banned-terms.txt (in a worktree, the main checkout's too); an empty list when none exists. */
 export function privateTerms() {
-  const file = process.env.SOFT_HEARTS_BANNED_TERMS ?? path.join(REPO, '.local', 'release-banned-terms.txt');
+  const file = privateTermsFile(REPO);
   try {
     return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((line) => line.trim().toLowerCase()).filter(Boolean);
   } catch { return []; }

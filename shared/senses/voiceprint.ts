@@ -30,6 +30,8 @@ export interface VoiceprintView {
   enrolled: { clips: number; seconds: number; at: number } | null;
   /** 2026-11-26 sweep (optional): a voiceprint is saved but the system's secure storage cannot open it now; it is kept, not used, never written over. */
   locked?: boolean;
+  /** 「允许记录」 is off: a voiceprint is not used and nothing new is recorded; whether there is one is not said (`enrolled`, `locked` and `lastCheck` say nothing). */
+  recordingOff?: boolean;
   /** While recording the sample: how far along. */
   enrolling: { clips: number; seconds: number; needClips: number; needSeconds: number } | null;
   /** The last clip's state while it is in use (null: not used yet). */

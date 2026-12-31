@@ -1,8 +1,10 @@
 /**
  * I-136: touches close together are one thing ("连着拉的合成一件"). The same kind and part (and place) within knobs.mergeMs of the
  * previous one join its episode and add to its count; anything else starts a new episode. A pull's "still holding" report and its
- * end are one pull, not two. Pure bookkeeping: no clock of its own.
+ * end are one pull, not two. A touch belongs to the conversation it was made in (shared/mood/mood-context.ts): after a new one the same touch
+ * is a new thing, and what is answered then is only what happened there. Pure bookkeeping: no clock of its own.
  */
+import { sameConversation, type ConversationContext } from '../../mood/mood-context';
 import type { TouchEvent, TouchPart, TouchPlace } from '../../mood/touch';
 import type { TouchEpisode, TouchEpisodeKind } from './interface';
 import { TOUCH_RESPONSE_KNOBS, type TouchResponseKnobs } from './knobs';
@@ -34,10 +36,10 @@ export class TouchMerger {
   constructor(private readonly knobs: Pick<TouchResponseKnobs, 'mergeMs'> = TOUCH_RESPONSE_KNOBS, private readonly makeId?: () => string) {}
 
   /** Adds one touch. `fresh`: it started a new episode. `counted`: the count went up (a pull's end after its "holding" report does not). */
-  note(characterId: string, touch: TouchNote): { episode: TouchEpisode; fresh: boolean; counted: boolean } {
+  note(characterId: string, touch: TouchNote, context: ConversationContext | null = null): { episode: TouchEpisode; fresh: boolean; counted: boolean } {
     const at = Number.isFinite(touch.at) ? touch.at : 0;
     const open = [...this.episodes].reverse().find(item => item.characterId === characterId && item.kind === touch.kind && item.part === touch.part
-      && item.where === touch.where && at - item.lastAt >= -1_000 && at - item.lastAt <= this.knobs.mergeMs);
+      && item.where === touch.where && sameConversation(item.context, context) && at - item.lastAt >= -1_000 && at - item.lastAt <= this.knobs.mergeMs);
     if (open) {
       // One drag sends "holding" and then its end: still the same pull.
       const counted = !(touch.kind === 'pull' && open.ended === 'holding');
@@ -52,11 +54,14 @@ export class TouchMerger {
     }
     const episode: TouchEpisode = { id: this.makeId?.() ?? `t${Math.floor(at).toString(36)}-${(++this.serial).toString(36)}`, kind: touch.kind, part: touch.part,
       side: touch.side, where: touch.where, characterId, firstAt: at, lastAt: at, count: 1, strength: touch.strength ?? 0, heldMs: touch.heldMs ?? 0, ended: touch.ended ?? null,
-      ...(touch.response !== undefined ? { response: touch.response } : {}), ...(touch.steps !== undefined ? { steps: touch.steps } : {}) };
+      ...(touch.response !== undefined ? { response: touch.response } : {}), ...(touch.steps !== undefined ? { steps: touch.steps } : {}), ...(context ? { context } : {}) };
     this.episodes.push(episode);
     while (this.episodes.length > KEEP) this.episodes.shift();
     return { episode, fresh: true, counted: true };
   }
+
+  /** The computer's clock was set: nothing here got older or younger by it. */
+  clockMoved(by: number): void { for (const episode of this.episodes) { episode.firstAt += by; episode.lastAt += by; } }
 
   /** The episodes of this character newer than `since`, newest first. */
   recent(characterId: string, since: number): TouchEpisode[] {

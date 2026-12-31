@@ -17,8 +17,10 @@ import type { AppSettings } from '../../shared/contracts';
 import type { MediaOwner } from '../../shared/foundation/runtime-state';
 import type { CompanionCommandAction } from '../../shared/settings';
 import { sameFramingCamera } from '../../shared/stage';
+import { minimizedAway } from '../../shared/foundation/step-away';
+import { voiceCallBecause } from './voice-cleanup-wiring';
 import { classifyCompanionCommand, CompanionCommandHost, formatCompanionCommandReceipt, preserveStaleAssetClears, publicSettings, validateAssetBaseline,
-  validateSettingsSave, UiLanguageStore, applyFirstLanguageHint, noteClickThrough, type ClickThroughJournal, type CommandCommitResult, type SettingsStore, tellUnreadableSettings } from '../settings';
+  validateSettingsSave, UiLanguageStore, applyFirstLanguageHint, listenInEnglish, noteClickThrough, type ClickThroughJournal, type CommandCommitResult, type SettingsStore, tellUnreadableSettings } from '../settings';
 import type { UserProfileManagement } from '../memory';
 import { createChatAgentKey, registerAgentKeyHandlers, type CompanionService } from '../brain';
 import { applyPetTopmost, fittedPetScale, PetFramingHost, petViewSettings } from '../stage';
@@ -36,6 +38,8 @@ import type { VoiceProvides } from './voice-wiring';
 import type { ActionsNeeds } from './actions-wiring';
 import type { MotionLibrary } from '../actions';
 import type { CardsProvides } from './cards-wiring';
+import { saveWrites } from '../settings/save-steps';
+import { settleWithin } from '../foundation/settle-within';
 
 /** What the settings wiring reads from the rest of the app (electron/main.ts gives getters; each is read when it is used). */
 export interface SettingsNeeds {
@@ -95,16 +99,23 @@ export interface SettingsProvides {
 export let uiLanguage: UiLanguageStore;
 
 /** Ready-chain step (设置): the interface language, right after the settings load and before the cards (an English interface starts with English Gene). */
-export async function startUiLanguage(store: SettingsStore): Promise<void> {
+export async function startUiLanguage(store: SettingsStore, freshProfile: boolean): Promise<void> {
   showTheme(store.current); // I-264 「外观」: before any window exists, so every one opens in the chosen theme
   setHeadRhythmChannel(currentChannel()); // I-269 「待着时头动得多少」: what nothing chosen means in this install
   uiLanguage = new UiLanguageStore(path.join(store.directory, 'ui-language-settings.json'), app.getLocale());
-  await applyFirstLanguageHint(app.getAppPath(), store.directory, uiLanguage); // I-219: a first-install language choice becomes the saved preference, once
-  setUiLanguage((await uiLanguage.load()).language);
+  await applyFirstLanguageHint(app.getAppPath(), store.directory, uiLanguage, process.env, { settings: store, freshProfile }); // I-219: a first-install language choice becomes the saved preference, once
+  const started = (await uiLanguage.load()).language;
+  setUiLanguage(started);
+  await listenInEnglish(store.directory, store, started, freshProfile); // 2026-12-30: an English first start does not listen for Mandarin only
   setShortcutPlatform(process.platform); // I-272: ⌃⌥ in the copy on macOS; nothing changes elsewhere
   // L-02 #2: a settings.json this run could not read was set aside or left alone (electron/settings/unreadable-settings.ts): say so once.
   tellUnreadableSettings(store, t, notice => { void dialog.showMessageBox({ type: 'warning', title: `soft hearts · ${notice.title}`,
     message: notice.title, detail: notice.detail, buttons: [t('知道了')], noLink: true }).catch(() => {}); });
+}
+
+/** Ready-chain step (设置), once the windows exist: a stored size that does not fit her display is stored fitted; nothing is written otherwise. */
+export async function fitStoredScale(store: SettingsStore, fit: (settings: AppSettings) => AppSettings): Promise<void> {
+  if (fit(store.current).pet.scale !== store.current.pet.scale) await store.update(fit); // no-pet-ok: the settings field
 }
 
 /** One step of saving the whole settings form, before it is written: it may change the form or stop what the change ends. */
@@ -172,7 +183,15 @@ export function releaseCompanionCommands(): void {
   if (companionCommandExpiry) clearTimeout(companionCommandExpiry);
 }
 
+/** Resolves once every change asked before now is made: they run one at a time, and a settings save may be waiting behind another change. */
+let changesMade: () => Promise<void> = async () => {};
+/** Flush step: a setting changed right before quitting is saved. At most 3 s: a change that waits for the user (a file being picked) does not hold the quit. */
+export async function flushSettings(): Promise<void> {
+  await settleWithin(changesMade(), 3_000);
+}
+
 export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides> & { register(ipc: PartIpc): void } {
+  changesMade = () => needs.mutate(async () => {});
   let petFraming: PetFramingHost | null = null;
   let companionCommandRevision = 0;
   let companionCommandObservedTop: boolean | undefined;
@@ -267,7 +286,7 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
     const { completedReplySpeech, speechScope, cancelCompletedReply } = needs; // read when called
     const live = completedReplySpeech.captureReadout(speechScope());
     if (live !== identity) return 'unknown';
-    if (!live) return 'no-current';
+    if (!live) { cancelCompletedReply(undefined, 'stop'); return 'no-current'; } // 2026-12-21: also a reply that has not begun: it is not read late
     const current = completedReplySpeech.cancelTarget(); // L-03: also her last sentence still sounding
     if (!current) return 'unknown';
     return cancelCompletedReply(current.id, 'stop') ? 'stopped' : 'unknown';
@@ -279,7 +298,7 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
     const previous = store.current.pet.alwaysOnTop;
     const persistence = previous === value ? 'unchanged' : 'saved';
     if (previous !== value) {
-      try { await store.persist({ ...store.current, pet: { ...store.current.pet, alwaysOnTop: value } }); }
+      try { await store.update(current => ({ ...current, pet: { ...current.pet, alwaysOnTop: value } })); }
       catch { return { persistence: 'unknown', presentation: 'not-requested' }; }
       noteCompanionTopmostWrite(previous);
     }
@@ -304,14 +323,14 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
     const previous = store.current.pet.visible;
     const persistence = previous === value ? 'unchanged' : 'saved';
     if (previous !== value) {
-      try { await store.persist({ ...store.current, pet: { ...store.current.pet, visible: value } }); }
+      try { await store.update(current => ({ ...current, pet: { ...current.pet, visible: value } })); }
       catch { return { persistence: 'unknown', presentation: 'not-requested' }; }
       noteCompanionVisibilityWrite(previous);
     }
     if (target !== needs.pet || target.isDestroyed()) return { persistence, presentation: 'failed', value };
     try {
       // Desired=true alone does not restore a minimized/native-hidden window.
-      if (value && target.isMinimized()) target.restore();
+      if (value && minimizedAway(target)) target.restore(); // put away in the tray: sync() shows her as ever, without taking the focus
       sync();
     } catch { /* Retain the acknowledged save; observe the actual native result below. */ }
     try {
@@ -327,7 +346,7 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
     const previous = store.current.pet.followMouse;
     const persistence = previous === value ? 'unchanged' : 'saved';
     if (previous !== value) {
-      try { await store.persist({ ...store.current, pet: { ...store.current.pet, followMouse: value } }); }
+      try { await store.update(current => ({ ...current, pet: { ...current.pet, followMouse: value } })); }
       catch { return { persistence: 'unknown', presentation: 'not-requested' }; }
       noteCompanionFollowMouseWrite(previous);
     }
@@ -346,7 +365,7 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
     const value = request === true ? previous : request / 100;
     const persistence = previous === value ? 'unchanged' : 'saved';
     if (previous !== value) {
-      try { await store.persist({ ...store.current, pet: { ...store.current.pet, breath: value } }); }
+      try { await store.update(current => ({ ...current, pet: { ...current.pet, breath: value } })); }
       catch { return { persistence: 'unknown', presentation: 'not-requested' }; }
       noteCompanionBreathWrite(previous);
     }
@@ -369,7 +388,7 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
     const value = percent / 100, previous = store.current.voice.volume;
     const persistence = previous === value ? 'unchanged' : 'saved';
     if (previous !== value) {
-      try { await store.persist({ ...store.current, voice: { ...store.current.voice, volume: value } }); }
+      try { await store.update(current => ({ ...current, voice: { ...current.voice, volume: value } })); }
       catch { return { persistence: 'unknown', presentation: 'not-requested' }; }
       noteCompanionReadoutVolumeWrite(previous);
     }
@@ -439,9 +458,9 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
         send: request => { if (!pet || pet.isDestroyed()) throw Error('桌宠窗口未就绪。'); pet.webContents.send('desk:pet-framing', request); },
         save: async (camera, current) => {
           if (!current()) return 'not-committed';
-          const validated = petViewSettings(store.current, { camera, scale: store.current.pet.scale ?? 1 }).camera;
-          const persistence = sameFramingCamera(store.current.camera, validated) ? 'unchanged' : 'saved';
-          if (persistence === 'saved') await store.persist({ ...store.current, camera: validated });
+          const framed = (settings: AppSettings) => ({ ...settings, camera: petViewSettings(settings, { camera, scale: settings.pet.scale ?? 1 }).camera }); // no-pet-ok: the settings field
+          const persistence = sameFramingCamera(store.current.camera, framed(store.current).camera) ? 'unchanged' : 'saved';
+          if (persistence === 'saved') await store.update(framed);
           // Do not broadcast a late camera over a later manual edit. No geometry/media sync.
           if (current()) broadcast('desk:settings', publicSettings(store.current));
           return persistence;
@@ -464,17 +483,21 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
         } });
       scopedHost('chooseCompanionCommand', (sender, request) => companionCommands!.choose(sender, request), false);
       host("getSettings", () => publicSettings(store.current), false);
-      host("saveSettings", (value, baseline) =>
+      host("saveSettings", (value, baseline, seen, cardStays) =>
         mutate(async () => {
-          const next = validateSettingsSave(value, store.current); // L-04: a malformed field keeps the stored value, before any step runs
-          for (const step of savePrepare) step(next, baseline, store); // before the save is written, in order (wireSaveSettings)
+          saveWrites.begin(cardStays); // the writes the steps below start besides the settings file (electron/settings/save-steps.ts)
           try {
-            const before = store.current;
-            const saved = await store.persist(fitSettingsScale(next));
-            noteClickThrough(needs.appJournal, needs.journalCharacterId(), before, store.current, 'settings'); // I-223: how click-through changed
+            let before!: AppSettings, next!: AppSettings;
+            await store.update(current => { // its turn: a write that was still on its way (a window framed) is in `current`; nothing comes between
+              next = validateSettingsSave(value, before = current, seen); // L-04: a malformed field keeps the stored value, before any step runs; c638-7: only what the sender changed since `seen`
+              for (const step of savePrepare) step(next, baseline, store); // before the save is written, in order (wireSaveSettings)
+              return next = fitSettingsScale(next);
+            }, { writesVoiceChoices: true }); // the one write that may change the voice choices her cards owe
+            noteClickThrough(needs.appJournal, needs.journalCharacterId(), before, next, 'settings'); // I-223: how click-through changed
             for (const step of saveApplied) await step(); // after it is written, in order (wireSaveSettings)
-            return saved;
+            await saveWrites.settle(); // the card write a step started has finished (a failed one fails this save: Codex T-1697, T-1703)
           } finally { await activateUserProfile(); }
+          return publicSettings(store.current); // as it is when the reply goes: never older than a change the window has already heard of
         }),
       );
       // The interface language (its own small store) and 恢复默认设置, moved from electron/main.ts's registerIPC (wiring rewrite step 5).
@@ -495,9 +518,7 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
           motionLibrary.cancel();
           for (const task of pending.values()) task.controller.abort();
           setCameraEnabled(false);
-          const previous = { ...media.state };
-          media.reset();
-          mediaChanged(previous);
+          voiceCallBecause('reset', () => { const previous = { ...media.state }; media.reset(); mediaChanged(previous); });
           forgetScreenSelection();
           // Check the factory assets before revoking previous local file grants.
           await bundledAssets.getDefaultAssets();
@@ -505,9 +526,12 @@ export function wireSettings(needs: SettingsNeeds): PartHandle<SettingsProvides>
           const defaults = await bundledAssets.getDefaultAssets();
           userProfileManagement?.suspendScope();
           try {
-            const before = store.current;
-            await store.persist(fitSettingsScale({ ...structuredClone(DEFAULT_SETTINGS), ...defaults, persona: compileCharacterPersona(characterCards.getActive()) }));
-            noteClickThrough(needs.appJournal, needs.journalCharacterId(), before, store.current, 'reset');
+            let before!: AppSettings, next!: AppSettings;
+            await store.update(current => {
+              before = current; // the factory settings take the place of all of it
+              return next = fitSettingsScale({ ...structuredClone(DEFAULT_SETTINGS), ...defaults, persona: compileCharacterPersona(characterCards.getActive()) });
+            }, { forgetsLockedKeys: true });
+            noteClickThrough(needs.appJournal, needs.journalCharacterId(), before, next, 'reset');
             await adoptCharacterForModel(store.current.model); // C1: the factory Gene model goes with the Gene card
             await companion.context(characterCards.getActive().id, store.current.provider, store.current.persona);
             broadcast('desk:chat-reset', undefined);

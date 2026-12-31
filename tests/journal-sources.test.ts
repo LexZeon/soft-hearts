@@ -18,6 +18,9 @@ import { DEFAULT_MOOD_PARAMETERS } from '../shared/foundation/mood';
 import type { JournalInput } from '../shared/memory/journal';
 import type { MoodView } from '../shared/mood/mood-runtime';
 import type { ProviderConfig } from '../shared/foundation/settings';
+import { steadyClock } from './helpers/steady-clock';
+
+const clockNow = steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const provider: ProviderConfig = { kind: 'claude', baseUrl: 'https://synthetic.example/v1', model: 'fixture' };
 const values = (n = 50) => ({ D: n, O: n, E: n, N: n, C: n });
@@ -127,15 +130,14 @@ test('end to end: a chat turn of the real shape, a pat, a snack, a small need an
     user: { state: 'low', confidence: 0.9, reason: '被老板骂' } })}${opening.replace('<', '</')}`);
   await turn.finish('complete');
   assert.equal(service.memory.read(turn.scope, turn.recordId)?.messages[1].content, reply, 'the reply itself is archived as always');
-  // The host credits a pat and readies a snack by its own clock, so these wait a little real time.
-  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  // The host credits a pat and readies a snack by its own clock.
   const token = service.mood.get().token;
   service.mood.interaction({ token, sessionId: 'pat', type: 'phase', phase: 'rua' });
-  await wait(300);
+  clockNow.pass(300);
   service.mood.interaction({ token, sessionId: 'pat', type: 'rua', id: 'stroke-1', activeMs: 250 });
   service.mood.interaction({ token, sessionId: 'pat', type: 'phase', phase: 'idle' });
   service.mood.interaction({ token, sessionId: 'snack', type: 'phase', phase: 'food-wait' });
-  await wait(550);
+  clockNow.pass(550);
   service.mood.interaction({ token, sessionId: 'snack', type: 'phase', phase: 'food-ready' });
   service.mood.interaction({ token, sessionId: 'snack', type: 'food', id: 'snack-1' });
   service.mood.interaction({ token, sessionId: 'snack', type: 'phase', phase: 'idle' });
@@ -164,7 +166,7 @@ test('quitting turns a run of pats that is still open into its line', async t =>
   await service.load(); await service.context('gene', provider, 'Gene');
   const token = service.mood.get().token;
   service.mood.interaction({ token, sessionId: 'pat', type: 'phase', phase: 'rua' });
-  await new Promise(resolve => setTimeout(resolve, 300));
+  clockNow.pass(300);
   service.mood.interaction({ token, sessionId: 'pat', type: 'rua', id: 'stroke-1', activeMs: 250 });
   await service.flush(); await writer.flush();
   const [name] = await readdir(journalDir);

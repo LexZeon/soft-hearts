@@ -146,6 +146,16 @@ test('a turn about what is playing carries it; refusing or unrelated turns do no
   assert.equal(core.askTurn('这个视频讲了什么', 'scope-1').current('persona'), 'persona', 'nothing deleted: the persona stays as given');
 });
 
+test('a nod is no question about what is playing: its message takes no title along, though everyday words about the show do', () => {
+  const { core } = rig(() => PLAYING);
+  assert.ok(core.askTurn('视频没看懂，啥意思', 's', true).block.includes(PLAYING));
+  for (const nod of ['（点头）', '（摇头）']) {
+    const turn = core.askTurn(nod, 's', true, false);
+    assert.equal(turn.block.includes(PLAYING), false); assert.equal(turn.current(`p${turn.block}`).includes(PLAYING), false);
+  }
+  assert.ok(core.askTurn('嗯', 's', true).block.includes(PLAYING), 'the same as the user\'s own words');
+});
+
 test('listening off: no block even for a question; unknown playing adds nothing', () => {
   let on = false;
   const kinds = new ListenKindHost();
@@ -181,5 +191,14 @@ test("her pause-point prompt carries what is playing now (the I-082 'no stale ta
   const withNow = listenSpeakPrompt('她', '心情', note, 'ended', nowPlayingForProactive(t.current(1), 1));
   assert.ok(!plain.includes('现在这一首'));
   assert.ok(withNow.includes('现在这一首'));
-  assert.ok(withNow.indexOf('现在是一个自然的停顿') > withNow.indexOf('现在这一首'), 'before the instruction, as data');
+  assert.ok(withNow.indexOf('你可以说一句，也可以不说。') > withNow.indexOf('现在这一首'), 'before the instruction, as data');
+});
+
+test('host: with the sound still heard but no switch that names the title on, the title is not read and not told', async () => {
+  let named = true, reads = 0;
+  const host = new ListenTogether({ directory: '', kinds: new ListenKindHost(), characterId: () => 'card-a', listening: () => true, titles: () => named, quick: async () => '',
+    nowPlaying: { read: async () => { reads++; return report(); } } }, { load: async () => ({ version: 1, segments: [], notes: [], deletedNotes: [] }), save: async () => {} } as never);
+  await host.playing!.poll(); assert.equal(reads, 1); assert.ok(host.playing!.snapshot());
+  named = false; assert.equal(host.playing!.snapshot(), null, 'at once, not only at the next look');
+  await host.playing!.poll(); assert.equal(reads, 1);
 });

@@ -51,7 +51,8 @@ export function assistantActionOf(summary: { tool: string; title: string; tier: 
   if (summary.outcome === 'allowed') return { ...base, outcome: summary.tier === 'read' ? 'read' : 'done', ...(undoId ? { undoId } : {}) };
   const outcome: AssistantActionOutcome = summary.code === 'denied_by_user' ? 'declined' : summary.code === 'confirm_timeout' ? 'timeout'
     : summary.code === 'channel_off' ? 'stopped' : summary.code === 'confirm_busy' ? 'busy' : 'failed';
-  return { ...base, outcome, ...(outcome === 'failed' && summary.message ? { message: summary.message.slice(0, 160) } : {}) };
+  // A call that failed with a part of it in leaves the way back of that part.
+  return { ...base, outcome, ...(outcome === 'failed' && summary.message ? { message: summary.message.slice(0, 160) } : {}), ...(undoId ? { undoId } : {}) };
 }
 /** The Chinese line (the panel translates the fixed parts itself). */
 export function assistantActionLine(action: AssistantAction): string {
@@ -63,7 +64,7 @@ export function assistantActionLine(action: AssistantAction): string {
     case 'timeout': return `没有执行：${what}（没有确认，算作不允许）`;
     case 'stopped': return `没有执行：${what}（已停止）`;
     case 'busy': return `没有执行：${what}（另一个确认还开着）`;
-    default: return `没做成：${what}${action.message ? `（${action.message}）` : ''}`;
+    default: return `没做成：${what}${action.message ? `（${action.message}）` : ''}${action.undone ? ' · 已撤回' : ''}`;
   }
 }
 

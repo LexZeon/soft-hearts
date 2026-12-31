@@ -128,6 +128,7 @@ function ports(over: Partial<GreetingPorts> = {}, log: string[] = []): GreetingP
   return {
     card: () => ({ id: 'gene', greeting: GREETINGS.gene }), companionBubble: (text, id, voiced) => { log.push(`bubble:${text}:${voiced}`); },
     row: text => { log.push(`row:${text}`); }, mayVoice: () => true, stopSpeech: () => { log.push('stop'); },
+    hostVoice: async (id, cardId) => { log.push(`voice:${id}:${cardId}`); return true; }, speechTurn: () => 0,
     speak: async (text, id) => { log.push(`speak:${text}:${id}`); }, ended: id => { log.push(`ended:${id}`); },
     remember: () => { log.push('remember'); }, newId: () => 'greeting-1', ...over };
 }
@@ -136,7 +137,7 @@ test('her greeting is read aloud in the companion window when read-aloud is on (
   const log: string[] = [], greeted = new Set<string>();
   assert.equal(presentGreetingLine(ports({}, log), greeted), GREETINGS.gene);
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(log, ['bubble:Partner, are you online?:true', 'stop', 'speak:Partner, are you online?:greeting-1', 'remember', 'ended:greeting-1']);
+  assert.deepEqual(log, ['bubble:Partner, are you online?:true', 'stop', 'voice:greeting-1:gene', 'remember', 'speak:Partner, are you online?:greeting-1', 'ended:greeting-1']);
   assert.ok(greeted.has('gene'));
 });
 

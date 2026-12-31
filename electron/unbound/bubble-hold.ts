@@ -14,7 +14,9 @@
  */
 import { BubbleFollow, type BubbleFollowRelease, type BubbleHeardPhase } from '../../shared/voice';
 import type { PauseTalkCut } from '../../shared/brain';
+import { UNBOUND_REQUESTS } from '../../shared/unbound/scene';
 import { parsePoseUseFact, POSE_USES_KNOBS } from '../../shared/senses';
+import type { ReadingToTakeOver } from './read-on';
 
 /** A window's 'pose-use' fact (noteJournalFact) as far as the bubble cares: her reading paused, went on, or ended quietly because of where you are. */
 export function readPauseOf(value: unknown): 'paused' | 'resumed' | 'ended' | null {
@@ -28,8 +30,17 @@ export function applyReadPause(hold: { pauseForAway(): void; resumeFromAway(): v
   if (event === 'paused') hold?.pauseForAway(); else if (event) hold?.resumeFromAway();
 }
 
+/** What the page asks about her bubble, from the shown window only (electron/unbound/host.ts registers its handlers through this). */
+export function registerBubbleRequests<W>(handle: (channel: string, operation: (win: W, value: unknown) => void) => void, shown: (win: W) => boolean,
+  proof: { report(value: unknown): void }, hold: { release(id: undefined, reason: 'click'): void }): void {
+  // Read-aloud: which text her bubble has painted (only the shown window's top frame; electron/unbound/read-aloud.ts checks the rest).
+  handle(UNBOUND_REQUESTS.shown, (win, value) => { if (shown(win)) proof.report(value); });
+  // Your click on her bubble (docs/claude/2026-12-21-long-reply-pace.md): the words held for her voice come now; her voice reads on.
+  handle(UNBOUND_REQUESTS.showAll, win => { if (shown(win)) hold.release(undefined, 'click'); });
+}
+
 /** One bubble event, as electron/unbound/host.ts sends it to the page ('hold' is the "……" of a held reply). */
-export interface HeldBubbleEvent { id: string; type: 'hold' | 'delta' | 'done' | 'error'; text: string }
+export interface HeldBubbleEvent { id: string; type: 'hold' | 'delta' | 'done' | 'error'; text: string; /** T-1069: on 'done' only (UnboundBubble.interrupted). */ interrupted?: true }
 /** What the hold reads of the reading plan (electron/wiring/voice-wiring.ts connects it). */
 export interface BubbleHoldPlan {
   /** Reply `id` is read aloud now with its bubble following the voice (read aloud on, the plan frozen as following). */
@@ -44,16 +55,26 @@ export interface BubbleHoldPorts {
   clearTimer?(handle: unknown): void;
 }
 
-interface Held { id: string; text: string; sent: number; done: boolean; doneSent: boolean; known: number }
+interface Held { id: string; text: string; sent: number; done: boolean; doneSent: boolean; known: number;
+  /** This much was already out in the bubble she had before (`takeOver`): never less. */ least?: number }
 
 export class UnboundBubbleHold {
   private readonly follow = new BubbleFollow();
   private plan: BubbleHoldPlan | null = null;
   private held: Held | null = null;
   private timer: unknown = null;
-  /** I-177: the reply whose text is arriving now (held or not), and the one the user's send stopped (its stop event keeps the bubble). */
+  /** I-177: the reply whose text is arriving now (held or not). */
   private live: string | null = null;
-  private stopped: { id: string; ended: boolean } | null = null;
+  /**
+   * Replies whose bubble ended here: the user's send stopped it (I-177 / T-1069: ended at the send) or her kiss / hug from it was cut (I-203).
+   * Every later event of theirs is taken here (DeepSeek c598 item 2: one slot, cleared by the next reply's first piece, let the old reply's
+   * late piece or stop through, and the page's bubble switched from the new reply to the old one). Kept for the whole session, never evicted
+   * (c599 item 7: a cap of 32 let the oldest come back once 32 newer ones had ended). Reply ids are unique per session: a chat message's id is
+   * crypto.randomUUID (src/wiring/chat-wiring.ts) and the companion refuses to write anything more for a finished id; a call leg's is
+   * randomUUID too (electron/voice/voice-text-continuation.ts). So a genuinely new reply never carries an ended id, and the set only grows
+   * by one short id (at most 100 characters, host.ts) per reply the user interrupted or whose kiss / hug was cut.
+   */
+  private readonly ended = new Set<string>();
   /** The reply whose clocks are paused (her reading was paused for you), and the safety that lets go of a pause nobody ended. */
   private pausedBy: string | null = null;
   private guard: unknown = null;
@@ -68,19 +89,15 @@ export class UnboundBubbleHold {
    * One of her reply's stream events on its way to the bubble. True: the hold took it (sends what may show now and the rest later);
    * false: send it as before.
    */
-  take(event: { id: string; type: string; text: string }): boolean {
-    if (this.muted !== null) { if (event.id === this.muted) return true; if (event.type === 'delta') this.muted = null; } // I-203: a cut reply sends nothing more here
-    if (event.type === 'delta') { this.live = event.id; if (this.stopped && this.stopped.id !== event.id) this.stopped = null; }
+  take(event: { id: string; type: string; text: string; interrupted?: true }): boolean {
+    if (this.ended.has(event.id)) return true; // its bubble ended here (a send, a cut kiss / hug): nothing of it follows, whenever it comes
+    if (event.type === 'done' && event.interrupted === true && this.held?.id === event.id) { this.endInterrupted(event.id); return true; } // T-1069: her call merged on: the held rest is never sent
+    if (event.type === 'delta') this.live = event.id;
     else if (event.type === 'done' && this.live === event.id) this.live = null;
     if (event.type === 'error') {
-      const was = this.stopped?.id === event.id ? this.stopped : null;
       if (this.live === event.id) this.live = null;
       if (this.held?.id === event.id) this.drop();
-      if (!was) return false;
-      this.stopped = null;
-      // The stop of a reply the user's send cut off: what was shown stays (a bubble that was ended already is not ended twice).
-      if (!was.ended) this.ports.emit({ id: event.id, type: 'done', text: '' });
-      return true;
+      return false;
     }
     if (event.type !== 'delta' && event.type !== 'done') return false;
     let held = this.held?.id === event.id ? this.held : null;
@@ -93,6 +110,24 @@ export class UnboundBubbleHold {
     if (event.type === 'delta') held.text += typeof event.text === 'string' ? event.text : '';
     else held.done = true;
     this.learn(held);
+    this.pump();
+    return true;
+  }
+
+  /**
+   * She came out here while a reply of hers is being read (electron/unbound/read-on.ts): her bubble goes up with the words her small one had, and
+   * the rest follows her voice as if the reply had begun here. False: its bubble ended here before (a send, a cut kiss / hug).
+   */
+  takeOver(reading: ReadingToTakeOver): boolean {
+    if (!reading.text || this.ended.has(reading.id)) return false;
+    this.drop();
+    this.follow.forget(); // the same reply out here a second time: `drop` had let it go for good
+    const now = this.now(), follows = reading.follows && this.follow.begin(reading.id, now);
+    const held: Held = this.held = { id: reading.id, text: reading.text, sent: 0, done: reading.done, doneSent: false, known: 0, least: follows ? reading.shown : reading.text.length };
+    this.live = reading.done ? null : reading.id;
+    this.ports.emit({ id: held.id, type: 'hold', text: '' });
+    this.learn(held);
+    if (follows && reading.heard >= 0) this.follow.heard(held.id, reading.heard, reading.ended ? 'end' : 'start', now);
     this.pump();
     return true;
   }
@@ -130,14 +165,19 @@ export class UnboundBubbleHold {
    * nothing was held back. The reply's own stop event that follows is taken here (it does not clear the bubble).
    */
   interrupt(): PauseTalkCut | null {
-    const held = this.held, id = held?.id ?? this.live;
-    if (!id) return null;
+    const id = this.held?.id ?? this.live;
+    return id ? this.endInterrupted(id) : null;
+  }
+  /** I-177 / T-1069: reply `id` was interrupted by the user (a sent line, or her call's merge): its bubble ends where it is, marked. */
+  private endInterrupted(id: string): PauseTalkCut | null {
+    const held = this.held?.id === id ? this.held : null;
     const cut = held && held.sent < held.text.length ? { id: held.id, shown: held.sent } : null;
-    this.stopped = { id, ended: !!held };
+    this.endHere(id);
     this.live = null;
-    if (!held) return cut;
-    this.drop();
-    this.ports.emit({ id, type: held.sent > 0 ? 'done' : 'error', text: '' });
+    if (held) this.drop();
+    // T-1069: ended now, held or not, and said to be interrupted: her beats of it stop before anything handed ahead starts (not after the old
+    // stream's own stop comes back). Nothing shown yet: it leaves the screen as before.
+    this.ports.emit(held && held.sent === 0 ? { id, type: 'error', text: '' } : { id, type: 'done', text: '', interrupted: true });
     return cut;
   }
 
@@ -174,7 +214,7 @@ export class UnboundBubbleHold {
   }
 
   /** Her bubble went away (she came home, the window closed): nothing more is sent for the old reply. */
-  reset(): void { this.drop(); this.live = null; this.stopped = null; this.muted = null; this.openLips(); }
+  reset(): void { this.drop(); this.live = null; this.openLips(); } // the replies that ended here stay ended: a late event of one finds the next entry's bubble
 
   /**
    * I-203: her lips are on in a kiss from her reply (electron/unbound/close-sequence.ts contact): her voice starts no new sentence until she pulls
@@ -199,16 +239,15 @@ export class UnboundBubbleHold {
   cut(): number | null {
     const held = this.held, id = held?.id ?? this.live;
     if (!id) return null;
-    this.muted = id;
+    this.endHere(id);
     this.live = null;
-    if (this.stopped?.id === id) this.stopped = null;
     const shown = held ? held.sent : null;
     if (held) this.drop();
     if (!held || !held.doneSent) this.ports.emit({ id, type: shown === 0 ? 'error' : 'done', text: '' });
     return shown;
   }
-  /** I-203: the reply whose bubble was cut: its later events are taken here and not sent. */
-  private muted: string | null = null;
+  /** Reply `id`'s bubble ended here: its later events are taken, for the rest of the session. */
+  private endHere(id: string): void { this.ended.add(id); }
 
   private follows(id: string): boolean { try { return this.plan?.follows(id) === true; } catch { return false; } }
   private learn(held: Held): void {
@@ -225,7 +264,7 @@ export class UnboundBubbleHold {
     if (!held) return;
     this.clearTimer();
     const now = this.now(), cap = this.follow.cap(held.id, now);
-    let target = cap === null ? held.text.length : Math.min(cap, held.text.length);
+    let target = cap === null ? held.text.length : Math.min(Math.max(cap, held.least ?? 0), held.text.length);
     // Never between the two halves of a character outside the basic plane.
     if (target > 0 && target < held.text.length && /[\uD800-\uDBFF]/.test(held.text[target - 1])) target--;
     if (target > held.sent) { const text = held.text.slice(held.sent, target); held.sent = target; this.ports.emit({ id: held.id, type: 'delta', text }); }

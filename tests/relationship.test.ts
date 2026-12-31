@@ -440,8 +440,9 @@ test('milestones: said once on the day, in the first conversation of that day on
     const first = h.host.opening('gene', { firstTurn: true })!;
     assert.match(first.text, /你们认识第 7 天/);
     assert.match(first.text, /今天是你们认识的第 7 天，可以自然地提一句，不强求/);
+    h.host.milestoneTold('gene'); // her reply to it came whole
     await h.host.flush();
-    assert.doesNotMatch(h.host.opening('gene', { firstTurn: true })!.text, /今天是你们认识的第 7 天/, 'already mentioned today, even in a new conversation');
+    assert.doesNotMatch(h.host.opening('gene', { firstTurn: true })!.text, /今天是你们认识的第 7 天/, 'already told today, even in a new conversation');
     // It survives a restart (the file remembers), and the next milestone is a different day.
     const restarted = harness(directory, at(10, 7));
     await restarted.host.prepare(scope(), nothing);
@@ -668,3 +669,52 @@ test('warm-up wording never defines the relationship, and both openings point to
   assert.match(off, byChat);
   assert.doesNotMatch(off, banned);
 });
+
+test('C-816 #10: a failed nickname edit is rejected before the saved notification and survives as the old name', async () => {
+  await withDirectory(async directory => {
+    let full = false, changes = 0;
+    const host = new RelationshipHost({ directory, developerMode: () => false, now: () => at(10, 1),
+      changed: () => { changes++; }, write: async (file, data) => {
+        if (full) throw Object.assign(new Error('synthetic disk full'), { code: 'ENOSPC' });
+        await writeFile(file, data);
+      } });
+    liveHosts.push(host);
+    await host.setNickname('gene', '阿青');
+    assert.equal(changes, 1);
+    full = true;
+    await assert.rejects(host.setNickname('gene', '小青'), /称呼没有保存，请稍后再试/);
+    assert.equal(host.nickname('gene'), '阿青');
+    assert.equal(changes, 1);
+    await host.flush();
+    assert.equal((await harness(directory).host.nicknameCopy('gene'))?.nickname, '阿青');
+    full = false;
+    assert.equal(await host.setNickname('gene', '小青'), '小青');
+    assert.equal(changes, 2);
+    assert.equal((await harness(directory).host.nicknameCopy('gene'))?.nickname, '小青');
+  });
+});
+
+test('C-816 #10: an unreadable relationship file cannot acknowledge a memory-only nickname edit', async () => {
+  await withDirectory(async directory => {
+    const file = path.join(directory, 'relationship', relationshipFileName('gene'));
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, '{');
+    const { host } = harness(directory);
+    await assert.rejects(host.setNickname('gene', '小青'), /称呼没有保存.*原件已保留.*解除占用后重启应用.*先退出应用并保留现有资料.*有完好备份再手动恢复.*重置设置无法修复/);
+    const reopened = harness(directory).host;
+    await assert.rejects(reopened.setNickname('gene', '小青'), /关系文件读不出来.*有完好备份再手动恢复.*重置设置无法修复/);
+    assert.equal(host.nickname('gene'), null);
+    assert.equal(await readFile(file, 'utf8'), '{');
+  });
+});
+
+test('a touch or a name said just before quitting is in the file: the first change of a run reads the file before it writes, and the flush waits for both', async () => withDirectory(async directory => {
+  const first = harness(directory), saved = async () => JSON.parse(await readFile(path.join(directory, 'relationship', relationshipFileName('gene')), 'utf8').catch(() => '{}')) as Partial<RelationshipData>;
+  void first.host.noteTouch('gene'); // nothing of hers read yet
+  await first.host.flush();
+  assert.equal((await saved()).today?.touched, true);
+  const second = harness(directory);
+  void second.host.setNickname('gene', '小满');
+  await second.host.flush();
+  assert.equal((await saved()).nickname, '小满');
+}));

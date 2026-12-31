@@ -95,5 +95,5 @@ test('the wiring: a call\'s beats event is handed to the same receive as typed c
   assert.match(host, /speechBeats: \{ begin: \(on, send\) => speechBeatsFor\(needs\.store\.directory\)\.begin\(on, send\), enabled: \(\) => gateEnabled\('speechBeats'\),/);
   assert.match(host, /record: \(scope, replyId, outcome\) => \{ void speechBeatsFor\(needs\.store\.directory\)\.archive\.record\(scope as never, replyId, outcome\); \}/);
   const voice = await readFile('src/wiring/voice-wiring.ts', 'utf8');
-  assert.match(voice, /onReplySpeechCancelled\(id => \{\n  speechBeats\(\)\.cancel\(id\);/, 'her reading of the reply was cancelled (she was talked over): the beats that were not played are dropped');
+  assert.match(voice, /onReplySpeechCancelled\(id => \{\n(?:  [^\n]*\n)*?  speechBeats\(\)\.cancel\(id\);/, 'her reading of the reply was cancelled (she was talked over): the beats that were not played are dropped');
 });

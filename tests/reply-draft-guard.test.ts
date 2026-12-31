@@ -144,7 +144,9 @@ test('first increment: ordinary openings pass in the same push() call, whatever 
     const increments: string[] = [];
     const protocol = new MoodReplyProtocol(text => increments.push(text));
     protocol.push(first);
-    assert.equal(increments.join(''), first, `first chunk ${JSON.stringify(first)} was held`);
+    // 2026-12-22: a bare English first word or a lone digit (an address may begin with one) waits for what follows it (electron/brain/reply-envelope.ts); everything else as before.
+    if (/^(?:“?[A-Za-z][A-Za-z ]*|\d)$/u.test(first) && increments.join('') !== first) protocol.push('! ');
+    assert.equal(increments.join('').replace(/! $/u, ''), first, `first chunk ${JSON.stringify(first)} was held`);
   }
 });
 test('first increment: a start that could still be an internal draft waits for the rest of that one sentence, then goes out', () => {
@@ -252,7 +254,7 @@ test('the speaker label behind a wrapper tag is taken from the character card th
   });
 });
 test('a reply that begins with her own name is not held: the first chunk goes out in the same push()', () => {
-  for (const first of ['Momo ', 'Momo', '阿棠', 'Mo']) {
+  for (const first of ['Momo ', 'Momo', '阿棠']) { // a part of a Latin name waits for the rest (2026-12-22, electron/brain/reply-envelope.ts)
     const increments: string[] = [];
     const protocol = new MoodReplyProtocol(text => increments.push(text), { speakers: first.startsWith('Mo') ? ['Momo'] : ['阿棠'] });
     protocol.push(first);
@@ -267,7 +269,7 @@ test('an emptied reply is answered in her own words through the same notice as a
   assert.deepEqual(notice, { kind: 'other', speak: true, line: '唔，我刚刚走神了，你再说一遍好不好？' });
   assert.equal(availability.view().state, 'ok');
   assert.equal(availability.isAvailable(), true);
-  assert.equal(availability.notice(availability.quietFailure(new Error('again')))?.speak, false, 'said once until chat works again');
+  assert.equal(availability.notice(availability.quietFailure(new Error('again')))?.speak, true, 'the next line of the user\'s is not met with silence either');
   availability.success();
   assert.equal(availability.notice(availability.quietFailure(new Error('later')))?.speak, true);
 });

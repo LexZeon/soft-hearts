@@ -89,7 +89,7 @@ test('the first appearance is half the usable height on every screen, for every 
     const world = worldOf(frame);
     const her = new HerPlace(new PlaceKeeper(() => ({})), () => world);
     const guess = her.place(frame, true);
-    assert.deepEqual(her.start, { across: DEFAULT_ACROSS, size: firstWaistUpSize(world, FALLBACK_HEIGHT_M)! }, `${name}: the start is a look (waist-up for the guessed height until her real one is known)`);
+    assert.deepEqual(her.start, { across: DEFAULT_ACROSS, size: firstWaistUpSize(world, FALLBACK_HEIGHT_M)!, whole: true }, `${name}: the start is a look (waist-up for the guessed height until her real one is known)`);
     // The page: her model measured, the start placed with it (src/unbound/her-spot.ts).
     const mesh = new Mesh(new BoxGeometry(1, heightM / 0.08, 1)); mesh.position.y = heightM / 0.08 / 2;
     const scene = { world: { ...world, placement: guess }, start: her.start } as unknown as UnboundScene;

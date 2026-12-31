@@ -15,6 +15,8 @@ export interface MovingMemoryPanelPorts {
   /** I-144 回收站: 「最近删除的」 next to 「删掉这一件」 (the host puts a deleted one in the bin). Without both, no such list. */
   recycle?: RecycleApi;
   currentCharacterId?(): string;
+  /** Calls back when the page may be out of date: 「允许记录」 changed, another character, a deletion or something found back. */
+  changed?(callback: () => void): unknown;
   error(message: string): void;
 }
 
@@ -25,6 +27,7 @@ export function movingMemoryLine(version: MovingMemoryVersionView, tr: Tr = uiTe
 export function movingMemoryStatus(view: MovingMemoryView | null, busy = false, tr: Tr = uiText): string {
   if (busy) return tr('正在处理…');
   if (!view) return tr('正在读取…');
+  if (view.recordingOff) return tr('「允许记录」关着，先不显示。关掉它不删东西，没删过的打开就能看。');
   if (!view.versions.length) return tr('她还没有记着哪一件。换新一段 Claude 接手时，她会从你们的聊天里挑一件。');
   return view.versions[0]!.current ? tr('她现在记着这一件，每次新的一段开始都会先想起它。') : tr('你删掉了她记着的那件事，她现在没有记着哪一件。');
 }
@@ -34,6 +37,8 @@ type Doc = Pick<Document, 'createElement'>;
 export class MovingMemoryPanel {
   private view: MovingMemoryView | null = null;
   private busy = false;
+  /** Asked to read again while something was under way: done after it. */
+  private again = false;
   private readonly status: HTMLElement;
   private readonly currentLine: HTMLElement;
   private readonly why: HTMLElement;
@@ -64,18 +69,19 @@ export class MovingMemoryPanel {
       void this.recentlyDeleted.init();
     } else recycleBox.hidden = true;
     this.render();
+    ports.changed?.(() => this.refresh());
     void ports.get().then(view => { this.view = view; this.render(); }, error => { this.ports.error(String(error)); this.render(); });
   }
 
   /** Read again (the control window shows this page: a handoff may have changed it meanwhile). */
-  refresh(): void { void this.run(() => this.ports.get()); }
+  refresh(): void { if (this.busy) this.again = true; else void this.run(() => this.ports.get()); }
 
   private async run(operation: () => Promise<MovingMemoryView>): Promise<void> {
     if (this.busy) return;
     this.busy = true; this.render();
     try { this.view = await operation(); }
     catch (error) { this.ports.error(String(error instanceof Error ? error.message : error)); }
-    finally { this.busy = false; this.render(); }
+    finally { this.busy = false; this.render(); if (this.again) { this.again = false; this.refresh(); } }
   }
 
   private render(): void {

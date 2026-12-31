@@ -1,4 +1,6 @@
+import { lastReplyIn } from './talk-language';
 import type { ChatMessage } from '../../shared/foundation/chat';
+import type { CardLanguage } from '../../shared/foundation/character-card';
 import { sessionText } from './claude-session-prompt';
 
 /**
@@ -17,7 +19,8 @@ export interface SessionLogTurn {
   shown?: () => string | null | undefined;
   text?: string;
 }
-export interface SessionLog { known: ChatMessage[]; log: SessionLogTurn[] }
+/** `language`: the card's, as the newest turn said it (claude-session-prompt.ts sessionText). */
+export interface SessionLog { known: ChatMessage[]; log: SessionLogTurn[]; language?: CardLanguage }
 
 export function recordTurn(session: SessionLog, replyId: string | undefined, history: readonly ChatMessage[], current: ChatMessage, output: string,
   shown?: () => string | null | undefined): void {
@@ -55,8 +58,8 @@ export function regroupTurns(session: SessionLog, replyIds: readonly string[], s
   for (const turn of turns) { if (turn.at !== at) return false; at += turn.output ? 2 : 1; }
   if (at !== session.known.length) return false;
   if (shown[0].content !== turns.map(turn => turn.user).join('\n')) return false;
-  const replies = turns.map(turn => sessionText(turn.text ?? turn.output)).filter(Boolean);
-  const shownReplies = shown.slice(1).map(message => sessionText(message.content));
+  const replies = turns.map(turn => sessionText(turn.text ?? turn.output, turn.user, session.language, lastReplyIn(session.known, turn.at + 1))).filter(Boolean);
+  const shownReplies = shown.slice(1).map(message => sessionText(message.content, undefined, session.language));
   if (shownReplies.length !== replies.length || shownReplies.some((reply, index) => reply !== replies[index])) return false;
   session.known.splice(turns[0].at, session.known.length - turns[0].at, ...shown.map(message => ({ role: message.role, content: message.content })));
   session.log.splice(session.log.length - turns.length, turns.length);

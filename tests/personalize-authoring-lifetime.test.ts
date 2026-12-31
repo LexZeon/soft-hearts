@@ -17,7 +17,7 @@ test('actual window destroy loop aborts authoring without releasing its shared l
  const destroyed=windowEventOrder().listeners.filter(row=>row.target==='webContents'&&row.event==='destroyed'&&row.steps.includes('abortWindowTasks'));assert.equal(destroyed.length,1);
  const step=wiringFunction('abortWindowTasks');assert.equal((step.match(/for \(const \[id, task\] of pending\)/g)??[]).length,1);
  service.close(7,s.id);evaluate(`${step}
-abortWindowTasks(null,'controls',windowId);`,{pending,windowId:7,abortsWithClosedWindow:()=>true,herOnScreen:()=>false});assert.equal(pending.size,1);assert.equal(entry.controller.signal.aborted,true);
+abortWindowTasks(null,'controls',windowId);`,{pending,windowId:7,abortsWithClosedWindow:()=>true,herHereNow:()=>false});assert.equal(pending.size,1);assert.equal(entry.controller.signal.aborted,true);
  const second=service.open(8,id,0);await assert.rejects(service.research(8,{sessionId:second.id,revision:0,materials:'合成',refinement:'',rules:emptyLanguageRules()}),/不会打断或排队/);
  resolve();await assert.rejects(run);assert.equal(pending.size,0);assert.equal(syncs,2);
 });

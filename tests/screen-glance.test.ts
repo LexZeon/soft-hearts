@@ -338,3 +338,16 @@ test('隐私：程序名只在这里的内存里，view、大概、问小模型�
   const outward = JSON.stringify([g.host.view(), g.host.rough(), prompts, GLANCE_PROMPT, GLANCE_SYSTEM_PROMPT]);
   assert.doesNotMatch(outward, /SecretPlanner/iu);
 });
+
+test('first-day instructions disclose a background thumbnail before a message is sent', async () => {
+  const g = glance();
+  g.host.setSharing(true);
+  g.reader.read({ exe: 'chrome.exe' });
+  g.host.noteTalk(); await flush();
+  assert.equal(g.asked.length, 1);
+  const { readFileSync } = await import('node:fs');
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  assert.ok(!/Enabled sharing sends images to the model only with a message|只在发送消息时交给模型/u.test(readme));
+  assert.ok(/typing.*thumbnail.*before you send/i.test(readme));
+  assert.ok(/打字.*缩略图.*发送前/u.test(readme));
+});

@@ -143,7 +143,7 @@ test('on: the judge reads the message and the shown reply, and its answer is app
     assert.ok(service.mood.get().snapshot.values.O > before);
     // Asking again for the same message does nothing.
     const judge = (service as unknown as { speakOnlyJudge: SpeakOnlyJudge }).speakOnlyJudge;
-    assert.equal((await judge.judge('judge-1', { userText: 'x', reply: 'y', moodNow: '', persona: '' })).kind, 'superseded');
+    assert.equal((await judge.judge('judge-1', { characterId: 'gene', userText: 'x', reply: 'y', moodNow: '', persona: '' })).kind, 'superseded');
     assert.equal(prompts.length, 1);
     assert.equal(seen.appraisals().length, 1);
   });
@@ -286,12 +286,39 @@ test('a speak-only protocol hides a stray private marker and everything after it
   assert.ok(carrier.instruction().includes(carrier.start));
 });
 
+test('the judge host gives up the wait when its time limit is over or a newer message begins, even when the call never listens to the signal', async () => {
+  const never = () => new Promise<string>(() => {});
+  const input = { userText: 'x', reply: 'y', moodNow: '', persona: '' };
+  const hung = () => new Promise<{ kind: 'hung' }>(resolve => setTimeout(() => resolve({ kind: 'hung' }), 60_000).unref());
+  // its own time limit
+  const slow = new SpeakOnlyJudge({ ask: never, timeoutMs: 20, localDate: () => 'd' });
+  slow.heard('', 'a');
+  assert.equal((await Promise.race([slow.judge('a', input), hung()])).kind, 'failed', 'the turn is not held: it counts as failed (the tailless lift stands in)');
+  slow.heard('', 'b');
+  assert.equal((await Promise.race([slow.judge('b', input), hung()])).kind, 'failed', 'and the next turn is judged on its own');
+  assert.deepEqual({ asked: slow.stats.asked, failed: slow.stats.failed }, { asked: 2, failed: 2 });
+  // a newer message
+  const judge = new SpeakOnlyJudge({ ask: never, timeoutMs: 60_000, localDate: () => 'd' });
+  judge.heard('', 'a');
+  const first = judge.judge('a', input);
+  judge.heard('', 'b');
+  assert.equal((await Promise.race([first, hung()])).kind, 'superseded');
+  judge.dispose();
+  // a call that fails after it was given up is nobody's: no unhandled rejection
+  let fail: (error: Error) => void = () => {};
+  const late = new SpeakOnlyJudge({ ask: () => new Promise<string>((_, reject) => { fail = reject; }), timeoutMs: 20, localDate: () => 'd' });
+  late.heard('', 'a');
+  assert.equal((await late.judge('a', input)).kind, 'failed');
+  fail(new Error('late'));
+  await new Promise(resolve => setTimeout(resolve, 20));
+});
+
 test('the judge host: one call per message, a timeout aborts, a daily cap', async () => {
   let calls = 0;
   const judge = new SpeakOnlyJudge({ ask: (_p, _s, signal) => { calls++; return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('t')))); }, timeoutMs: 20, dailyCap: 1, localDate: () => 'd' });
-  judge.begin('a');
+  judge.heard('', 'a');
   assert.equal((await judge.judge('a', { userText: 'x', reply: 'y', moodNow: '', persona: '' })).kind, 'failed');
-  judge.begin('b');
+  judge.heard('', 'b');
   assert.equal((await judge.judge('b', { userText: 'x', reply: 'y', moodNow: '', persona: '' })).kind, 'capped');
   assert.equal(calls, 1);
   assert.equal((await judge.judge('c', { userText: 'x', reply: 'y', moodNow: '', persona: '' })).kind, 'superseded', 'only the newest message begun');

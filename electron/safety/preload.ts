@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { activityApi, profileApi } from './preload-activity';
+import { createSubscriber } from './preload-subscribe';
 import type { CompanionCommandView } from '../../shared/settings';
 import type {
   AppSettings,
@@ -12,14 +14,11 @@ import type { MotionDownloadProgress } from "../../shared/actions";
 import type { SystemAudioState } from "../../shared/foundation/runtime-state";
 import type { CharacterCardState } from "../../shared/foundation/character-card";
 import type { CodexTaskEvent } from '../../shared/safety/codex-tasks';
-import type { MoodView } from '../../shared/mood';
-import type { BlushCalibrationView } from '../../shared/mood';
+import type { BlushCalibrationView, MoodView } from '../../shared/mood';
 import type { SpeechWireEvent } from '../../shared/voice';
-import type { ModelPhysicsSettings } from '../../shared/stage';
-import type { CharacterResponseState } from '../../shared/cards';
-import type { LanguageState } from '../../shared/cards';
+import type { EmojiSettings, ModelPhysicsSettings } from '../../shared/stage';
+import type { CharacterResponseState, LanguageState } from '../../shared/cards';
 import type { MusicSettings } from '../../shared/senses';
-import type { EmojiSettings } from '../../shared/stage';
 import type { AgentChannelNotice, AgentChannelRendererAction, AgentChannelView } from '../../shared/safety/agent-channel';
 import type { ChatSettingCardView } from '../../shared/brain';
 import type { JournalView } from '../../shared/memory';
@@ -27,14 +26,7 @@ import type { ControlNavigateRequest, TakeMeThereView } from '../../shared/initi
 
 const invoke = (method: string, ...args: unknown[]) =>
   ipcRenderer.invoke(`desk:${method}`, ...args);
-function subscribe<T>(
-  channel: string,
-  callback: (value: T) => void,
-): () => void {
-  const listener = (_event: unknown, value: T) => callback(value);
-  ipcRenderer.on(channel, listener);
-  return () => ipcRenderer.removeListener(channel, listener);
-}
+const subscribe = createSubscriber(ipcRenderer); // one IPC listener per channel
 const api: DesktopAPI = {
   getUiLanguage: () => invoke('getUiLanguage'),
   setUiLanguage: preference => invoke('setUiLanguage', preference),
@@ -60,17 +52,12 @@ const api: DesktopAPI = {
   getReactions: () => invoke('getReactions'),
   setReactions: enabled => invoke('setReactions', enabled),
   getReactionDispositions: () => invoke('getReactionDispositions'),
-  setReactionDispositions: values => invoke('setReactionDispositions', values),
+  setReactionDispositions: (v, id) => invoke('setReactionDispositions', v, id),
   onReactions: callback => subscribe('desk:reactions', callback),
   onReaction: callback => subscribe('desk:reaction', callback),
   reactionResult: input => invoke('reactionResult', input),
-  getUserActivity: () => invoke('getUserActivity'),
-  setUserActivity: enabled => invoke('setUserActivity', enabled),
-  onUserActivity: callback => subscribe('desk:user-activity', callback),
-  getUserProfile: () => invoke('getUserProfile'),
-  setUserProfileEnabled: request => invoke('setUserProfileEnabled', request),
-  editUserProfile: request => invoke('editUserProfile', request),
-  deleteUserProfile: request => invoke('deleteUserProfile', request),
+  ...activityApi(invoke, subscribe),
+  ...profileApi(invoke),
   editUserDiary: request => invoke('editUserDiary', request),
   deleteUserDiary: request => invoke('deleteUserDiary', request),
   clearUserDiary: request => invoke('clearUserDiary', request),
@@ -79,8 +66,8 @@ const api: DesktopAPI = {
   deleteUserReview: request => invoke('deleteUserReview', request),
   clearUserUpcoming: request => invoke('clearUserUpcoming', request),
   getRelationshipNickname: () => invoke('getRelationshipNickname'),
-  setRelationshipNickname: value => invoke('setRelationshipNickname', value),
-  getNicknameTable: () => invoke('getNicknameTable'), addHerNickname: name => invoke('addHerNickname', String(name)), removeHerNickname: name => invoke('removeHerNickname', String(name)),
+  setRelationshipNickname: (value, page) => invoke('setRelationshipNickname', value, page),
+  getNicknameTable: () => invoke('getNicknameTable'), addHerNickname: (name, page) => invoke('addHerNickname', name, page), removeHerNickname: (name, page) => invoke('removeHerNickname', name, page),
   setRelationshipStage: stage => invoke('setRelationshipStage', stage),
   setReplyRhythmVoiceTrial: on => invoke('setReplyRhythmVoiceTrial', on),
   onUserProfileChanged: callback => subscribe('desk:user-profile-changed', callback),
@@ -125,7 +112,7 @@ const api: DesktopAPI = {
   onVisionContextCleared: callback => subscribe('desk:vision-context-cleared', callback),
   ackVisionInitiative: id => invoke('ackVisionInitiative', id),
   cancelVisionInitiative: () => invoke('cancelVisionInitiative'),
-  noteUserInput: () => invoke('noteUserInput'),
+  noteUserInput: (...ids) => invoke('noteUserInput', ...ids),
   noteChatTyping: () => invoke('noteChatTyping'),
   rememberGreeting: mode => invoke('rememberGreeting', mode),
   onLookOffer: callback => subscribe('desk:look-offer', callback),
@@ -195,6 +182,7 @@ const api: DesktopAPI = {
   updatePetReply: update => invoke('updatePetReply', update),
   getCharacterArchive: request => invoke('getCharacterArchive', request),
   getCharacterCards: () => invoke('getCharacterCards'),
+  cardVoiceNoticeShown: keys => invoke('cardVoiceNoticeShown', keys),
   saveCharacterCard: (draft, id) => invoke('saveCharacterCard', draft, id),
   requestCharacterRealerEmotions: (id, value) => invoke('requestCharacterRealerEmotions', id, value),
   activateCharacterCard: id => invoke('activateCharacterCard', id),
@@ -295,7 +283,7 @@ const api: DesktopAPI = {
   completePetFraming: report => invoke('completePetFraming', report),
   noteManualCameraChange: () => invoke('noteManualCameraChange'),
   onPetFramingRequest: callback => subscribe('desk:pet-framing', callback),
-  saveSettings: (settings, baseline) => invoke("saveSettings", settings, baseline),
+  saveSettings: (...form) => invoke("saveSettings", ...form),
   getAgentKey: () => invoke("getAgentKey"), setAgentKey: key => invoke("setAgentKey", key), clearAgentKey: () => invoke("clearAgentKey"), // I-246: { stored, wanted } only
   synthesizeSpeech: (id, text, context) => invoke('synthesizeSpeech', id, text, context),
   beginSpeechPlaybackActivity: id => invoke('beginSpeechPlaybackActivity', id),
@@ -303,17 +291,22 @@ const api: DesktopAPI = {
   prepareCharacterSpeechPreview: () => invoke('prepareCharacterSpeechPreview'),
   cancelSpeech: id => invoke('cancelSpeech', id),
   releaseSpeech: id => invoke('releaseSpeech', id),
-  recordSpeechDiagnostic: record => invoke('recordSpeechDiagnostic', record),
+  recordSpeechDiagnostic: (record, id) => invoke('recordSpeechDiagnostic', record, id),
   synthesizeFeedCue: kind => invoke('synthesizeFeedCue', kind),
+  voiceGreeting: (replyId, cardId) => invoke('voiceGreeting', replyId, cardId),
+  systemVoiceShadow: request => invoke('systemVoiceShadow', request),
+  prepareSystemVoiceShadow: () => invoke('prepareSystemVoiceShadow'),
   voiceKeep: request => invoke('voiceKeep', request),
-  nextReplySpeechSegment: (replyId, completedIndex) => invoke('nextReplySpeechSegment', replyId, completedIndex),
-  acknowledgeReplySpeechReady: replyId => invoke('acknowledgeReplySpeechReady', replyId),
+  nextReplySpeechSegment: (id, prior) => invoke('nextReplySpeechSegment', id, prior),
+  acknowledgeReplySpeechReady: id => invoke('acknowledgeReplySpeechReady', id),
   cancelReplySpeech: (id, by) => invoke('cancelReplySpeech', id, by),
-  noteReplySpeechHeard: (replyId, segmentIndex, phase) => invoke('noteReplySpeechHeard', replyId, segmentIndex, phase),
+  noteReplySpeechHeard: (id, index, phase) => invoke('noteReplySpeechHeard', id, index, phase),
   onReplySpeechSegment: callback => subscribe('desk:reply-speech-segment', callback),
   onReplyRhythm: callback => subscribe('desk:reply-rhythm', callback),
   onPauseTalk: callback => subscribe('desk:pause-talk', callback),
-  onReplySpeechCancelled: callback => subscribe('desk:reply-speech-cancelled', callback),
+  onReplyReveal: callback => subscribe('desk:reply-reveal', () => callback()),
+  onReplySpeechCancelled: cb => subscribe('desk:reply-speech-cancelled', cb),
+  onReplyReadLate: cb => subscribe('desk:reply-read-late', cb),
   onSpeechEvent: callback => subscribe<SpeechWireEvent>('desk:speech', callback),
   openTtsConsole: () => invoke('openTtsConsole'),
   openTtsGuide: () => invoke('openTtsGuide'),
@@ -365,6 +358,8 @@ const api: DesktopAPI = {
   onUnboundSay: callback => subscribe('desk:unbound-say', callback),
   ackUnboundSay: ack => invoke('ackUnboundSay', ack),
   reportPetPresentation: sample => invoke("reportPetPresentation", sample),
+  noteStageWork: (...work) => invoke("noteStageWork", ...work),
+  notePageHidden: hidden => invoke("notePageHidden", hidden === true),
   setPetWindowOperation: operation => invoke("setPetWindowOperation", operation),
   setPetPointerInput: receive => invoke("setPetPointerInput", receive === true),
   getRuntimeState: () => invoke("getRuntimeState"),
@@ -379,8 +374,9 @@ const api: DesktopAPI = {
   setPetAlwaysOnTop: enabled => invoke("setPetAlwaysOnTop", enabled),
   onWindowVisibility: callback => subscribe<WindowVisibilityState>("desk:visibility", callback),
   selectAsset: (kind, layer) => invoke("selectAsset", kind, layer),
+  modelLoadOutcome: url => invoke("modelLoadOutcome", url),
   useBundledModel: () => invoke("useBundledModel"),
-  getMotionLibrary: (preferences) => preferences === undefined ? invoke("getMotionLibrary") : invoke("getMotionLibrary", preferences),
+  getMotionLibrary: (...wanted) => invoke("getMotionLibrary", ...wanted),
   motionTrackCoverageRead: request => invoke('motionTrackCoverageRead', request),
   readMotionWeights: (packId, motionId) => invoke('readMotionWeights', packId, motionId),
   invalidateMotionWeightSelection: packId => invoke('invalidateMotionWeightSelection', packId),
@@ -419,7 +415,7 @@ const api: DesktopAPI = {
   retrySemanticDownload: () => invoke('retrySemanticDownload'),
   cancelSemanticDownload: () => invoke('cancelSemanticDownload'),
   removeSemanticRecall: () => invoke('removeSemanticRecall'),
-  getFaceCheck: () => invoke('getFaceCheck'), // I-135
+  getFaceCheck: () => invoke('getFaceCheck'),
   getVoiceprint: () => invoke('getVoiceprint'), onVoiceprint: callback => subscribe('desk:voiceprint', callback), setVoiceprint: on => invoke('setVoiceprint', on === true),
   retryVoiceprintDownload: () => invoke('retryVoiceprintDownload'), cancelVoiceprintDownload: () => invoke('cancelVoiceprintDownload'), startVoiceprintEnrol: () => invoke('startVoiceprintEnrol'),
   cancelVoiceprintEnrol: () => invoke('cancelVoiceprintEnrol'), deleteVoiceprint: () => invoke('deleteVoiceprint'), removeVoiceprintComponent: () => invoke('removeVoiceprintComponent'),
@@ -442,15 +438,15 @@ const api: DesktopAPI = {
   redetectPoseHardware: () => invoke('redetectPoseHardware'),
   getPoseDiagnostics: () => invoke('getPoseDiagnostics'),
   pointer: () => invoke("pointer"),
-  userGaze: () => invoke("userGaze"), // I-081
-  openControls: page => page === undefined ? invoke("openControls") : invoke("openControls", page), // I-071 v2
+  userGaze: () => invoke("userGaze"), sights: () => invoke("sights"), // I-081, I-107
+  openControls: (...ask) => invoke("openControls", ...ask), // I-071 v2
   resetSettings: () => invoke("resetSettings"),
   getAgentChannel: () => invoke('getAgentChannel'),
   setAgentChannelEnabled: enabled => invoke('setAgentChannelEnabled', enabled),
   setAgentInterconnect: enabled => invoke('setAgentInterconnect', enabled),
   relinkAgentClaudeCode: () => invoke('relinkAgentClaudeCode'),
-  getDiagnostics: () => invoke('getDiagnostics'), // I-061
-  getPartHealth: () => invoke('getPartHealth'), // step 7
+  getDiagnostics: () => invoke('getDiagnostics'),
+  getPartHealth: () => invoke('getPartHealth'),
   onPartHealth: callback => subscribe('desk:part-health', callback),
   undoAgentAction: id => invoke('undoAgentAction', id),
   restoreRecycledMemory: id => invoke('restoreRecycledMemory', id),
@@ -458,7 +454,7 @@ const api: DesktopAPI = {
   getRecycleBin: () => invoke('getRecycleBin'),
   restoreRecycleEntry: id => invoke('restoreRecycleEntry', id),
   deleteRecycleEntryForGood: id => invoke('deleteRecycleEntryForGood', id),
-  setRecycleBinDays: days => invoke('setRecycleBinDays', days),
+  setRecycleBinDays: (days, deleteNow) => invoke('setRecycleBinDays', days, deleteNow),
   onRecycleBin: callback => subscribe('desk:recycle-bin', callback),
   onAgentChannel: callback => subscribe<AgentChannelView>('desk:agent-channel', callback),
   onAgentChannelNotice: callback => subscribe<AgentChannelNotice>('desk:agent-channel-notice', callback),
@@ -496,25 +492,30 @@ const api: DesktopAPI = {
   getMovingMemory: () => invoke('getMovingMemory'), // I-139 A3
   deleteMovingMemory: chosenAt => invoke('deleteMovingMemory', chosenAt),
   restoreMovingMemory: chosenAt => invoke('restoreMovingMemory', chosenAt),
+  herNotePage: request => invoke('herNotePage', request),
   openHerFolder: () => invoke('openHerFolder') as Promise<boolean>,
   openHerFolderFromNote: request => invoke('openHerFolderFromNote', request) as Promise<boolean>,
   onHerFolder: callback => subscribe('desk:her-folder', callback),
   onHerFolderNote: callback => subscribe('desk:her-folder-note', callback),
   onGive: callback => subscribe('desk:give', callback), // I-086 她也照顾你
   onSelfLook: callback => subscribe('desk:self-look', callback),
-  onSafetyCard: callback => subscribe('desk:safety-card', callback), // I-117
+  onSafetyCard: callback => subscribe('desk:safety-card', callback),
   getSafetyCard: () => invoke('getSafetyCard'),
   safetyCardAnswer: answer => invoke('safetyCardAnswer', answer),
+  safetyCardSeen: id => invoke('safetyCardSeen', id),
   giveAnswer: answer => invoke('giveAnswer', answer),
   givePicture: input => invoke('givePicture', input),
   saveGivePicture: input => invoke('saveGivePicture', input),
-  onHands: callback => subscribe('desk:hands', callback), // I-087 牵手、拉钩、击掌
+  onHands: callback => subscribe('desk:hands', callback), // I-087 牵手
   handsAnswer: answer => invoke('handsAnswer', answer),
   handsRequest: request => invoke('handsRequest', request),
   getOurThings: () => invoke('getOurThings'),
   ourThingPicture: id => invoke('ourThingPicture', id),
   removeOurThing: id => invoke('removeOurThing', id),
   onOurThings: callback => subscribe('desk:our-things', callback),
+  getHerDay: characterId => invoke('getHerDay', characterId), // I-287 她的一天
+  changeHerDay: change => invoke('changeHerDay', change),
+  onHerDay: callback => subscribe('desk:her-day', callback),
   runTestCommand: text => invoke('runTestCommand', text),
   onTestNote: callback => subscribe('desk:test-note', callback),
   onTestEffect: callback => subscribe('desk:test-effect', callback),

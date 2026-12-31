@@ -16,10 +16,12 @@ import { createReactions, type ReactionMoodPort } from '../electron/mood/reactio
 import { REACTION_KNOBS } from '../shared/behaviors/reactions/knobs';
 import { REACTION_TABLE } from '../shared/behaviors/reactions/knobs';
 import { readReactionStageCue, readReactionStageReply, type ReactionStageCue } from '../shared/behaviors/reactions/stage';
+import { secretLineId } from '../shared/behaviors/secret-signal';
 import { FakeReactionJudge } from '../shared/behaviors/reactions/fake';
 import { DEFAULT_MOOD_PARAMETERS, getBlushAmount, type MoodValues } from '../shared/foundation/mood';
 import type { MoodView } from '../shared/mood/mood-runtime';
 import { FixedBlush } from '../shared/behaviors/blush/fake';
+import { until } from './helpers/until';
 
 const HEROINE = 'gene';
 const values = (): MoodValues => ({ D: 50, E: 50, O: 50, C: 50, N: 50 } as MoodValues);
@@ -68,6 +70,15 @@ test('wiring: the pet window\'s desk:reactionResult reaches the shy performer; o
   assert.deepEqual(await play(cue => reply(11, { id: cue.id, result: 'played' })), { done: false, why: 'failed' });
   assert.deepEqual(await play(cue => reply(12, { id: cue.id, result: 'no-answer' })), { done: false, why: 'failed' });
   assert.equal(await reply(12, { id: 'nobody', result: 'played' }), false);
+  // 暗号: her body answers under the cue's id; her line, seconds later, under its own; only a line that came out is told as said.
+  for (const [line, want] of [['played', 1], ['busy', 0], [null, 0]] as const) {
+    let said = 0;
+    const cue = { id: 'secret-1', kind: 'secret', steps: [{ at: 0, dur: 1, do: 'smile', size: 0.5 }], line: '好', lineAt: 0.01 } as const, played = app.playSecret(cue, () => { said++; });
+    assert.equal(await reply(12, { id: secretLineId(cue.id), result: 'played' }), false, 'no line before her body');
+    await reply(12, { id: cue.id, result: 'played' }); assert.equal(await played, true);
+    if (line) assert.equal(await reply(12, { id: secretLineId(cue.id), result: line }), true);
+    await until(() => said >= want); await new Promise(resolve => setTimeout(resolve, 5)); assert.equal(said, want, String(line)); // pause-ok: and no more than that
+  }
   assert.equal(readReactionStageReply({ id: 'a', result: 'played', extra: 1 }), null);
   assert.equal(readReactionStageReply({ id: 'a b', result: 'played' }), null);
   assert.deepEqual(readReactionStageReply({ id: 'reaction-shy-1', result: 'unsupported' }), { id: 'reaction-shy-1', result: 'unsupported' });

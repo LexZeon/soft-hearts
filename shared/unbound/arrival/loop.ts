@@ -32,7 +32,7 @@ export class ArrivalLoop {
     const l = this.limits, step = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0));
     this.lastError = { ...error };
     const w = clamp(Number.isFinite(weight) ? weight : 0, 0, 1), k = 1 - Math.exp(-l.gain * w * step);
-    const toward = (current: number, wanted: number, lo: number, hi: number) => current + clamp((clamp(wanted, lo, hi) - current) * k, -l.maxRate * dt, l.maxRate * dt);
+    const toward = (current: number, wanted: number, lo: number, hi: number) => current + clamp((clamp(wanted, lo, hi) - current) * k, -l.maxRate * step, l.maxRate * step);
     this.lateral = toward(this.lateral, error.x + realized.lateral, -l.lateral, l.lateral);
     this.forward = toward(this.forward, error.z + realized.forward, l.forwardBack, l.forward);
     this.up = toward(this.up, error.y + realized.up, l.down, Math.max(1e-3, rise));

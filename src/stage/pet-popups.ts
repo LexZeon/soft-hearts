@@ -34,10 +34,10 @@ export const PET_POPUPS = {
   'source-menu': { what: '选来源（用哪个麦克风、她看哪块屏幕或哪个窗口）', triggers: ['pet-voice-input-sources', 'pet-screen-sharing-sources'], panel: '.source-popup', // no-pet-ok: existing element ids
     sources: ['src/foundation/source-menu.ts', 'src/stage/toolbar-sources.ts'] },
   'user-profile': { what: '用户画像', triggers: ['user-profile-toggle'], panel: '#user-profile-panel',
-    sources: ['src/memory/UserProfilePanel.ts', 'src/stage/PetUI.ts'] },
+    sources: ['src/memory/UserProfilePanel.ts', 'src/memory/companion-profile.ts', 'src/stage/PetUI.ts'] },
   'reply-reader': { what: '回复全文', triggers: ['pet-read-reply'], panel: '#pet-reply-reader', sources: ['src/brain/ReplyReader.ts', 'src/stage/PetUI.ts'] },
   'notice-detail': { what: '问题详情', triggers: ['notice-details'], panel: '#notice-detail-panel', sources: ['src/stage/ImmersiveNotice.ts', 'src/stage/PetUI.ts'] },
-  // Shows while screen or camera sharing is on; closed, it shows again the next time sharing starts.
+  // Opens when the user starts screen or camera sharing in the small window; closed, it opens again the next time they do (sharing that starts by itself opens nothing).
   'screen-sharing-options': { what: '屏幕共享选项', triggers: ['pet-screen-sharing'], panel: '.pet-sharing-options .screen-sharing-options',
     sources: ['src/senses/ScreenSharingOptions.ts', 'src/wiring/senses-wiring.ts'] },
   // I-036: the camera button expands the two camera switches, 「发图片」 and 「姿势识别」.
@@ -87,7 +87,9 @@ export const PET_FLOATING_NOT_POPUPS: Readonly<Record<string, { what: string; wh
 export const NOT_IN_PET_WINDOW: Readonly<Record<string, string>> = {
   'src/settings/layout.ts': '控制窗口的页面',
   'src/unbound/input-senses.ts': '全屏 Unbound 的小输入框页面（I-190 感知面板）', // ui-zh-ok: the registry's note for developers and tests, never shown
+  'src/unbound/sense-rows.ts': '全屏 Unbound 的小输入框页面（I-190 感知面板的每一行）', // ui-zh-ok: the registry's note for developers and tests, never shown
   'src/cards/CharacterPage.ts': '控制窗口的角色页',
+  'src/cards/character-recycle-panel.ts': '控制窗口角色页的回收站', // ui-zh-ok: a developer register, never shown
   'src/settings/ControlNavigation.ts': '控制窗口的导航',
   'src/settings/panel-view.ts': '控制窗口的侧边栏和分区；点「画像与称呼」时按一下画像按钮（它自己不做浮层）', // ui-zh-ok: a developer register, never shown
   'src/settings/header-menu.ts': '控制窗口头部的「…」菜单（在控制窗口里，不在桌宠窗口）', // ui-zh-ok: a developer register, never shown

@@ -104,19 +104,21 @@ test('the user answering (a chat) resets the stretch', () => {
   assert.equal(s.unansweredSpeech, 0);
 });
 
-test('her prompt gets one fact and a leaning, not a rule, only when lines went unanswered', () => {
+test('her prompt gets the fact, only when lines went unanswered', () => {
   assert.equal(unansweredSentence(0), '');
-  assert.match(unansweredSentence(2), /已经主动说了 2 句，他都还没回/);
+  assert.match(unansweredSentence(2), /主动说了 2 句，用户还没回/);
   const sources = { now: () => NOW, localMinute: () => 15 * 60, persona: () => 'p', language: () => '', mood: () => '', parameters: () => DEFAULT_MOOD_PARAMETERS,
     lastInteractionAt: () => NOW - 40 * MINUTE, profileEnabled: () => false, profilePoints: () => '', audioReading: () => false, ambientText: () => '' };
   const claim = { id: 'c', kind: 'speech', at: NOW, characterId: 'x', gateScope: 's' } as never;
   const quiet = { asleep: false, drowsy: false, night: false, quiet: false };
   const without = innerLoopPrompt(sources as never, claim, true, quiet);
-  const withLine = innerLoopPrompt({ ...sources, unanswered: () => 1 } as never, claim, true, quiet);
-  assert.doesNotMatch(without, /他都还没回/);
-  assert.match(withLine, /已经主动说了 1 句，他都还没回，多半在忙/);
+  // The mood clock has already charged this opportunity and is told which one: 2 counted is 1 said.
+  const withLine = innerLoopPrompt({ ...sources, unanswered: (at?: number) => at === NOW ? 1 : 2 } as never, claim, true, quiet);
+  assert.doesNotMatch(without, /用户还没回/);
+  assert.match(withLine, /主动说了 1 句，用户还没回。/);
+  assert.doesNotMatch(withLine, /安静待着|多半在忙/);
   assert.match(withLine, /speak/, 'speaking stays one of the options');
-  assert.doesNotMatch(innerLoopPrompt({ ...sources, unanswered: () => 1 } as never, claim, false, { ...quiet, quiet: true }), /他都还没回/);
+  assert.doesNotMatch(innerLoopPrompt({ ...sources, unanswered: () => 2 } as never, claim, false, { ...quiet, quiet: true }), /用户还没回/);
 });
 
 // ---- day simulation: real MoodHost + inner loop, a fake model that always wants to speak ----

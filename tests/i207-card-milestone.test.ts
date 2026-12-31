@@ -158,7 +158,7 @@ test('no milestone, no line: a card without one gets nothing, reads nothing and 
   assert.equal(await milestoneTurnLine(card, relationship), '');
   assert.equal(await milestoneReplyDone(card, relationship, ['milestone']), false);
   assert.equal(isCardMilestoneRequest({ action: 'milestone-view' }), false, 'reading moved to the archive call (I-208)');
-  assert.equal(await cardMilestoneRequest({ action: 'milestone-clear' }, card, relationship, async () => { throw new Error('no bin'); }, async () => null), null);
+  assert.equal(await cardMilestoneRequest({ action: 'milestone-clear', page: null }, card, relationship, async () => { throw new Error('no bin'); }, async () => null), null);
   assert.deepEqual(relationship.calls, [], 'the relationship file is never touched');
 });
 
@@ -183,7 +183,7 @@ test('the page: clear only through the bin first (take, then remove), then the v
   const relationship = relationshipSpy(), card = { id: 'gene', milestone: GENE }, order: string[] = [];
   const recycled = async (take: () => Promise<unknown>, remove: () => Promise<unknown>) => { order.push('take:' + JSON.stringify(await take())); await remove(); order.push('removed'); };
   relationship.date = '2026-11-23';
-  const after = await cardMilestoneRequest({ action: 'milestone-clear' }, card, relationship, recycled, async () => 'copy');
+  const after = await cardMilestoneRequest({ action: 'milestone-clear', page: null }, card, relationship, recycled, async () => 'copy');
   assert.deepEqual(order, ['take:"copy"', 'removed']);
   assert.deepEqual(after, { ...GENE, done: false, date: null });
   assert.equal(isCardMilestoneRequest({ action: 'milestone-clear' }), true); assert.equal(isCardMilestoneRequest({ action: 'switch', on: true }), false); assert.equal(isCardMilestoneRequest(null), false);

@@ -37,6 +37,7 @@ test('the words: facts she sensed, the senses named, "好像" for a maybe, durat
   assert.match(examples[5], /麦克风开着/);
   assert.match(examples[5], /没听内容/);
   assert.doesNotMatch(examples[1], /麦克风/, 'only the senses that noticed it');
+  assert.doesNotMatch(examples[6]!, /摄像头|麦克风/, 'you spoke to her or clicked her: no sense of hers is said to be on for it');
   for (const ms of [0, 5 * 60_000, 12 * 60_000, 40 * 60_000, 3 * 3_600_000, 9 * 3_600_000]) scan(durationWords(ms));
   assert.equal(dayAccount([n('wave')]), '', 'one kind of thing is not a day worth telling');
   assert.equal(noticedTurnLine([], ''), '');

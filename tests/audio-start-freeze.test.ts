@@ -8,6 +8,7 @@ import {
   AUDIO_CONTEXT_BUILD_MEASURE, AUDIO_OUTPUT_RETRY_MS, AUDIO_OUTPUT_START_TIMEOUT_MS, SharedAudioOutput,
   type AudioOutputVisibility,
 } from '../src/voice/audio-output';
+import { RECOVER_LIMIT_MS } from '../src/voice/output-recovery';
 import { flush, pcm, world } from './helpers/r02-audio-world';
 
 /*
@@ -247,6 +248,11 @@ test('freeze: a context broken while a reading holds it is rebuilt after that re
   assert.equal(lease.state, 'fulfilled');
   h.events(0).browserError();
   await h.w.advance(500);
+  assert.equal(h.devices().length, 1, 'a report after which it still runs changes nothing');
+  // 2026-12-21: the device fails and never comes back: the same context is asked for a while (output-recovery.ts), then it is given up.
+  (h.device() as unknown as { resume(): Promise<void> }).resume = () => Promise.reject(new Error('InvalidStateError'));
+  h.events(0).browserError(); h.device().state = 'suspended';
+  await h.w.advance(RECOVER_LIMIT_MS + 1_000);
   assert.equal(h.devices().length, 1, 'no build under a reading');
   lease.value!.release();
   await h.w.advance(1);

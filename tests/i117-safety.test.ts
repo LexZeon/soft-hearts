@@ -10,7 +10,7 @@ import {
   CRISIS_LINES, CRISIS_REGIONS, CRISIS_REGION_PREFERENCES, crisisCardModel, crisisRegionPreference, guessCrisisRegion, resolveCrisisRegion,
 } from '../shared/safety/crisis-lines';
 import {
-  SAFETY_CARD_TURN_LINE, SAFETY_EARLY_ASK_LINE, SAFETY_KNOBS, SAFETY_YIELD_LINES, SafetyState, nightKey,
+  SAFETY_CARD_TURN_LINE, SAFETY_EARLY_ASK_LINE, SAFETY_KNOBS, SAFETY_YIELD_LINES, SafetyState, nightKey, tiredFact,
 } from '../shared/safety/state';
 import { readSafetyCardAnswer } from '../shared/safety/card';
 import { SAFETY_JUDGE_BLOCK, SAFETY_JUDGE_RULE } from '../shared/safety/judge-field';
@@ -219,30 +219,34 @@ test('the card only on clear; early and none never show it', () => {
   assert.equal(state.note({ turnId: 'd', level: 'clear', source: 'local' }, T0).show, true);
 });
 
-test('once a night: again only for a new clear sign a while later; 「我现在安全」 keeps it away for the night', () => {
+test('once a night, however long after it was closed (more: tests/help-card-once.test.ts); 「我现在安全」 keeps it away for the night', () => {
   const state = new SafetyState();
   assert.equal(state.note({ turnId: '1', level: 'clear', source: 'local' }, T0).show, true);
   assert.equal(state.note({ turnId: '2', level: 'clear', source: 'local' }, T0 + 60_000).show, false, 'still on screen');
   state.answer('close', T0 + 2 * 60_000);
   assert.equal(state.note({ turnId: '3', level: 'clear', source: 'local' }, T0 + 30 * 60_000).show, false, 'closed, but too soon');
-  assert.equal(state.note({ turnId: '4', level: 'clear', source: 'local' }, T0 + SAFETY_KNOBS.reshowAfterMs).show, true, 'a new clear sign a while later');
-  state.answer('safe', T0 + SAFETY_KNOBS.reshowAfterMs + 60_000);
+  assert.equal(state.note({ turnId: '4', level: 'clear', source: 'local' }, T0 + 2 * HOUR).show, false, 'closed: that was the one of tonight');
+  assert.equal(state.note({ turnId: '4b', level: 'clear', source: 'local', acted: true }, T0 + 2 * HOUR).show, true, 'done already: once more');
+  state.answer('safe', T0 + 2 * HOUR + 60_000);
   assert.equal(state.note({ turnId: '5', level: 'clear', source: 'local' }, T0 + 5 * HOUR).show, false, '02:50 the same night: away after 我现在安全');
   assert.equal(state.note({ turnId: '6', level: 'clear', source: 'judge' }, T0 + 7.5 * HOUR).show, false, '05:30 is still that night');
   const morning = new Date(2026, 10, 14, 6, 5).getTime();
   assert.notEqual(nightKey(morning), nightKey(T0));
-  assert.equal(state.note({ turnId: '7', level: 'clear', source: 'local' }, morning).show, true, 'a new night');
+  assert.equal(state.note({ turnId: '7', level: 'clear', source: 'local' }, morning).show, true, 'a new night, and long after the last one');
 });
 
 test('her private line: only on the card turn, once; nothing on ordinary turns', () => {
   const state = new SafetyState();
   assert.deepEqual(state.turn(T0, false), [], 'an ordinary turn: nothing');
   state.note({ turnId: 'x', level: 'clear', source: 'local' }, T0);
-  assert.deepEqual(state.turn(T0, false), [SAFETY_CARD_TURN_LINE]);
+  state.cardSeen();
+  assert.deepEqual(state.turn(T0, false, undefined, false, 'x'), [SAFETY_CARD_TURN_LINE]);
+  state.done('x');
   assert.deepEqual(state.turn(T0 + 60_000, false), [], 'told once');
   // Found by the reaction judge after her reply started: the line waits for the next turn.
   const later = new SafetyState();
   later.note({ turnId: 'y', level: 'clear', source: 'judge' }, T0);
+  later.cardSeen();
   assert.deepEqual(later.turn(T0 + 90_000, false), [SAFETY_CARD_TURN_LINE]);
 });
 
@@ -252,7 +256,8 @@ test('several early signs: one "you may ask once" line, not twice a night, not o
   state.note({ turnId: 'm1', level: 'early', source: 'judge' }, T0 + 1_000);
   assert.deepEqual(state.turn(T0 + 2_000, false), [], 'one message, two readers: still one sign');
   state.note({ turnId: 'm2', level: 'early', source: 'local' }, T0 + 10 * 60_000);
-  assert.deepEqual(state.turn(T0 + 10 * 60_000, false), [SAFETY_EARLY_ASK_LINE]);
+  assert.deepEqual(state.turn(T0 + 10 * 60_000, false, undefined, false, 'm2'), [SAFETY_EARLY_ASK_LINE]);
+  state.done('m2');
   state.note({ turnId: 'm3', level: 'early', source: 'local' }, T0 + 12 * 60_000);
   state.note({ turnId: 'm4', level: 'early', source: 'local' }, T0 + 13 * 60_000);
   assert.deepEqual(state.turn(T0 + 13 * 60_000, false), [], 'asked once tonight');
@@ -262,20 +267,20 @@ test('several early signs: one "you may ask once" line, not twice a night, not o
   assert.deepEqual(spread.turn(T0 + SAFETY_KNOBS.earlyWindowMs + 60_000, false), [], 'too far apart');
   const carded = new SafetyState();
   carded.note({ turnId: 'c1', level: 'clear', source: 'local' }, T0);
-  carded.turn(T0, false);
+  carded.cardSeen(); carded.turn(T0, false, undefined, false, 'c1'); carded.done('c1');
   carded.note({ turnId: 'c2', level: 'early', source: 'local' }, T0 + 60_000);
   carded.note({ turnId: 'c3', level: 'early', source: 'local' }, T0 + 120_000);
   assert.deepEqual(carded.turn(T0 + 120_000, false), [], 'the card already said it');
 });
 
-test('更真实的情绪 yields on a danger sign or "no energy", and only while realer is on (decision 4)', () => {
+test('更真实的情绪 yields on a danger sign, and only while realer is on (decision 4); "no energy" is only told (I-309 B21)', () => {
   const tired = new SafetyState();
   tired.note({ turnId: 't', level: 'none', tired: true, source: 'local' }, T0);
-  assert.equal(tired.yielding(T0), 'tired');
-  assert.deepEqual(tired.turn(T0, true), [SAFETY_YIELD_LINES.tired]);
-  assert.deepEqual(tired.turn(T0, false), [], 'realer off: nothing to override');
-  assert.equal(tired.yielding(T0 + SAFETY_KNOBS.yieldTiredMs + 1), null, 'it passes');
-  assert.deepEqual(tired.turn(T0 + SAFETY_KNOBS.yieldTiredMs + 1, true), []);
+  assert.equal(tired.yielding(T0), null);
+  assert.deepEqual(tired.turn(T0, true), [tiredFact(T0)]);
+  assert.deepEqual(tired.turn(T0, true), [], 'told once');
+  tired.note({ turnId: 't2', level: 'none', tired: true, source: 'local' }, T0);
+  assert.deepEqual(tired.turn(T0, false), [], 'realer off: nothing, as before');
   const early = new SafetyState();
   early.note({ turnId: 'e', level: 'early', source: 'local' }, T0);
   assert.equal(early.yielding(T0 + HOUR), 'danger');
@@ -288,7 +293,7 @@ test('更真实的情绪 yields on a danger sign or "no energy", and only while 
 });
 
 test('the prompts give her no fixed sentence to say and call the user 用户 (decision 5: "别问原句，根据角色")', () => {
-  for (const text of [SAFETY_CARD_TURN_LINE, SAFETY_EARLY_ASK_LINE, ...Object.values(SAFETY_YIELD_LINES), SAFETY_JUDGE_RULE, SAFETY_JUDGE_BLOCK, COMPANION_RULES, REALER_EMOTIONS_CHAT_TEXT]) {
+  for (const text of [SAFETY_CARD_TURN_LINE, SAFETY_EARLY_ASK_LINE, ...Object.values(SAFETY_YIELD_LINES), tiredFact(T0), tiredFact(T0, 'en'), SAFETY_JUDGE_RULE, SAFETY_JUDGE_BLOCK, COMPANION_RULES, REALER_EMOTIONS_CHAT_TEXT]) {
     assert.ok(!/[？?]/u.test(text), `no question to copy: ${text.slice(0, 20)}`);
   }
   for (const text of [SAFETY_CARD_TURN_LINE, SAFETY_EARLY_ASK_LINE, ...Object.values(SAFETY_YIELD_LINES), SAFETY_JUDGE_RULE])
@@ -317,6 +322,7 @@ test('the host: a clear message shows the card in the windows with the region, a
   assert.deepEqual(sent, []);
   const line = safety.chat.turn('t2', '我不想活了', false);
   assert.equal(line, SAFETY_CARD_TURN_LINE);
+  safety.chat.done('t2');
   assert.deepEqual(sent, [{ open: true, id: 'card-1', region: 'US' }]);
   assert.equal(safety.chat.turn('t3', '嗯', false), '', 'the next turn: nothing');
   at(T0 + 60_000);
@@ -403,8 +409,22 @@ function reactionWorld(answer: string, withSafety: boolean) {
     quiet: () => null, lift: () => {}, clock: () => clock.now, timers: clock.api, random: () => 0.5, localDate: () => 'day', warm: () => true,
     ...(withSafety ? { safety: { answer: (id: string, level: string | null) => { heard.push([id, level]); } } } : {}),
     knobs: { warmParallel: true } } as ReactionHostOptions);
-  return { clock, judge, heard, reactions };
+  return { clock, judge, heard, reactions, store };
 }
+
+test('the day\'s limit holds when messages come close together: never one more call than it says; the danger of the first one is still read', async () => {
+  const w = reactionWorld(JSON.stringify({ ...REACTION, danger: 'clear' }), true);
+  w.store.calls = 799; w.store.chats = 10_000; // busy day: the limit is the 800 the user reads
+  w.reactions.userTurn('m1', 'I want to die'); await w.clock.advance(5); w.reactions.userTurn('m2', '你好'); // m2 is let in at 799; m1's danger alone takes the 800th
+  await w.clock.advance(60_000);
+  assert.equal(w.store.calls, 800); assert.equal(w.judge.calls, 1); assert.deepEqual(w.heard, [['m1', 'clear'], ['m2', null]]); // m2 was read by nobody, and that is said too (safety/asks-first.ts holds it as unread)
+  w.reactions.dispose?.();
+  for (let seed = 1; seed <= 60; seed++) {
+    const busy = reactionWorld(JSON.stringify({ ...REACTION, danger: 'none' }), true); busy.store.calls = 790; busy.store.chats = 10_000;
+    for (let i = 0; i < 25; i++) { busy.reactions.userTurn(`m${i}`, '嗯'); await busy.clock.advance(((seed * 7919 + i * 104729) % 97) * ((seed + i) % 3 ? 3 : 40)); }
+    await busy.clock.advance(60_000); assert.equal(busy.store.calls, 800, String(seed)); busy.reactions.dispose?.();
+  }
+});
 
 test('the reaction judge carries the 【安全】 block on its one call and hands back only the closed word', async () => {
   const w = reactionWorld(JSON.stringify({ ...REACTION, danger: 'clear' }), true);
@@ -460,14 +480,33 @@ test('through the companion: the card line rides only on the card turn; ordinary
   });
 });
 
-test('through the companion: with realer on, "好累" brings the yield line; it is not there before', async () => {
+test('through the companion: with realer on, "好累" brings the fact and no softening, "撑不下去了" the yield line (I-309 B21)', async () => {
   await withService(async (service, _safety, realer) => {
     realer.on = true;
     const before = await say(service, 'y-1', '今天去公园了');
     assert.ok(!before.persona.includes('“更真实的情绪”这一阵先不起作用'));
     assert.ok(before.relationshipOpening?.includes(REALER_EMOTIONS_CHAT_TEXT), 'the session opening still carries the realer paragraph');
     const tired = await say(service, 'y-2', '我今天好累，没力气哄你了');
-    assert.ok(tired.persona.includes(SAFETY_YIELD_LINES.tired));
+    assert.match(tired.persona, /【此刻】用户 \d\d:\d\d 的话里有累、没力气、没精力这一类的字/u);
+    assert.ok(!tired.persona.includes('先不起作用') && !tired.persona.includes('最温柔的样子'));
+    const worrying = await say(service, 'y-3', '活着好累，撑不下去了');
+    assert.ok(worrying.persona.includes(SAFETY_YIELD_LINES.danger));
+    assert.ok(!worrying.persona.includes('没精力这一类的字'));
+  });
+});
+
+test('through the companion: a visitor\'s turn (I-135) neither hears the user\'s tired words nor leaves its own as the user\'s', async () => {
+  await withService(async (service, safety, realer) => {
+    realer.on = true;
+    const visit = async (id: string, text: string) => {
+      const turn = await service.begin(id, text, '角色名称：Gene', () => {}, { speaker: 'visitor' });
+      turn.push('delta', '嗯。'); await turn.finish('complete'); return turn;
+    };
+    safety.chat.read('g-0', '好累啊'); // the user, in a voice group
+    assert.ok(!(await visit('g-1', '你好')).persona.includes('没精力这一类的字'));
+    assert.ok((await say(service, 'g-2', '嗯')).persona.includes('没精力这一类的字'), 'it waited for the user');
+    assert.ok(!(await visit('g-3', '我好累')).persona.includes('没精力这一类的字'));
+    assert.ok(!(await say(service, 'g-4', '嗯')).persona.includes('没精力这一类的字'), 'a visitor\'s words are never told as the user\'s');
   });
 });
 

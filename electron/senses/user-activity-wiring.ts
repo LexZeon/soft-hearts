@@ -13,16 +13,18 @@ import type { ScreenLook, UserActivitySwitchView } from '../../shared/behaviors/
 export function createElectronUserActivity(wiring: {
   directory(): string | null; broadcast(view: UserActivitySwitchView): void;
   lastInteractionAt?(): number | null; person?(): boolean | null;
-  screen?: { on(): boolean; capture(signal: AbortSignal): Promise<string | null> };
+  screen?: { on(): boolean; capture(signal: AbortSignal): Promise<string | null>; callInFront(): boolean };
   looked?(verdict: ScreenLook | 'failed'): void;
+  /** Her mood's clock: reading it is what notices that the computer's clock was moved. */
+  clock?(): number;
 }) {
   const screen: UserActivityPorts['screen'] = wiring.screen
-    ? { on: wiring.screen.on, capture: wiring.screen.capture, ask: (picture, signal) => screenLookWithClaude(picture, signal) } : undefined;
+    ? { on: wiring.screen.on, capture: wiring.screen.capture, callInFront: wiring.screen.callInFront, ask: (picture, signal) => screenLookWithClaude(picture, signal) } : undefined;
   return createUserActivity({
     directory: wiring.directory, broadcast: wiring.broadcast,
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     windowFocused: () => BrowserWindow.getAllWindows().some(win => !win.isDestroyed() && win.isFocused()),
-    power: powerMonitor,
-    lastInteractionAt: wiring.lastInteractionAt, person: wiring.person, screen, looked: wiring.looked,
+    power: powerMonitor, lockedNow: () => powerMonitor.getSystemIdleState(60) === 'locked',
+    lastInteractionAt: wiring.lastInteractionAt, person: wiring.person, screen, looked: wiring.looked, clock: wiring.clock,
   });
 }

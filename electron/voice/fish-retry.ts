@@ -1,11 +1,12 @@
 /**
  * Drama 3 (Fish) network failures get one more try (the journal showed a speech row with failure
  * network and then an unread reading nobody retried). The 2026-11-03 rule ("a failed paid reading
- * is not retried") was about not spending twice on a refusal; a request that never connected has not been accepted, so it is not billed
- * (electron/voice/tts.ts only counts a request once the service accepted it), and the second try costs nothing extra.
+ * is not retried") was about not spending twice on a refusal. A request that never connected was never sent and costs nothing. One that was
+ * sent and whose answer was lost looks the same from here and may be charged twice, so each send is counted on its own
+ * (electron/voice/fish-billing.ts, 2026-12-23).
  *
  * Written so that nothing doubles and nothing hangs:
- * - Only a failure of kind `network` (the request never connected), and only before any audio was handed on: after the first sound a
+ * - Only a failure of kind `network` (the connection failed), and only before any audio was handed on: after the first sound a
  *   second try would repeat words she had already said.
  * - The same sentence, the same words, once. After a short pause (a range, so two failures never look like a machine), cut short by a stop.
  * - A stop or a new reply (the signal) ends it at once and is never retried.
@@ -37,7 +38,7 @@ function defaultWait(ms: number, signal: AbortSignal): Promise<boolean> {
   });
 }
 
-/** Whether this failure is the kind a second try can fix: the request never connected (and says so). */
+/** Whether this failure is the kind a second try can fix: the connection failed (and says so). */
 export function worthRetrying(error: unknown): boolean { return error instanceof TtsError && error.kind === 'network'; }
 
 export function retryingFishSynthesizer(inner: FishSynthesizer, options: FishRetryOptions = {}): FishSynthesizer {
@@ -60,7 +61,7 @@ export function retryingFishSynthesizer(inner: FishSynthesizer, options: FishRet
   };
 }
 
-/** Drama 3 as the host uses it: under the monthly limit (refused once it is used up, counted once the service accepted a request), and a request that never connected tried once more. */
+/** Drama 3 as the host uses it: under the monthly limit (refused once it is used up, every send counted), and a failed connection tried once more. */
 export function fishVoiceSynthesizer(budget: FishBudget, synthesize: typeof synthesizeFishSpeech = synthesizeFishSpeech, retry?: FishRetryOptions): FishSynthesizer {
   return retryingFishSynthesizer(budgetedFishSynthesizer(budget, synthesize), retry);
 }

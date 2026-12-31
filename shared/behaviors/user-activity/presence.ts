@@ -11,6 +11,11 @@
  *    present (idle / yes); otherwise unknown / no.
  *  - locked or asleep → away / no.
  *  - a meeting seen by the screen look (cached lookCacheMinutes) → meeting / no, whatever the input does.
+ *  - that verdict lapsed while a call or meeting program has been in front ever since (no gap longer than lookCacheMinutes) and no other
+ *    verdict came → still meeting / no; looks are asked no more and no less than without it. It ends meetingHoldMinutes after the last
+ *    look that saw the meeting, and it never stands in for "somebody is there" (still for awayAfterMinutes, or the camera sees nobody).
+ *  - "input" is the keyboard and mouse, or the user speaking to her or touching her, whichever came later (`quiet`): somebody who
+ *    only talks is there. Not while the camera sees nobody. Only the user's own words count (PresenceContext.lastInteractionAt).
  *  - input after an away stretch → back / yes for backMinutes (the best moment).
  *  - input within unsureAfterSec → idle / yes, or busy / gently (busy is never "no").
  *  - no input for longer (unsure):
@@ -21,8 +26,9 @@
  *      otherwise the input alone: ≥ awayAfterMinutes → away / no, else present.
  */
 import { USER_ACTIVITY_KNOBS, type UserActivityKnobs } from './knobs';
+import { moveTimes } from '../../foundation/mood-clock';
 import {
-  NOT_PRESENT, SCREEN_LOOKS, type PresenceContext, type PresencePretend, type PresenceView, type ScreenLook, type UserActivitySample,
+  NOT_PRESENT, SCREEN_LOOKS, type AwayStretch, type PresenceContext, type PresencePretend, type PresenceView, type ScreenLook, type UserActivitySample,
 } from './interface';
 
 const MINUTE = 60_000;
@@ -38,10 +44,15 @@ interface Override { readonly kind: PresencePretend; readonly until: number }
 export class PresenceJudge {
   private reading: Reading | null = null;
   private awaySince: number | null = null;
+  /** I-309: the computer was locked or asleep at some time in the stretch under way; and the last long stretch that is over. */
+  private shut = false;
+  private lastAway: AwayStretch | null = null;
   /** The present stretch was confirmed by a look or the camera while there was no input: it is not an absence. */
   private seenWhileStill = false;
-  private back: { readonly since: number; readonly awayMinutes: number } | null = null;
+  private back: { readonly since: number; readonly awayMinutes: number; readonly still: boolean; readonly talked: boolean } | null = null;
   private look: { readonly look: ScreenLook; readonly at: number } | null = null;
+  /** When a meeting last had something to show for itself: the look that saw it, then the call program still in front. */
+  private meetingSeen = -Infinity;
   private looks: number[] = [];
   private looking: { readonly token: number } | null = null;
   private failedAt = -Infinity;
@@ -50,18 +61,21 @@ export class PresenceJudge {
 
   constructor(private readonly knobs: UserActivityKnobs = USER_ACTIVITY_KNOBS) {}
 
-  /** The one-second reading (the same sample the tracker gets). `person`: the local camera, when it runs. */
-  tick(sample: UserActivitySample, person?: boolean | null): void {
+  /** The one-second reading (the same sample the tracker gets). `person`: the local camera, when it runs; `callInFront`: a call or meeting program is in front (screen sharing only). */
+  tick(sample: UserActivitySample, person?: boolean | null, callInFront?: boolean, talkedAt?: number | null): void {
     const now = sample?.now;
     if (typeof now !== 'number' || !Number.isFinite(now)) return;
-    const idle = typeof sample.idleSeconds === 'number' && Number.isFinite(sample.idleSeconds) && sample.idleSeconds >= 0 ? sample.idleSeconds : null;
+    const keys = typeof sample.idleSeconds === 'number' && Number.isFinite(sample.idleSeconds) && sample.idleSeconds >= 0 ? sample.idleSeconds : null;
+    const idle = quiet(now, keys, talkedAt, person);
     const locked = sample.locked === true, asleep = sample.asleep === true;
     this.reading = { now, idleSeconds: idle, locked, asleep };
     const k = this.knobs.presence;
+    if (callInFront === true && this.stillMeeting(now)) this.meetingSeen = now;
     if (person === true && idle !== null && !locked && !asleep) this.seenWhileStill = true;
     const still = idle !== null && idle * 1000 >= k.awayAfterMinutes * MINUTE;
     if (locked || asleep || (still && !this.seenWhileStill)) {
       const start = idle !== null ? now - idle * 1000 : now;
+      this.shut = (this.awaySince !== null && this.shut) || locked || asleep;
       this.awaySince = this.awaySince === null ? start : Math.min(this.awaySince, start);
       this.back = null;
       return;
@@ -71,13 +85,26 @@ export class PresenceJudge {
       // Input again: an away stretch ends here ("刚回来"), and a stretch confirmed by a look or the camera is over.
       if (this.awaySince !== null) {
         const returned = now - idle * 1000;
-        this.back = { since: returned, awayMinutes: Math.max(0, Math.floor((returned - this.awaySince) / MINUTE)) };
+        this.back = { since: returned, awayMinutes: Math.max(0, Math.floor((returned - this.awaySince) / MINUTE)), still: !this.shut, talked: idle < keys! };
+        if (this.back.awayMinutes >= k.greet.afterAwayMinutes) this.lastAway = Object.freeze({ from: this.awaySince, to: returned, shut: this.shut });
       }
       this.awaySince = null;
       this.seenWhileStill = false;
     }
     if (this.back && now - this.back.since >= k.backMinutes * MINUTE) this.back = null;
   }
+
+  /** The computer's clock was moved: the user is away, back, or was seen for as long as before (how long is told to her). */
+  clockMoved(by: number): void {
+    const at = <T extends object>(one: T | null, ...keys: (keyof T)[]): T | null => { if (!one) return null; const moved = { ...one }; moveTimes(by, moved, ...keys); return moved; };
+    this.reading = at(this.reading, 'now'); this.back = at(this.back, 'since'); this.look = at(this.look, 'at'); this.override = at(this.override, 'until');
+    this.lastAway = at(this.lastAway, 'from', 'to');
+    if (this.awaySince !== null) this.awaySince += by;
+    this.looks = this.looks.map(one => one + by); this.failedAt += by; this.meetingSeen += by;
+  }
+
+  /** I-309: the last long stretch without the user, over by now; null: none known (the switch off, just started, not away that long). */
+  away(now: number): AwayStretch | null { return this.lastAway && this.lastAway.to <= now ? this.lastAway : null; }
 
   /** The judgment now. */
   judge(now: number, context: PresenceContext): PresenceView {
@@ -90,13 +117,19 @@ export class PresenceJudge {
     if (r.locked || r.asleep) return Object.freeze({ presence: 'away', interrupt: 'no', source: 'input', why: 'locked' });
     const look = this.freshLook(now);
     if (look === 'meeting') return Object.freeze({ presence: 'meeting', interrupt: 'no', source: 'screen', why: 'meeting' });
-    if (r.idleSeconds === null) return this.byInteraction(now, context);
+    const idle = quiet(now, r.idleSeconds, context.lastInteractionAt, context.person);
+    if (idle === null) return this.byInteraction(now, context);
     if (this.back && now >= this.back.since && now - this.back.since < k.backMinutes * MINUTE)
-      return Object.freeze({ presence: 'back', interrupt: 'yes', source: 'input', awayMinutes: this.back.awayMinutes });
+      return Object.freeze({ presence: 'back', interrupt: 'yes', source: 'input', awayMinutes: this.back.awayMinutes, ...(this.back.still ? { still: true as const, ...(this.back.talked ? { talked: true as const } : {}) } : {}) });
+    // The verdict lapsed, the meeting program did not leave: not a new fact, so the same answer (and the same look as before, when one is due).
+    // Only while somebody is there: keys lying as long as an absence with no camera to say otherwise, or a camera that sees nobody, is what it was.
+    const there = context.person === true || idle < (context.person === false ? k.unsureAfterSec : k.awayAfterMinutes * 60);
+    if (!look && there && this.stillMeeting(now)) return Object.freeze({ presence: 'meeting', interrupt: 'no', source: 'screen', why: 'meeting',
+      ...(idle >= k.unsureAfterSec && this.mayLook(now, context) ? { lookWanted: true as const } : {}) });
     const busy = context.activity?.state === 'busy';
     const present = (source: PresenceView['source']): PresenceView => Object.freeze(busy
       ? { presence: 'busy', interrupt: 'gently', source } : { presence: 'idle', interrupt: 'yes', source });
-    if (r.idleSeconds < k.unsureAfterSec) return present('input');
+    if (idle < k.unsureAfterSec) return present('input');
     // Unsure: no input for a while, the screen not locked.
     if (look === 'desktop') return Object.freeze({ presence: 'away', interrupt: 'no', source: 'screen', why: 'desktop' });
     if (look === 'unknown') return Object.freeze({ presence: 'unknown', interrupt: 'no', source: 'screen', why: 'look-unknown' });
@@ -104,7 +137,7 @@ export class PresenceJudge {
     if (context.person === false) return Object.freeze({ presence: 'away', interrupt: 'no', source: 'camera', why: 'nobody' });
     // Somebody in front of the camera does not rule out a call: with screen sharing on, the look still runs.
     if (context.person === true && !context.screenOn) return present('camera');
-    const long = r.idleSeconds * 1000 >= k.awayAfterMinutes * MINUTE;
+    const long = idle * 1000 >= k.awayAfterMinutes * MINUTE;
     const state = long ? 'away' : busy ? 'busy' : 'idle';
     if (this.looking) return Object.freeze({ presence: state, interrupt: 'no', source: 'screen', why: 'looking' });
     if (this.mayLook(now, context)) return Object.freeze({ presence: state, interrupt: 'no', source: 'input', why: 'looking', lookWanted: true });
@@ -129,6 +162,7 @@ export class PresenceJudge {
     this.looking = null;
     if (verdict === null || !(SCREEN_LOOKS as readonly string[]).includes(verdict)) { this.failedAt = now; return; }
     this.look = { look: verdict, at: now };
+    this.meetingSeen = now; // read only while the verdict is 'meeting'
     // A look that sees the user there (not a desktop, not "can't tell") means the stillness was not an absence.
     if (verdict !== 'desktop' && verdict !== 'unknown') { this.seenWhileStill = true; this.awaySince = null; }
   }
@@ -148,11 +182,11 @@ export class PresenceJudge {
   pretending(now: number): boolean { return !!this.override && now < this.override.until; }
 
   /** Screen sharing turned off: the verdict (and a look in flight) is forgotten at once. */
-  forgetScreen(): void { this.look = null; this.looking = null; this.failedAt = -Infinity; }
+  forgetScreen(): void { this.look = null; this.looking = null; this.failedAt = -Infinity; this.meetingSeen = -Infinity; }
 
   /** The switch off: forget everything. */
   reset(): void {
-    this.reading = null; this.awaySince = null; this.seenWhileStill = false; this.back = null; this.override = null;
+    this.reading = null; this.awaySince = null; this.shut = false; this.lastAway = null; this.seenWhileStill = false; this.back = null; this.override = null;
     this.forgetScreen(); this.looks = [];
   }
 
@@ -169,6 +203,12 @@ export class PresenceJudge {
     return look.look;
   }
 
+  private stillMeeting(now: number): boolean {
+    const { cacheMinutes, meetingHoldMinutes } = this.knobs.presence.look;
+    return this.look?.look === 'meeting' && now >= this.look.at && now - this.look.at <= meetingHoldMinutes * MINUTE
+      && now - this.meetingSeen <= cacheMinutes * MINUTE;
+  }
+
   private byInteraction(now: number, context: PresenceContext | undefined): PresenceView {
     const at = context?.lastInteractionAt;
     const recent = typeof at === 'number' && Number.isFinite(at) && now >= at && now - at <= this.knobs.presence.offInteractionMinutes * MINUTE;
@@ -180,6 +220,13 @@ export class PresenceJudge {
     if (kind === 'meeting') return Object.freeze({ presence: 'meeting', interrupt: 'no', source: 'screen', why: 'meeting', pretended: true });
     return Object.freeze({ presence: 'back', interrupt: 'yes', source: 'input', awayMinutes: PRETEND_AWAY_MINUTES, pretended: true });
   }
+}
+
+/** Seconds since the user was last heard from: the keyboard and mouse (`keys`, null: not readable) or the last words or touch to her,
+ *  the later of the two. A camera that sees nobody leaves the keys alone to say. */
+function quiet(now: number, keys: number | null, talkedAt: number | null | undefined, person: boolean | null | undefined): number | null {
+  if (keys === null || person === false || typeof talkedAt !== 'number' || !Number.isFinite(talkedAt) || talkedAt > now) return keys;
+  return Math.min(keys, (now - talkedAt) / 1000);
 }
 
 /**
@@ -199,8 +246,10 @@ export function greetChance(view: Pick<PresenceView, 'presence' | 'awayMinutes'>
   return Math.min(g.max, Math.max(g.min, chance));
 }
 
-/** 【此刻】's line when the user just came back from a long absence (only the state and the minutes; '' otherwise). */
-export function backSentence(view: Pick<PresenceView, 'presence' | 'awayMinutes'> | null | undefined, knobs: UserActivityKnobs = USER_ACTIVITY_KNOBS): string {
+/** 【此刻】's line when the user just came back from a long absence (only the state and the minutes; '' otherwise). Never locked or asleep
+ * (`still`): all that is known is that the keyboard and mouse lay still. */
+export function backSentence(view: Pick<PresenceView, 'presence' | 'awayMinutes' | 'still' | 'talked'> | null | undefined, knobs: UserActivityKnobs = USER_ACTIVITY_KNOBS): string {
   if (view?.presence !== 'back' || typeof view.awayMinutes !== 'number' || view.awayMinutes < knobs.presence.greet.afterAwayMinutes) return '';
-  return `用户离开电脑约 ${Math.min(999, Math.round(view.awayMinutes))} 分钟，刚回来。`;
+  if (view.talked) return `用户有约 ${Math.round(view.awayMinutes)} 分钟没碰键盘和鼠标，刚又理你了。`;
+  return view.still ? `用户有约 ${Math.round(view.awayMinutes)} 分钟没碰键盘和鼠标，刚又碰了。` : `用户离开电脑约 ${Math.round(view.awayMinutes)} 分钟，刚回来。`;
 }

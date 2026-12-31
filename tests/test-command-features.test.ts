@@ -25,6 +25,7 @@ import { moodLabelDanceDesire } from '../shared/senses/music-desire';
 import { DEFAULT_MOOD_PARAMETERS, advanceMood, applyMoodEvent, createMoodState, getMoodSnapshot, type MoodLabel, type MoodParameters } from '../shared/foundation/mood';
 import { MOOD_LABELS } from '../shared/mood/mood-runtime';
 import { FATIGUE_TEST_F } from '../shared/foundation/mood-presets';
+import { herMoodNow, sleepyOf } from '../shared/mood/reading';
 import { seeded } from './helpers/seeded';
 
 const MINUTE = 60_000;
@@ -244,10 +245,12 @@ test('MoodHost.setTestFatigue: a temporary drowsy look in the view only; it expi
     const view = host.get().fatigue!;
     assert.equal(view.phase, 'drowsy'); assert.equal(view.F, FATIGUE_TEST_F.drowsy);
     assert.equal(view.sleeping, false);
+    assert.ok(sleepyOf(herMoodNow(host.get())) > 0.5, 'her body and voice see her sleepy too (they read A, not the phase)');
     assert.equal(host.setTestFatigue('light-drowsy'), true);
     assert.equal(host.get().fatigue?.phase, 'light-drowsy');
     assert.equal(host.setTestFatigue(null), true);
     assert.equal(host.get().fatigue?.phase, 'awake'); assert.equal(host.get().fatigue?.F, realF, 'the sleep model never changed');
+    assert.equal(sleepyOf(herMoodNow(host.get())), 0, 'and no longer sleepy to her body');
     host.setTestFatigue('drowsy');
     fatigue.mono += 14 * MINUTE;
     assert.equal(host.get().fatigue?.phase, 'drowsy');
@@ -430,8 +433,8 @@ test('DiaryWriter.writeNow: needs the profile\'s own recording switch; writes on
     recentDiaryPoints: () => '',
   };
   const writer = new DiaryWriter({ profiles, scope: () => scope,
-    messages: (_scope, start) => [{ role: 'user', content: '今天开会了', createdAt: start + 3_600_000 }, { role: 'assistant', content: '辛苦啦', createdAt: start + 3_660_000 }],
-    character: () => ({ persona: '角色名称：小测', language: '' }), model: () => state.model,
+    messages: (_scope, _start, end) => [{ role: 'user', content: '今天开会了', createdAt: end - 3_600_000 }, { role: 'assistant', content: '辛苦啦', createdAt: end - 3_540_000 }], // within the day asked about (the writer reads from the beginning of the chat and cuts)
+    character: () => ({ persona: '角色名称：小测', language: '', english: false }), model: () => state.model,
     generate: async request => { calls.push(request.model); await new Promise<void>(resolve => { release = resolve; }); return '{"entry":"今天陪你开会，我很开心。"}'; },
     written: () => {}, now: () => clock.now, retryDelayMs: 60_000 });
   state.ticket = null;

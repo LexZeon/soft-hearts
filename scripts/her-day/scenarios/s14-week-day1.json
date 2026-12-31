@@ -1,0 +1,67 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "normal",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "daydream",
+      "from": "09:30",
+      "to": "10:00"
+    },
+    {
+      "activity": "thinking",
+      "from": "14:00",
+      "to": "14:40"
+    }
+  ],
+  "specifics": [
+    "考试",
+    "周六",
+    "证"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s14-week-day1",
+  "title": "连着七天，第 1 天",
+  "purpose": "连着 7 天的一组（周六考试那一周）：屏幕外的日子要前后一致，没登记的人和地方是 0，压力不能连着三天往上走。",
+  "series": {
+    "id": "exam-week",
+    "day": 1
+  },
+  "card": {
+    "preset": "gene",
+    "language": "zh"
+  },
+  "date": "2026-03-09",
+  "visibility": [
+    {
+      "at": "09:00",
+      "event": "start"
+    },
+    {
+      "at": "22:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "09:10",
+      "text": "新的一周开始了，我周六要考试，第一次考这个证"
+    },
+    {
+      "at": "20:30",
+      "text": "晚上要看书，不聊了"
+    }
+  ]
+}

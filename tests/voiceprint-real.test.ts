@@ -12,6 +12,7 @@ import { SpeakerEngine, speakerFeatures, type VoiceOrtLike } from '../electron/s
 import { VOICEPRINT_MODEL_PIN } from '../electron/senses/voiceprint/manifest';
 import { startVoiceprintWorker } from '../electron/senses/voiceprint/worker';
 import { cosine } from '../shared/senses/voiceprint';
+import { until } from './helpers/until';
 
 const MODEL = process.env.SOFT_HEARTS_CAMPPLUS, ORT = process.env.SOFT_HEARTS_ORT_ENTRY;
 const SKIP = (!MODEL || !ORT) && 'set SOFT_HEARTS_CAMPPLUS and SOFT_HEARTS_ORT_ENTRY to run';
@@ -65,14 +66,14 @@ test('real CAM++ through the worker entry: init checks the file, then answers on
   let exited = false;
   startVoiceprintWorker({ on: (_event, l) => { listener = l; }, postMessage: message => messages.push(message) }, runtime, () => { exited = true; });
   listener({ data: { type: 'init', runtimeEntry: path.resolve(ORT!), model: path.resolve(MODEL!), modelSize: VOICEPRINT_MODEL_PIN.size, modelSha256: VOICEPRINT_MODEL_PIN.sha256, threads: 1 } });
-  for (let i = 0; i < 200 && !messages.length; i++) await new Promise(resolve => setTimeout(resolve, 25));
+  await until(() => messages.length);
   assert.equal((messages[0] as { type: string }).type, 'ready');
   listener({ data: { type: 'embed', id: 'vp-1', samples: synth(210, 750, 1300, 2) } });
-  for (let i = 0; i < 200 && messages.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 25));
+  await until(() => messages.length >= 2);
   const result = messages[1] as { type: string; vector: Float32Array };
   assert.equal(result.type, 'result'); assert.equal(result.vector.length, 192);
   listener({ data: { type: 'stop' } });
-  for (let i = 0; i < 100 && !exited; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  await until(() => exited);
   assert.equal(exited, true, 'it ends itself on stop');
 });
 
@@ -81,6 +82,6 @@ test('real worker refuses a model file that is not the pinned one', { skip: SKIP
   let listener: (event: { data: unknown }) => void = () => {};
   startVoiceprintWorker({ on: (_event, l) => { listener = l; }, postMessage: message => messages.push(message) }, runtime, () => {});
   listener({ data: { type: 'init', runtimeEntry: path.resolve(ORT!), model: path.resolve(MODEL!), modelSize: VOICEPRINT_MODEL_PIN.size, modelSha256: '0'.repeat(64), threads: 1 } });
-  for (let i = 0; i < 200 && !messages.length; i++) await new Promise(resolve => setTimeout(resolve, 25));
+  await until(() => messages.length);
   assert.deepEqual(messages[0], { type: 'failed', reason: 'model' });
 });

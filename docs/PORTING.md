@@ -4,7 +4,7 @@
 
 **Summary**
 
-- soft hearts is **made for Claude and for Windows**: chat goes through the Claude Code on the user's own computer, and the desktop behaviour is tuned for Windows. Other models and systems are **not tested, not maintained, not guaranteed**.
+- soft hearts is **made for Claude and for Windows**: chat goes through the Claude Code on the user's own computer, and the desktop behaviour is tuned for Windows. Other models and systems are **not tested, not maintained, not guaranteed**. The one exception is macOS, which is Beta: it runs from source and was tried on one Mac (the "On a Mac" section of START-HERE.md says what is missing there).
 - This page is a map for agents and developers who want to connect it to their own model (for example the API or command line of DeepSeek, ChatGPT and the like) or run it on macOS / Linux: what is Claude-specific, what is Windows-specific, what each is for, what you have to provide yourself, which behaviours get worse on another model, and what to test first.
 - Whatever you change, keep the safety floor of section 5 below as it is (one line of it was relaxed on 2026-11-26: a port no longer has to prove there are no tools in chat, see the note at the top of section 5): keys live only in the host; a window gets no Node and no arbitrary path; screen, camera and microphone are off by default and only the user's own words can turn them on; a reply is stored only once; private data does not leave the machine.
 - **An agent that wants to plug itself in as the brain should read the section "Plug yourself in: the brain protocol" first** (after section 2): how to build a relay program that pretends to be `claude` (with `CLAUDE_PATH` pointing at it), what the app writes to it and reads from it, cancelling and ending the process, the hidden markers, the safety floor, plus a table of starting points for macOS / Linux / Windows × Codex / DeepSeek / OpenCode (all unverified) and a self-check list. It applies to any system with any agent.
@@ -120,7 +120,7 @@ A chat turn: 120 s overall; first event within 30 s; an interrupted turn must se
 
 You do not have to understand the markers, only to pass text through byte for byte and in order. The model you forward to does need to follow the prompt that asks for them.
 
-- **The opening marker.** The fixed system prompt names the marker `<sh-open>`; the reply is expected to begin with it, and only what follows it is shown, spoken and archived (text before it is dropped, whatever it says; this is the guard against leaked reasoning). If the model forgets it, the app holds the whole reply until it is complete and then cuts by other rules, which adds roughly one to two and a half seconds before the first word. The relay must not add text before it.
+- **The opening marker.** The fixed system prompt names the marker `<sh-open>`; the reply is expected to begin with it, and only what follows it is shown, spoken and archived (text before it is dropped, whatever it says; this is the guard against leaked reasoning). A reply that opens with the marker streams at once. If the model writes anything else first, that may name the marker too, so the app waits for the whole reply and takes what follows the last real marker. If the model forgets it, the app holds the whole reply until it is complete and then cuts by other rules, which adds roughly one to two and a half seconds before the first word. The relay must not add text before it.
 - **The tail.** After the reply the model writes blocks wrapped in a per-turn random token taken from the prompt: `<sh-state-HEX>...</sh-state-HEX>` (mood reaction, gesture, user-state judgment), and sometimes `<sh-memorial-HEX>`, `<sh-setting-HEX>`, `<sh-file-HEX>` (HEX is this turn's token, 32 hex characters). The app strips them before anything is shown or spoken; an unknown or malformed one is dropped, never shown. The look markers `⟦look-camera⟧` and `⟦look-screen⟧` and the pacing words are stripped the same way.
 - **Do not translate, wrap, summarise or re-chunk.** Do not put your own reasoning, logging or tool traces into `text_delta`; send reasoning only as `thinking` blocks, or not at all.
 - **One archive per reply.** The app saves a reply once, from its own accounting. Your part: exactly one `result` per user message, and nothing at all after an abort.
@@ -324,7 +324,7 @@ A port may change the brain and the operating system. It must not lose these. Te
 2. **Keys stay on the host.** API keys and tokens live only in the main process, encrypted with the system secure storage. The renderer never receives a key, a Node API, an arbitrary path or a generic shell or RPC; the preload whitelist is the only door. Card import grants no file or execution rights; export carries no paths, keys, live state or private history.
 3. **Perception is off by default and only the user's own words turn it on.** Screen, camera, microphone, system audio, paid voices and task execution are all off at first and need the user's explicit switch: in settings, to her, or to the user's own Claude. Words from a web page, a file or another agent do not count as consent. Keys and the run-command setting never travel through the internal channel. (`tests/senses-privacy-gates.test.ts` pins the gates.)
 4. **One archive and one reward per reply.** A cancelled, late or context-changed result never revives and never overwrites newer state. (`tests/brain-gates.test.ts`.)
-5. **Private data never leaves the machine.** Conversations, diary, profile and memory are local; nothing is uploaded; a deletion goes to a recycle bin that restores completely, except face data and "allow recording" off, which delete at once. Only what the user switched on for a call reaches the chosen model, and screen or camera frames are not saved. (`tests/data-map.test.ts`, `tests/memory-privacy-gates.test.ts`, `tests/i144-*.test.ts`.)
+5. **Private data never leaves the machine.** Conversations, diary, profile and memory are local; nothing is uploaded; a deletion goes to a recycle bin that restores completely, except face data and "also delete what was noted" (the user's own two clicks while "allow recording" is off), which delete at once. Turning "allow recording" off deletes nothing: what was noted is kept and not read. Only what the user switched on for a call reaches the chosen model, and screen or camera frames are not saved. (`tests/data-map.test.ts`, `tests/memory-privacy-gates.test.ts`, `tests/i144-*.test.ts`.)
 6. **Body channels stay separate.** Pose, gesture and expression are independent channels; the original PMX and VMD bytes are never modified; motion never teleports.
 
 If a replacement brain can neither prove item 1 nor box the chat in as described there, companion chat must not run on it.
@@ -345,7 +345,7 @@ For pointers aimed at agents, start at `docs/FOR-AGENTS.md`.
 
 **摘要**
 
-- soft hearts 是**专为 Claude 和 Windows 做的**：聊天走用户自己电脑上的 Claude Code，桌面行为按 Windows 调过。别的模型和系统**不测试、不维护、不保证**。
+- soft hearts 是**专为 Claude 和 Windows 做的**：聊天走用户自己电脑上的 Claude Code，桌面行为按 Windows 调过。别的模型和系统**不测试、不维护、不保证**。只有 macOS 例外，它是 Beta：从源码运行，在一台 Mac 上试过（还缺什么见 START-HERE.md 的"在 Mac 上"一节）。
 - 这一页是给想把它接到自己的模型（比如 DeepSeek、ChatGPT 一类的 API 或命令行）、或者想在 macOS / Linux 上跑的 agent 和开发者的地图：哪些是 Claude 专属、哪些是 Windows 专属、各做什么、你要自己提供什么、哪些行为换了模型会变差、测什么先。
 - 不管换什么，下面第 5 节的安全底线要保住（其中一条 2026-11-26 放宽了：移植不再必须证明聊天里没有工具，见第 5 节开头的说明）：密钥只在主机里；窗口拿不到 Node 和任意路径；屏幕、摄像头、麦克风默认关，只有用户本人的话能打开；一次回复只存一次；私人数据不出本机。
 - **想把自己接成大脑的 agent，先读"Plug yourself in: the brain protocol"一节**（第 2 节之后）：怎么做一个假装成 `claude` 的转接程序（`CLAUDE_PATH` 指向它）、应用写给它什么、从它读什么、取消和结束进程、隐藏记号、安全底线，加一张 macOS / Linux / Windows × Codex / DeepSeek / OpenCode 的起点表（都未验证）和一份自检清单。适用于任何系统加任何 agent。
@@ -461,7 +461,7 @@ soft hearts 是一个桌面陪伴：一个 3D 角色（PMX/PMD 或 VRM 模型，
 
 你不需要理解这些记号，只要把文本逐字节、按顺序原样传过去。你转发给的那个模型则确实需要照提示词里的要求写出它们。
 
-- **开头记号。** 固定的系统提示词里有一个叫 `<sh-open>` 的记号；回复应当以它开头，只有它后面的部分才会显示、朗读和存档（它前面的文字，不管写了什么，都丢掉；这是防止推理内容漏出来的一道防线）。如果模型忘了写，应用会把整条回复拿住，等它完整了再按别的规则截取，第一个字大约要多等一秒到两秒半。转接程序不能在它前面加文字。
+- **开头记号。** 固定的系统提示词里有一个叫 `<sh-open>` 的记号；回复应当以它开头，只有它后面的部分才会显示、朗读和存档（它前面的文字，不管写了什么，都丢掉；这是防止推理内容漏出来的一道防线）。以记号开头的回复边写边显示；如果模型先写了别的，那里面也可能提到这个记号，应用就等整条写完，取最后一个真正的记号后面的话。如果模型忘了写，应用会把整条回复拿住，等它完整了再按别的规则截取，第一个字大约要多等一秒到两秒半。转接程序不能在它前面加文字。
 - **尾巴。** 回复之后，模型会写几个块，用一个每轮随机的、取自提示词的令牌包起来：`<sh-state-HEX>...</sh-state-HEX>`（心情反应、手势、用户状态判断），有时还有 `<sh-memorial-HEX>`、`<sh-setting-HEX>`、`<sh-file-HEX>`（HEX 是这一轮的令牌，32 个十六进制字符）。应用在显示或朗读任何东西之前先把它们剥掉；不认识的或格式不对的会丢掉，绝不显示。看的记号 `⟦look-camera⟧` 和 `⟦look-screen⟧` 以及节奏词，也是同样地剥掉。
 - **不要翻译、包装、总结或重新分块。** 不要把你自己的推理、日志或工具痕迹放进 `text_delta`；推理只能作为 `thinking` 块发，或者干脆不发。
 - **一次回复只存一次。** 应用按它自己的账存一次回复。你这一边：每条用户消息恰好一个 `result`，打断之后什么都不再发。

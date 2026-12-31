@@ -2,15 +2,33 @@ import { smallCall } from '../../brain';
 import { HER_VOICE_FORMAT_JSON } from '../../../shared/brain';
 import { herVoiceRelaxed, herVoiceSystem } from '../../../shared/voice';
 import { userProfileScopeId, type DiaryTicket, type UserProfileScope, type UserProfileStore } from '../user-profile';
+import { saidWhileOn, type RecordedOnly } from '../recording-gaps';
 import { DIARY_LIMITS } from './diary-data';
+import { createDiaryCalls, type DiaryCallBudget } from './diary-calls';
+import type { WriterCharacter } from '../writer-character';
 import { localDateKey, localDayRange, recentDiaryDates } from './diary-dates';
 import { buildDiaryPrompt, diaryMaterial, parseDiaryResult, type DiaryChatLine } from './diary-prompt';
 
-export type DiaryProfiles = Pick<UserProfileStore, 'diaryTicket' | 'diaryTicketValid' | 'diaryDue' | 'noteDiaryAttempt' | 'saveDiary' | 'recentDiaryPoints'>;
-export interface DiaryCharacter { persona: string; language: string }
+export type DiaryProfiles = Pick<UserProfileStore, 'diaryTicket' | 'diaryTicketValid' | 'diaryDue' | 'noteDiaryAttempt' | 'saveDiary' | 'recentDiaryPoints'> & RecordedOnly;
+export type DiaryCharacter = WriterCharacter;
 export type DiaryWriterEvent =
   | { type: 'skip'; date: string }
   | { type: 'call' | 'written' | 'invalid' | 'failed'; date: string };
+
+/**
+ * A little more the same call may carry for one day (the diary knows nothing of what it is: 她的一天 uses it for the evening wrap-up, I-287 step 1e).
+ * Added at the very END of the prompt, so the bytes before it never change. The diary reads its answer as it always did, after `split`.
+ */
+export interface DiaryExtra {
+  /** Added after the diary prompt (two line breaks between). Empty: nothing is added. */
+  text: string;
+  /** Takes what the extra needs out of the raw answer and returns what the diary reads. Called at most once, only for an answer that arrived. A throw means: the raw answer as it is. */
+  split(output: string): string;
+  /** Called once, only after the diary of this day was saved (never for a failed, void, cancelled or refused call). */
+  settle(): Promise<unknown> | void;
+}
+/** How many days the writer remembers as "asked once with the addition, the answer was unusable" (a few characters, the last few days each). */
+const EXTRA_SPENT_KEPT = 64;
 
 export interface DiaryWriterOptions {
   /** The user-profile store: its "允许记录" switch is the diary's consent. */
@@ -33,8 +51,12 @@ export interface DiaryWriterOptions {
   games?(scope: UserProfileScope, start: number, end: number): string;
   /** I-019 喂食认图: one line of what the user fed her that day and anything fed often enough to be their joke ('' when none). A day with feeds and no chat is still written. */
   feeds?(scope: UserProfileScope, start: number, end: number): string;
+  /** An optional addition to the call for this character's day (see DiaryExtra); null or a throw: the call goes as it always did. */
+  extra?(scope: UserProfileScope, date: string): DiaryExtra | null;
   now?: () => number;
-  /** How long after a failed or malformed attempt the same day is tried again (default 30 minutes). */
+  /** The day's count of calls (diary-calls.ts). The app gives one kept on disk; without it, this run's memory. */
+  calls?: DiaryCallBudget;
+  /** How long after a failed or malformed attempt the same day is tried again (default 30 minutes). Calls that keep failing wait twice as long each time, up to 8 times this. */
   retryDelayMs?: number;
   /** Outcome metadata only, never text. */
   report?(event: DiaryWriterEvent): void;
@@ -49,15 +71,26 @@ const relative = (today: string, date: string): string =>
  * it owns no timer. A pass runs at most once per scope and local day (plus
  * bounded retries): when the local date changes, or the first time recording is
  * turned on that day. Days without chat are skipped without a model call; one
- * call per day written, one at a time.
+ * call per day written, one at a time. What was said while recording was off is
+ * not in it (../recording-gaps.ts): a day with nothing else is a day without chat.
  */
 export class DiaryWriter {
   private running: { ticket: DiaryTicket; controller: AbortController } | null = null;
   private passKey = '';
   private retryAt = Number.POSITIVE_INFINITY;
   private disposed = false;
+  /**
+   * The days (scope and date) whose answer came back unusable while it carried the addition (DiaryExtra). Nobody can tell whether the addition was the reason, so
+   * the diary comes first: the next attempts for that day go without it. Kept for this run only.
+   */
+  private readonly extraSpent = new Set<string>();
   private readonly now: () => number;
-  constructor(private readonly options: DiaryWriterOptions) { this.now = options.now ?? Date.now; }
+  private readonly calls: DiaryCallBudget;
+  /** Calls in a row that failed (no answer at all), and when each day (scope and date) last had one: that day is asked for after the others. */
+  private failedCalls = 0;
+  private readonly failedDays = new Map<string, number>();
+  private failures = 0;
+  constructor(private readonly options: DiaryWriterOptions) { this.now = options.now ?? Date.now; this.calls = options.calls ?? createDiaryCalls(); }
 
   /** Cheap; safe to call every second and on every profile change. */
   tick(): void {
@@ -115,14 +148,21 @@ export class DiaryWriter {
 
   private get retryDelay(): number { return this.options.retryDelayMs ?? 30 * 60_000; }
   private report(event: DiaryWriterEvent): void { try { this.options.report?.(event); } catch { /* Diagnostics never affect writing. */ } }
+  private spendExtra(key: string): void {
+    this.extraSpent.add(key);
+    while (this.extraSpent.size > EXTRA_SPENT_KEPT) this.extraSpent.delete(this.extraSpent.values().next().value as string);
+  }
 
   private async pass(run: { ticket: DiaryTicket; controller: AbortController }, scope: UserProfileScope, today: string, dates: readonly string[]): Promise<void> {
     const { profiles } = this.options, signal = run.controller.signal;
-    let retry = false;
-    for (const date of dates) {
+    let retry = false, wait = this.retryDelay;
+    // A day whose calls fail goes to the back: an error only its own material gets must not keep the older days waiting until they are too old.
+    const lastFailed = (date: string) => this.failedDays.get(`${run.ticket.scopeId}|${date}`) ?? 0;
+    for (const date of [...dates].sort((a, b) => lastFailed(a) - lastFailed(b))) {
       if (signal.aborted || this.disposed || !profiles.diaryTicketValid(run.ticket)) break;
       const { start, end } = localDayRange(date);
-      const material = diaryMaterial(this.options.messages(scope, start, end), DIARY_LIMITS.materialChars);
+      // Filtered from the beginning of the chat, then cut to the day: her reply is known by what it answers, however long before that was said.
+      const material = diaryMaterial(saidWhileOn(profiles, this.options.messages(scope, 0, end)).filter(line => line.createdAt >= start), DIARY_LIMITS.materialChars);
       let games = '';
       try { games = this.options.games?.(scope, start, end) ?? ''; } catch { games = ''; }
       let feeds = '';
@@ -130,23 +170,46 @@ export class DiaryWriter {
       if (!material && !games && !feeds) { this.report({ type: 'skip', date }); continue; }
       const character = this.options.character(scope), model = this.options.model();
       if (!character || model === null) { retry = true; break; }
-      if (!await profiles.noteDiaryAttempt(run.ticket, date)) break;
+      // Counted before the call, so a crash or quit in the middle of it has used it.
+      if (!await this.calls.take(localDateKey(this.now()))) { retry = true; break; }
+      if (signal.aborted || !profiles.diaryTicketValid(run.ticket)) break;
       this.report({ type: 'call', date });
-      let output: string, herLife = '';
-      try { herLife = this.options.herLife?.(scope, start, end) ?? ''; } catch { herLife = ''; }
-      try { output = await this.options.generate({ prompt: buildDiaryPrompt({ ...character, date, relative: relative(today, date), material, herLife, games, feeds, ...(herVoiceRelaxed() ? { relaxed: true } : {}) }), model }, signal); }
-      catch {
+      let output: string | null, herLife = '';
+      // What she did on her own, too, is only of the time the switch was on (a day it was off in between: each part of it).
+      try { herLife = (profiles.recordedRanges?.(start, end) ?? [{ start, end }]).map(part => this.options.herLife?.(scope, part.start, part.end) ?? '').filter(Boolean).join('\n'); } catch { herLife = ''; }
+      let extra: DiaryExtra | null = null;
+      const extraKey = `${run.ticket.scopeId}|${date}`;
+      if (!this.extraSpent.has(extraKey)) { try { extra = this.options.extra?.(scope, date) ?? null; } catch { extra = null; } }
+      const added = extra && typeof extra.text === 'string' && extra.text.trim() ? `\n\n${extra.text.trim()}` : '';
+      if (extra && !added) extra = null;
+      try { output = await this.options.generate({ prompt: buildDiaryPrompt({ ...character, date, relative: relative(today, date), material, herLife, games, feeds, ...(herVoiceRelaxed() ? { relaxed: true } : {}) }) + added, model }, signal); }
+      catch (error) {
         if (signal.aborted) break;
-        // Login, quota or timeout: the next day would fail the same way; try again later.
-        this.report({ type: 'failed', date }); retry = true; break;
+        // Refused, or answered with nothing (shared/brain/chat-incident.ts): the model was asked, so it goes on below as an unusable answer.
+        if ((error as { incident?: unknown } | null)?.incident) output = null;
+        else {
+          // Login, quota or timeout: the next day would likely fail the same way; try again later. No answer arrived, so none of this day's tries is used.
+          this.failedDays.set(extraKey, ++this.failures);
+          this.report({ type: 'failed', date }); retry = true; wait = this.retryDelay * Math.min(8, 2 ** this.failedCalls++); break;
+        }
       }
       if (signal.aborted) break;
-      const result = parseDiaryResult(output);
-      if (!result) { this.report({ type: 'invalid', date }); retry = true; continue; }
-      if (await profiles.saveDiary(run.ticket, date, result.entry, result.meme ?? undefined)) { this.report({ type: 'written', date }); this.options.written(date); }
+      this.failedCalls = 0; this.failedDays.delete(extraKey);
+      await profiles.noteDiaryAttempt(run.ticket, date); // An answer arrived, usable or not: one of this day's three tries.
+      let reading = output ?? '';
+      if (extra && output !== null) { try { const split = extra.split(output); if (typeof split === 'string') reading = split; } catch { reading = output; } }
+      const result = parseDiaryResult(reading, character.english);
+      if (!result) {
+        if (extra) this.spendExtra(extraKey); // A day has three attempts: the addition does not get to use up a second one.
+        this.report({ type: 'invalid', date }); retry = true; continue;
+      }
+      if (await profiles.saveDiary(run.ticket, date, result.entry, result.meme ?? undefined, character.english)) {
+        this.report({ type: 'written', date }); this.options.written(date);
+        if (extra) { try { void Promise.resolve(extra.settle()).catch(() => undefined); } catch { /* The extra never changes the diary. */ } }
+      }
     }
     if (signal.aborted) this.passKey = ''; // Recording came back on later the same day: try the remaining days then.
-    else if (retry) this.retryAt = this.now() + this.retryDelay;
+    else if (retry) this.retryAt = this.now() + wait;
   }
 }
 

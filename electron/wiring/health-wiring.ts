@@ -20,7 +20,9 @@ import { fatalStartNotice, partsOffList } from '../../shared/foundation/part-hea
 import { t } from '../../shared/foundation/ui-language';
 import { answerPartOff } from './ipc-wiring';
 import { wireGpuReset } from './gpu-reset-wiring';
+import { startEarlyFeatures } from './early-features-wiring';
 import { wireGpuChoice } from './gpu-choice-wiring';
+import { wireCrashDumps } from './page-life-wiring';
 import { createPartRunner, failPartRequest, failureName, startFailedInTest, useRunner, type PartDeclaration, type PartOffEntry, type PartRunner, type PartRunnerMode } from './parts-wiring';
 import { UNBOUND_PART } from './unbound-wiring';
 import { updateTray } from './shell-wiring';
@@ -46,8 +48,10 @@ let retry: ReturnType<typeof setTimeout> | null = null;
 /** electron/main.ts, once, before the first wire call: the app's part runner (every part's work runs through it from here on). */
 export function wireHealth(given: HealthNeeds): PartRunner {
   needs = given;
+  startEarlyFeatures(); // I-307: before any part's wiring reads a switch (electron/wiring/early-features-wiring.ts)
   wireGpuReset(given); // the GPU process: a driver reset never ends the app (before ready: Chromium switches)
   wireGpuChoice(given); // 2026-11-24: ask for the high-performance chip (before ready), one start row a few seconds after (docs/claude/2026-11-24-stage-smooth.md)
+  wireCrashDumps(); // 2026-12-21: a page that dies leaves a file on this computer to explain it (docs/claude/2026-12-21-page-comes-back.md)
   runner = createPartRunner({
     mode: APP_PART_RUNNER_MODE,
     inject: failPartRequest(process.env, { packaged: app.isPackaged, profile: app.getPath('userData'), temp: os.tmpdir() }),

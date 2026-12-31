@@ -1,8 +1,8 @@
 import type {
   UserDiaryClearRequest, UserDiaryDeleteRequest, UserDiaryEditRequest, UserProfileDeleteRequest, UserProfileEditRequest, UserProfileToggleRequest,
-  UserUpcomingClearRequest, UserUpcomingDeleteRequest, UserReviewDeleteRequest, UserReviewEditRequest,
+  UserUpcomingClearRequest, UserUpcomingDeleteRequest, UserReviewDeleteRequest, UserReviewEditRequest, UserProfilePage, UserRecordedEraseRequest, UserRecordedEraseResult,
 } from '../../shared/memory/user-profile-ui';
-import { UserProfileStore, type UserProfileScope, type UserProfileView } from './user-profile';
+import { userProfileScopeId, UserProfileStore, type UserProfileScope, type UserProfileView } from './user-profile';
 
 function record(value: unknown, names: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -19,48 +19,56 @@ function record(value: unknown, names: readonly string[]): Record<string, unknow
   return result;
 }
 
+export const PROFILE_PAGE_CHANGED = '用户画像已变化，请重新读取后再操作。';
+
+/** What else the app does when the user acts here (electron/wiring/memory-profile-wiring.ts): the profile change itself has already happened. */
+export interface RecordingEffects {
+  /** "允许记录" went off: what is under way stops, her running chats are told. Nothing is deleted. */
+  off?(): void;
+  /** The diary of the shown scope was cleared: the match counts and what she was fed go the same way. */
+  diaryCleared?(scope: UserProfileScope): void;
+  /** 「把已经记下的也删掉」: every character's. Resolves to how many files could not be deleted yet (the next start finishes them). */
+  erase?(): Promise<number>;
+}
+
 /** Narrow management surface; renderer operations cannot select a scope or path. */
 export class UserProfileManagement {
   private epoch = 0;
   private ready = false;
   private scopeKey: string | null = null;
+  /** Who `scopeKey` names. */
+  private scope: UserProfileScope | null = null;
+  /** The one before was let go and nobody was named yet. */
+  private suspended = false;
+  /** The next one is named and her profile is being read. */
+  private opening = false;
   private activating: Promise<UserProfileView | null> | null = null;
   private disposed = false;
+  /** Who asked, during a switch, for something of whoever is on stage (settled). */
+  private waiting: (() => void)[] = [];
   constructor(private readonly store: UserProfileStore,
-    private readonly changed: (view: UserProfileView | null) => void,
+    private readonly changed: (page: UserProfilePage) => void,
     private readonly currentScope?: () => UserProfileScope | null,
-    /**
-     * The user turned "允许记录" off or cleared the diary of the shown scope: what else the app remembers about the
-     * user for this character goes the same way (G1's match counts, electron/initiative/rps/store.ts `forget`).
-     */
-    private readonly forgotten?: (scope: UserProfileScope, reason: 'recording-off' | 'diary-cleared') => void) {}
-  private forget(reason: 'recording-off' | 'diary-cleared'): void {
-    let scope: UserProfileScope | null = null;
-    try { scope = this.currentScope?.() ?? null; } catch { scope = null; }
-    if (!scope) return;
-    try { this.forgotten?.(scope, reason); } catch { /* The profile change already happened; the sidecar reports its own failure. */ }
-  }
+    private readonly effects: RecordingEffects = {}) {}
 
   activate(scope: UserProfileScope): Promise<UserProfileView | null> {
     if (this.disposed) return Promise.resolve(null);
     const key = JSON.stringify([scope.characterId, scope.providerScope]);
     if (this.scopeKey === key) return this.activating ?? Promise.resolve(this.get());
     const epoch = ++this.epoch;
-    this.scopeKey = key;
-    this.ready = false;
+    this.scopeKey = key; this.scope = { characterId: scope.characterId, providerScope: scope.providerScope };
+    this.suspended = false; this.opening = true; this.ready = false;
     this.publish(null);
     // Store activation invalidates old proof/context synchronously, before I/O.
-    const operation = this.store.activate(scope).then(view => {
-      if (this.disposed || epoch !== this.epoch || !view) return null;
-      this.ready = true;
+    // Optional profile failure must not reject ordinary chat/startup: it is her page all the same, with nothing to read on it.
+    const operation = this.store.activate(scope).then(view => !!view, () => false).then(opened => {
+      if (this.disposed || epoch !== this.epoch) return null;
+      this.activating = null; this.opening = false; this.ready = opened; // get() asks who is on stage each time: a moment without an answer closes nothing
       const current = this.get();
-      if (!current) { this.ready = false; this.publish(null); return null; }
-      this.publish(current);
+      this.publishCurrent(); // whose page it is goes out before what waited for it is read
+      for (const go of this.waiting.splice(0)) go();
       return current;
-    }).catch(() => {
-      if (!this.disposed && epoch === this.epoch) { this.ready = false; this.publish(null); }
-      return null; // Optional profile failure must not reject ordinary chat/startup.
-    }).finally(() => { if (this.activating === operation) this.activating = null; });
+    });
     this.activating = operation;
     return operation;
   }
@@ -75,13 +83,56 @@ export class UserProfileManagement {
       return this.store.view();
     } catch { return null; }
   }
+  /** Whose page it is now, whether or not her profile can be read; null only while it is nobody's. */
+  pageId(): string | null {
+    if (this.disposed || this.switching()) return null;
+    try {
+      const scope = this.currentScope ? this.currentScope() : this.scope;
+      return scope ? userProfileScopeId({ characterId: scope.characterId, providerScope: scope.providerScope }) : null;
+    } catch { return null; }
+  }
+  /** What the profile page shows: her profile, or only whose page it is when hers cannot be read. */
+  page(): UserProfilePage {
+    const view = this.get();
+    if (view) return view;
+    const scopeId = this.pageId();
+    return scopeId ? { scopeId, unreadable: true } : null;
+  }
+  /**
+   * The page a change was made on (the id it was shown with) is still the one on stage. For what the page changes that carries no profile of its
+   * own (names, her alarms, the milestone): the host would otherwise write it for whoever is current by the time it arrives. A page without an
+   * id is nobody's: nothing is written from it, whoever is on stage.
+   */
+  assertPage(page: unknown): void {
+    const here = this.pageId();
+    if (here === null || page !== here) throw Error(PROFILE_PAGE_CHANGED);
+  }
+  /** Nobody's page yet: the one before was let go and the next one's profile is not open (nor found unreadable). */
+  private switching(): boolean { return this.suspended || this.opening; }
+  /** What the page reads beside the profile waits here for a switch to end, so that names of the one leaving are not shown on a page that is nobody's yet. */
+  async settled(): Promise<void> {
+    while (!this.disposed && this.switching()) await new Promise<void>(resolve => { this.waiting.push(resolve); });
+  }
+  /** Read only, for her day (her-day/off-stretch.ts): the user's last choice of 允许记录 and when it last flipped, or null. Not scoped: the choice is for every character. */
+  recordingChoice(): { on: boolean; at: number | null } | null {
+    if (this.disposed) return null;
+    try { return this.store.recordingChoice(); } catch { return null; }
+  }
   setEnabled(input: UserProfileToggleRequest | unknown): UserProfileView {
     const value = this.expected(input, ['enabled']);
     if (typeof value.enabled !== 'boolean') throw Error('用户画像开关不正确。');
-    const view = this.store.setEnabled(value.enabled);
-    if (!value.enabled) this.forget('recording-off');
+    const view = this.store.setEnabled(value.enabled, () => this.publishCurrent());
+    if (!value.enabled) try { this.effects.off?.(); } catch { /* the switch is off all the same */ }
     this.publish(view);
     return view;
+  }
+  /** 「把已经记下的也删掉」: only while the switch is off, on the page it was pressed on. For good (no recycle bin); every character's (docs/claude/2026-12-25-off-is-not-delete.md). */
+  async eraseRecorded(input: UserRecordedEraseRequest | unknown): Promise<UserRecordedEraseResult> {
+    this.expected(input, []);
+    if (!this.effects.erase || this.store.recordingAllowed()) throw Error('「允许记录」开着，什么都没删。先关掉它，再点一次。');
+    const left = await this.effects.erase();
+    this.publishCurrent();
+    return { left };
   }
   async edit(input: UserProfileEditRequest | unknown): Promise<UserProfileView> {
     const value = this.expected(input, ['id', 'edit']);
@@ -108,9 +159,11 @@ export class UserProfileManagement {
     return this.finishManagement(() => this.store.deleteDiary(value.date as string, value.revision as number));
   }
   async clearDiary(input: UserDiaryClearRequest | unknown): Promise<UserProfileView> {
-    const value = this.expected(input, []);
+    const ticked = !!input && typeof input === 'object' && Object.hasOwn(input, 'counts');
+    const value = this.expected(input, ticked ? ['counts'] : []);
+    if (ticked && typeof value.counts !== 'boolean') throw Error('日记清空操作不正确。');
     const view = await this.finishManagement(() => this.store.clearDiary(value.revision as number));
-    this.forget('diary-cleared');
+    if (value.counts === true) try { const scope = this.currentScope?.(); if (scope) this.effects.diaryCleared?.(scope); } catch { /* The diary is cleared; the store reports its own failure. */ } // her match counts and what she was fed: only with the user's tick
     return view;
   }
   /** P-001: one thing she remembered of your plans is deleted (the same chat segment's note adds nothing more to the list). */
@@ -137,18 +190,28 @@ export class UserProfileManagement {
   cancelPending(): void {
     if (this.disposed) return;
     this.store.cancelPending();
-    this.publish(this.get());
+    this.publishCurrent();
   }
-  suspendScope(): void {
+  /** 'delete': the user deletes something of the one on stage, nobody is switched: her reply under way is not stopped for it. */
+  suspendScope(why: 'scope' | 'delete' = 'scope'): void {
     if (this.disposed) return;
-    this.epoch++; this.ready = false; this.scopeKey = null;
-    this.store.deactivate(); this.publish(null);
+    this.epoch++; this.ready = false; this.scopeKey = null; this.scope = null; this.suspended = true;
+    this.store.deactivate(why); this.publish(null);
   }
-  publishCurrent(): void { this.publish(this.get()); }
+  /**
+   * The window is told whose page it is now. While the conversation changes (a new one, a record deleted) nobody can say for a moment who is on
+   * stage: that is not "nobody's page", which the window takes as the end of this profile. It keeps what it has, and is told once it is known
+   * (electron/wiring/conversation-key-wiring.ts).
+   */
+  publishCurrent(): void {
+    const page = this.page();
+    if (page || this.disposed || this.switching()) this.publish(page);
+  }
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true; this.epoch++; this.ready = false; this.scopeKey = null;
     this.store.dispose(); this.publish(null);
+    for (const go of this.waiting.splice(0)) go();
   }
   private expected(input: unknown, fields: readonly string[]): Record<string, unknown> {
     const value = record(input, ['scopeId', 'generation', 'revision', ...fields]);
@@ -156,7 +219,7 @@ export class UserProfileManagement {
     if (!current || typeof value.scopeId !== 'string' || !/^[a-f0-9]{64}$/.test(value.scopeId)
       || !Number.isSafeInteger(value.generation) || !Number.isSafeInteger(value.revision)
       || value.scopeId !== current.scopeId || value.generation !== current.generation || value.revision !== current.revision)
-      throw Error('用户画像已变化，请重新读取后再操作。');
+      throw Error(PROFILE_PAGE_CHANGED);
     return value;
   }
   private async finishManagement(operation: () => Promise<UserProfileView>): Promise<UserProfileView> {
@@ -174,7 +237,7 @@ export class UserProfileManagement {
       throw Error('用户画像未能保存，请重新读取后重试。');
     }
   }
-  private publish(view: UserProfileView | null): void {
-    try { this.changed(view); } catch { /* Viewer failure cannot retain consent or proofs. */ }
+  private publish(page: UserProfilePage): void {
+    try { this.changed(page); } catch { /* Viewer failure cannot retain consent or proofs. */ }
   }
 }

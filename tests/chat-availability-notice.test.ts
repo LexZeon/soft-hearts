@@ -168,3 +168,24 @@ test('a slow first read never overwrites a newer update', async () => {
   release(ok); await flush();
   assert.equal(root.hidden, false);
 });
+
+test('2026-12-25: the hour it names has come: the panel says so by itself, and a later view or the end of the window stops that', async () => {
+  let now = NOW;
+  const { root, push, timers, panel } = setup(quota, { now: () => now });
+  await flush();
+  assert.match(text(root), /预计/);
+  const due = timers.filter(entry => entry.live);
+  assert.equal(due.length, 1);
+  assert.equal(due[0]!.ms, 3 * 3_600_000);
+  now += due[0]!.ms; due[0]!.live = false; due[0]!.callback();
+  assert.doesNotMatch(text(root), /预计.*恢复。/);
+  assert.match(text(root), /已经过了预计的恢复时间，可以点「重试」/);
+  assert.equal(timers.filter(entry => entry.live).length, 0, 'once');
+  push({ ...quota, resumeAt: now + 60_000 });
+  assert.equal(timers.filter(entry => entry.live).length, 1);
+  push(ok);
+  assert.equal(timers.filter(entry => entry.live).length, 0);
+  push({ ...quota, resumeAt: now + 60_000 });
+  panel.dispose();
+  assert.equal(timers.filter(entry => entry.live).length, 0);
+});

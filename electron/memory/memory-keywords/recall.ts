@@ -7,6 +7,7 @@
 // memory's limit of 3 records and 3000 characters still holds) and `block` (what she heard or watched: at most the slots the chat
 // matches left of the same 3, each cut short). Nothing here logs a keyword or a note.
 
+import type { ForgetAround } from '../../foundation/keyed-part';
 import { KeywordIndex, type KeywordMatch, type KeywordRecord } from '../../../shared/memory/memory-keywords/keyword-index';
 import { keywordsFromNote } from '../../../shared/memory/memory-keywords/from-note';
 import { mergeKeywords, type Keyword } from '../../../shared/memory/memory-keywords/keyword';
@@ -30,6 +31,8 @@ export class KeywordRecall {
   private readonly cache = new Map<string, KeywordIndex>();
   private readonly loading = new Map<string, Promise<void>>();
   private readonly converted = new Set<string>();
+  /** The changes still being written: entry() waits for them, so the bin's copy is never older than the file. */
+  private writing: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly store: KeywordIndexStore,
@@ -56,7 +59,9 @@ export class KeywordRecall {
   /** Read, change, write; the written index becomes the one used. Errors are swallowed (a missing keyword is not a missing memory). */
   async update(characterId: string, change: (index: KeywordIndex) => void): Promise<boolean> {
     try {
-      const index = await this.store.update(characterId, current => { change(current); return current; });
+      const written = this.store.update(characterId, current => { change(current); return current; });
+      this.writing = Promise.allSettled([this.writing, written]);
+      const index = await written;
       this.cache.set(characterId, index);
       return true;
     } catch { return false; }
@@ -74,14 +79,17 @@ export class KeywordRecall {
    * can no longer find them, and then every character's file.
    */
   async removeEverywhere(noteIds: readonly string[]): Promise<void> {
-    for (const index of this.cache.values()) for (const id of noteIds) index.remove(id);
+    const drop = () => { for (const index of this.cache.values()) for (const id of noteIds) index.remove(id); };
+    drop();
     await this.store.removeFromAll(noteIds).catch(() => undefined);
+    drop(); // a change that was being written meanwhile put back an index that still had them
   }
   removeSource(characterId: string, source: 'chat' | 'listen' | 'watch'): Promise<boolean> {
     return this.update(characterId, index => { index.removeSource(source); });
   }
   /** I-144 回收站: one note's keywords (a copy), before the note is deleted; null when it has none. */
   async entry(characterId: string, noteId: string): Promise<KeywordRecord | null> {
+    await this.writing;
     await this.ensure(characterId);
     const record = this.cache.get(characterId)?.get(noteId);
     return record ? structuredClone(record) : null;
@@ -97,10 +105,12 @@ export class KeywordRecall {
     if (!Array.isArray(records) || !records.every(usable)) return Promise.resolve(false);
     return this.update(characterId, index => { for (const record of records) index.set(record.noteId, record.source, record.at, record.keywords); });
   }
-  /** Forget the character's whole index (and what is held for her). */
-  async forgetCharacter(characterId: string): Promise<void> {
-    this.cache.delete(characterId); this.converted.delete(characterId);
-    await this.store.forgetCharacter(characterId).catch(() => undefined);
+  /** Forget the character's whole index (and what is held for her). With `around` (the recycle bin) a failure is told, not swallowed. */
+  async forgetCharacter(characterId: string, around?: ForgetAround): Promise<void> {
+    const drop = () => { this.cache.delete(characterId); this.converted.delete(characterId); };
+    drop();
+    await this.store.forgetCharacter(characterId, around).catch(error => { if (around) throw error; });
+    drop(); // what was read while it was being forgotten goes too
   }
 
   /**

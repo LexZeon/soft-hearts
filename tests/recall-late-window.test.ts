@@ -29,6 +29,7 @@ import { VoiceChatHost } from '../electron/voice/voice-chat-host';
 import { encodeWav } from '../src/senses/MediaInput';
 // Reads as text (test-affected selects this test when they change): 'electron/main.ts' (wiring rewrite step 4c: with electron/wiring/*.ts).
 import { wiringSource } from './helpers/wiring-source';
+import { until as waitUntil } from './helpers/until';
 
 const HOUR = 3_600_000;
 const CHARACTER = 'synthetic-late-girl';
@@ -197,9 +198,7 @@ test('E04: deleting another note meanwhile drops nothing that is still recalled'
 });
 
 async function until(check: () => boolean): Promise<void> {
-  const end = performance.now() + 5000;
-  while (!check() && performance.now() < end) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.ok(check(), 'timed out waiting');
+  await waitUntil(check);
 }
 
 test('E04, voice: the same late window on a spoken sentence, through the real voice host', async () => {

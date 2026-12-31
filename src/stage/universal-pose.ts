@@ -44,6 +44,7 @@ export function personalizePose(mesh: SkinnedMesh, properties: readonly BodyPose
   reviewed: boolean, retarget: Parameters<typeof universalTarget>[0]): PersonalizeStaticPose {
   if (reviewed) return new PersonalizeStaticPose(mesh, properties, rest);
   const pose = universalPoseProperties(mesh, properties, universalTarget(retarget));
+  // ui-zh-ok: a list inside a Chinese-only error
   if (!pose.properties.length) throw Error(`这个模型上找不到这个姿势要用的骨骼（${pose.skipped.join('、') || '无'}）。`);
   return new PersonalizeStaticPose(mesh, pose.properties, rest);
 }

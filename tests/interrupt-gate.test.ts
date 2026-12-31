@@ -21,6 +21,7 @@ import { gateClip, herVoiceFrom, type UtteranceGatePorts } from '../electron/voi
 import { CallControls } from '../src/voice/voice-call/call-controls';
 import { encodeWav, OVER_HER_IDLE_MS } from '../src/senses/MediaInput';
 import { chunk, echo, mic, mix, wavSeconds } from './helpers/call-mic';
+import { until } from './helpers/until';
 
 const loud = (seconds: number): ClipLevels => ({ peakDb: -8, voicedSeconds: seconds });
 const judge = (text: string, overHer: boolean, levels: ClipLevels | null = loud(1), herText = '') => judgeUtterance({ text, levels, overHer, continuous: true, herText });
@@ -108,7 +109,7 @@ async function world(run: (w: { say(text: string, wav: ArrayBuffer): Promise<voi
       const before = personas.length + held.length;
       host.pipeline.submit(77, { captureSessionId: binding.captureSessionId, captureSeq: ++seq, wav });
       host.pipeline.finishSpeaking(77, binding.captureSessionId);
-      for (let i = 0; i < 400 && personas.length + held.length === before; i++) await new Promise(resolve => setTimeout(resolve, 5));
+      await until(() => personas.length + held.length !== before);
       await host.drain();
     };
     await run({ say, personas, stops, held, interrupts, events, host, sessionId: binding.captureSessionId, herSpeaking: (on, text = '') => { speaking = on; herText = text; } });

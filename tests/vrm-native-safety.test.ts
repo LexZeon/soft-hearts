@@ -115,7 +115,7 @@ function channel(file: { size?: number } = {}) {
   const bridge = {
     version: () => '0.1.0', settings: () => structuredClone(settings), characters: () => ({ activeId: 'a', cards: [] }),
     windows: () => ({ pet: { visible: true, minimized: false }, controls: { visible: true, minimized: false } }),
-    loadModel: async (path_: string) => { loads.push(path_); settings.model = { path: path_, url: 'local://x', name: path.win32.basename(path_) }; return { name: path.win32.basename(path_) }; },
+    loadModel: async (path_: string) => { loads.push(path_); settings.model = { path: path_, url: 'local://x', name: path.win32.basename(path_) }; return { name: path.win32.basename(path_), outcome: { state: 'shown', name: path.win32.basename(path_) } }; },
     interconnected: () => true,
   } as unknown as AgentAppBridge;
   const fs: FileSystemPort = { realpath: async value => value, stat: async () => ({ isFile: () => true, size: file.size ?? 10, mtimeMs: 1 }) };

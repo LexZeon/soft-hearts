@@ -13,7 +13,7 @@
 // The source card, her memories, diary, profile, familiarity and notes are never written: every write names the new id and scope.
 // No Electron import: tests drive it with real stores and a fake Claude.
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm, rmdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { validateCharacterDraft, type CardLanguage, type CharacterDraft } from '../../../shared/cards/character-cards';
 import {
@@ -22,8 +22,10 @@ import {
   type ConversionExtraName, type ConversionLeftOutItem, type ConversionJobView, type ConversionPreview, type ConversionRequest, type ConversionStepId,
 } from '../../../shared/cards/character-convert';
 import { cardLanguageOf } from '../../../shared/foundation/character-card';
-import { conversionSettingsLines } from '../../../shared/cards/character-convert';
+import { conversionSettingsLines, conversionVoiceCost } from '../../../shared/cards/character-convert';
+import { sourceCopy, type CopyText } from '../../../shared/foundation/ui-language';
 import { MAX_TTS_STYLE_BINDINGS, type TtsStyleBinding } from '../../../shared/voice';
+import { atomicWriteFile } from '../../foundation/atomic-file';
 import { userProfileScopeId } from '../../memory';
 import { ReviewStore } from '../../memory';
 import { buildConversion, conversionItems, nameMap, type CarrierRecord, type ConversionBundle } from './build';
@@ -88,25 +90,30 @@ export class ConversionService {
   private get root(): string { return path.join(this.options.profileDirectory, CONVERSION_FOLDER); }
   private now(): number { return this.options.now?.() ?? Date.now(); }
 
-  /** What a conversion would carry (read only). Throws a fixed message for a card that cannot be converted to `target`. */
-  async preview(characterId: string, target?: CardLanguage): Promise<ConversionPreview> {
+  /**
+   * What a conversion would carry (read only). Throws a fixed message for a card that cannot be converted to `target`. `say`: the language its lines
+   * are written in; the popup asks for the interface language, what the agent reads stays as written.
+   */
+  async preview(characterId: string, target?: CardLanguage, say: CopyText = sourceCopy): Promise<ConversionPreview> {
     const snapshot = await readSourceSnapshot(characterId, this.options.source);
     const from = cardLanguageOf(snapshot.card), to = target ?? conversionTargetOf(from);
     if (!canConvert(snapshot.card, to)) throw new Error(`「${snapshot.card.name}」已经是${to === 'en' ? '英文' : '中文'}角色了；转换只能转成另一种语言。`);
-    return this.previewOf(snapshot, to);
+    return this.previewOf(snapshot, to, say);
   }
 
-  private previewOf(snapshot: SourceSnapshot, target: CardLanguage): ConversionPreview {
+  private previewOf(snapshot: SourceSnapshot, target: CardLanguage, say: CopyText): ConversionPreview {
     const calls = plannedCalls(conversionItems(snapshot));
     const choice = this.options.modelChoice();
     // Fix 5: name only the style texts she has (the fourth test's popup said "rewritten" for an empty one).
-    const styles = [snapshot.voice.bindings.some(binding => binding.instruction.trim()) ? '百炼的风格文字' : '', snapshot.voice.bindings.some(binding => binding.fishActingStyle?.trim()) ? 'Drama 3 的表演提示' : ''].filter(Boolean);
-    const voice = !snapshot.voice.bindings.length ? '她没有自己的朗读设置：新卡用全局的声音（系统声音会自动选这种语言的）'
-      : `同一个模型的朗读设置带过去，${styles.length ? `${styles.join('、')}按新语言改写` : '她没有风格文字或表演提示，没有要改写的'}；${snapshot.voice.bindings.some(binding => binding.fishVoiceId) ? 'Drama 3 的声音编号不带（那是原来语言的声音），新卡先用 Drama 3 全局的声音，之后可以在朗读设置里给新卡换；' : ''}密钥和每月上限都不碰`;
+    const styles = [snapshot.voice.bindings.some(binding => binding.instruction.trim()) ? say('百炼的风格文字') : '', snapshot.voice.bindings.some(binding => binding.fishActingStyle?.trim()) ? say('Drama 3 的表演提示') : ''].filter(Boolean);
+    const voice = !snapshot.voice.bindings.length ? say('她没有自己的朗读设置：新卡用全局的声音（系统声音会自动选这种语言的）')
+      : [styles.length ? say('同一个模型的朗读设置带过去，{0}按新语言改写', styles.join(say('、'))) : say('同一个模型的朗读设置带过去，她没有风格文字或表演提示，没有要改写的'),
+        ...(snapshot.voice.bindings.some(binding => binding.fishVoiceId) ? [say('Drama 3 的声音编号不带（那是原来语言的声音），新卡先用 Drama 3 全局的声音，之后可以在朗读设置里给新卡换')] : []), say('密钥和每月上限都不碰')].join(say('；'));
+    const voiceCost = conversionVoiceCost(snapshot.voice.provider, say);
     return {
       source: { id: snapshot.card.id, name: snapshot.card.name, language: cardLanguageOf(snapshot.card) }, target,
-      names: structuredClone(snapshot.names), counts: { ...snapshot.counts }, copied: conversionCopiedLines(snapshot.counts, target), settings: conversionSettingsLines(snapshot.profile?.recording === true, snapshot.recordingSource),
-      notCopied: [...CONVERSION_NOT_COPIED], voice, calls, cost: conversionCostText(calls, choice.model, choice.effort), persona: personaExcerpt(snapshot.card), candidates: structuredClone(snapshot.candidates),
+      names: structuredClone(snapshot.names), counts: { ...snapshot.counts }, copied: conversionCopiedLines(snapshot.counts, target, say), settings: conversionSettingsLines(snapshot.profile?.recording === true, snapshot.recordingSource, !!voiceCost, say),
+      notCopied: CONVERSION_NOT_COPIED.map(line => say(line)), voice, ...(voiceCost ? { voiceCost } : {}), calls, cost: conversionCostText(calls, choice.model, choice.effort, say), persona: personaExcerpt(snapshot.card), candidates: structuredClone(snapshot.candidates),
     };
   }
 
@@ -182,8 +189,11 @@ export class ConversionService {
     for (const name of names) {
       if (!/^[A-Za-z0-9-]{1,80}$/.test(name) || name === this.job?.view.id) continue; // never the conversion running now
       const folder = path.join(staging, name);
-      const commit = await readMarker(path.join(folder, 'commit.json'));
-      if (commit && typeof commit.newId === 'string' && typeof commit.providerScope === 'string') {
+      // The file being there says saving began, whatever is in it (DeepSeek review c638 item 18: a marker a power cut had emptied read as "never
+      // began", and the backup went). Who was being saved is then in the job marker or the staged bundle.
+      if (await stat(path.join(folder, 'commit.json')).then(() => true, (error: NodeJS.ErrnoException) => error.code !== 'ENOENT')) {
+        const commit = idsIn(await readMarker(path.join(folder, 'commit.json'))) ?? idsIn(await readMarker(path.join(folder, 'job.json'))) ?? idsIn(await readMarker(path.join(folder, 'bundle.json')));
+        if (!commit) continue; // for whom cannot be told: nothing is removed, the backup stays
         // It began saving. With its card there it finished (only the marker was left); else every part goes, the backup stays.
         if (!this.options.commit.hasCard(commit.newId)) {
           const left = await this.rollback(commit.newId, commit.providerScope);
@@ -234,7 +244,8 @@ export class ConversionService {
       this.step(job, 'backup', 'running');
       const plan = backup = await this.planBackup(job.view.id);
       await mkdir(staging, { recursive: true, mode: 0o700 });
-      await writeFile(path.join(staging, 'job.json'), JSON.stringify({ backup: plan.name, made: plan.made }));
+      // Flushed before anything it guards is made (atomic-file.ts); it names the new card too, should the commit marker not survive.
+      await atomicWriteFile(path.join(staging, 'job.json'), JSON.stringify({ backup: plan.name, made: plan.made, newId, providerScope }));
       // 1. Backup.
       await this.copyBackup(plan);
       this.step(job, 'backup', 'done');
@@ -273,13 +284,13 @@ export class ConversionService {
       ];
       const draft = validateCharacterDraft(bundle.draft);
       job.view.lint = this.options.lint(draft, this.options.cardNames()).slice(0, 3);
-      await writeFile(path.join(staging, 'bundle.json'), JSON.stringify({ ...bundle, draft }));
+      await atomicWriteFile(path.join(staging, 'bundle.json'), JSON.stringify({ ...bundle, draft }));
       this.step(job, 'check', 'done');
       signal.throwIfAborted();
       // 5. Save. From here a cancel no longer applies; a failure rolls back.
       job.committing = true; job.view.cancellable = false;
       this.step(job, 'save', 'running');
-      await writeFile(path.join(staging, 'commit.json'), JSON.stringify({ newId, providerScope }));
+      await atomicWriteFile(path.join(staging, 'commit.json'), JSON.stringify({ newId, providerScope }));
       let saved: { voiceSkipped: number };
       try { saved = await this.commit({ ...bundle, draft }); }
       catch (error) {
@@ -296,6 +307,8 @@ export class ConversionService {
           ? `朗读设置没有带：所有角色的朗读设置一共最多 ${MAX_TTS_STYLE_BINDINGS} 条，已经满了；为了不挤掉别的角色的，新卡先用全局的声音（删掉不用的以后，可以在朗读设置里给新卡设）`
           : `${carried.voice}；有 ${saved.voiceSkipped} 条朗读设置没有带：一共最多 ${MAX_TTS_STYLE_BINDINGS} 条，已经满了，为了不挤掉别的角色的`;
       }
+      const voiceCost = conversionVoiceCost(fresh.voice.provider); // said again with the result, now that she can be switched to
+      if (voiceCost) carried.voice = `${carried.voice}；${voiceCost.replace(/。$/u, '')}`;
       const notCarriedView = notCarried.length ? { leftOutCount: notCarried.length,
         leftOut: notCarried.slice(0, MAX_LEFT_OUT_LISTED).map(({ title, kind, reasons }) => ({ title, kind, reasons: [...reasons] })) } : {};
       Object.assign(job.view, { state: 'done', newCardId: newId, newName: draft.name, carried, ...notCarriedView });
@@ -419,6 +432,11 @@ async function readMarker(file: string): Promise<Record<string, unknown> | null>
     const value = JSON.parse(await readFile(file, 'utf8')) as unknown;
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
   } catch { return null; }
+}
+
+/** The new card a marker is about, or null. */
+function idsIn(marker: Record<string, unknown> | null): { newId: string; providerScope: string } | null {
+  return marker && typeof marker.newId === 'string' && marker.newId && typeof marker.providerScope === 'string' ? { newId: marker.newId, providerScope: marker.providerScope } : null;
 }
 
 /** The backup a job marker names: only a folder name of this conversion's own pattern under backups/ (anything else: none). */

@@ -4,6 +4,7 @@
 // the internal channel the dev-only tool. On a stable or packaged build every one of those is inert: the tee is null, the handler answers
 // "not here", and no tool is registered, whatever a settings file left on disk says.
 // No module-level side effects: the only module state is the one host, made on first use.
+import { t } from '../../shared/foundation/ui-language';
 import { app, dialog, shell, type BrowserWindow } from 'electron';
 import { VoiceKeepHost, voiceKeepAvailable, voiceKeepChannelTool, voiceKeepIpcHandler, HER_READING, type KeepInfo, type SentenceTee } from '../voice';
 import { currentChannel } from './channel-gates-wiring';
@@ -33,8 +34,8 @@ export function wireVoiceKeep(needs: VoiceKeepNeeds): {
     current = new VoiceKeepHost({ profileDirectory: directory, available: voiceKeepHere, now: () => Date.now(), character: needs.character,
       confirmClear: async ({ sentences, bytes }) => {
         const parent = needs.controls();
-        const options = { type: 'warning' as const, title: 'soft hearts · 开发版', message: '清空保存下来的她的声音？',
-          detail: `现在存着 ${sentences} 句，约 ${Math.round(bytes / (1024 * 1024))} MB。清空后收不回来。`, buttons: ['取消', '清空'], defaultId: 0, cancelId: 0, noLink: true };
+        const options = { type: 'warning' as const, title: t('soft hearts · 开发版'), message: t('清空保存下来的她的声音？'),
+          detail: t('现在存着 {sentences} 句，约 {megabytes} MB。清空后收不回来。', { sentences, megabytes: Math.round(bytes / (1024 * 1024)) }), buttons: [t('取消'), t('清空')], defaultId: 0, cancelId: 0, noLink: true };
         const answer = parent && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
         return answer.response === 1;
       },

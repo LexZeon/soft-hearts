@@ -27,16 +27,16 @@ import { MediaRuntime, type CameraPolicy } from '../electron/senses/media-runtim
 import { voiceLegLook } from '../electron/senses/voice-look';
 import { encodeWav } from '../src/senses/MediaInput';
 import { fakeClaudeStream } from './helpers/fake-claude-stream';
+import { steadyClock } from './helpers/steady-clock';
+import { until } from './helpers/until';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 /** A valid JPEG data URL (the session checks the bytes); `n` makes each frame different. */
 const jpeg = (n: number) => 'data:image/jpeg;base64,' + Buffer.from([255, 216, 255, 224, n, 7, 7, 7, 7]).toString('base64');
 const data = (url: string) => url.slice(url.indexOf(',') + 1);
 const wait = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms));
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-async function until(check: () => boolean | Promise<boolean>, ms = 15_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await check())) { if (Date.now() > deadline) throw new Error('timed out waiting'); await wait(10); }
-}
 const PAST_NOW = '\n（PAST-NOW）', PAST_NONE = '\n（PAST-NONE）';
 
 // ---------------------------------------------------------------- pure rules
@@ -139,7 +139,7 @@ async function session(extra: { stays?: boolean; cap?: number } = {}) {
   const claude = await fakeClaudeStream();
   const infos: ClaudeTimingInfo[] = [], logs: string[] = [];
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'i161a-temp-'));
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script],
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script],
     provider: () => ({ kind: 'claude', model: 'haiku' }), chattedBefore: () => true, interruptGraceMs: 300, log: line => logs.push(line),
     callMaxTurns: 50, callGlances: { stays: extra.stays ?? true, cap: extra.cap ?? 40 },
     timing: { dispatched: (_id, info) => infos.push(info), firstDelta() {} } });
@@ -349,7 +349,7 @@ async function call(options: { language?: 'zh-CN' | 'en' } = {}) {
     textFirst: () => true,
   });
   const claude = await fakeClaudeStream();
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script],
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script],
     provider: () => ({ kind: 'claude', model: 'haiku' }), chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, callMaxTurns: 50 });
   const pending = new Set<string>(), asr: string[] = [];
   let done = 0;
@@ -375,10 +375,10 @@ async function call(options: { language?: 'zh-CN' | 'en' } = {}) {
     host.pipeline.submit(77, { captureSessionId: binding.captureSessionId, captureSeq: ++seq, wav: encodeWav(new Float32Array(4096).fill(0.1)) });
     host.pipeline.finishSpeaking(77, binding.captureSessionId);
     const began = Date.now();
-    for (let i = 0; i < 2000 && done === before; i++) await wait();
+    await until(() => done !== before);
     assert.ok(done > before, 'answered: ' + text);
     if (process.env.I161A_TIMING) console.log(text, Date.now() - began);
-    for (let i = 0; i < 400 && pending.size; i++) await wait();
+    await until(() => !pending.size);
     await host.drain();
   };
   const row = async (text: string) => {

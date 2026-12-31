@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MediaInput } from '../src/senses/MediaInput';
 import { MicrophoneInput } from '../src/senses/MicrophoneInput';
+import { SPEAKER_ASK_MS } from '../src/senses/speaker-wait';
 import { AudioCaptureHost } from '../electron/senses/audio-capture-host';
 import { MediaRuntime } from '../electron/senses/media-runtime';
 import type { VoicePcmReceipt } from '../shared/voice/voice-segments';
@@ -17,7 +18,7 @@ async function fixture(run: (ports: Ports) => Promise<void>): Promise<void> {
   const node = () => ({ connect() {}, disconnect() {} });
   const track = { stop() { stops++; }, addEventListener() {}, removeEventListener() {} };
   const disable = () => { if (runtime.state.voiceInput) void media.applyRuntime(runtime.update({voiceInput:false},'controls')); };
-  const host = new AudioCaptureHost({ available: owner => owner === 'controls', publish: state => { work = microphone.apply(state.slots.microphone); }, lost: disable });
+  const host = new AudioCaptureHost({ later: () => () => {}, available: owner => owner === 'controls', publish: state => { work = microphone.apply(state.slots.microphone); }, lost: disable });
   runtime = new MediaRuntime(state => { host.setChat(state.voiceInput ? state.voiceOwner : null); });
   class AudioFixture {
     sampleRate = 16000; state = 'running'; destination = {};
@@ -41,7 +42,7 @@ async function fixture(run: (ports: Ports) => Promise<void>): Promise<void> {
     acquisitions++;return {getTracks:()=>[track]};
   }}});
   install('AudioContext',AudioFixture);
-  install('setTimeout',(fn:()=>void,ms:number) => { assert.equal(ms,1500);const id=++timer;timers.set(id,fn);return id; });
+  install('setTimeout',(fn:()=>void,ms:number) => { if (ms===SPEAKER_ASK_MS) return 0; /* the speaker question: tests/slow-speaker-call.test.ts */ assert.equal(ms,1500);const id=++timer;timers.set(id,fn);return id; });
   install('clearTimeout',(id:number)=>{timers.delete(id);});
   media = new MediaInput({windowKind:'controls',onTranscript:()=>{throw Error('Legacy path forbidden');},onError:message=>{errors.push(message);disable();}});
   microphone = new MicrophoneInput({owner:'controls',acknowledge:async value=>host.ack('controls',value),onPcm:(samples,rate)=>media.pushVoicePcm(samples,rate),onReady:ready=>media.microphoneReady(ready),onError:message=>{errors.push(message);disable();}});

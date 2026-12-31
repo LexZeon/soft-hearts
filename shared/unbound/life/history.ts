@@ -15,10 +15,12 @@ import type { ConfidenceBand } from './pose-read';
 export const NOTICED_KINDS = ['left', 'came-back', 'facing', 'wave', 'stretch', 'leaned-back', 'talked', 'answered', 'pulled-along'] as const;
 export type NoticedKind = (typeof NOTICED_KINDS)[number];
 export interface Noticed { kind: NoticedKind; band: Exclude<ConfidenceBand, 'unsure'>; at: number; awayMs?: number }
-/** Which sense noticed it (the line names only the senses that did). */
-/** 'mouse': step 5, you pulled her along with the mouse (no sense of hers was involved: the line names none for it). */
-export const NOTICED_SENSE: Readonly<Record<NoticedKind, 'camera' | 'microphone' | 'both' | 'mouse'>> = Object.freeze({
-  left: 'camera', 'came-back': 'camera', facing: 'camera', wave: 'camera', stretch: 'camera', 'leaned-back': 'camera', talked: 'microphone', answered: 'both', 'pulled-along': 'mouse',
+/**
+ * Which sense noticed it (the line names only the senses that did). 'none': you did it to her directly, so no sense of hers is named: you pulled
+ * her along with the mouse (step 5), or answered her coming closer with words or a click (host.ts answerWatch; the camera may well be off).
+ */
+export const NOTICED_SENSE: Readonly<Record<NoticedKind, 'camera' | 'microphone' | 'none'>> = Object.freeze({
+  left: 'camera', 'came-back': 'camera', facing: 'camera', wave: 'camera', stretch: 'camera', 'leaned-back': 'camera', talked: 'microphone', answered: 'none', 'pulled-along': 'none',
 });
 
 /** A duration in rounded words (no digits). */
@@ -58,7 +60,7 @@ export function noticedPhrase(n: Noticed): string {
 const SENSE_WORDS = { camera: '摄像头（姿势识别）', microphone: '麦克风' } as const;
 /** What she was told this happened through (the senses that are on while she is out). */
 function senseClause(items: readonly Noticed[]): string {
-  const cam = items.some(n => NOTICED_SENSE[n.kind] === 'camera' || NOTICED_SENSE[n.kind] === 'both'), mic = items.some(n => NOTICED_SENSE[n.kind] === 'microphone');
+  const cam = items.some(n => NOTICED_SENSE[n.kind] === 'camera'), mic = items.some(n => NOTICED_SENSE[n.kind] === 'microphone');
   if (!cam && !mic) return '';
   const senses = [cam ? SENSE_WORDS.camera : '', mic ? SENSE_WORDS.microphone : ''].filter(Boolean).join('和');
   return `你在外面的时候${senses}开着，下面是你自己感知到的。`;

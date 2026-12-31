@@ -23,10 +23,11 @@ export const firstSpeechChunk = (value: unknown): FirstSpeechChunk => value === 
  *   sentence. In the replay (scripts/first-chunk-replay.ts) 4–5 units left a 0.4 s median gap at the comma, 7+ almost none.
  */
 // I-070: Drama 3 is a cloud voice like Bailian (one request per sentence, prosody needs a few words), so it takes the cloud minimum.
-export const FIRST_CHUNK_MIN_UNITS: Readonly<Record<'system' | 'bailian' | 'fish', number>> = Object.freeze({ system: 4, bailian: 8, fish: 8 });
+// I-288: her instrument voice is made in the window a sentence at a time in a few milliseconds, one sound per piece like the system voice: its minimum.
+export const FIRST_CHUNK_MIN_UNITS: Readonly<Record<'instrument' | 'system' | 'bailian' | 'fish', number>> = Object.freeze({ instrument: 4, system: 4, bailian: 8, fish: 8 });
 /** The minimum for the voice that will read this reply (the TTS provider of the turn's settings; unknown = system). */
 export const firstChunkMinUnits = (provider: unknown): number => provider === 'bailian' ? FIRST_CHUNK_MIN_UNITS.bailian
-  : provider === 'fish' ? FIRST_CHUNK_MIN_UNITS.fish : FIRST_CHUNK_MIN_UNITS.system;
+  : provider === 'fish' ? FIRST_CHUNK_MIN_UNITS.fish : provider === 'instrument' ? FIRST_CHUNK_MIN_UNITS.instrument : FIRST_CHUNK_MIN_UNITS.system;
 /** `voice`: the turn's TTS provider ('system' / 'bailian'), which picks the minimum; `minUnits` overrides it (replay only). */
 export interface FirstChunkOptions { mode: FirstSpeechChunk; voice?: unknown; minUnits?: number }
 /** The first piece is never longer than the existing per-piece bound. */
@@ -57,7 +58,7 @@ function commaCut(text: string, index: number, minUnits: number): boolean | unde
   } else if (!FULL_WIDTH_COMMA.has(comma)) return false;
   const prefix = text.slice(0, index + 1);
   // An action between single asterisks that is still open ("*揉了揉眼睛，") would be read aloud: speakableText only takes
-  // out a complete pair. Brackets are fine: an open "（" already hides the rest of its line from the voice.
+  // out a complete pair. Brackets need nothing here: the probe below keeps an open one whole.
   if ((prefix.match(/\*/gu)?.length ?? 0) % 2 === 1) return false;
   if (spokenUnits(prefix) < minUnits) return false;
   // Structure: a comma may end the first piece only where a full stop would have ended a sentence (the same parser as every

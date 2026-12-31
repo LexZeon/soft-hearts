@@ -7,6 +7,7 @@ import path from 'node:path';
 import { isOwnExecutable } from './app-identity.mjs';
 import { FAKE_CLAUDE_MARKER, readFakeClaudeLogs } from './fake-claude.mjs';
 import { installClaudeInterposer } from './smoke-interposer.mjs';
+import { makeTestHome, testHomeEnvironment } from './test-home.mjs';
 import { EDITION } from '../../shared/foundation/edition.mjs';
 export { installClaudeInterposer };
 
@@ -25,7 +26,7 @@ export const DISCOVERY_SHA256 = '06d2908b534d1c010bcb82e35fb18c0de224b8172ca00fc
 export const CLAUDE_DISCOVERY_SHA256 = 'd15e75a07e7fb77c5019900a854a6953aa7f9ea1dd47d64ca1d08e844f484ba5';
 /** Smoke-owned files whose bytes must match the trusted updater's own copies (update-desktop.mjs). */
 export const SMOKE_HARNESS_FILES = Object.freeze(['scripts/smoke.mjs', 'scripts/lib/smoke-isolation.mjs', 'scripts/lib/fake-claude.mjs', 'scripts/lib/smoke-stand-in.mjs', 'scripts/lib/smoke-interposer.mjs',
-  'scripts/lib/smoke-chat-shape.mjs']);
+  'scripts/lib/smoke-chat-shape.mjs', 'scripts/lib/test-home.mjs']);
 /** I-246: an edition's own stand-in folder (scripts/editions/<id>/: smoke-stand-in.mjs and its fakes) is pinned the same way. None on the Claude edition. */
 export async function editionHarnessFiles(root, edition = EDITION) {
   if (edition.slots.chat === 'claude-code') return [];
@@ -77,7 +78,7 @@ export function checkedWorkPlaceVariable(name) {
   return name;
 }
 export function childEnvironment(parent, owned, programVariable = 'CLAUDE_PATH', workPlaceVariable = null) {
-  for (const key of ['codexHome', 'sentinel', 'claudeHome', 'claudePlaceholder', 'profile', 'localAppData']) assert.equal(typeof owned?.[key], 'string', 'Owned child path required: ' + key);
+  for (const key of ['codexHome', 'sentinel', 'claudeHome', 'claudePlaceholder', 'profile', 'localAppData', 'home']) assert.equal(typeof owned?.[key], 'string', 'Owned child path required: ' + key);
   // I-246: another edition's chat block finds its program through its own variable (the stand-in's programVariable, smoke-stand-in.mjs);
   // it points at the same inert placeholder, which only the interposer turns into that edition's fake.
   const program = programVariable === 'CLAUDE_PATH' ? {} : { [checkedProgramVariable(programVariable)]: owned.claudePlaceholder };
@@ -88,7 +89,8 @@ export function childEnvironment(parent, owned, programVariable = 'CLAUDE_PATH',
   // the fake) and an empty owned config folder, so even a wrongly started real CLI would find no login.
   // LOCALAPPDATA: the local pose-sensing components live under it (electron/senses/pose/component-store.ts); the smoke
   // gets its own empty one, so it never cleans up or reads the user's downloaded components.
-  return { ...operatingSystemEnvironment(parent), LOCALAPPDATA: owned.localAppData, CODEX_HOME: owned.codexHome, CODEX_PATH: owned.sentinel,
+  // And a user folder of its own (test-home.mjs): %USERPROFILE%, %APPDATA% and the desktop are not the user's either.
+  return { ...testHomeEnvironment(operatingSystemEnvironment(parent), owned.home, { localAppData: owned.localAppData }), CODEX_HOME: owned.codexHome, CODEX_PATH: owned.sentinel,
     CLAUDE_PATH: owned.claudePlaceholder, CLAUDE_CONFIG_DIR: owned.claudeHome, ...CLAUDE_SESSION_DECOYS, MMD_DESK_USER_DATA: owned.profile, ...program, ...place,
     // Away from the user's own companion at the bottom right (electron/stage/pet-placement.ts).
     SOFT_HEARTS_TEST_PET_CORNER: 'top-left' };
@@ -337,9 +339,10 @@ export async function createSmokeIsolation({ source, executable, proofFile, proo
   const root = await realpath(await mkdtemp(path.join(await realpath(os.tmpdir()), 'soft-hearts-smoke-')));
   const owned = { root, profile: path.join(root, 'profile'), codexHome: path.join(root, 'codex-home'), sentinel: path.join(root, 'must-not-exist-codex.exe'),
     claudeHome: path.join(root, 'claude-home'), claudePlaceholder: path.join(root, 'claude-placeholder.exe'), fakeLog: path.join(root, 'fake-claude'),
-    localAppData: path.join(root, 'local-app-data'), ...(standIn?.workPlaceVariable ? { workPlace: path.join(root, 'work-place') } : {}),
+    localAppData: path.join(root, 'local-app-data'), home: path.join(root, 'home'), ...(standIn?.workPlaceVariable ? { workPlace: path.join(root, 'work-place') } : {}),
     marker: JSON.stringify({ version: 1, nonce: randomUUID(), sourceHash: proof.sourceHash }) };
   for (const directory of [owned.profile, owned.codexHome, owned.claudeHome, owned.fakeLog, owned.localAppData, ...(owned.workPlace ? [owned.workPlace] : [])]) await mkdir(directory);
+  makeTestHome(owned.home);
   await writeFile(path.join(owned.profile, 'smoke-owner.json'), owned.marker, { flag: 'wx' });
   await writeFile(owned.claudePlaceholder, CLAUDE_PLACEHOLDER_TEXT, { flag: 'wx', mode: 0o700 });
   const provider = fixtureProvider(), expected = { ...owned, ...provider, fakeNode: process.execPath, fakeScript, fakeMarker: standIn?.marker ?? FAKE_CLAUDE_MARKER, taskProbe: randomUUID(),

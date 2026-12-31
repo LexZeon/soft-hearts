@@ -24,6 +24,9 @@ import { preinstalledGeneDraft } from '../../electron/cards/gene-preinstalled-ca
 import { buildCodexChatPrompt } from '../../electron/brain/conversation-context';
 import { PersistentClaudeChat, type ClaudeTimingInfo } from '../../electron/brain/claude-session';
 import type { OnceLine } from '../../electron/brain/i139-chat';
+import { withStanding, type StandingLine } from '../../electron/brain/standing-line';
+import type { ChatEngine } from '../../electron/brain/chat-slot/engine';
+import type { SpeechBeatTurn } from '../../electron/brain/speech-beats/turn';
 import { claudeSessionSystemPrompt } from '../../electron/brain/claude-session-prompt';
 import { APP_REPLY_OPENING, type OpeningMode } from '../../electron/brain/reply-opening';
 import { ClaudeChatProcess } from '../../electron/brain/claude-process';
@@ -111,6 +114,8 @@ export interface RunOptions {
   replyOpening?: OpeningMode | false;
   /** The turn carries the memorial proposal's private instruction (main.ts: a message the text-memorial host accepted). */
   textMemorial?: (input: { scenario: EvalScenario; index: number; user: string }) => boolean;
+  /** As the app: what stands in front of the turn's own stream (SpeechBeatTurn takes her marks out before anything else sees them). */
+  streamThrough?: () => Pick<SpeechBeatTurn, 'input' | 'end'>;
   /** The first visible delta of turn `id` arrived (I-037's A/B starts haiku here, as electron/main.ts does). */
   onFirstDelta?: (id: string) => void;
   /**
@@ -128,6 +133,8 @@ export interface RunOptions {
   relaxed?: { name: string; language?: 'zh-CN' | 'en' | null } | null;
   openingMemory?: { date: string; text: string } | null;
   onceLines?: (input: { scenario: EvalScenario; index: number; user: string }) => OnceLine[];
+  /** What every process of hers is told once and again on change (electron/wiring/chat-slot-wiring.ts puts the help card's numbers there). Absent: nothing. */
+  standing?: () => StandingLine | null;
 }
 
 interface Sink {
@@ -246,7 +253,8 @@ export async function runEval(options: RunOptions): Promise<TurnRecord[]> {
     provider: () => provider,
     chattedBefore: () => true,
     binary: async () => options.binary,
-    ...(options.binaryArgs ? { binaryArgs: options.binaryArgs } : {}),
+    // Arguments of its own mean the offline stand-in (--dry): the app's 30 s for a first word would end the run on a machine too busy to start a process in time.
+    ...(options.binaryArgs ? { binaryArgs: options.binaryArgs, firstResponseTimeoutMs: 180_000 } : {}),
     systemPrompt,
     startProcess: processOptions => ClaudeChatProcess.start({ ...processOptions, spawn: tappedSpawn as typeof spawn }),
     timing: {
@@ -255,6 +263,7 @@ export async function runEval(options: RunOptions): Promise<TurnRecord[]> {
     },
     log: () => {},
   });
+  if (options.standing) withStanding(chat as PersistentClaudeChat & ChatEngine, options.standing);
   const { persona, mood } = options.card ?? genePersona();
   const relationship = options.card?.relationship;
   const variants = options.variants?.length ? options.variants : [{ label: options.label }];
@@ -263,10 +272,11 @@ export async function runEval(options: RunOptions): Promise<TurnRecord[]> {
     for (const { scenario, variant } of runs) {
       const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-prompt-eval-'));
       const characterId = randomUUID();
+      let companion: CompanionService | null = null;
       try {
         if (scenario.away) await seedAway(directory, characterId, provider, scenario.away, mood);
         if (options.seed) await options.seed({ directory, characterId, provider });
-        const companion = new CompanionService(directory, () => {});
+        companion = new CompanionService(directory, () => {});
         companion.setReplyOpening(opening);
         if (options.speakOnly) companion.setSpeakOnly({ ask: async () => '' });
         options.setup?.(companion, characterId);
@@ -290,9 +300,9 @@ export async function runEval(options: RunOptions): Promise<TurnRecord[]> {
           options.beforeTurn?.();
           const id = `eval-${scenario.id}-${index + 1}-${randomUUID().slice(0, 8)}`;
           const settingTurn = settings.beginTurn(step.user);
-          let liveVisible = '';
+          let liveVisible = '', shownAt: number | null = null;
           await options.prepareTurn?.({ scenario, index, companion, characterId });
-          const turn = await companion.begin(id, step.user, persona, (type, text) => { if (type === 'delta') liveVisible += text; },
+          const turn = await companion.begin(id, step.user, persona, (type, text) => { if (type === 'delta') { liveVisible += text; if (shownAt === null && liveVisible.trim()) shownAt = performance.now(); } },
             { textMemorial: options.textMemorial?.({ scenario, index, user: step.user }) === true, settingProposal: settingTurn });
           const hostContext = options.hostContext?.({ scenario, index, user: step.user });
           if (hostContext) turn.persona += '\n\n' + hostContext;
@@ -303,6 +313,7 @@ export async function runEval(options: RunOptions): Promise<TurnRecord[]> {
             ...(variant.rewrite ? { rewrite: variant.rewrite } : {}) };
           sink = current;
           let error: string | null = null;
+          const through = options.streamThrough?.(), incoming = through ? through.input(turn.push) : turn.push;
           const window = [...messages];
           // The memes of her diary ride along in the opening block of a conversation, as electron/memory/user-profile.ts adds them.
           const memeBlock = relationship?.memes?.length && turn.relationshipMemes !== false && isConversationOpening(window) ? memeContextSection(relationship.memes) : null;
@@ -318,8 +329,9 @@ export async function runEval(options: RunOptions): Promise<TurnRecord[]> {
                   ...(options.onceLines ? { onceLines: () => options.onceLines!({ scenario, index, user: step.user }) } : {}) } : {}) },
             }, new AbortController().signal, (type, text) => {
               if (type === 'delta') { chunks.push([Math.round(performance.now() - current.t0), text]); if (chunks.length === 1) options.onFirstDelta?.(id); }
-              turn.push(type, text);
+              incoming(type, text);
             });
+            await through?.end(turn.push);
           } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
           if (current.rewriteError) error ??= current.rewriteError;
           const endMs = Math.round(performance.now() - current.t0);
@@ -333,7 +345,7 @@ export async function runEval(options: RunOptions): Promise<TurnRecord[]> {
             process: options.perMessage ? 'per-message' : current.info?.process ?? null, sessionTurn: current.info?.sessionTurn ?? null,
             initModel: current.initModel, nonce, settingOffered: settingTurn.instruction !== null,
             ...(opening ? { opening } : {}), ...(/<sh-memorial-[a-f0-9]{32}>/u.test(turn.persona) ? { memorial: true } : {}),
-            dispatchMs: current.dispatchMs, endMs, chunks, liveVisible, prompt: current.prompt, usage: current.usage, error,
+            dispatchMs: current.dispatchMs, endMs, firstShownMs: shownAt === null ? null : Math.round(shownAt - current.t0), chunks, liveVisible, prompt: current.prompt, usage: current.usage, error,
             blocks: current.blocks, ...(current.thinking ? { thinking: current.thinking } : {}), ...(current.initInfo ? { initInfo: current.initInfo } : {}),
           };
           records.push(record);
@@ -342,9 +354,10 @@ export async function runEval(options: RunOptions): Promise<TurnRecord[]> {
           // already recorded, and nothing is retried or re-requested.
           if (error) throw new Error(`评测在 ${scenario.id}#${index + 1} 遇到错误后停止（已完成的轮次已记录）：${error}`);
         }
-        await companion.flush();
       } finally {
-        await rm(directory, { recursive: true, force: true }).catch(() => {});
+        // Everything it still had to write is written first, also after a turn that failed: a write that comes later makes the folder again.
+        await companion?.flush().catch(() => {});
+        await rm(directory, { recursive: true, force: true, maxRetries: 5 });
       }
     }
   } finally {

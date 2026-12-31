@@ -304,24 +304,18 @@ test('the pet window\'s fact reaches the moments (only from the pet window)', ()
   assert.deepEqual(seen, [{ intent: 'lift' }]);
 });
 
-test('every reaction that starts is told once (the stage sends it to the host); the cost per sample is small', () => {
+test('every reaction that starts is told once (the stage sends it to the host); a long run stays steady', () => {
   const { run } = session(['pop', 'bright', 'dark', 'ambient'], { seed: 5, temper: { D: 0.4, N: 0.4 } });
   const list = started(run.react.ledger);
   assert.deepEqual(run.moments.map(m => m.intent), list.map(r => r.intent));
   assert.ok(list.length >= 2);
-  // Cost: the hearing on every sample (the director's frame is per display frame and cheaper still).
+  // A long run on the same ears and director: every sample and every frame is taken (what they cost is measured by scripts/dev/speed.ts).
   const pcm = concat(song('pop').pcm, seconds(1)), list2 = samplesOf(pcm, { refreshHz: 60 });
   const react = new MusicReact(undefined, 1);
   for (let i = 0; i < 3; i++) for (const s of list2) react.hear({ ...s, time: s.time + i * 200 }); // warm-up and repeat
-  const t0 = process.hrtime.bigint();
   for (let i = 3; i < 13; i++) for (const s of list2) react.hear({ ...s, time: s.time + i * 200 });
-  const us = Number(process.hrtime.bigint() - t0) / 1000 / (10 * list2.length);
-  const frameT0 = process.hrtime.bigint(); let frames = 0;
   const ctx = { on: true, music: true, moving: true, speaking: false, temper: { D: 0, O: 0, E: 0, N: 0, C: 0, sleepy: 0 }, dispositions: { lively: 50, restrained: 50, volatile: 50, shy: 50, clingy: 50 }, period: 0.6, beatScore: 1 };
-  for (let i = 0; i < 20_000; i++) { react.frame(1 / 60, ctx); frames++; }
-  const frameUs = Number(process.hrtime.bigint() - frameT0) / 1000 / frames;
-  if (REPORT) console.log(`cost: hearing ${us.toFixed(2)} µs per sample (${(us * 30 / 1000).toFixed(3)} ms per second of sound); director ${frameUs.toFixed(2)} µs per frame`);
-  assert.ok(us < 25 && frameUs < 25, `${us} µs / sample, ${frameUs} µs / frame`);
+  for (let i = 0; i < 20_000; i++) { react.frame(1 / 60, ctx); }
 });
 
 export type { ReactRun };

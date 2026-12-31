@@ -8,7 +8,10 @@ import { claudeBoardMessage, claudeOfflineDetail } from './claude';
 import { BOARD_DEADLINE_GRACE_MS, ChatBoardGuard, unsafeStop, type ChatTurnWatch } from './chat-slot/board';
 import { claudeStreamFacts } from './chat-slot/claude-code/facts';
 import { withLaunchEnvironment } from './chat-slot/launch';
+import { quietStartProblem, refuseQuiet } from './claude-quiet';
+import { ClaudeLead } from './claude-lead';
 import type { ReplyIncident } from '../../shared/brain/chat-incident';
+import { withoutModelNotice } from '../../shared/brain/claude-model';
 import { PROFILE_FOLDER } from '../profile';
 import { CLAUDE_START_GATE, claudeStartGate, ClaudeStartPausedError, type ClaudeGatePass, type ClaudeStartGate } from './claude-start-gate';
 import { launchClaude, type ClaudeChild, type ClaudeLaunch } from './claude-launch';
@@ -38,6 +41,10 @@ export interface ClaudeProcessOptions {
   binaryArgs?: readonly string[];
   /** I-246 shared pieces: the chat slot's own plain variables (chat-slot/launch.ts ChatLaunch.env; never a key). The Claude Code block has none. */
   launchEnv?: Readonly<Record<string, string>>;
+  /** The mod that leaves Claude Code's own context lines out (claude-quiet/index.ts), from the chat slot's launch; unset: `--safe-mode` as before. */
+  quietFolder?: string;
+  /** Her chat: Claude Code's own lines go to a first message of the app's, not behind the user's first words (claude-lead.ts). Not needed with `quietFolder`. */
+  lead?: boolean;
   model: string;
   systemPrompt: string;
   turnTimeoutMs?: number;
@@ -119,6 +126,7 @@ const defaultTimers = {
  * keeps the turn live: see supersede(). Claude Code 2.1.316 never merges a user
  * message written mid-turn into that turn (it queues it as a whole new turn),
  * so the app never writes one; this is how a reply makes room for an addition.
+ * A process still starting gets the grace once it is up (see awaitStop()).
  */
 export class ClaudeChatProcess {
   readonly model: string;
@@ -133,12 +141,16 @@ export class ClaudeChatProcess {
   private readonly child: ClaudeChild;
   private readonly timers: NonNullable<ClaudeProcessOptions['timers']>;
   private turn: Turn | null = null;
-  private draining: { request: string; timer: unknown; done: () => void } | null = null;
+  private draining: { request: string; done: () => void } | null = null;
   private drained: Promise<void> = Promise.resolve();
   /** An outstanding supersede interrupt; the next user message waits for its control_response. */
-  private control: { request: string; turn: Turn; timer: unknown; done: () => void; answered: boolean } | null = null;
+  private control: { request: string; turn: Turn; done: () => void; answered: boolean } | null = null;
   private controlled: Promise<void> = Promise.resolve();
   private closed = false;
+  /** A line has come out of this process: it is up and reads what is written to it. */
+  private heard = false;
+  /** The limit on an interrupt nobody has answered yet (at most one is out at a time). */
+  private stopTimer: unknown = null;
   private exited = false;
   private stderr = '';
   private buffer = '';
@@ -146,6 +158,8 @@ export class ClaudeChatProcess {
   /** Unknown stream kinds already journaled for this process (claude-stream-kinds.ts), shared by every turn's reader. */
   private readonly kinds = new Set<string>();
   private readonly gate: ClaudeStartGate;
+  /** The first message of the app's own, before any turn (claude-lead.ts); null: none. */
+  private readonly lead: ClaudeLead | null;
   /** I-246 step 2: the board's view of this conversation (chat-slot/board.ts): a clean start report seen, a safety stop. */
   private readonly board: ChatBoardGuard;
   /**
@@ -177,7 +191,7 @@ export class ClaudeChatProcess {
     this.startPass = pass;
     this.timers = options.timers ?? defaultTimers;
     this.board = new ChatBoardGuard({ timers: this.timers });
-    this.child = (options.spawn ?? launchClaude)(options.binary, [...(options.binaryArgs ?? []), ...claudeArguments({ model: options.model }, options.systemPrompt)], {
+    this.child = (options.spawn ?? launchClaude)(options.binary, [...(options.binaryArgs ?? []), ...claudeArguments({ model: options.model }, options.systemPrompt, options.quietFolder)], {
       cwd: directory, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: withLaunchEnvironment(claudeEnvironment(), options.launchEnv),
     });
     this.child.stdout.setEncoding('utf8');
@@ -193,6 +207,7 @@ export class ClaudeChatProcess {
       this.close('crash');
       if (!this.borrowed) void rm(this.directory, { recursive: true, force: true }).catch(() => {});
     });
+    this.lead = ClaudeLead.begin(options.lead && !options.quietFolder, { write: lines => this.send(lines), giveUp: () => this.close('crash'), timers: this.timers });
   }
 
   /** The folder this process runs in (see ClaudeProcessOptions.directory). */
@@ -237,12 +252,9 @@ export class ClaudeChatProcess {
     const request = `supersede-${randomUUID()}`;
     let done!: () => void;
     this.controlled = new Promise<void>(resolve => { done = resolve; });
-    const control = { request, turn, timer: null as unknown, done, answered: false };
-    control.timer = this.timers.set(() => {
-      if (this.control !== control) return;
-      if (this.turn === turn) this.close('closed'); else this.finishControl();
-    }, this.options.interruptGraceMs ?? 3_000);
+    const control = { request, turn, done, answered: false };
     this.control = control;
+    this.awaitStop();
     turn.superseding = true;
     turn.watch.stopping(); // the grace above guards it now, as the first-response window does not
     if (!this.write(JSON.stringify({ type: 'control_request', request_id: request, request: { subtype: 'interrupt' } }) + '\n')) {
@@ -266,7 +278,7 @@ export class ClaudeChatProcess {
       // promptly; the process keeps draining the interrupted turn by itself.
       // A turn still waiting at the start gate wrote nothing: it just ends.
       const onAbort = () => {
-        if (!turn.written) { if (this.turn === turn) this.turn = null; }
+        if (!turn.written) { if (this.turn === turn) { this.turn = null; this.turnsStarted--; } } // never written: not one of its turns
         else this.interrupt();
         turn.settle(signal.reason instanceof Error ? signal.reason : new Error('已停止。'));
       };
@@ -351,6 +363,7 @@ export class ClaudeChatProcess {
     this.finishControl();
     if (this.closed) return;
     this.closed = true;
+    this.lead?.closed(kind === 'crash');
     try { this.child.stdin.end(); } catch { /* Already closed. */ }
     terminateClaude(this.child, () => this.exited);
   }
@@ -359,7 +372,7 @@ export class ClaudeChatProcess {
     if (this.spawnError?.code === 'ENOENT')
       return new ClaudeTurnError(`无法启动 ${ASSISTANT_CLI_NAME}，请确认已安装并能在终端运行 claude。`, 'crash');
     if (kind === 'crash') {
-      const detail = this.stderr.trim();
+      const detail = withoutModelNotice(this.stderr).trim();
       return new ClaudeTurnError(detail ? claudeFailure(detail) : `${ASSISTANT_CLI_NAME} 意外退出，已停止。`, 'crash', detail.slice(0, 2000));
     }
     if (kind === 'timeout') return new ClaudeTurnError(`${ASSISTANT_NAME} 回复超时，已停止。`, 'timeout');
@@ -372,21 +385,48 @@ export class ClaudeChatProcess {
     turn.live = false;
     let done!: () => void;
     this.drained = new Promise<void>(resolve => { done = resolve; });
-    const timer = this.timers.set(() => this.close('closed'), this.options.interruptGraceMs ?? 3_000);
     // A supersede interrupt for this turn is already on its way: never send a
     // second one (it could reach Claude Code after the turn ended). Drain on it.
-    if (this.control?.turn === turn) { this.draining = { request: this.control.request, timer, done }; return; }
-    const request = `interrupt-${randomUUID()}`;
-    this.draining = { request, timer, done };
+    const sent = this.control?.turn === turn ? this.control.request : null;
+    const request = sent ?? `interrupt-${randomUUID()}`;
+    this.draining = { request, done };
+    this.awaitStop();
+    if (sent) return;
     if (!this.write(JSON.stringify({ type: 'control_request', request_id: request, request: { subtype: 'interrupt' } }) + '\n'))
       this.close('closed');
+  }
+
+  /**
+   * The limit for an interrupt just sent. A process still starting cannot answer a supersede before it is up; it used to be killed
+   * after the same three seconds, which lost the sentence added in a call while Claude Code was slow to start (2026-12-21). Until its
+   * first line only the first-response limit holds; that line starts the grace. A cancel keeps the short grace: nothing waits on it.
+   */
+  private awaitStop(): void {
+    this.clearStop();
+    const grace = this.options.interruptGraceMs ?? 3_000;
+    const limit = this.heard || this.draining ? grace : Math.max(grace, this.options.firstResponseTimeoutMs ?? CLAUDE_FIRST_RESPONSE_TIMEOUT_MS);
+    this.stopTimer = this.timers.set(() => this.stopExpired(limit), limit);
+  }
+  private stopExpired(limit: number): void {
+    const { control, turn } = this;
+    if (control && !this.draining && turn !== control.turn) this.finishControl(); // the turn is over; only the answer to the interrupt is missing
+    else if (control && !this.draining && turn && !this.heard && turn.reader.noResponse(limit)) this.fail(turn.reader.failure, 'failed', turn.reader.failureDetail); // never came up
+    else if (control || this.draining) this.close('closed');
+  }
+  private stopAnswered(): void {
+    if (this.control || this.draining) return; // the other half of the same interrupt still waits under this limit
+    this.clearStop();
+  }
+  private clearStop(): void {
+    if (this.stopTimer !== null) this.timers.clear(this.stopTimer);
+    this.stopTimer = null;
   }
 
   private finishDrain(): void {
     const draining = this.draining;
     if (!draining) return;
     this.draining = null;
-    this.timers.clear(draining.timer);
+    this.stopAnswered();
     draining.done();
   }
 
@@ -394,11 +434,16 @@ export class ClaudeChatProcess {
     const control = this.control;
     if (!control) return;
     this.control = null;
-    this.timers.clear(control.timer);
+    this.stopAnswered();
     control.done();
   }
 
   private write(line: string): boolean {
+    if (this.lead?.pending && !this.closed) { this.lead.hold(line); return true; }
+    return this.send(line);
+  }
+
+  private send(line: string): boolean {
     if (this.closed || this.child.stdin.destroyed || !this.child.stdin.writable) return false;
     try { this.child.stdin.write(line); return true; } catch { return false; }
   }
@@ -428,12 +473,19 @@ export class ClaudeChatProcess {
     try { event = JSON.parse(line); } catch { return; }
     if (!event || typeof event !== 'object') return;
     noteStreamKind(this.kinds, event); // Also between turns, where no reader sees it (type and subtype only).
+    if (!this.heard) { this.heard = true; if (this.control && !this.draining) this.awaitStop(); }
     try { this.event(event); }
     finally { if (this.options.observe) { try { this.options.observe(event); } catch { /* A listener never affects the process. */ } } }
   }
 
   /** One event of the stream, read in order (line() parses it, and tells `observe` once this is done). */
   private event(event: Record<string, any>): void {
+    if (this.lead?.pending) {
+      // Nothing of the lead reaches a turn. Its start report is checked like any other: a tool in it ends the process.
+      const why = this.board.see(claudeStreamFacts(event));
+      if (unsafeStop(why)) this.fail(claudeBoardMessage(why!), 'unsafe'); else this.lead.event(event);
+      return;
+    }
     if (event.type === 'control_response') {
       const response = event.response ?? {};
       const control = this.control;
@@ -449,6 +501,9 @@ export class ClaudeChatProcess {
     }
     // A turn still waiting at the start gate has written nothing, so it owns no output either.
     const turn = this.turn?.written ? this.turn : null;
+    // Started with our mod, and something else is loaded too: gone before a word is shown ('crash': the session asks a fresh process once, with `--safe-mode`).
+    if (this.options.quietFolder && quietStartProblem(event)) { refuseQuiet(); this.fail(`${ASSISTANT_CLI_NAME} 进程已结束。`, 'crash'); return; }
+    if (event.type === 'stream_event') this.lead?.answered();
     if (turn?.pass && event.type === 'stream_event') { const pass = turn.pass; turn.pass = null; pass.answered(); } // I-202: the login works
     if (!turn) {
       // Output with no turn to own it means the stream is out of step: stop.
@@ -494,13 +549,13 @@ export class ClaudeChatProcess {
     this.turnEnded(turn);
     if (turn.reader.refused) {
       // The model refused this reply. Whatever it printed instead (a notice, a partial text) is not shown as an answer;
-      // the process stays alive but the session layer drops this conversation's process like after any failed turn.
+      // the process stays alive; whether its conversation goes on with it is the session layer's to say (claude-session.ts, I-134 step 4).
       turn.settle(new ClaudeTurnError(CLAUDE_REFUSED_MESSAGE, 'failed', '', 'refusal'));
       return;
     }
     if (!turn.reader.output.trim()) {
+      // The same: the turn ended whole and in step, she only said nothing (docs/claude/2026-11-14-i134-new-chat-core.md: neither closes the process).
       turn.settle(new ClaudeTurnError(CLAUDE_EMPTY_MESSAGE, 'failed', '', 'empty'));
-      this.close('failed');
       return;
     }
     // A supersede that arrived after Claude Code had finished: the full reply stands.

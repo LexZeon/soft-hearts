@@ -144,7 +144,7 @@ test('the Claude 助手: prepare, then convert behind its own popup; the progres
   // The history is written in the background: read it until it has the result (a fixed 50 ms wait failed under a full-suite load, 2026-11-22).
   const done = (s: ReturnType<typeof cleanHistory>) => !!s.at(-1)?.parts.some(part => part.kind === 'conversion' && part.job.state === 'done');
   let stored = cleanHistory([]);
-  for (let waited = 0; waited < 5_000 && !done(stored); waited += 25) {
+  for (let waited = 0; waited < 60_000 && !done(stored); waited += 25) {
     await new Promise(resolve => setTimeout(resolve, 25));
     try { stored = cleanHistory(JSON.parse(await readFile(path.join(dir, 'assistant', 'history.json'), 'utf8'))); } catch { /* not written yet */ }
   }

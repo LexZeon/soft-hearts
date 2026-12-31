@@ -11,14 +11,18 @@ import type { FatiguePhase } from '../mood';
  * the fatigue phase; never live values, so nothing wobbles mid-reply). The
  * renderer scales it by the user's 0–100 % setting into multipliers.
  */
-export interface SpeechTone { readonly rate: number; readonly pitch: number }
+export interface SpeechTone { readonly rate: number; readonly pitch: number; readonly say?: SpeechSay }
+/** Which mood's way of saying it (her instrument voice only, shared/behaviors/instrument-mood/knobs.ts). Calm has none. */
+export const SPEECH_SAYS = Object.freeze(['close', 'longing', 'disappointed', 'sad', 'upset', 'happy', 'excited', 'relieved', 'content', 'comfort', 'concerned', 'tense-expectation', 'afraid'] as const);
+export type SpeechSay = typeof SPEECH_SAYS[number];
+const isSay = (value: unknown): value is SpeechSay => (SPEECH_SAYS as readonly unknown[]).includes(value);
 
 /** At 100 %: rate ×0.90–1.10 on the user's own rate, pitch ×0.92–1.08 on the engine default. */
 export const SPEECH_TONE_RANGE = Object.freeze({ rate: 0.10, pitch: 0.08 });
 export const DEFAULT_MOOD_VOICE_INFLUENCE = 50;
 export const NEUTRAL_SPEECH_TONE: SpeechTone = Object.freeze({ rate: 0, pitch: 0 });
 
-const tone = (rate: number, pitch: number): SpeechTone => Object.freeze({ rate, pitch });
+const tone = (rate: number, pitch: number, say?: unknown): SpeechTone => Object.freeze({ rate, pitch, ...(isSay(say) ? { say } : {}) });
 /** By the mood's primary label (shared/foundation/mood.ts getMoodSnapshot). */
 const LABEL_TONES: Readonly<Record<MoodLabel, SpeechTone>> = Object.freeze({
   excited: tone(1, 1),
@@ -39,6 +43,10 @@ const LABEL_TONES: Readonly<Record<MoodLabel, SpeechTone>> = Object.freeze({
 });
 /** Comforting the user: gentler, a little slower and lower. */
 const COMFORT = tone(-0.4, -0.2);
+/** I-313: you are in danger. Worried: lower and slower than comfort. It is done, or being done: quicker and tighter. Over: comfort. */
+const WORRY_TONES = Object.freeze({ worried: tone(-0.6, -0.15, 'comfort'), urgent: tone(0.75, 0.35, 'concerned'), eased: tone(-0.5, -0.25, 'comfort') });
+export type SpeechWorry = keyof typeof WORRY_TONES;
+export const isSpeechWorry = (value: unknown): value is SpeechWorry => typeof value === 'string' && Object.hasOwn(WORRY_TONES, value);
 /** Tired voices are slower and lower; added on top of the mood. */
 const FATIGUE_TONES: Readonly<Record<FatiguePhase, SpeechTone>> = Object.freeze({
   awake: NEUTRAL_SPEECH_TONE,
@@ -56,23 +64,24 @@ const clampUnit = (value: number) => Math.max(-1, Math.min(1, value));
  * precedence over a lingering label, like the Bailian emotion choice
  * (electron/mood/speech-emotion.ts selectSpeechEmotion).
  */
-export function speechToneFor(mood: { primary: MoodLabel; context: MoodContext; gesture?: string }, fatigue?: FatiguePhase): SpeechTone {
-  let base: SpeechTone;
-  if (mood.context === 'concern' || mood.context === 'support') base = COMFORT;
-  else if (mood.context === 'offense') base = LABEL_TONES.upset;
-  else if (mood.context === 'disappointment') base = LABEL_TONES.disappointed;
-  else if (mood.context === 'positive' || mood.gesture === 'upbeat') base = mood.primary === 'excited' ? LABEL_TONES.excited : LABEL_TONES.happy;
-  else base = LABEL_TONES[mood.primary] ?? NEUTRAL_SPEECH_TONE;
+export function speechToneFor(mood: { primary: MoodLabel; context: MoodContext; gesture?: string; worry?: SpeechWorry }, fatigue?: FatiguePhase): SpeechTone {
+  if (mood.worry && isSpeechWorry(mood.worry)) return WORRY_TONES[mood.worry]; // nobody sounds sleepy then
+  let say: string = mood.primary;
+  if (mood.context === 'concern' || mood.context === 'support') say = 'comfort';
+  else if (mood.context === 'offense') say = 'upset';
+  else if (mood.context === 'disappointment') say = 'disappointed';
+  else if (mood.context === 'positive' || mood.gesture === 'upbeat') say = mood.primary === 'excited' ? 'excited' : 'happy';
+  const base = say === 'comfort' ? COMFORT : LABEL_TONES[say as MoodLabel] ?? NEUTRAL_SPEECH_TONE;
   const tired = fatigue && Object.hasOwn(FATIGUE_TONES, fatigue) ? FATIGUE_TONES[fatigue] : NEUTRAL_SPEECH_TONE;
-  return tone(clampUnit(base.rate + tired.rate), clampUnit(base.pitch + tired.pitch));
+  return tone(clampUnit(base.rate + tired.rate), clampUnit(base.pitch + tired.pitch), say);
 }
 
 /** A tone from IPC: finite numbers clamped to [-1, 1]; anything else is no tone. */
 export function validSpeechTone(value: unknown): SpeechTone | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const { rate, pitch } = value as Record<string, unknown>;
+  const { rate, pitch, say } = value as Record<string, unknown>;
   if (typeof rate !== 'number' || typeof pitch !== 'number' || !Number.isFinite(rate) || !Number.isFinite(pitch)) return null;
-  return tone(clampUnit(rate), clampUnit(pitch));
+  return tone(clampUnit(rate), clampUnit(pitch), say);
 }
 
 export interface SystemVoiceScale { readonly rate: number; readonly pitch: number }

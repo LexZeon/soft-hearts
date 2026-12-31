@@ -15,6 +15,7 @@ function payload(prompt: string) {
 
 const protocol = '正文结束后附加一次<sh-state-synthetic>{"context":"neutral","delta":{}}</sh-state-synthetic>，尾注不属于正文。';
 const memories = [{ title: '虚构的周末画画', createdAt: Date.UTC(2026, 9, 20), excerpt: '用户：周末想画画。\n伙伴：先从一张小速写开始。' }];
+const localDateTime = (at: number) => { const d = new Date(at), two = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`; }; // this computer's clock, like the date line
 const parts = { persona: '你是原创合成角色小橙，说话温柔、具体，不编造经历。', stateContext: '应用模拟状态：当前平静，语气自然。', memories, protocolInstruction: protocol };
 
 test('persona construction preserves source order, complete text and the exact one-turn protocol', () => {
@@ -26,7 +27,7 @@ test('persona construction preserves source order, complete text and the exact o
   assert.equal(result.split(protocol).length - 1, 1);
   const data = result.match(/<private-memory-data>\n([^\n]*)\n<\/private-memory-data>/);
   assert.ok(data);
-  assert.deepEqual(JSON.parse(data[1]), memories.map(memory => ({ ...memory, createdAt: new Date(memory.createdAt).toISOString() })));
+  assert.deepEqual(JSON.parse(data[1]), memories.map(memory => ({ ...memory, createdAt: localDateTime(memory.createdAt) })));
   assert.equal(buildCompanionPersona({ ...parts, memories: [] }).includes('private-memory-data'), false);
 });
 

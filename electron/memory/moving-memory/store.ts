@@ -9,7 +9,7 @@
 // buttons name a version by `chosenAt`, not by its place in the list.
 import path from 'node:path';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { createAtomicFileWriter, type AtomicFileDependencies } from '../../foundation/atomic-file';
 import { userProfileScopeId, type UserProfileScope } from '../user-profile';
 import { isDateKey } from '../diary/diary-dates';
@@ -20,6 +20,7 @@ export const MOVING_MEMORY_MAX_CHARS = 200;
 /** How many of the user's deleted quotes are remembered (so they are not picked again). */
 export const MOVING_MEMORY_MAX_DELETED = 20;
 const MAX_BYTES = 100_000;
+const MOVING_MEMORY_FILE = /^moving-memory-([a-f0-9]{64})\.json$/u;
 
 /** `quoteRef`: where in the archive the words are (the record's createdAt and who said it), so they can be found again. */
 export interface MovingMemoryVersion {
@@ -60,6 +61,12 @@ export class MovingMemoryStore {
   private readonly cache = new Map<string, MovingMemoryState>();
   /** Scopes whose file did not read: nothing is written over it. */
   private readonly unreadable = new Set<string>();
+  /** Scopes whose file may still hold what is no longer kept (a prune or a clear on its way, or one the disk refused). */
+  private readonly behind = new Set<string>();
+  /** Scopes being forgotten (how many times asked): nothing is read of them, whatever a save under way still writes, until it is done. */
+  private readonly going = new Map<string, number>();
+  /** The same for every scope (clearAll). */
+  private allGoing = 0;
   private queue: Promise<unknown> = Promise.resolve();
   constructor(readonly directory: string, private readonly atomic?: AtomicFileDependencies) {
     if (!path.isAbsolute(directory) || directory.includes('\0')) throw Error('记忆目录须由宿主提供。');
@@ -68,7 +75,7 @@ export class MovingMemoryStore {
   file(scope: UserProfileScope): string { return path.join(this.directory, `moving-memory-${userProfileScopeId(scope)}.json`); }
 
   private load(scope: UserProfileScope): MovingMemoryState {
-    const id = userProfileScopeId(scope), hit = this.cache.get(id);
+    const id = userProfileScopeId(scope), hit = this.going.has(id) || this.allGoing ? empty() : this.cache.get(id);
     if (hit) return hit;
     let state = empty();
     try {
@@ -103,7 +110,7 @@ export class MovingMemoryStore {
     const id = userProfileScopeId(scope);
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     await createAtomicFileWriter({ ...this.atomic })(this.file(scope), JSON.stringify({ version: 1, scopeId: id, ...state, versions: state.versions.map(copy), deleted: [...state.deleted] }) + '\n');
-    this.unreadable.delete(id);
+    this.unreadable.delete(id); this.behind.delete(id);
     this.cache.set(id, state);
   }
 
@@ -131,7 +138,7 @@ export class MovingMemoryStore {
     });
   }
 
-  /** Remember that a handoff looked today (also what keeps it to once a day) and how far into the archive it read. */
+  /** Remember that a handoff looked today (also what keeps it to once a day) and how far into the archive she has read (0 or an earlier place: as it was). */
   noteHandoff(scope: UserProfileScope, day: string, cutoffAt: number): Promise<boolean> {
     return this.serial(async () => {
       const id = userProfileScopeId(scope);
@@ -155,15 +162,19 @@ export class MovingMemoryStore {
     });
   }
 
-  /** Bring the version chosen at `chosenAt` back as the current one (its words are no longer counted as deleted). False when it is not kept. */
-  restore(scope: UserProfileScope, chosenAt: number): Promise<boolean> {
+  /**
+   * Bring the version chosen at `chosenAt` back as the current one (its words are no longer counted as deleted). `kept`: the recycle bin's own
+   * copy of that version, used when the list no longer has it (「把已经记下的也删掉」 empties the list); the caller has checked its record is still
+   * there. False when neither has it.
+   */
+  restore(scope: UserProfileScope, chosenAt: number, kept?: unknown): Promise<boolean> {
     return this.serial(async () => {
       const s = this.load(scope);
       const index = Number.isFinite(chosenAt) ? s.versions.findIndex(v => v.chosenAt === chosenAt) : -1;
-      if (this.unreadable.has(userProfileScopeId(scope)) || index < 0) return false;
+      const picked = s.versions[index] ?? (validVersion(kept) && kept.chosenAt === chosenAt ? copy(kept) : null);
+      if (this.unreadable.has(userProfileScopeId(scope)) || !picked) return false;
       if (index === 0 && !s.cleared) return true;
-      const picked = s.versions[index]!;
-      await this.persist(scope, { ...s, versions: [picked, ...s.versions.filter((_, i) => i !== index)], cleared: false, deleted: s.deleted.filter(d => d !== picked.text) });
+      await this.persist(scope, { ...s, versions: [picked, ...s.versions.filter((_, i) => i !== index)].slice(0, MOVING_MEMORY_MAX_VERSIONS), cleared: false, deleted: s.deleted.filter(d => d !== picked.text) });
       return true;
     });
   }
@@ -186,7 +197,7 @@ export class MovingMemoryStore {
     if (this.unreadable.has(id)) return Promise.resolve(false);
     const now = pruned(before);
     if (!now) return Promise.resolve(false);
-    this.cache.set(id, now);
+    this.cache.set(id, now); this.behind.add(id);
     return this.serial(async () => {
       const latest = this.load(scope), next = pruned(latest) ?? latest;
       if (!this.unreadable.has(id)) await this.persist(scope, next);
@@ -194,10 +205,19 @@ export class MovingMemoryStore {
     });
   }
 
-  /** I-144 回收站: her file was written back from the bin; what is held here for this scope is read again from it. */
-  reload(scope: UserProfileScope): Promise<void> {
+  /**
+   * 回收站 (electron/memory/recycle/one-step.ts): `run` looks at this scope's file and may replace it, as one step of the queue: a change is either before it (in
+   * the file `run` sees) or after it (made on the file it left). What was dropped here but is still in the file (a prune or a
+   * clear the disk refused) is written first; when the disk still refuses, this throws and `run` never starts: words that were to go never go into the bin.
+   */
+  oneStep<R extends { touched: boolean }>(scope: UserProfileScope, run: () => Promise<R>): Promise<R> {
     const id = userProfileScopeId(scope);
-    return this.serial(async () => { this.cache.delete(id); this.unreadable.delete(id); });
+    return this.serial(async () => {
+      if (this.behind.has(id)) { try { await this.persist(scope, this.load(scope)); } catch { throw Error('刚才的改动还没写进文件，先不换回来。回收站里还留着，稍后再试。'); } }
+      const result = await run();
+      if (result.touched) { this.cache.delete(id); this.unreadable.delete(id); }
+      return result;
+    });
   }
 
   /**
@@ -214,19 +234,48 @@ export class MovingMemoryStore {
     });
   }
 
+  /** 「把已经记下的也删掉」: every character's, as clear below. Nothing is read of any of them from this moment on. */
+  clearAll(): Promise<void> {
+    this.allGoing++;
+    return this.serial(async () => {
+      const kept: string[] = [];
+      try {
+        let names: string[] = [];
+        try { names = await readdir(this.directory); } catch { /* no folder: none */ }
+        for (const name of names) {
+          const id = MOVING_MEMORY_FILE.exec(name)?.[1], file = path.join(this.directory, name);
+          if (!id) continue;
+          try { await (this.atomic?.rm ?? rm)(file, { force: true }); }
+          catch { // held open by something else: an empty one is written over it if it can be
+            await createAtomicFileWriter({ ...this.atomic })(file, JSON.stringify({ version: 1, scopeId: id, ...empty() }) + '\n').catch(() => { kept.push(id); });
+          }
+        }
+      } finally {
+        this.cache.clear(); this.unreadable.clear(); this.behind.clear(); this.allGoing--;
+        for (const id of kept) { this.cache.set(id, empty()); this.behind.add(id); } // the ones that could not go: not read in this run
+      }
+      if (kept.length) throw Error('那件事的文件暂时删不掉，已不再读取。');
+    });
+  }
   /**
-   * Forget everything (what "允许记录" turning off does). What is read is empty at once and stays empty even when the file cannot be removed
+   * Forget everything of this scope. What is read is empty at once and stays empty even when the file cannot be removed
    * (EBUSY, EPERM): then the file is overwritten with an empty state if it can be, and the call still rejects so a caller can report it.
    */
   clear(scope: UserProfileScope): Promise<void> {
     const id = userProfileScopeId(scope);
-    this.cache.set(id, empty());
+    this.cache.set(id, empty()); this.behind.add(id); this.going.set(id, (this.going.get(id) ?? 0) + 1);
     return this.serial(async () => {
-      try { await (this.atomic?.rm ?? rm)(this.file(scope), { force: true }); this.unreadable.delete(id); }
+      try { await (this.atomic?.rm ?? rm)(this.file(scope), { force: true }); this.unreadable.delete(id); this.behind.delete(id); }
       catch (error) {
         try { await this.persist(scope, empty()); } catch { /* The cache is empty all the same; nothing private is logged. */ }
         throw Error('那件事的文件暂时删不掉，已不再读取。', { cause: (error as NodeJS.ErrnoException)?.code });
-      } finally { this.cache.set(id, empty()); }
+      } finally {
+        this.cache.set(id, empty());
+        const left = this.going.get(id)! - 1;
+        if (left) this.going.set(id, left); else this.going.delete(id);
+      }
     });
   }
+  /** Every change asked for so far has been written (quitting). */
+  settled(): Promise<void> { return this.queue.then(() => undefined); }
 }

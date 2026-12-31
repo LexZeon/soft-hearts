@@ -13,6 +13,8 @@ export type { AgentCallContext, AgentCallResult, AgentCommitGuard, AgentRegistry
 export { argsObject, oneOf } from './agent-channel/validate';
 // The app tools' setting views (chat settings shows them) and the bridge types sense cards fill in.
 export { settingDetail, settingViews } from './agent-channel/app-tools';
+export { settingValue } from './agent-channel/tools/setting-values'; // I-316: one setting, for any character
+export { speaksNow } from './agent-channel/tools/voice-spend'; // I-316: which voice really reads her
 export type { AgentAppBridge, PerceptionFacts, PerceptionKind, SettingCards, SettingExtras, SystemAudioPurpose } from './agent-channel/app-tools';
 // The perception switches a channel call may flip (the wiring creates them; Unbound reads them) and the window a call acts on.
 export { createPerceptionSwitches } from './agent-channel/bridge';
@@ -21,3 +23,5 @@ export type { AgentWindow, PerceptionSwitches } from './agent-channel/bridge';
 export { agentHostActions } from './agent-channel/host-actions';
 // Which sender may write the clipboard (the wiring's permission handler).
 export { allowsClipboardWrite } from './clipboard-permission';
+// Which page may see and choose the sound outputs, and nothing else (the wiring's permission check).
+export { allowsSpeakerSelection } from './speaker-permission';

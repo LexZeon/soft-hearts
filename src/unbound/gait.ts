@@ -18,113 +18,31 @@
  */
 import { Spring, BreathOscillator, MOTION_GROUPS, substeps } from './dynamics';
 import { convexHull, footPatch, polygonCenter, supportMargin, type FootSize, type Point2 } from './balance';
-import { UNBOUND_BODY_DEFAULTS, UNBOUND_BODY_RANGES, type UnboundStance } from '../../shared/unbound/scene';
-import { hopAt, planHop, type HopPlan } from './hop';
+import type { HopPlan } from './hop';
+import { advanceHop, startHop, type HopState } from './gait-hop';
+import { liftAt, looseFoot, rollPlantedFeet, toeOf } from './gait-heels';
+import { chooseStep } from './gait-next-step';
+import { FootholdAim } from './gait-foothold';
+import { brakeLag, shortMoveCap, landingPoint, StridePace, stopAhead } from './gait-stride';
+import { DEFAULT_GAIT_KNOBS, GAIT_KNOB_RANGES, type Foothold, type FootState, type GaitBody, type GaitKnobs, type HopPhase, type HopRequest, type RootState, type Stance, type StanceState } from './gait-types';
+export * from './gait-types';
 
-export type Stance = UnboundStance;
-export interface GaitKnobs { speedMps: number; stepLengthM: number; /** I-203: one brisk step (quicker to speed and to stop: a kiss's step in). */ brisk?: boolean }
-export const GAIT_KNOB_RANGES = Object.freeze({ speedMps: UNBOUND_BODY_RANGES.walkSpeedMps, stepLengthM: UNBOUND_BODY_RANGES.stepLengthM });
-export const DEFAULT_GAIT_KNOBS: GaitKnobs = Object.freeze({ speedMps: UNBOUND_BODY_DEFAULTS.walkSpeedMps, stepLengthM: UNBOUND_BODY_DEFAULTS.stepLengthM });
+import { FOOTHOLD_MAX_M, FOOTHOLD_MAX_YAW, HOP_TAKEOFF_TOES, TRAVEL_START_M, TRAVEL_END_M, SIDE_STEP_MAX_MPS, BRAKE_MPS2, BRISK_BRAKE_MPS2, BRISK_ARRIVE_GAIN, BRISK_VELOCITY_SPRING, ARRIVE_GAIN, VELOCITY_SPRING, HEADING_SPRING, MIN_DOUBLE_SUPPORT_S, BRAKE_LOOKAHEAD_S, STANCE_TRAVEL_M, LEAD, STAND_CROUCH_M, BOB_M, SWAY, WEIGHT_SHIFT_M, WEIGHT_SHIFT_HZ, RAISE_M, RAISE_S, LOWER_S, SHIFT_MIN_S, SHIFT_TIMEOUT_S, SINGLE_MARGIN_M, COM_GAIN, COM_LIMIT_M, TIPTOE_MAX, TIPTOE_SPRING, LOOSE_HEEL_SPRING, LOOSE_HEEL_MAX, STEP_LIFT_FIRST, STEP_PLACE_FROM } from './gait-tuning';
 
-export interface GaitBody {
-  /** Each ankle's place under her, root-local meters (x toward her left, z forward), [left, right]. */
-  home: readonly [Point2, Point2];
-  /** Ankle height above the floor when the foot is flat (m). */
-  ankleHeight: number;
-  /** Hip joint to ankle with the leg straight (m), and the hip joint's height above the floor standing (m). */
-  legLength: number;
-  hipHeight: number;
-  foot: FootSize;
-  /** From the ankle to the toe's contact point on a flat foot (m): how far forward, and how far down. */
-  toe: { forward: number; drop: number };
-}
-export interface RootState { x: number; z: number; heading: number }
-/** 'air': both feet off the floor in a hop (U2 experiment E2), carried with her hips; they land on the places they left. */
-export type FootPhase = 'planted' | 'swing' | 'raised' | 'air';
-/**
- * U2 experiment E2 (docs/claude/2026-11-14-unbound-night-e2-autonomy.md): a small hop on the spot, both feet. A goal like the
- * others: the gait plays it with gravity (softer than real, so it reads light), and the feet come back to exactly where they left.
- */
-export interface HopRequest { id: number; crouchM: number; heightM: number; gravity: number }
-export type HopPhase = 'crouch' | 'push' | 'flight' | 'land';
-export const HOP_LIMITS = Object.freeze({ crouchM: [0.02, 0.1] as const, heightM: [0.02, 0.15] as const, gravity: [3, 9.81] as const });
-/** In the air her feet tuck up by this much of the apex height (knees bend a little), on a bump that is still at both ends. */
-const HOP_TUCK = 0.3;
-/** Take-off on her toes: this much of the full toe rise (hop.ts plans the path). */
-const HOP_TAKEOFF_TOES = 0.85;
-export interface FootState {
-  phase: FootPhase;
-  /**
-   * World point under the ankle (m), the ankle's lift above its flat-foot height (m), the foot's yaw (rad, 0 = toward +z) and
-   * pitch (rad, + = heel up about the toe: a planted foot behind her hips rolls onto its toes; the toe stays where it was).
-   */
-  x: number; z: number; lift: number; yaw: number; pitch: number;
-}
-export type StanceState = 'both' | 'shifting' | 'lifting' | 'holding' | 'lowering';
-
-// ---- tuning (first picks; Codex c228 §7 candidates where it has them) --------------------------------------------------------
-/** Farther than this, she turns and walks; nearer, she steps sideways or back without turning (m, with hysteresis below). */
-const TRAVEL_START_M = 0.6, TRAVEL_END_M = 0.12;
-const SIDE_STEP_MAX_MPS = 0.35;
-const BRAKE_MPS2 = 0.6;
-/** I-203: a brisk step (GaitKnobs.brisk, only while an action asks): it brakes this hard and its speed follows this spring. Never by default. */
-const BRISK_BRAKE_MPS2 = 1.6, BRISK_ARRIVE_GAIN = 4, BRISK_VELOCITY_SPRING = { hz: 2.0, eased: true } as const;
-/** Final approach gain (1/s): speed = gain × distance near the goal, so she arrives without a jolt. */
-const ARRIVE_GAIN = 2;
-const VELOCITY_SPRING = { hz: 1.2, eased: true } as const;
-const HEADING_SPRING = { hz: 0.55, eased: true } as const;
-const MIN_DOUBLE_SUPPORT_S = 0.05;
-const START_STEP_M = 0.02, START_STEP_AFTER_S = 0.5;
-/** Her root's speed is predicted this far ahead when braking (the velocity springs' lag), so she stops on the goal, not past it. */
-const BRAKE_LOOKAHEAD_S = 0.3;
-const SETTLE_ERROR_M = 0.035, SETTLE_YAW = 0.17, MOVING_YAW = 0.3;
-/** Fraction of the step length a foot lands ahead of her hips at cruising speed (and falls behind before it steps). */
-const LEAD = 0.6;
-const STAND_CROUCH_M = 0.006;
-const BOB_M = 0.008;
-const SWAY = 0.45;
-const WEIGHT_SHIFT_M = 0.018, WEIGHT_SHIFT_HZ = 0.075;
-const MIN_FOOT_GAP_M = 0.09;
-const RAISE_M = 0.07, RAISE_S = 0.5, LOWER_S = 0.45, SHIFT_MIN_S = 0.6, SHIFT_TIMEOUT_S = 2.5;
-const SINGLE_MARGIN_M = 0.012;
-const COM_GAIN = 1.5, COM_LIMIT_M = 0.05;
-/** Heel-off: none until the ankle is this far behind its hip, full pitch (rad) by the second distance. */
-const HEEL_FROM_M = 0.06, HEEL_FULL_M = 0.24, HEEL_MAX = 0.45;
-/** Heel-off counts only walking forward: her velocity along her facing over max(speed, this) (m/s), 0..1. */
-const HEEL_SPEED_MPS = 0.05;
-/** A foot that has just landed eases into its heel-off over this long (s), so landing never snaps the ankle. */
-const LAND_ROLL_S = 0.15;
-/**
- * I-203: a foot that lands while she is up on her toes eases onto them over this long (s). It used to take the whole tiptoe pitch the frame it
- * landed: the ankle jumped up ~4 cm and her hips with it (measured: a kiss whose step in ended on her toes, 4 cm in one frame).
- */
-const TOE_LAND_S = 0.4;
-/** U2 (peek-lens): up on her toes, both planted feet rolled about their toes by up to this much (rad); her hips rise by the same lift. */
-const TIPTOE_MAX = 0.5;
-const TIPTOE_SPRING = { hz: 1.0, eased: true } as const;
-/** A step's horizontal travel runs between these fractions of the swing (lift first, place last). */
-const STEP_LIFT_FIRST = 0.1, STEP_PLACE_FROM = 0.85;
-
-const S5 = (u: number) => u * u * u * (10 + u * (-15 + 6 * u));
-const smooth = (a: number, b: number, u: number) => { const t = Math.min(1, Math.max(0, (u - a) / (b - a))); return t * t * (3 - 2 * t); };
-const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-interface Swing {
-  kind: 'step' | 'raise' | 'lower';
-  from: { x: number; z: number; yaw: number; lift: number; pitch: number };
-  to: { x: number; z: number; yaw: number; lift: number };
-  u: number; duration: number; clearance: number;
-}
+import { clamp, S5, smooth, wrap, type Swing } from './gait-swing';
+import { BackWay, type BackWalk } from './gait-back';
 
 export class Gait {
   private knobs: GaitKnobs = { ...DEFAULT_GAIT_KNOBS };
   private readonly root: { x: number; z: number };
   private readonly vx: Spring; private readonly vz: Spring;
+  /** T-877: the speed her stride is planned for (gait-stride.ts). */
+  private readonly stride = new StridePace(VELOCITY_SPRING, DEFAULT_GAIT_KNOBS.speedMps);
   private readonly heading: Spring;
   private goal: Point2;
   private facingPoint: Point2 | null = null;
   private travel = false;
+  private readonly back = new BackWay();
   private readonly feet: [FootState, FootState];
   /** Each planted foot's flat place (ankle point and yaw): fixed from landing to lift-off. null while it is off the floor. */
   private readonly anchors: [{ x: number; z: number; yaw: number } | null, { x: number; z: number; yaw: number } | null] = [null, null];
@@ -132,6 +50,8 @@ export class Gait {
   private lastLanding = -Infinity;
   /** When each foot last landed from a step or a lowering (its heel-off eases in after that). */
   private readonly landedAt: [number, number] = [-Infinity, -Infinity];
+  /** When it last came down flat (gait-heels.ts looseFoot does not). */
+  private readonly looseAt: [number, number] = [-Infinity, -Infinity];
   private time = 0;
   private request: Stance = 'both';
   private stanceState: StanceState = 'both';
@@ -146,12 +66,9 @@ export class Gait {
   private shiftValue = 0;
   private steps = 0;
   private readonly tiptoe = new Spring(TIPTOE_SPRING, 0);
-  /** U2 E2: a hop in progress (hop.ts plans the path of her hips; the feet leave and land on the same places). */
-  private hopState: {
-    id: number; plan: HopPlan; t: number; y: number; phase: HopPhase;
-    anchors: [{ x: number; z: number; yaw: number } | null, { x: number; z: number; yaw: number } | null] | null;
-    takeoff: { x: number; z: number; lift: number; pitch: number; yaw: number }[] | null;
-  } | null = null;
+  private readonly loose = [new Spring(LOOSE_HEEL_SPRING, 0), new Spring(LOOSE_HEEL_SPRING, 0)] as const;
+  /** U2 E2: a hop in progress (./gait-hop). */
+  private hopState: HopState | null = null;
   private lastHopId = 0;
   private hopsLanded = 0;
 
@@ -173,22 +90,29 @@ export class Gait {
 
   // ---- inputs: targets only ---------------------------------------------------------------------------------------------------
   setGoal(x: number, z: number): void { if (Number.isFinite(x) && Number.isFinite(z)) this.goal = { x, z }; }
+  /**
+   * I-297: her floor's metres mean another screen now (nothing of her is drawn while it happens): all of her stands `dx, dz` away, feet, a step
+   * in the air and a hop as they are relative to her, so her next frame is the same pose there and no foot slides. Her goal is set by the caller.
+   */
+  changeFloor(dx: number, dz: number): void {
+    if (!Number.isFinite(dx) || !Number.isFinite(dz)) return;
+    const points = [this.root, this.goal, ...this.feet, ...this.anchors, ...this.swings.flatMap(s => s ? [s.from, s.to] : []), ...(this.hopState?.anchors ?? []), ...(this.hopState?.takeoff ?? []), this.com];
+    for (const p of new Set(points)) if (p) { p.x += dx; p.z += dz; }
+  }
   /** Where she turns to when she is not walking somewhere (the viewer's eye on her floor). */
   setFacingPoint(point: Point2 | null): void { this.facingPoint = point && Number.isFinite(point.x) && Number.isFinite(point.z) ? { ...point } : null; }
+  /** A way behind her is gone facing you (gait-back.ts); null: as ever. */
+  setBackWalk(ask: BackWalk | null): void { this.back.set(ask); }
+  private get stepM(): number { return this.back.stride(this.knobs.stepLengthM); }
   /** U2: up on her toes, 0..1 (eased; 0, the default, leaves every foot and the hips exactly as before). */
   setTiptoe(amount: number): void { if (Number.isFinite(amount)) this.toeWant = clamp(amount, 0, 1); } // a fraction of the full lift (linear in height)
   /** What the intent asks of her toes; I-203: she comes down off them while a foot steps (a step on her toes made her hips drop and jump). */
   private toeWant = 0;
   /** How much higher her ankles and hips are on full toes (m). */
-  get tiptoeRise(): number { return this.liftAt(TIPTOE_MAX); }
+  get tiptoeRise(): number { return Math.min(liftAt(toeOf(this.body, 0), TIPTOE_MAX), liftAt(toeOf(this.body, 1), TIPTOE_MAX)); } // both feet can reach it
   get tiptoeValue(): number { return this.tiptoe.value; }
   /** How much higher her ankles and hips are on her toes right now (m). */
   get tiptoeLift(): number { return this.tiptoe.value > 0 ? this.tiptoe.value * this.tiptoeRise : 0; }
-  /** The roll about the toes (rad) that lifts the ankle by `lift` (m): d·cos p + f·sin p − d = lift. */
-  private pitchForLift(lift: number): number {
-    const { forward: f, drop: d } = this.body.toe, r = Math.hypot(f, d), phi = Math.atan2(f, d);
-    return Math.max(0, phi - Math.acos(Math.min(1, Math.max(-1, (lift + d) / r))));
-  }
   setStance(stance: Stance): void { if (stance === 'both' || stance === 'left' || stance === 'right') this.request = stance; }
   /**
    * U2 E2: a small hop on the spot. Starts (true) only when she stands still on both feet; a request whose id was already seen is
@@ -198,11 +122,12 @@ export class Gait {
     if (!request || !Number.isFinite(request.id) || request.id === this.lastHopId) return false;
     this.lastHopId = request.id;
     if (this.hopState || this.stanceState !== 'both' || this.swings.some(Boolean) || this.travel || Math.hypot(this.vx.value, this.vz.value) > 0.03) return false;
-    const L = HOP_LIMITS, n = (v: number, [lo, hi]: readonly [number, number]) => clamp(Number.isFinite(v) ? v : lo, lo, hi);
-    const plan = planHop({ crouchM: n(request.crouchM, L.crouchM), heightM: n(request.heightM, L.heightM), gravity: n(request.gravity, L.gravity) }, HOP_TAKEOFF_TOES * this.tiptoeRise);
-    this.hopState = { id: request.id, plan, t: 0, y: 0, phase: 'crouch', anchors: null, takeoff: null };
+    this.hopState = startHop(request, HOP_TAKEOFF_TOES * this.tiptoeRise);
     return true;
   }
+  /** Only a walking swing can carry a support correction through lift-off. */
+  soleStep(i: number): number | null { const s = this.swings[i]; return s?.kind === 'step' ? s.u : null; }
+
   get hopPhase(): HopPhase | null { return this.hopState?.phase ?? null; }
   /** How far her hips are above (−: below) standing because of the hop (m). */
   get hopLift(): number { return this.hopState?.y ?? 0; }
@@ -214,9 +139,12 @@ export class Gait {
     const [s0, s1] = GAIT_KNOB_RANGES.speedMps, [l0, l1] = GAIT_KNOB_RANGES.stepLengthM;
     if (Number.isFinite(knobs.speedMps)) this.knobs.speedMps = clamp(knobs.speedMps!, s0, s1);
     if (Number.isFinite(knobs.stepLengthM)) this.knobs.stepLengthM = clamp(knobs.stepLengthM!, l0, l1);
+    if (Number.isFinite(knobs.standShift)) this.knobs.standShift = clamp(knobs.standShift!, 0, 1);
+    if (knobs.footholds !== undefined) this.knobs.footholds = knobs.footholds && knobs.footholds.every(f => [f.x, f.z, f.yaw].every(Number.isFinite)) ? knobs.footholds : null;
+    if (knobs.heels !== undefined) { this.knobs.heels = knobs.heels; this.loose.forEach((heel, i) => { const rad = knobs.heels?.[i] ?? 0; heel.target = Number.isFinite(rad) ? clamp(rad, 0, LOOSE_HEEL_MAX) : 0; }); }
     if (typeof knobs.brisk === 'boolean' && knobs.brisk !== (this.knobs.brisk === true)) {
       this.knobs.brisk = knobs.brisk; // value and speed are kept: only how she goes on changes
-      const spec = knobs.brisk ? BRISK_VELOCITY_SPRING : VELOCITY_SPRING; this.vx.retune(spec); this.vz.retune(spec);
+      const spec = knobs.brisk ? BRISK_VELOCITY_SPRING : VELOCITY_SPRING; this.vx.retune(spec); this.vz.retune(spec); this.stride.retune(spec);
     }
   }
   /** The measured centre of mass (world floor point) from the last displayed pose, or null when it cannot be measured. */
@@ -235,7 +163,7 @@ export class Gait {
   /** −1..1: + = her left arm forward (her right foot ahead), scaled by how much she is walking. */
   get armSwing(): number {
     const [l, r] = [0, 1].map(i => this.toLocal(this.feet[i].x, this.feet[i].z).z - this.body.home[i].z);
-    return clamp((r - l) / Math.max(0.05, 2 * LEAD * this.knobs.stepLengthM), -1, 1) * this.walkWeight.value;
+    return clamp((r - l) / Math.max(0.05, 2 * LEAD * this.stepM), -1, 1) * this.walkWeight.value;
   }
   /** How far her heading still has to turn (rad, toward where she is going or the viewer). */
   get turnLeft(): number { return wrap(this.headingTarget() - this.heading.value); }
@@ -250,6 +178,26 @@ export class Gait {
    */
   get stepping(): boolean { return this.travel || !!this.hopState || this.swings.some(Boolean); }
   get stepCount(): number { return this.steps; }
+  /**
+   * I-203 (docs/claude/2026-12-14-i192-arrival-after-gait.md): how far the gait will still move her hips on its own (root-local m: lateral + her
+   * left, forward): her root's way to its goal, less the sideways offset it undoes itself (a step's sway over the support foot, the hips still
+   * catching up with her feet; her standing weight shift is not in it). The face's arrival loop does not chase this part: it chased it, and
+   * after a quick step in swung her face across the axis and pushed her hips past where they settle.
+   */
+  get toCome(): { lateral: number; forward: number } {
+    // A foot is off the floor within reach of the goal and she will stay on it: her root is held there (updateRoot caps its speed at 0), so it only
+    // coasts out its speed. A foot on its way down (lowering, or the stance no longer asked for) ends on both feet, and then the root walks the way.
+    const stays = this.stanceState === 'shifting' || this.stanceState === 'lifting' || this.stanceState === 'holding';
+    const held = !this.hopState && stays && !this.wantsTravel() && this.request === (this.support === 0 ? 'left' : 'right');
+    const way = held ? this.toLocal(this.root.x + this.vx.coast(), this.root.z + this.vz.coast()) : this.toLocal(this.goal.x, this.goal.z);
+    const p = this.pelvisSprings;
+    return { lateral: way.x - (p.lateral.value - this.restLateral), forward: way.z - (p.forward.value - this.restForward) };
+  }
+  private restLateral = 0;
+  /** Where her hips' forward offset settles (the COM correction while she stands on one foot, else 0). */
+  private restForward = 0;
+  /** Her root goes to the goal (a foot is put down first) once it is farther than this from it (m). */
+  private wantsTravel(): boolean { return Math.hypot(this.goal.x - this.root.x, this.goal.z - this.root.z) > STANCE_TRAVEL_M; }
   /** The support region now (convex hull of the patches of feet in contact). */
   supportRegion(): Point2[] {
     const patches = this.anchors.flatMap(a => a ? footPatch(a, a.yaw, this.body.foot) : []);
@@ -274,31 +222,33 @@ export class Gait {
     this.maybeStep();
     this.updatePelvis(h);
   }
-  private liftAt(pitch: number): number { const { forward: f, drop: d } = this.body.toe; return d * Math.cos(pitch) + f * Math.sin(pitch) - d; }
-
   private headingTarget(): number {
     const dx = this.goal.x - this.root.x, dz = this.goal.z - this.root.z;
-    if (this.travel && Math.hypot(dx, dz) > 1e-6) return Math.atan2(dx, dz);
-    if (this.facingPoint) return Math.atan2(this.facingPoint.x - this.root.x, this.facingPoint.z - this.root.z);
+    if (this.travel && !this.back.faces && Math.hypot(dx, dz) > 1e-6) return Math.atan2(dx, dz);
+    if (this.facingPoint) return Math.atan2(this.facingPoint.x - this.root.x, this.facingPoint.z - this.root.z) + this.back.aside;
     return this.heading.target;
   }
 
   private updateRoot(h: number): void {
+    this.stride.advance(h, this.back.speed(this.knobs.speedMps), this.travel || Math.hypot(this.vx.value, this.vz.value) >= 0.03 || this.swings.some(Boolean));
     const dx = this.goal.x - this.root.x, dz = this.goal.z - this.root.z, distance = Math.hypot(dx, dz);
     const bothDown = this.stanceState === 'both' && !this.hopState; // a hop holds her on the spot until she has landed
     if (!this.travel && distance > TRAVEL_START_M && bothDown) this.travel = true;
     else if (this.travel && distance < TRAVEL_END_M) this.travel = false;
-    const current = this.heading.value, error = wrap(this.headingTarget() - current);
-    this.heading.target = current + error; // the nearest way round
-    let cap = this.travel ? this.knobs.speedMps * Math.max(0, Math.cos(error)) ** 2 : Math.min(this.knobs.speedMps, SIDE_STEP_MAX_MPS);
+    const current = this.heading.value, way = Math.atan2(dx, dz), face = this.facingPoint;
+    this.back.step(this.travel, { yaw: way, distance }, face && Math.atan2(face.x - this.root.x, face.z - this.root.z), current, h, this.swings.find(s => s?.kind === 'step')?.u);
+    const error = wrap(this.headingTarget() - current);
+    this.heading.target = current + this.back.lead(error); // the nearest way round
+    let cap = this.travel ? this.back.cap(this.knobs.speedMps, error, current - way) : shortMoveCap(this.knobs.speedMps, SIDE_STEP_MAX_MPS, this.knobs.brisk === true, { x: dx, z: dz }, current);
     if (!bothDown) cap = 0; // a foot is off the floor for a single stance: put it down before going anywhere
-    const ahead = Math.max(0, distance - Math.hypot(this.vx.value, this.vz.value) * BRAKE_LOOKAHEAD_S);
+    const ahead = Math.max(0, distance - brakeLag(this.knobs.brisk === true, { x: this.vx.value, z: this.vz.value }, { x: this.vx.coast(), z: this.vz.coast() }, { x: dx, z: dz }, BRAKE_LOOKAHEAD_S));
     const speed = distance < 1e-5 ? 0 : Math.min(cap, Math.sqrt(2 * (this.knobs.brisk ? BRISK_BRAKE_MPS2 : BRAKE_MPS2) * ahead), (this.knobs.brisk ? BRISK_ARRIVE_GAIN : ARRIVE_GAIN) * Math.max(ahead, distance * 0.25));
     this.vx.target = distance < 1e-5 ? 0 : dx / distance * speed;
     this.vz.target = distance < 1e-5 ? 0 : dz / distance * speed;
     this.vx.advance(h); this.vz.advance(h);
     this.tiptoe.target = this.swings.some(s => s?.kind === 'step') || this.travel ? 0 : this.toeWant;
     if (this.tiptoe.target !== 0 || this.tiptoe.value !== 0) this.tiptoe.advance(h);
+    for (const heel of this.loose) if (heel.target !== 0 || heel.value !== 0) heel.advance(h);
     this.root.x += this.vx.value * h; this.root.z += this.vz.value * h;
     this.heading.advance(h);
     const walkingNow = Math.hypot(this.vx.value, this.vz.value);
@@ -317,9 +267,9 @@ export class Gait {
       swing.u = Math.min(1, swing.u + h / swing.duration);
       if (swing.kind === 'step') {
         // The landing point follows her root's prediction early in the swing and is settled smoothly by 70% (no late correction).
-        const follow = 1 - smooth(0.4, 0.7, swing.u);
+        const own = swing.own.at(swing.u, this.foothold(i)), follow = swing.own.turning(swing.u) ? 1 : 1 - smooth(0.4, 0.7, swing.u);
         if (follow > 0) {
-          const next = this.landing(i, (1 - swing.u) * swing.duration);
+          const next = this.landing(i, (1 - swing.u) * swing.duration, own);
           swing.to.x += (next.x - swing.to.x) * follow; swing.to.z += (next.z - swing.to.z) * follow;
           swing.to.yaw += wrap(next.yaw - swing.to.yaw) * follow;
         }
@@ -335,37 +285,31 @@ export class Gait {
       foot.lift = swing.from.lift + (swing.to.lift - swing.from.lift) * s
         + (swing.kind === 'step' ? 64 * swing.clearance * swing.u ** 3 * (1 - swing.u) ** 3 : 0);
       foot.pitch = swing.from.pitch * (1 - s);
+      const flat = { x: foot.x, z: foot.z }; if (swing.soft) looseFoot(this.body, i, foot, this.loose[i].value * s);
       if (swing.u >= 1) {
         this.swings[i] = null;
         if (swing.kind === 'raise') { foot.phase = 'raised'; this.enter('holding'); }
         else {
-          foot.phase = 'planted'; foot.lift = 0; foot.pitch = 0; this.lastLanding = this.time; this.landedAt[i] = this.time;
-          this.anchors[i] = { x: foot.x, z: foot.z, yaw: foot.yaw };
+          foot.phase = 'planted'; if (!swing.soft) { foot.lift = 0; foot.pitch = 0; this.looseAt[i] = this.time; } this.lastLanding = this.time; this.landedAt[i] = this.time;
+          this.anchors[i] = { ...flat, yaw: foot.yaw };
           if (swing.kind === 'lower') this.enter('both');
         }
       }
     }
   }
 
+  /** I-292: foot i's own spot while she stands (none while she goes somewhere): bounded, off its place under her. */
+  private foothold(i: 0 | 1): Foothold | null {
+    const f = this.hopState ? null : this.travel ? this.back.spot(i) : this.knobs.footholds?.[i], m = FOOTHOLD_MAX_M;
+    return f ? { x: clamp(f.x, -m, m), z: clamp(f.z, -m, m), yaw: clamp(f.yaw, -FOOTHOLD_MAX_YAW, FOOTHOLD_MAX_YAW) } : null;
+  }
   /** Where foot `i` should land if it lands `remaining` seconds from now. */
-  private landing(i: 0 | 1, remaining: number): { x: number; z: number; yaw: number } {
-    const vx = this.vx.value, vz = this.vz.value;
-    const px = this.root.x + vx * remaining, pz = this.root.z + vz * remaining;
-    const turn = wrap(this.heading.target - this.heading.value);
-    const ahead = this.heading.velocity.v * remaining;
-    const yaw = this.heading.value + (Math.sign(ahead) === Math.sign(turn) ? Math.sign(turn) * Math.min(Math.abs(ahead), Math.abs(turn)) : 0);
-    const lead = LEAD * this.knobs.stepLengthM / Math.max(0.3, this.knobs.speedMps);
-    const home = this.homeWorld(i, px, pz, yaw);
-    let x = home.x + vx * lead, z = home.z + vz * lead;
-    // Within reach of that hip at landing, and never across the other foot.
-    const reach = this.reach(), hip = this.homeWorld(i, px, pz, yaw, 0);
-    const ox = x - hip.x, oz = z - hip.z, out = Math.hypot(ox, oz);
-    if (out > reach) { x = hip.x + ox / out * reach; z = hip.z + oz / out * reach; }
-    const other = this.feet[1 - i], side = i === 0 ? 1 : -1;
-    const left = { x: Math.cos(yaw), z: -Math.sin(yaw) };
-    const lateral = (x - other.x) * left.x + (z - other.z) * left.z;
-    if (side * lateral < MIN_FOOT_GAP_M) { const push = MIN_FOOT_GAP_M - side * lateral; x += left.x * push * side; z += left.z * push * side; }
-    return { x, z, yaw };
+  private landing(i: 0 | 1, remaining: number, own = this.foothold(i)): { x: number; z: number; yaw: number } {
+    const v = { x: this.vx.value, z: this.vz.value };
+    const point = landingPoint({ root: this.root, v, heading: this.heading, remaining, leadS: LEAD * this.stepM / Math.max(0.3, this.stride.pace(Math.hypot(v.x, v.z))),
+      reach: this.reach(), other: this.feet[1 - i], side: i === 0 ? 1 : -1, home: (x, z, yaw, forward) => this.homeWorld(i, x, z, yaw, forward, own),
+      stop: stopAhead(this.root, v, this.goal, { x: this.vx.coast(), z: this.vz.coast() }), arriving: !this.travel });
+    return own ? { ...point, yaw: point.yaw + own.yaw } : point;
   }
 
   /** How far from the point under her hips a foot can be placed at the walking crouch (m). */
@@ -374,123 +318,47 @@ export class Gait {
     return Math.sqrt(Math.max(0.01, (0.985 * this.body.legLength) ** 2 - drop * drop));
   }
   private walkCrouch(): number {
-    const L = this.body.legLength, reachNeeded = (LEAD + 0.05) * this.knobs.stepLengthM;
+    const L = this.body.legLength, reachNeeded = (LEAD + 0.05) * this.stepM;
     const height = this.body.hipHeight - this.body.ankleHeight;
-    return Math.max(STAND_CROUCH_M, height - Math.sqrt(Math.max(0, (0.985 * L) ** 2 - reachNeeded * reachNeeded)));
+    return Math.max(STAND_CROUCH_M, height - Math.sqrt(Math.max(0, (0.985 * L) ** 2 - reachNeeded * reachNeeded))) + this.back.knees;
   }
 
   private maybeStep(): void {
     if (this.hopState || this.stanceState !== 'both' || this.swings.some(Boolean) || this.time - this.lastLanding < MIN_DOUBLE_SUPPORT_S) return;
-    const vx = this.vx.value, vz = this.vz.value, speed = Math.hypot(vx, vz);
-    const moving = this.travel || speed > 0.03 || Math.abs(this.heading.velocity.v) > 0.05;
-    const heading = this.heading.value;
-    // Starting off: the first step goes as soon as she starts to move (gait initiation), not once her hips are far ahead.
-    const fresh = this.time - this.lastLanding > START_STEP_AFTER_S;
-    const threshold = !moving ? SETTLE_ERROR_M : fresh ? START_STEP_M : Math.max(0.05, LEAD * this.knobs.stepLengthM * clamp(speed / this.knobs.speedMps, 0, 1));
-    const yawThreshold = moving ? MOVING_YAW : SETTLE_YAW;
-    const scored = ([0, 1] as const).map(i => {
-      const foot = this.anchors[i] ?? this.feet[i], home = this.homeWorld(i, this.root.x, this.root.z, heading);
-      const ex = foot.x - home.x, ez = foot.z - home.z, error = Math.hypot(ex, ez);
-      let score: number;
-      if (moving && speed > 0.03) {
-        const ux = vx / speed, uz = vz / speed, behind = -(ex * ux + ez * uz), across = Math.abs(ex * uz - ez * ux);
-        score = (Math.max(0, behind) + across) / threshold;
-      } else score = error / threshold;
-      const yawError = Math.abs(wrap(foot.yaw - heading));
-      score = Math.max(score, yawError / yawThreshold);
-      if (error > this.reach() * 0.9) score = Math.max(score, 3); // out of comfortable reach: step now
-      return { i, score, error, yawError, foot };
-    }).sort((a, b) => b.score - a.score);
-    if (scored[0].score <= 1) return;
-    const duration = moving ? clamp(0.8 * this.knobs.stepLengthM / this.knobs.speedMps, 0.25, 0.55) : 0.4;
-    const clearance = moving ? clamp(0.22 * this.knobs.stepLengthM, 0.03, 0.07) : 0.035;
-    // A step that the other foot blocks (it may not cross over) gets nowhere: then the other foot goes first, the way a side
-    // step leads with the foot on the side she is going to. A step that would move the foot by almost nothing is not taken.
-    const gain = (c: typeof scored[number]) => {
-      const t = this.landing(c.i, duration);
-      return { t, moved: Math.hypot(t.x - c.foot.x, t.z - c.foot.z), turned: Math.abs(wrap(t.yaw - c.foot.yaw)) };
-    };
-    let pick = scored[0], plan = gain(pick);
-    if (plan.moved < 0.4 * pick.error && scored[1].score > 0.5) {
-      const other = gain(scored[1]);
-      if (other.moved > plan.moved) { pick = scored[1]; plan = other; }
-    }
-    if (plan.moved < 0.01 && plan.turned < 0.05) return;
-    const best = pick.i, foot = this.feet[best], target = plan.t;
-    this.lift(best);
-    this.swings[best] = { kind: 'step', from: { x: foot.x, z: foot.z, yaw: foot.yaw, lift: foot.lift, pitch: foot.pitch }, to: { ...target, lift: 0 }, u: 0, duration, clearance };
-    this.steps++;
+    const step = chooseStep({ root: this.root, goal: this.goal, travel: this.travel, vx: this.vx, vz: this.vz, heading: this.heading, stride: this.stride,
+      knobs: this.knobs, stepM: this.stepM, back: this.back, landedAt: this.landedAt, time: this.time, lastLanding: this.lastLanding, anchors: this.anchors, feet: this.feet, reach: () => this.reach(),
+      foothold: i => this.foothold(i), homeWorld: (i, x, z, yaw) => this.homeWorld(i, x, z, yaw), landing: (i, remaining) => this.landing(i, remaining) });
+    if (!step) return;
+    const { foot: best, target, duration, clearance, soft } = step, foot = this.feet[best];
+    this.lift(best); this.back.took(best);
+    this.swings[best] = { kind: 'step', from: { x: foot.x, z: foot.z, yaw: foot.yaw, lift: foot.lift, pitch: foot.pitch }, to: { ...target, lift: 0 }, own: new FootholdAim(this.foothold(best)), u: 0, duration, clearance, ...(soft ? { soft } : {}) };
+    if (!soft) this.steps++; // a soft step keeps her standing contact as it is (figure.ts starts the sole support with her first walking step)
   }
 
   private lift(i: 0 | 1): void { this.feet[i].phase = 'swing'; this.anchors[i] = null; }
 
-  /**
-   * U2 E2: the hop's clock. Take-off: both feet leave from where they are (rolled onto their toes) and the places they left are
-   * kept; in the air they ride with her hips (plus a small tuck that is still at both ends); touch-down puts them back on exactly
-   * those places, so a hop never moves a foot along the floor. The rest of the landing is her hips coming down and back up.
-   */
   private advanceHop(h: number): void {
     const hop = this.hopState;
     if (!hop) return;
-    hop.t += h;
-    const s = hopAt(hop.plan, hop.t);
-    if (s.phase === 'flight' && hop.phase !== 'flight') {
-      hop.anchors = [this.anchors[0], this.anchors[1]];
-      hop.takeoff = this.feet.map(f => ({ x: f.x, z: f.z, lift: f.lift, pitch: f.pitch, yaw: f.yaw }));
-      for (const i of [0, 1] as const) { this.anchors[i] = null; this.feet[i].phase = 'air'; }
-    } else if (s.phase !== 'flight' && hop.phase === 'flight' && hop.anchors) {
-      for (const i of [0, 1] as const) { this.anchors[i] = hop.anchors[i]; this.feet[i].phase = 'planted'; }
-      this.lastLanding = this.time;
-    }
-    hop.phase = s.phase === 'done' ? 'land' : s.phase;
-    hop.y = s.y;
-    if (s.phase === 'flight' && hop.takeoff) {
-      const tuck = HOP_TUCK * hop.plan.heightM * 64 * s.flightU ** 3 * (1 - s.flightU) ** 3;
-      hop.takeoff.forEach((t, i) => Object.assign(this.feet[i], { x: t.x, z: t.z, pitch: t.pitch, yaw: t.yaw, lift: t.lift + (s.y - hop.plan.takeoffY) + tuck }));
-    }
-    if (s.phase === 'done') { this.hopState = null; this.hopsLanded++; }
+    const { touchedDown, done } = advanceHop(hop, h, this.feet, this.anchors);
+    if (touchedDown) this.lastLanding = this.time;
+    if (done) { this.hopState = null; this.hopsLanded++; }
   }
 
-  /**
-   * Heel-off: a planted foot that her hips have passed rolls onto its toes (Codex c228 §4: "抬跟阶段只有前掌接触"), so the
-   * trailing leg keeps its reach instead of her hips having to drop. The toe point stays exactly where it was; the pitch is a
-   * smooth function of how far behind the hip the foot is (and of how much she is walking), so it never jumps.
-   */
+  /** Heel-off and tiptoe on the planted feet (./gait-heels). */
   private rollPlantedFeet(): void {
-    const heading = this.heading.value, fx = Math.sin(heading), fz = Math.cos(heading);
-    const { forward: f, drop: d } = this.body.toe;
-    // Lapwing showcase round 8: heel-off belongs to walking forward. A step back (facing the viewer, moving away) lands its foot
-    // behind her hips — the foot leading the way, not one her hips have passed — and the rule used to roll it onto its toes the
-    // instant it touched down: the ankle jumped ~20° in one frame. Now the roll scales with how much she is moving forward (her
-    // velocity along her facing; it is smooth, so this never jumps), and a foot that has just landed eases into any roll it has.
-    const speed = Math.hypot(this.vx.value, this.vz.value);
-    const forwardness = clamp((this.vx.value * fx + this.vz.value * fz) / Math.max(speed, HEEL_SPEED_MPS), 0, 1);
-    // U2 E2: in a hop's push and landing, with her hips above standing, her ankles rise with them (onto her toes).
-    const hopPitch = this.hopState && this.hopState.phase !== 'flight' && this.hopState.y > 0 ? this.pitchForLift(this.hopState.y) : 0;
-    for (const i of [0, 1] as const) {
-      const anchor = this.anchors[i], foot = this.feet[i];
-      if (!anchor || foot.phase !== 'planted') continue;
-      const hip = this.homeWorld(i, this.root.x, this.root.z, heading, 0);
-      const behind = -((anchor.x - hip.x) * fx + (anchor.z - hip.z) * fz);
-      const landed = smooth(0, LAND_ROLL_S, this.time - this.landedAt[i]);
-      const heel = HEEL_MAX * smooth(HEEL_FROM_M, HEEL_FULL_M, behind) * this.walkWeight.value * forwardness * landed;
-      const toes = this.tiptoe.value > 0 ? this.pitchForLift(this.tiptoeLift) * smooth(0, TOE_LAND_S, this.time - this.landedAt[i]) : 0;
-      const pitch = Math.max(heel, toes, hopPitch);
-      // Rotating the foot about its toe by `pitch`: the ankle rises and comes forward along the foot's own direction.
-      const along = f - (f * Math.cos(pitch) - d * Math.sin(pitch));
-      const ax = Math.sin(anchor.yaw), az = Math.cos(anchor.yaw);
-      foot.x = anchor.x + ax * along; foot.z = anchor.z + az * along;
-      foot.lift = d * Math.cos(pitch) + f * Math.sin(pitch) - d;
-      foot.pitch = pitch; foot.yaw = anchor.yaw;
-    }
+    const heading = this.heading.value, hop = this.hopState;
+    rollPlantedFeet({ body: this.body, heading, vx: this.vx.value, vz: this.vz.value,
+      hopLift: hop && hop.phase !== 'flight' && hop.y > 0 ? hop.y : 0, hopping: !!hop, anchors: this.anchors, feet: this.feet,
+      hip: i => this.homeWorld(i, this.root.x, this.root.z, heading, 0), time: this.time, landedAt: this.landedAt,
+      walkWeight: this.walkWeight.value, tiptoe: this.tiptoe.value, tiptoeLift: this.tiptoeLift, loose: [this.loose[0].value, this.loose[1].value], looseAt: this.looseAt });
   }
 
   private enter(state: StanceState): void { this.stanceState = state; this.stateSince = this.time; }
 
   private updateStance(): void {
     if (this.hopState) return; // both feet, until the hop has landed
-    const wantsTravel = Math.hypot(this.goal.x - this.root.x, this.goal.z - this.root.z) > 0.03;
-    const want: Stance = wantsTravel ? 'both' : this.request;
+    const want: Stance = this.wantsTravel() ? 'both' : this.request;
     const age = this.time - this.stateSince;
     switch (this.stanceState) {
       case 'both':
@@ -529,7 +397,7 @@ export class Gait {
     // A little in toward the support foot and forward: the raised foot hangs under her, not out to the side.
     const inX = (support.x - toward.x) * 0.15 + Math.sin(heading) * 0.03, inZ = (support.z - toward.z) * 0.15 + Math.cos(heading) * 0.03;
     this.lift(free);
-    this.swings[free] = { kind: 'raise', from: { x: foot.x, z: foot.z, yaw: foot.yaw, lift: foot.lift, pitch: foot.pitch }, to: { x: toward.x + inX, z: toward.z + inZ, yaw: heading, lift: RAISE_M }, u: 0, duration: RAISE_S, clearance: 0 };
+    this.swings[free] = { kind: 'raise', from: { x: foot.x, z: foot.z, yaw: foot.yaw, lift: foot.lift, pitch: foot.pitch }, to: { x: toward.x + inX, z: toward.z + inZ, yaw: heading, lift: RAISE_M }, own: new FootholdAim(null), u: 0, duration: RAISE_S, clearance: 0 };
     this.enter('lifting');
   }
 
@@ -537,7 +405,7 @@ export class Gait {
     const free = (1 - this.support) as 0 | 1, foot = this.feet[free], heading = this.heading.value;
     const home = this.homeWorld(free, this.root.x, this.root.z, heading);
     this.lift(free);
-    this.swings[free] = { kind: 'lower', from: { x: foot.x, z: foot.z, yaw: foot.yaw, lift: foot.lift, pitch: foot.pitch }, to: { x: home.x, z: home.z, yaw: heading, lift: 0 }, u: 0, duration: LOWER_S, clearance: 0 };
+    this.swings[free] = { kind: 'lower', from: { x: foot.x, z: foot.z, yaw: foot.yaw, lift: foot.lift, pitch: foot.pitch }, to: { x: home.x, z: home.z, yaw: heading, lift: 0 }, own: new FootholdAim(null), u: 0, duration: LOWER_S, clearance: 0 };
     this.enter('lowering');
   }
 
@@ -546,7 +414,7 @@ export class Gait {
     const homeForward = (this.body.home[0].z + this.body.home[1].z) / 2;
     const mid = { x: (local[0].x + local[1].x) / 2, z: (local[0].z + local[1].z) / 2 - homeForward };
     const walk = this.walkWeight.value, crouch = STAND_CROUCH_M + (this.walkCrouch() - STAND_CROUCH_M) * walk;
-    let lateral = mid.x, vertical = -crouch - BOB_M * 0.5 * walk, forward = 0;
+    let lateral = mid.x, vertical = -crouch - this.back.bob(BOB_M) * 0.5 * walk, forward = 0, rest: number | null = null;
     // Her weight stays over the support foot until the other foot is down again (then the hips come back between her feet).
     const single = this.stanceState === 'shifting' || this.stanceState === 'lifting' || this.stanceState === 'holding' || this.stanceState === 'lowering';
     if (single) {
@@ -567,24 +435,26 @@ export class Gait {
       }
     } else {
       const swinging = ([0, 1] as const).find(i => this.swings[i]?.kind === 'step');
-      if (swinging !== undefined) {
+      if (swinging !== undefined && !this.swings[swinging]!.soft) { // a soft step: her stance has already put her weight over the other foot
         const u = this.swings[swinging]!.u, support = local[1 - swinging];
-        lateral = mid.x + (support.x - mid.x) * SWAY * Math.sin(Math.PI * u);
-        vertical += BOB_M * Math.sin(Math.PI * u) * walk;
+        lateral = mid.x + (support.x - mid.x) * this.back.over(SWAY) * Math.sin(Math.PI * u);
+        vertical += this.back.bob(BOB_M) * Math.sin(Math.PI * u) * walk;
       }
-      lateral += WEIGHT_SHIFT_M * this.shiftValue * this.standWeight.value;
+      const shift = WEIGHT_SHIFT_M * this.shiftValue * this.standWeight.value * (this.knobs.standShift ?? 1);
+      lateral += shift; rest = mid.x + shift;
       this.correction.lateral *= 1 - Math.min(1, h * 2); this.correction.forward *= 1 - Math.min(1, h * 2);
     }
     const p = this.pelvisSprings;
     if (this.tiptoe.value > 0) vertical += this.tiptoeLift; // on her toes: the hips rise with the ankles
+    this.restLateral = rest ?? lateral; this.restForward = forward;
     p.lateral.target = lateral; p.vertical.target = vertical; p.forward.target = forward;
     p.lateral.advance(h); p.vertical.advance(h); p.forward.advance(h);
   }
 
   // ---- frames ------------------------------------------------------------------------------------------------------------------
   /** Foot i's home in the world for a root at (x, z) facing `heading`; `forward` overrides the home's forward offset (0: the hip). */
-  private homeWorld(i: 0 | 1, x: number, z: number, heading: number, forward = this.body.home[i].z): Point2 {
-    const across = this.body.home[i].x;
+  private homeWorld(i: 0 | 1, x: number, z: number, heading: number, under?: number, spot = this.foothold(i)): Point2 {
+    const own = under === undefined ? spot : null, forward = under ?? this.body.home[i].z + (own?.z ?? 0), across = this.body.home[i].x + (own?.x ?? 0);
     return { x: x + across * Math.cos(heading) + forward * Math.sin(heading), z: z - across * Math.sin(heading) + forward * Math.cos(heading) };
   }
   /** World floor point → root-local (x toward her left, z forward). */

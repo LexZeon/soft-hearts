@@ -23,6 +23,7 @@ const ALLOWED: Readonly<Record<string, string>> = Object.freeze({
   'src/stage/physics-lab/index.html': 'developer tool, its own dark page',
   'src/stage/physics-lab/lab-main.ts': 'developer tool, the 3D background',
   'src/unbound/overlay.ts': 'developer drawing of the capsules on a canvas',
+  'src/unbound/press-fog-view.ts': 'the white of a breath on the glass over her face, a drawn picture',
   'src/unbound/pull-dot.ts': 'pure black and white ring, so it is visible over any wallpaper',
   'src/unbound/showcase/page.ts': 'the showcase recording page, never shown in the app',
 });

@@ -35,11 +35,11 @@ function rig(start: VoiceCallOwner = 'pet') {
     out: () => place.held,
     asleep: () => false,
     fillers: () => null,
-    keepWarm: () => {},
+    keepWarm: () => {}, silenceHangUpMs: () => 60_000,
     publish: view => views.push(view),
     journal: entry => { if (entry.event === 'end') ends.push(entry.reason); },
   };
-  const call = new VoiceCallController(ports, 60_000);
+  const call = new VoiceCallController(ports);
   return { call, place, views, ends, start: () => call.start(start, 'button'), tick: (ms = 1000) => { now += ms; return call.check(); } };
 }
 
@@ -109,7 +109,7 @@ test('her spoken reply becomes her Unbound bubble: visible text, its end, a fail
   const base = { epoch: 'e', owner: 'pet', groupId: 'g' };
   assert.deepEqual(event({ ...base, type: 'delta', replyId: 'r1', text: '嗯，' }), { id: 'r1', kind: 'chat', type: 'delta', text: '嗯，' });
   assert.deepEqual(event({ ...base, type: 'terminal', replyId: 'r1', complete: true }), { id: 'r1', kind: 'chat', type: 'done', text: '' });
-  assert.deepEqual(event({ ...base, type: 'terminal', replyId: 'r1', complete: false, superseded: true }), { id: 'r1', kind: 'chat', type: 'done', text: '' }, 'merged: what showed stays');
+  assert.deepEqual(event({ ...base, type: 'terminal', replyId: 'r1', complete: false, superseded: true }), { id: 'r1', kind: 'chat', type: 'done', text: '', interrupted: true }, 'merged: what showed stays, marked interrupted (T-1069)');
   assert.deepEqual(event({ ...base, type: 'terminal', replyId: 'r1', complete: false }), { id: 'r1', kind: 'chat', type: 'error', text: '' });
   assert.deepEqual(event({ ...base, type: 'cancelled', replyId: 'r1' }), { id: 'r1', kind: 'chat', type: 'error', text: '' });
   assert.equal(event({ ...base, type: 'row', seq: 1, text: '你好呀' }), null, 'the user\'s own words never go into her bubble');

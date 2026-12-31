@@ -11,13 +11,14 @@ import { AudioDanceFusion } from '../../src/senses/audio-dance-fusion';
 import { parseAudioDanceFrame } from '../../shared/senses/audio-dance';
 import { audioReadingSources, audioReadingPurposes } from '../../shared/voice/audio-reading-toggles';
 import { AmbientAudioSegments } from '../../src/senses/ambient-audio-segments';
+import { HerSound } from '../../src/senses/her-sound';
 import { AudioCaptureHost } from '../../electron/senses/audio-capture-host';
 import type { MusicEnergySample } from '../../src/stage/music-dance';
 
 const source = readFileSync(new URL('../../src/voice/AudioReadingClient.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('AudioReadingClient.ts', source, ts.ScriptTarget.Latest, true);
 const klass = ast.statements.find((n): n is ts.ClassDeclaration => ts.isClassDeclaration(n) && n.name?.text === 'AudioReadingClient')!;
-const create = new Function('uiText', 'uiHtml', 'uiMarkup', 'uiTemplate', 'listenSwitchOn', 'deps', `const {AudioDanceFusion,parseAudioDanceFrame,audioReadingSources,audioReadingPurposes,AmbientAudioSegments,MicrophoneInput,performance,requestAnimationFrame,cancelAnimationFrame}=deps;
+const create = new Function('uiText', 'uiHtml', 'uiMarkup', 'uiTemplate', 'listenSwitchOn', 'deps', `const {AudioDanceFusion,parseAudioDanceFrame,audioReadingSources,audioReadingPurposes,AmbientAudioSegments,MicrophoneInput,HerSound,performance,requestAnimationFrame,cancelAnimationFrame}=deps;
 ${ts.transpile(klass.getText(ast).replace(/^export /, ''), { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None })};return AudioReadingClient;`);
 
 // no-pet-ok: the capture host's existing owner value for the companion window (an IPC name this test cannot rename)
@@ -32,7 +33,7 @@ export async function actualReceiver(callbacks: ReceiverCallbacks, now: () => nu
   const frames = new Map<number, (at: number) => void>();
   class CapturePort { async apply(_descriptor: unknown) {} async dispose() {} }
   const Client = create(uiCopy.uiText, uiCopy.uiHtml, uiCopy.uiMarkup, uiCopy.uiTemplate, listenSwitchOn, { AudioDanceFusion, parseAudioDanceFrame, audioReadingSources,
-    audioReadingPurposes, AmbientAudioSegments, MicrophoneInput: CapturePort, performance: { now },
+    audioReadingPurposes, AmbientAudioSegments, MicrophoneInput: CapturePort, HerSound, performance: { now },
     requestAnimationFrame: (callback: (at: number) => void) => { frames.set(++serial, callback); return serial; }, cancelAnimationFrame: (id: number) => frames.delete(id) });
   const host = new AudioCaptureHost({ available: () => true, lost() {}, publish: state => captureEvent(state), now });
   const api = {

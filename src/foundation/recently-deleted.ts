@@ -12,6 +12,8 @@ export interface RecycleApi {
   getRecycleBin(): Promise<RecycleBinView>;
   restoreRecycleEntry(id: string): Promise<RecycleRestoreResult>;
   onRecycleBin(callback: (view: RecycleBinView) => void): () => void;
+  /** The character cards changed, the one on stage among them: the list follows her at once (every place has one on window.desktop). */
+  onCharacterCards(callback: (state: { activeId: string }) => void): () => void;
 }
 
 const DAY_MS = 86_400_000;
@@ -42,6 +44,12 @@ export function recycleKindText(entry: Pick<RecycleSummary, 'part' | 'memories'>
     case 'plan': return dated(uiText('她记得的一件计划'));
     case 'text-memorial': return dated(uiText('一条文字纪念'));
     case 'our-thing': return dated(uiText('我们的小东西里的一件'));
+    case 'left-letter': return dated(uiText('先放在她那儿的一封信'));
+    case 'her-day-entry': return dated(uiText('她的一天里的一条')); // I-287: deleted from the page 「她的一天」
+    case 'her-day-file': return uiText('她的一天的一份旧文件');
+    case 'her-note': return uiText('她写的关于你的一页');
+    case 'secret-signal': return dated(uiText('你们的一个暗号'));
+    case 'sticker': return uiText('换下来的一张表情贴图');
     case 'nickname': return uiText('她叫你的称呼');
     case 'her-nickname': return uiText('你对她的一个称呼');
     case 'card-milestone': return uiText('角色卡里那件事的“到了”');
@@ -72,6 +80,7 @@ export function recycleKeepNote(days: number): string {
 export function recycleEntryLine(entry: RecycleSummary, withName: boolean, now = Date.now()): string {
   let when = '';
   try { when = new Date(entry.deletedAt).toLocaleString(currentUiLanguage(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { /* no time */ }
+  if (now > entry.expiresAt) return uiTemplate`${recycleWhat(entry, withName)} · 删除于 ${when} · 已到期，尚未清理`;
   return uiTemplate`${recycleWhat(entry, withName)} · 删除于 ${when} · 还能留 ${recycleDaysLeft(entry, now)} 天`;
 }
 
@@ -79,10 +88,10 @@ export function recycleEntryLine(entry: RecycleSummary, withName: boolean, now =
 export function recycleRestoreNote(result: Pick<RecycleRestoreResult, 'failed' | 'replaced' | 'failedNames' | 'said'>): string {
   const lines: string[] = [];
   // T-307: say which part (the data map's name, worded in the window's language) when the host named it.
-  const names = (result.failedNames ?? []).map(name => uiText(name)).join(currentUiLanguage() === 'en' ? ', ' : '、');
+  const names = (result.failedNames ?? []).map(name => uiText(name)).join(currentUiLanguage() === 'en' ? ', ' : uiText('、'));
   if (result.failed) lines.push(names ? uiText('有一部分没能找回（{0}），回收站里还留着，可以再试一次。', names) : uiText('有一部分没能找回，回收站里还留着，可以再试一次。'));
   if (result.replaced) lines.push(uiText('之后新记下的已经换进回收站，没有丢。'));
-  if (result.said?.includes('people-newer-decision')) lines.push(uiText('「你生活里的人和事」里，有几个合并过的叫法你后来另有决定，留着你新的决定，没有改回去。'));
+  if (result.said?.includes('people-newer-decision')) lines.push(uiText('「你生活里的人和事」里，有几个叫法你后来另有决定，留着你新的决定，没有改回去。'));
   return lines.join(' ');
 }
 
@@ -91,14 +100,24 @@ export function recycleRestored(result: Pick<RecycleRestoreResult, 'failed' | 'r
   return recycleRestoreNote(result) || (result.failed ? '' : uiText('已经找回了，放回原来的地方。'));
 }
 
+/** Whether something is listed that was not before (`listed`: by this place). What was said about an earlier 「找回」 goes then: it was about the list as it was. */
+export function recycleHasNew(before: RecycleBinView | null, after: RecycleBinView, listed: (entry: RecycleSummary) => boolean = () => true): boolean {
+  return !!before && after.entries.some(entry => listed(entry) && !before.entries.some(old => old.id === entry.id));
+}
+
 export interface RecentlyDeletedOptions {
   api: RecycleApi;
   /** Which entries this place shows. */
   kinds: readonly RecycleEntryKind[];
-  /** The character on stage now; entries of other characters are not listed here (the 角色页 bin lists all). */
+  /** The character on stage now; entries of other characters are not listed here (the 角色页 bin lists all). The card broadcasts win over it once one came. */
   characterId(): string;
-  /** After something came back (the place re-reads what it shows). */
+  /** `characterId` is no character but an owner of its own (the assistant's conversations): a change of the one on stage means nothing here. */
+  fixedOwner?: true;
+  /** After something came back, by this place's button or from outside it (the internal channel's restore or undo, another window's
+   *  list): the place re-reads what it shows, and keeps what is typed and not saved. */
   onRestored?(): void;
+  /** Instead of `onRestored` for what came back from outside, where the button's own also clears a selection. */
+  onReturned?(): void;
   onError(message: string): void;
   doc?: Pick<Document, 'createElement'>;
 }
@@ -106,9 +125,19 @@ export interface RecentlyDeletedOptions {
 export class RecentlyDeleted {
   private view: RecycleBinView | null = null;
   private busy = false;
+  /** Whose entries of this place left the bin while its own button was being answered (the one on stage can change meanwhile). */
+  private readonly missed = new Set<string>();
+  /** How often another character came on stage. */
+  private switches = 0;
+  /** Characters who were not here when something of theirs may have come back: the place reads again when they are. */
+  private readonly owed = new Set<string>();
   private disposed = false;
   private note = '';
-  private unsubscribe: (() => void) | null = null;
+  private unsubscribe: (() => void)[] = [];
+  /** The one on stage as the broadcasts say it ('' until one came). The place's own copy may not have caught up yet when the list is drawn. */
+  private shownId = '';
+  /** Whose list is drawn now. */
+  private drawnFor = '';
   private readonly list: HTMLElement;
   private readonly status: HTMLElement;
 
@@ -126,41 +155,100 @@ export class RecentlyDeleted {
   }
 
   async init(): Promise<void> {
-    this.unsubscribe = this.options.api.onRecycleBin(view => { if (!this.disposed) { this.view = view; this.render(); } });
+    this.unsubscribe.push(this.options.api.onRecycleBin(view => {
+      if (this.disposed) return;
+      const returned = this.returned(view);
+      this.take(view); this.render();
+      if (returned) (this.options.onReturned ?? this.options.onRestored)?.();
+    }));
+    if (!this.options.fixedOwner) this.unsubscribe.push(this.options.api.onCharacterCards(state => this.characterChanged(state.activeId)));
     await this.refresh();
   }
 
   async refresh(): Promise<void> {
-    try { const view = await this.options.api.getRecycleBin(); if (!this.disposed) { this.view = view; this.render(); } }
+    try { const view = await this.options.api.getRecycleBin(); if (!this.disposed) { this.take(view); this.render(); } }
     catch (error) { if (!this.disposed) this.options.onError(error instanceof Error ? error.message : String(error)); }
   }
 
   /** Days an entry stays in the bin (what the last view said; 7 until it has loaded). */
   days(): number { return this.view?.days ?? RECYCLE_DAYS_DEFAULT; }
 
-  dispose(): void { this.disposed = true; this.unsubscribe?.(); this.unsubscribe = null; this.root.replaceChildren(); }
+  dispose(): void { this.disposed = true; for (const stop of this.unsubscribe.splice(0)) stop(); this.root.replaceChildren(); }
+
+  private take(next: RecycleBinView): void {
+    const owner = this.owner();
+    if (recycleHasNew(this.view, next, entry => entry.characterId === owner && this.options.kinds.includes(entry.part))) this.note = '';
+    this.view = next;
+  }
+
+  /** Whether an entry this place lists left the bin, other than by its own button (that one is answered where it is pressed). Every
+   *  way back goes through the bin's broadcast, so no path has to say so itself. Another character's is owed to her (review c629):
+   *  this list is the only one that hears of it, button waiting or not. */
+  private returned(next: RecycleBinView): boolean {
+    if (!this.view) return false;
+    const there = new Set(next.entries.map(entry => entry.id)), owner = this.owner();
+    let gone = false;
+    for (const entry of this.view.entries) {
+      if (!this.options.kinds.includes(entry.part) || there.has(entry.id)) continue;
+      if (entry.characterId === owner) gone = true; else this.owed.add(entry.characterId);
+    }
+    if (gone && this.busy) this.missed.add(owner);
+    return gone && !this.busy;
+  }
+
+  private owner(): string { return this.shownId || this.options.characterId(); }
+  /** Another character is on stage: what the one before deleted, and what was said about it, goes from here at once (it is still in the bin, and here when she is back). */
+  private characterChanged(id: string): void {
+    if (this.disposed || !id) return;
+    this.shownId = id;
+    if (id !== this.drawnFor) { // else: another change of the cards, the list is hers already
+      this.switches++;
+      this.note = '';
+      this.render();
+    }
+    if (this.owed.delete(id)) this.readAgain();
+  }
+
+  /** Something came back that the one on stage did not just press here: what is picked and typed stays. */
+  private readAgain(): void { (this.options.onReturned ?? this.options.onRestored)?.(); }
 
   /** This place's entries, newest first. */
   entries(): RecycleSummary[] {
-    const kinds = new Set<RecycleEntryKind>(this.options.kinds), id = this.options.characterId();
+    const kinds = new Set<RecycleEntryKind>(this.options.kinds), id = this.owner();
     return (this.view?.entries ?? []).filter(entry => kinds.has(entry.part) && entry.characterId === id).sort((a, b) => b.deletedAt - a.deletedAt);
   }
 
   private async restore(id: string): Promise<void> {
     if (this.busy || this.disposed) return;
-    this.busy = true; this.render();
+    // Only what this place lists now: a button of the list before (another character's) brings nothing back.
+    if (!this.entries().some(entry => entry.id === id)) { this.render(); return; }
+    const owner = this.owner(), switches = this.switches;
+    this.busy = true; this.missed.clear(); this.render();
+    let read = false;
     try {
       const result = await this.options.api.restoreRecycleEntry(id);
       if (this.disposed) return;
       this.view = result.view;
-      this.note = recycleRestored(result);
-      if (!result.failed) this.options.onRestored?.();
-    } catch (error) { this.note = ''; this.options.onError(error instanceof Error ? error.message : String(error)); }
-    finally { this.busy = false; if (!this.disposed) this.render(); }
+      // Said and read where it was asked, never on another character's page (hers is read when she is here again).
+      if (owner === this.owner()) {
+        this.note = recycleRestored(result);
+        if (!result.failed) { read = true; if (switches === this.switches) this.options.onRestored?.(); else this.readAgain(); }
+      }
+    } catch (error) { if (owner === this.owner()) { this.note = ''; this.options.onError(error instanceof Error ? error.message : String(error)); } }
+    finally {
+      this.busy = false;
+      if (!this.disposed) {
+        this.render();
+        const here = this.owner();
+        for (const id of [owner, ...this.missed]) if (id !== here) this.owed.add(id);
+        if (this.missed.has(here) && !read) this.readAgain();
+      }
+    }
   }
 
   private render(): void {
     const doc = this.options.doc ?? document, entries = this.entries();
+    this.drawnFor = this.owner();
     this.root.hidden = !entries.length && !this.note;
     this.list.replaceChildren(...entries.map(entry => {
       const item = doc.createElement('li'); item.dataset.recycleEntry = entry.id;

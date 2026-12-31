@@ -46,19 +46,22 @@ export function ownPlanClause(clause: string, sentence: string = clause): boolea
 }
 
 /** The clauses of the user's messages that contain `when` (ignoring spaces and width), each with the sentence it sits in. */
-function userClausesWith(when: string, messages: readonly { role: string; content: string }[]): { clause: string; sentence: string }[] {
-  const key = squash(when), found: { clause: string; sentence: string }[] = [];
+function userClausesWith(when: string, messages: readonly SaidMessage[]): { clause: string; sentence: string; at?: number }[] {
+  const key = squash(when), found: { clause: string; sentence: string; at?: number }[] = [];
   if (!key) return found;
   for (const message of messages) {
     if (message?.role !== 'user' || typeof message.content !== 'string') continue;
     for (const sentence of message.content.split(/[。！？!?；;\n]/u))
-      for (const clause of sentence.split(/[，,]/u)) if (squash(clause).includes(key)) found.push({ clause, sentence });
+      for (const clause of sentence.split(/[，,]/u)) if (squash(clause).includes(key)) found.push({ clause, sentence, at: message.at });
   }
   return found;
 }
 
+/** A message of the segment; `at`: when it was said, where that is known (electron/memory/upcoming/said-at.ts). */
+export interface SaidMessage { readonly role: string; readonly content: string; readonly at?: number }
+
 export interface UpcomingExtractOptions {
-  /** When the chat segment began (the time words are read from there). */
+  /** When the chat segment began: the time words are read from there only when their own message's time is not known. */
   readonly at: number;
   /** Extra refusal (the profile's sensitive words, credentials, paths): called with the short form, the time words and the clause. */
   readonly reject?: (text: string) => boolean;
@@ -70,7 +73,7 @@ export interface UpcomingExtractOptions {
  * must be in something the user said and name a moment (due.ts), and the clause must pass `ownPlanClause` and `reject`. Anything else
  * is dropped, never repaired. No such field, bad JSON, or nothing that passes -> []. The note itself is never affected.
  */
-export function extractUpcoming(answer: string, messages: readonly { role: string; content: string }[], options: UpcomingExtractOptions): UpcomingCandidate[] {
+export function extractUpcoming(answer: string, messages: readonly SaidMessage[], options: UpcomingExtractOptions): UpcomingCandidate[] {
   const knobs = options.knobs ?? UPCOMING_KNOBS;
   if (typeof answer !== 'string' || answer.length > 8_000) return [];
   let list: unknown;
@@ -90,7 +93,7 @@ export function extractUpcoming(answer: string, messages: readonly { role: strin
     const clauses = userClausesWith(said, messages);
     if (!clauses.length || !clauses.every(found => ownPlanClause(found.clause, found.sentence))) continue;
     if (options.reject && [short, said, ...clauses.map(found => found.sentence)].some(text => options.reject!(text))) continue;
-    const dueAt = resolveDue(said, options.at, knobs);
+    const dueAt = resolveDue(said, clauses[clauses.length - 1].at ?? options.at, knobs); // the last time it was said
     if (dueAt === null) continue;
     const clipped = length(short) > knobs.text.whatChars ? Array.from(short).slice(0, knobs.text.whatChars).join('') : short;
     if (!kept.some(other => other.dueAt === dueAt && squash(other.what) === squash(clipped))) kept.push({ what: clipped, said, dueAt });

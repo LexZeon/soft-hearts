@@ -695,7 +695,7 @@ test('channel: clear_song_memory is a confirm-tier tool that exists only with �
   assert.ok(tool.confirmation!(prepared as never).detail.includes('不是声音'));
   assert.deepEqual(tool.wordsItem!(prepared as never), { item: 'clear_song_memory', value: null });
   let undo = null as { label: string; run(guard: () => void): Promise<unknown> } | null;
-  const result = await tool.run(prepared as never, { signal: new AbortController().signal, check: () => {}, offerUndo: offer => { undo = offer as never; } }) as { cleared: number };
+  const result = await tool.run(prepared as never, { signal: new AbortController().signal, check: () => {}, unchanged: () => {}, partly: () => {}, offerUndo: offer => { undo = offer as never; } }) as { cleared: number };
   assert.equal(result.cleared, 3); assert.equal(cleared, 1);
   assert.ok(undo); await undo!.run(() => {}); assert.equal(restored, 1);
   // Without the feature: unavailable, never a silent success.

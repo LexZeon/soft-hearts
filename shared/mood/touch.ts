@@ -44,6 +44,13 @@ export interface TouchEvent {
   steps?: number;
 }
 
+// no-pet-ok: existing method name
+/** The companion window's report of a tap on her (preload `petTouch`; src/mood/tap-watch.ts): which part, nothing else. */
+export interface CompanionTapReport { tap: true; part: TouchPart; side: 'left' | 'right' | null }
+
+/** 暗号: knocks on her, counted by the companion window once they are over (shared/behaviors/secret-signal/rhythm.ts). The count, nothing else. */
+export interface CompanionKnocksReport { knocks: number }
+
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T => typeof value === 'string' && (list as readonly string[]).includes(value);
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 

@@ -19,6 +19,7 @@ import { pauseCutForSend, receiveUnboundSay, type SendTimer } from '../../src/br
 import { SendGuard } from '../../src/brain/send-guard';
 import { validateChatRequest } from '../../electron/settings/validation';
 import { admitHandedLine, setHandedLineGate } from '../../electron/brain/handed-line-gate';
+import { stoppedReplyEnding } from '../../electron/brain/reply-ending';
 import { UnboundSayAcks } from '../../electron/unbound/say-ack';
 import { createControlAwake, lineAwake } from '../../electron/unbound/control-awake';
 import { sayLine } from '../../electron/unbound/say-line';
@@ -65,15 +66,17 @@ export interface WorldOptions {
   capturing?: boolean;
   /** A control window that cannot be woken until then: no message reaches it before this time, throttled or not (ms on the clock). */
   stallUntil?: number;
+  /** How long a stopped reply takes to end (its archive, her chat process): until then the host has it in flight (ms; default none). */
+  endingMs?: number;
   /** Her reply: first character and end, after the turn is accepted (ms). */
   firstCharMs?: number; replyMs?: number;
 }
 
-export interface LineRecord { text: string; from: 'unbound' | 'small'; enter: number; accepted: number[]; answers: number; refilled: number; said: number; hints: string[] }
+export interface LineRecord { text: string; from: 'unbound' | 'small' | 'controls'; enter: number; accepted: number[]; answers: number; refilled: number; said: number; hints: string[] }
 
 export function typedSendWorld(options: WorldOptions) {
   const clock = new WorldClock();
-  const o = { timerLateMs: 20_000, deliverLateMs: 500, mainMs: 300, capturing: true, firstCharMs: 1_500, replyMs: 4_000, ...options };
+  const o = { timerLateMs: 20_000, deliverLateMs: 500, mainMs: 300, capturing: true, firstCharMs: 1_500, replyMs: 4_000, endingMs: 0, ...options };
   const lines: LineRecord[] = [];
   const journal: { why: SendDropWhy; waitMs: number }[] = [];
   let throttled = true; // the control window: shown once, then hidden
@@ -103,12 +106,21 @@ export function typedSendWorld(options: WorldOptions) {
     journal: fact => { journal.push(fact); }, ...(o.fixed ? { awake: lineAwake(createControlAwake(() => controlsWindow)) } : {}) });
   setHandedLineGate(o.fixed ? acks : null);
   let running: string | null = null;
+  const ending = new Map<string, { kind: string; controller: AbortController }>();
+  const stop = (id: string | null) => {
+    if (!id || running !== id) return;
+    running = null; if (!o.endingMs) return;
+    const controller = new AbortController(); controller.abort(); ending.set(id, { kind: 'chat', controller });
+    clock.after(o.endingMs, () => { ending.delete(id); });
+  };
   /** Which typed line a request carries: a full-screen line by its Enter time (the request's sentAt), a small-window line by its text. */
-  const recordFor = (from: LineRecord['from'], text: string, sentAt?: number) => { const same = lines.filter(l => l.from === from && l.text === text); return (from === 'unbound' ? same.find(l => l.enter === sentAt) : undefined) ?? same.find(l => !l.accepted.length) ?? same.at(-1); };
-  const hostChat = (value: unknown, from: LineRecord['from']): void => {
+  const recordFor = (from: LineRecord['from'], text: string, sentAt?: number) => { const same = lines.filter(l => (l.from === from || (from === 'unbound' && l.from === 'controls')) && l.text === text); return (from === 'unbound' ? same.find(l => l.enter === sentAt) : undefined) ?? same.find(l => !l.accepted.length) ?? same.at(-1); };
+  const hostChat = (value: unknown, from: LineRecord['from']): void | Promise<void> => {
+    const wait = o.fixed ? stoppedReplyEnding(ending, () => 'here', null, { now: () => clock.now, later: (run, ms) => { clock.after(ms, run); } }) : null;
+    if (wait) return wait.then(() => hostChat(value, from));
     const request = validateChatRequest(o.fixed ? value : { ...(value as object), line: undefined });
     const handed = admitHandedLine(request.line);
-    if (running) throw new Error('上一项任务仍在进行，请等待或停止。');
+    if (running || ending.size) throw new Error('上一项任务仍在进行，请等待或停止。');
     running = request.id; handed?.();
     const line = recordFor(from, request.messages.at(-1)!.content, request.sentAt);
     if (line) line.accepted.push(clock.now);
@@ -117,10 +129,11 @@ export function typedSendWorld(options: WorldOptions) {
   };
   /** A call from a window: to the busy main, its handler, the answer back (late into the throttled control window). */
   const invoke = <T>(from: 'controls' | 'small', handler: () => T): Promise<T> => new Promise((resolve, reject) => toMain(() => {
-    let result: T, failed = false, error: unknown;
-    try { result = handler(); } catch (e) { failed = true; error = e; }
-    const back = () => { if (failed) reject(error); else resolve(result!); };
-    if (from === 'controls') toControls(back); else clock.after(1, back);
+    const answer = (back: () => void) => { if (from === 'controls') toControls(back); else clock.after(1, back); };
+    let result: T;
+    try { result = handler(); } catch (error) { answer(() => reject(error)); return; }
+    if (result instanceof Promise) result.then(value => answer(() => resolve(value)), error => answer(() => reject(error)));
+    else answer(() => resolve(result));
   }));
 
   // ---- a window: the real sendChat with its guard, on this world's ports
@@ -140,7 +153,7 @@ export function typedSendWorld(options: WorldOptions) {
       + `const claudeTasksOffered=()=>false,asksTestCommand=()=>false,immersiveDeveloperMode=false,testNotes=null;`
       // no-pet-ok: the next line defines the existing flag name the wiring source reads
       + `const isPet=false,settings={provider:{kind:'claude'},voice:{}},characterState=null,userProfilePanel=null;const replyPresentation={interrupt(){return null}};`
-      + `const crypto={randomUUID:()=>kind+'-'+(++state.ids)};const $=()=>input;const speech={stop(){},prewarm(){}};const greetingHold={flush(){}};const syncBodyInputGate=()=>{},setChatBusy=()=>{},renderAttachments=()=>{};`
+      + `const crypto={randomUUID:()=>kind+'-'+(++state.ids)};const $=()=>input;const speech={stop(){},prewarm(){}};const greetingHold={flush(){}},activeGreeting=()=>'';const syncBodyInputGate=()=>{},setChatBusy=()=>{},renderAttachments=()=>{};`
       + `const window={desktop:{noteUserInput:()=>ports.note(),sharedAttachments:()=>ports.shared(),chat:v=>ports.chat(v)}};`
       + `const saveBeforeSend=()=>ports.save();const onStream=e=>{if(e.type==='error'&&activeChat===e.id)activeChat=null;};const uiText=t=>t;const sendGuard=guard;`
       + `${SEND};return {send:(...a)=>sendChat(...a),setActive:v=>{activeChat=v},active:()=>activeChat};`;
@@ -158,10 +171,10 @@ export function typedSendWorld(options: WorldOptions) {
   const byText = (text: string) => [...lines].reverse().find(l => l.text === text && l.from === 'unbound');
   const typing = new UnboundTyping({
     touch: () => true, shortcut: { register: () => true, unregister: () => {} }, acks, ackWaitMs: 3_000,
-    say: (text, tag) => sayLine({ chatAvailable: () => true, controlsAlive: () => true, interruptReply: () => null,
+    say: (text, tag) => sayLine({ controlsAlive: () => true, interruptReply: () => null,
       send: said => { toControls(() => {
         void receiveUnboundSay(said, { box: () => controls.input, answering: () => controls.active() !== null, timer: controlsTimer,
-          stop: async () => { const id = controls.active(); controls.setActive(null); if (id) await invoke('controls', () => { if (running === id) running = null; }); },
+          stop: async () => { const id = controls.active(); controls.setActive(null); if (id) await invoke('controls', () => stop(id)); },
           send: at => controls.send(true, false, at), ack: a => { void invoke('controls', () => acks.ack(JSON.parse(JSON.stringify(a)))).catch(() => {}); } });
       }); } }, text, tag),
     input: { open: (_rect, _panel, refill) => { boxOpen = true; opened.push(refill); if (refill) { const l = byText(refill.text); if (l) l.refilled++; } }, close: () => { boxOpen = false; }, destroy: () => {}, isOpen: () => boxOpen },
@@ -170,7 +183,7 @@ export function typedSendWorld(options: WorldOptions) {
   });
 
   return {
-    clock, lines, journal, throttleCalls, acks, opened, chunks: () => chunks,
+    clock, lines, journal, throttleCalls, acks, opened, chunks: () => chunks, smallBox: () => small.input.value,
     /** The user types a line in her full-screen box and presses Enter (now). */
     typeInBox(text: string): LineRecord {
       const line: LineRecord = { text, from: 'unbound', enter: clock.now, accepted: [], answers: 0, refilled: 0, said: 0, hints: [] };
@@ -185,6 +198,14 @@ export function typedSendWorld(options: WorldOptions) {
       void small.send();
       return line;
     },
+    /** The user types a line in the control window's own box and presses Enter (now): the window the full-screen lines go out through. */
+    typeInControls(text: string): LineRecord {
+      const line: LineRecord = { text, from: 'controls', enter: clock.now, accepted: [], answers: 0, refilled: 0, said: 0, hints: [] };
+      lines.push(line); controls.input.value = text;
+      void controls.send();
+      return line;
+    },
+    controlsBox: () => controls.input.value,
     stopCapture(): void { captureOn = false; for (const run of saveWaiters.splice(0)) run(); },
     done(): void { setHandedLineGate(null); },
   };

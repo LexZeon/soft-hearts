@@ -1,17 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { flushFile } from '../foundation/atomic-file';
+import { moveMoodTimes, moveTimes } from '../../shared/foundation/mood-clock';
+import { MoodClock, turnOf, uptimeFor, type ClockFollower } from './mood-clock';
+import { feedTasteOf } from './feed-taste';
+import { judgeMoodNote, type JudgedEvent } from './judge-note';
+import { MoodFile, validId, type MoodProfile as Profile } from './mood-file';
 import {
   applyMoodEvent, applyMoodLift, advanceMood, raiseBlushCue, createMoodState, DEFAULT_MOOD_PARAMETERS,
-  cancelMoodExpressions, getMoodSnapshot, restoreMoodState, serializeMoodState, validateMoodParameters, MOOD_CHANNELS,
-  canRequestAmbientSpeech, getMoodAttentionCandidate, validateAmbientSpeechObservation, releaseUnspokenSpeech,
-  type AmbientSpeechObservation, type MoodContext, type MoodEvent, type MoodLabel, type MoodParameters, type MoodPhase, type MoodSnapshot, type MoodState, type MoodValues,
-  type SpeechIntervalStretch,
+  cancelMoodExpressions, getMoodSnapshot, validateMoodParameters,
+  canRequestAmbientSpeech, getMoodAttentionCandidate, validateAmbientSpeechObservation, releaseUnspokenSpeech, shownMoodCue, touchAttentionBlock,
+  type AmbientSpeechObservation, type MoodEvent, type MoodLabel, type MoodParameters, type MoodPhase, type MoodSnapshot, type MoodState, type MoodValues,
+  type SpeechIntervalStretch, type TouchAttentionBlock,
 } from '../../shared/foundation/mood';
-import { MOOD_LABELS, type DirectContactCancellation, type MoodInput, type MoodView } from '../../shared/mood/mood-runtime';
+import type { TouchAnswerCap } from '../../shared/foundation/mood-touch-answer';
+import type { DirectContactCancellation, MoodInput, MoodView } from '../../shared/mood/mood-runtime';
 /** I-209 step 2: what a live mood of someone on stage carries (the active one's MoodView has all of it). */
-export type LiveMood = Pick<MoodView, 'characterId' | 'snapshot' | 'parameters' | 'expressions'>;
+export type LiveMood = Pick<MoodView, 'characterId' | 'snapshot' | 'parameters' | 'expressions' | 'worry'>;
 import { selectChatGesture, type ChatGestureAppraisal, type ChatGestureCue } from '../../shared/actions';
 import { chatGestureDurationMs } from '../actions';
 import { BehaviorMotionController, type BehaviorBindingSource } from '../actions';
@@ -22,15 +27,22 @@ import type { IdleMotionCandidate } from '../../shared/actions';
 import type { UserStateView } from '../../shared/senses';
 import type { RelationshipView } from '../../shared/memory';
 import type { HerLifeView } from '../../shared/stage';
-import { welcomeBackLine, type HerNeedView } from '../../shared/mood/her-needs';
+import type { HerNeedView } from '../../shared/mood/her-needs';
 import { getPromptSwitches } from '../../shared/brain';
-import { fatigueContextText, moodSituation, sinceKey } from './mood-situation';
-import { moodLightLine, type I139Language, type MoodLightTired } from '../../shared/brain';
+import { fatigueNowText, moodSituation } from './mood-situation';
+import { moodLightText, welcomeOf } from './mood-light-text';
+import { moodNumbersText } from './mood-numbers-text';
+import { RecentCare } from './recent-care';
+import { handSeen, UserLow, withWants } from './wants-host';
+import { takeUnheard } from './unheard';
+import { blushOutcome, blushRecord, closenessGained } from './blush-record';
+import type { I139Language } from '../../shared/brain';
 import { isHeavyMood, moodStrength } from '../../shared/brain/prompt-route';
 import type { PoseReactionView } from '../../shared/mood/pose-reactions';
 import { applyMoodPresence } from '../../shared/foundation/mood-presence';
 import { FatigueHost, SYSTEM_FATIGUE_CLOCK, type FatigueHostClock } from './fatigue-host';
 import type { SleepEntryBlockers } from '../../shared/mood/fatigue';
+import { wakeWordsApply } from '../../shared/mood/sleep-wake-words';
 import type { LastStop } from '../../shared/foundation/app-session';
 import { heldMoodState, MOOD_PRESETS, MOOD_TEST_HOLD_MS, moodPresetValues, withBaselineMood, withMoodPresetValues, type MoodPreset, type TestFatiguePhase } from '../../shared/foundation/mood-presets';
 import type { MoodJournalEvent } from '../memory';
@@ -59,26 +71,26 @@ import type { BlushContact, BlushHost, BlushPrepared } from '../../shared/behavi
 import { FeedCueDirector, feedCueNow } from '../../shared/behaviors/feed-cue/choose'; // direct, not via ../shared/initiative: the index would pull these modules into the renderer bundle (docs/claude/2026-11-16-overhaul-parts-2.md)
 import type { FeedCueHost, FeedCueNow } from '../../shared/initiative';
 import { FEED_CUE_KNOBS, type FeedTaste } from '../../shared/initiative';
-import { FEED_MOOD_REASONS } from '../../shared/senses';
 import type { MoodJudgeMoodNote, MoodJudgeView } from '../../shared/behaviors/mood-judge/interface';
 import type { PauseTalkView } from '../../shared/brain';
 import type { InteractionBudgetView } from '../../shared/initiative';
 import type { MoodReactionPort, ReactionPerformed } from '../../shared/behaviors/reactions/interface';
 import { MoodMoments } from './mood-moments';
+import { MoodCompany } from './company';
+import { worryOf } from './worry-host';
+import { worriedNow } from './worry-words';
+import type { MoodInteractionNote } from './interaction-note';
+export type { MoodInteractionNote };
 import type { MoodTouchPort } from '../../shared/behaviors/touch-response/interface';
 import { readPinchStrength } from '../../shared/behaviors/touch-response/strength';
-import { readPinchStep, takePinchStep } from './pinch-step';
+import { pinchReason, readPinchPart, readPinchStep, takePinchStep } from './pinch-step';
+import { MoodViewScope, type ConversationSource } from './view-scope';
+import { inputOf } from './input-context';
+import { sameMoodContext, type MoodContext as Context } from '../../shared/mood/mood-context';
+import { PanelSource, panelLine } from './panel-source';
 import { MOOD_MOMENT_KNOBS } from '../../shared/foundation/mood-moments';
 
-interface Profile { parameters: MoodParameters; state: MoodState }
-/**
- * I-010 互动余额: one real interaction the mood model just accepted (told once per accepted event). `contact`: the pat, pinch or
- * snack session it belongs to (a pat sends many events; the budget counts the contact once). `answered`: a message that came
- * while her own line was still unanswered (she spoke, nobody had replied yet). `topic`: a chat event's topic ('rps' = a match ended).
- */
-export interface MoodInteractionNote { type: 'chat' | 'rua' | 'food'; id: string; at: number; contact: string | null; topic: string | null; answered: boolean }
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const validId = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(v);
 const phases: MoodPhase[] = ['idle', 'rua', 'cheek', 'food-wait', 'food-ready', 'food-eating'];
 /** How long a "跳一个" marker stays in the exported view (the stage ignores it after a few seconds anyway). */
 const DANCE_REQUEST_VIEW_MS = 60_000;
@@ -89,7 +101,8 @@ export class MoodHost {
   private characterId = '';
   private token = randomUUID();
   private revision = 0;
-  private exportedScope: { characterId: string; token: string; revision: number } | null = null;
+  /** Round 3E: the context each view names (her conversation's key included) and its revision (view-scope.ts). */
+  private readonly scope = new MoodViewScope();
   private developerMode = false;
   /** Developer test mood (setTestMood): memory only, never saved. */
   private testMood: { characterId: string; preset: MoodPreset; id: string; until: number } | null = null;
@@ -101,17 +114,16 @@ export class MoodHost {
   private readonly acceptedAmbientObservations = new Set<string>();
   /** I-256: the pinch being accepted now: how far the cheek was pulled (0–1; null: none), only while that event applies. */
   private pinchStrength: number | null = null;
-  private activeSession: { id: string; mode: 'rua' | 'cheek' | 'food'; startedAt: number; lastAt: number; creditedAt: number; budget: number; accepted: boolean; readyAt: number | null; stepped?: number } | null = null;
+  private activeSession: { id: string; mode: 'rua' | 'cheek' | 'food'; startedAt: number; lastAt: number; creditedAt: number; budget: number; accepted: boolean; readyAt: number | null; stepped?: number; part?: 'hair'; /** Where it began (shared/mood/mood-context.ts). */ context: Context } | null = null;
   private directContactCancellation: DirectContactCancellation | null = null;
   /** Retire cancellation as well as acceptance; a late phase cannot reopen it. */
   private readonly closedCheekSessions = new Set<string>();
   private lastTick: number | null = null;
   private lastSaveScheduledAt = 0;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
-  private queue: Promise<void> = Promise.resolve();
   private failure = '';
   private loadBlocked = false;
-  private readonly file: string;
+  private readonly file: MoodFile;
   private readonly behavior: BehaviorMotionController;
   private responseProfileFor: (characterId: string) => CharacterResponseProfile | undefined = () => undefined;
   private userStateFor: (characterId: string) => UserStateView | null = () => null;
@@ -120,21 +132,20 @@ export class MoodHost {
   private herNeedFor: (characterId: string) => HerNeedView | null = () => null;
   private poseFor: (characterId: string) => PoseReactionView | null = () => null;
   private replyRhythmFor: (characterId: string) => ReplyRhythmView | null = () => null;
-  private moduleRouterFor: () => readonly ModuleRouterWhy[] = () => [];
-  private readingModuleRouter = false;
+  /** The developer panel's lines (panel-source.ts: a source that throws or reads the view back gives nothing). */
+  private readonly moduleRouterFor = new PanelSource<readonly ModuleRouterWhy[]>(() => []);
   /** I-027 心情调整员 (electron/mood/mood-judge/): the developer panel's line (developer mode only, memory only). */
-  private moodJudgeFor: () => MoodJudgeView | null = () => null;
+  private readonly moodJudgeFor = new PanelSource<MoodJudgeView>(() => null);
   /** I-006 第 1 步 你在专心做事: the state (memory only, shared/behaviors/user-activity/); null/unknown = boredom runs as the card says. */
   private userActivityFor: () => UserActivityView | null = () => null;
   /** I-039: the times (not the text) of the user's recent chat messages per character, and the 「她主动找你说话」 setting. Memory only. */
   private readonly chatTimes = new Map<string, number[]>();
   private talkFor: () => ProactiveTalk | undefined = () => undefined;
   /** F7 停停说说 (electron/brain/pause-talk/): the developer panel's line (developer mode only, memory only). */
-  private pauseTalkFor: () => PauseTalkView | null = () => null;
-  private readingPauseTalk = false;
+  private readonly pauseTalkFor = new PanelSource<PauseTalkView>(() => null);
   /** I-010 互动余额 (electron/initiative/interaction-budget/): told about each accepted real interaction; the developer panel's line. */
   private budgetObserver: ((characterId: string, note: MoodInteractionNote) => void) | null = null;
-  private budgetFor: (characterId: string) => InteractionBudgetView | null = () => null;
+  private readonly budgetFor = new PanelSource<InteractionBudgetView>(() => null);
   /** I-027: told about each accepted change of the current character (type, id, fixed reason, what it moved); never text. */
   private judgeObserver: ((note: MoodJudgeMoodNote) => void) | null = null;
   private interactionObserver: ((characterId: string, kind: 'touch' | 'food', amount: number) => void) | null = null;
@@ -154,6 +165,7 @@ export class MoodHost {
   private readonly body: BodyMotionController;
   private bodyVisible = false;
   private readonly fatigue: FatigueHost;
+  get nights() { return this.fatigue.nights; } // I-308
   /** #11 动一动、看你一眼: she picks how (shared/behaviors/idle-gesture/); memory only. */
   private readonly idleGesture: IdleGestureHost;
   /** #8 你不理她时多久看你、动一下、想开口: this round's grace, rate and thresholds (shared/behaviors/boredom-timing/); memory only. */
@@ -178,11 +190,17 @@ export class MoodHost {
    * a real sleep that ended, a dance or a song, her special-day line, a keepsake, a diary entry, a blush, a reply without a tail).
    */
   readonly moments: MoodMoments;
-  constructor(private readonly directory: string, private readonly changed: (view: MoodView) => void, private readonly clock = Date.now,
+  /** I-306 (company.ts): together with you, and her own things. */
+  readonly company = new MoodCompany((kind, id) => this.moments.note(kind, id));
+  /** I-313 (worry-host.ts): you are in danger. */
+  readonly worry = worryOf(this, () => this.clock(), id => this.onStage(id));
+  constructor(private readonly directory: string, private readonly changed: (view: MoodView) => void, wall: () => number = Date.now,
     bodyOptions: { readonly idleCandidates?: readonly IdleMotionCandidate[]; readonly fatigueClock?: FatigueHostClock; readonly idleGesture?: IdleGestureHost;
       readonly boredomTiming?: BoredomTimingHost; readonly replyLinger?: ReplyLingerHost; readonly touchFeedEffect?: TouchFeedEffectHost;
-      readonly blush?: BlushHost; readonly feedCue?: FeedCueHost; readonly speechIntervalStretch?: SpeechIntervalStretch } = {}) {
-    this.file = path.join(directory, 'mood-state.json');
+      readonly blush?: BlushHost; readonly feedCue?: FeedCueHost; readonly speechIntervalStretch?: SpeechIntervalStretch; readonly uptimeMs?: () => number } = {}) {
+    const time = new MoodClock(wall, bodyOptions.uptimeMs ?? uptimeFor(wall), by => this.clockMoved(by)), clock = this.clock = time.now;
+    this.asOf = (at, hers) => time.asOf(at, hers);
+    this.file = new MoodFile(path.join(directory, 'mood-state.json'));
     this.behavior = new BehaviorMotionController(clock,randomUUID,(...args)=>this.visualBindingFor(this.characterId,...args));
     this.body = new BodyMotionController(clock, randomUUID, bodyOptions);
     this.fatigue = new FatigueHost(directory, bodyOptions.fatigueClock ?? { ...SYSTEM_FATIGUE_CLOCK, wallMs: clock });
@@ -194,7 +212,7 @@ export class MoodHost {
     this.feedCue = bodyOptions.feedCue ?? new FeedCueDirector();
     this.speechStretch = bodyOptions.speechIntervalStretch ?? speechIntervalAfterUnanswered;
     // #11: the claimants run inside `changed` (electron/main.ts); only after it is the idle gesture shown, so only then remembered.
-    this.changed = view => { changed(view); this.idleGesture.settle(); };
+    this.changed = view => { this.scope.publish(view); changed(view); this.idleGesture.settle(); };
     this.moments = new MoodMoments({
       clock: () => this.clock(),
       current: () => this.characterId,
@@ -206,26 +224,33 @@ export class MoodHost {
           primary: getMoodSnapshot(p.state, Math.max(this.clock(), p.state.updatedAt), rules, this.speechStretch).primary };
       },
       lift: (lift, characterId) => this.lift(lift, characterId),
+      unheard: id => { if (takeUnheard(this.profiles.get(id)?.state)) this.scheduleSave(); },
+      sleeper: () => ({ fatigue: this.fatigue, snapshot: this.effectiveSnapshot(), parameters: this.profile().parameters }),
     });
+  }
+  /** Her clock (mood-clock.ts): what it reads, and a time noted before the computer's clock was moved as her times stand now. */
+  readonly clock: () => number;
+  readonly asOf: (at: number, hers?: (at: number) => boolean) => number;
+  private readonly clockFollowers: ClockFollower[] = [];
+  /** For whoever keeps times of its own beside hers (her own life, her needs, her balance): told by how much, before anyone reads the new time. */
+  onClockMoved(...followers: ClockFollower[]): void { this.clockFollowers.push(...followers); }
+  /** The computer's clock was set: nothing of hers got older or younger by it. Runs inside the reading that noticed, so no publish here. */
+  private clockMoved(by: number): void {
+    for (const { state } of this.profiles.values()) moveMoodTimes(state, by);
+    moveTimes(by, this.activeSession, 'startedAt', 'lastAt', 'creditedAt', 'readyAt'); moveTimes(by, this.gesture, 'at', 'expiresAt'); moveTimes(by, this.testMood, 'until');
+    for (const one of [this.feedTaste, this.acceptedFood, this.danceRequest, ...this.contacts]) moveTimes(by, one, 'at');
+    for (const [id, times] of this.chatTimes) this.chatTimes.set(id, times.map(at => at + by));
+    if (this.lastTick !== null) this.lastTick += by;
+    this.lastSaveScheduledAt += by;
+    for (const follow of [this.fatigue, this.behavior, this.moments, this.company, this.care, this.worry]) follow.clockMoved(by);
+    for (const follow of this.clockFollowers) { try { follow.clockMoved(by); } catch { /* Its own waits only. */ } }
   }
   async load(): Promise<void> {
     await mkdir(this.directory, { recursive: true });
     await this.fatigue.load();
-    let raw: unknown;
-    try { raw = JSON.parse(await readFile(this.file, 'utf8')); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-      this.blockLoad();
-    }
-    const loaded = new Map<string, Profile>();
-    try {
-      if (!object(raw) || raw.version !== 1 || !Array.isArray(raw.profiles) || raw.profiles.length > 128) throw new Error('Invalid mood profiles');
-      for (const row of raw.profiles) {
-        if (!object(row) || !validId(row.characterId) || loaded.has(row.characterId)) throw new Error('Invalid mood character');
-        const parameters = validateMoodParameters(row.parameters);
-        loaded.set(row.characterId, { parameters, state: restoreMoodState(row.state, this.clock(), parameters) });
-      }
-    } catch { this.blockLoad(); }
+    let loaded: Map<string, Profile> | null;
+    try { loaded = await this.file.read(this.clock); } catch { this.blockLoad(); }
+    if (!loaded) return;
     this.profiles.clear();
     for (const [id, profile] of loaded) this.profiles.set(id, profile);
     this.loadBlocked = false;
@@ -236,6 +261,8 @@ export class MoodHost {
     this.failure = '心情状态无法读取，原 mood-state.json 已保留；本次更改仅保留在内存。修复原文件并重新载入后才能保存。';
     throw new Error(this.failure);
   }
+  /** 「允许记录」 went on or off: the file follows. */
+  recordingChanged(): void { this.worry.kept.file(this.profiles); this.scheduleSave(); }
   /** One-time card migration reads old M001 tuning without exposing live state. */
   getSavedParameters(characterId: string): MoodParameters | undefined {
     const profile = this.profiles.get(characterId);
@@ -272,9 +299,11 @@ export class MoodHost {
     if (!p) return null;
     const now = Math.max(this.clock(), p.state.updatedAt);
     if (advance) { p.state = advanceMood(p.state, now, advance, p.parameters); if (now - this.lastSaveScheduledAt >= 30_000) this.scheduleSave(); }
-    return { characterId, expressions: this.expressions, parameters: p.parameters,
+    return { characterId, expressions: this.expressions, parameters: p.parameters, ...this.worry.part(characterId, this.expressions),
       snapshot: applyMoodResponse(getMoodSnapshot(p.state, now, p.parameters, this.speechStretch), this.responseProfileFor(characterId)) };
   }
+  /** The context a view of someone else on stage names (stage-moods.ts), each at a later revision. */
+  stampOf(characterId: string, token: string) { const { revision } = this.scope.stamp(characterId, token, ++this.revision); return { ...this.scope.context(characterId, token), revision }; }
   /** I-209 step 2: a character who came on stage has a mood profile (her card's template, as activate() makes one); one she had stays. */
   ensure(characterId: string, value?: MoodParameters): void {
     if (!validId(characterId) || this.profiles.has(characterId) || this.profiles.size >= 128) return;
@@ -309,6 +338,7 @@ export class MoodHost {
     this.lastTick = this.clock();
     this.publish();
     this.scheduleSave();
+    this.reactionPort?.front?.();
   }
   invalidate(): void {
     this.body.cancel();
@@ -350,7 +380,15 @@ export class MoodHost {
   visualBehaviorChanged(characterId:string):void{
     if(!this.characterId||characterId!==this.characterId)return;this.behavior.cancelPresentation();this.publish();
   }
-  bodyPoseChanged(characterId:string):void{
+  /** Round 3E: her conversation's key (electron/wiring/conversation-key-wiring.ts); after a change settles, published again if the windows hold another. */
+  setConversationSource(source: ConversationSource): void { this.scope.setSource(source); }
+  conversationChanged(): void {
+    if (!this.characterId) return;
+    // A touch belongs to the context it began in: it ends with it (idle, published once); a hand still on her begins a new one (DeepSeek c614 §2).
+    if (this.activeSession && !sameMoodContext(this.activeSession.context, this.scope.context(this.characterId, this.token))) this.cancelInteraction();
+    if (this.scope.stale(this.characterId)) this.publish();
+  }
+  viewChanged(characterId:string):void{
     if(!this.characterId||characterId!==this.characterId)return;this.publish();
   }
   responseProfileChanged(characterId: string): void {
@@ -380,6 +418,7 @@ export class MoodHost {
     let pace = 1;
     try { pace = quietPace(this.userActivityFor(), card.weights); } catch { pace = 1; }
     if (pace < 1) boredom = { ...boredom, perMinute: boredom.perMinute * pace };
+    boredom = this.company.eased(this.characterId, boredom); // I-309
     const blush = this.blush.profile(this.characterId, card.blush, state.blushCue);
     // I-039: a busy stretch of chatting raises her own speech caps (shared/behaviors/busy-chat/); the saved card is never changed.
     let less = false;
@@ -464,12 +503,7 @@ export class MoodHost {
   /** #26: after the event: did it make her blush (the mood model's new cue for this event, still there after 自动表现 and test gates). */
   private settleBlush(characterId: string, profile: Profile, event: MoodEvent, prepared: BlushPrepared, previousCueId: string | null): void {
     try {
-      const state = profile.state, cue = state.blushCue;
-      const raised = cue && cue.id === event.id && previousCueId !== event.id ? { ...cue } : null;
-      const at = state.updatedAt, window = profile.parameters.fastWindowMs;
-      const total = state.trend.filter(sample => sample.at > at - window && sample.at <= at).reduce((sum, sample) => sum + sample.delta.O, 0);
-      const rise = [...state.trend].reverse().find(sample => sample.id === event.id)?.delta.O ?? 0;
-      this.blush.settle(characterId, prepared, { cue: raised, rise, total });
+      this.blush.settle(characterId, prepared, blushOutcome(profile.state, event.id, previousCueId, profile.parameters.fastWindowMs));
     } catch { /* The why line never disturbs her mood. */ }
   }
   /** #8 "此刻" when a round begins: her mood label and tendency (the card's parameters: they do not depend on boredom), card personality, fatigue. */
@@ -517,35 +551,11 @@ export class MoodHost {
     if (done) this.publish();
     return done;
   }
-  /**
-   * The router's lines for this view. A source that reads the view back (2026-11-04: main.ts asked `mood.get().developerMode`,
-   * and get() builds this view, which asks the router again) gets [] instead of recursing until the stack overflows: with
-   * developer mode on, every view build spun the main thread for seconds and froze both windows.
-   */
-  private moduleRouterLines(): readonly ModuleRouterWhy[] {
-    if (this.readingModuleRouter) return [];
-    this.readingModuleRouter = true;
-    try { return this.moduleRouterFor(); } catch { return []; } finally { this.readingModuleRouter = false; }
-  }
-  /** I-027: the developer panel's 心情调整员 line, or nothing (the source never throws into the view). */
-  private moodJudgeLine(): { moodJudge?: MoodJudgeView } {
-    try { const view = this.moodJudgeFor(); return view ? { moodJudge: view } : {}; } catch { return {}; }
-  }
-  /** F7 停停说说: the developer panel's line, or nothing (never throws into the view; a source reading the view back gets nothing). */
-  private pauseTalkLine(): { pauseTalk?: PauseTalkView } {
-    if (this.readingPauseTalk) return {};
-    this.readingPauseTalk = true;
-    try { const view = this.pauseTalkFor(); return view ? { pauseTalk: view } : {}; } catch { return {}; } finally { this.readingPauseTalk = false; }
-  }
-  /** I-010 互动余额: the developer panel's line for the current character, or nothing (the source never reads the mood back). */
-  private budgetLine(): { interactionBudget?: InteractionBudgetView } {
-    try { const view = this.budgetFor(this.characterId); return view ? { interactionBudget: view } : {}; } catch { return {}; }
-  }
   private view(): MoodView {
     const p = this.profile();
     const snapshot = this.effectiveSnapshot();
     // I-022: the developer panel also sees the last time off screen counted as rest (developer mode only, memory only).
-    const fatigueNow = this.fatigue?.view(this.characterId), rest = this.developerMode ? this.fatigue?.restNote(this.characterId) : undefined;
+    const fatigueNow = this.fatigue?.nightView(this.characterId, { ...p, snapshot }), rest = this.developerMode ? this.fatigue?.restNote(this.characterId) : undefined;
     const fatigue = fatigueNow && rest ? Object.freeze({ ...fatigueNow, rest }) : fatigueNow;
     const userState = this.developerMode ? this.userStateFor(this.characterId) : null;
     const relationship = this.developerMode ? this.relationshipFor(this.characterId) : null;
@@ -554,6 +564,7 @@ export class MoodHost {
     // The stage needs her current state in every mode; it is names and times only.
     let herLife: HerLifeView | null = null;
     try { herLife = this.herLifeFor(this.characterId); } catch { herLife = null; }
+    const beside = this.expressions ? this.company.besideNow(this.characterId) : null; // I-309
     // 她也会需要你: shown only while 自动表现 is on.
     let herNeed: HerNeedView | null = null;
     if (this.expressions) { try { herNeed = this.herNeedFor(this.characterId); } catch { herNeed = null; } }
@@ -575,18 +586,17 @@ export class MoodHost {
       const cheek = this.activeSession?.mode === 'cheek' ? this.activeSession.id : null;
       try { touchFace = this.touchPort.face(this.characterId, this.clock(), cheek); } catch { touchFace = null; }
     }
-    // A non-view refresh may rotate token and return before publish. Never export
-    // two different scopes at one revision; ordinary publish counts are unchanged.
-    if (this.exportedScope && (this.exportedScope.token !== this.token || this.exportedScope.characterId !== this.characterId)
-      && this.revision <= this.exportedScope.revision) this.revision = this.exportedScope.revision + 1;
-    this.exportedScope = { characterId: this.characterId, token: this.token, revision: this.revision };
-    return { characterId: this.characterId, revision: this.revision, token: this.token,
+    // Never two contexts at one revision (a refresh may rotate the token before a publish); every view names its conversation.
+    const { revision, conversation } = this.scope.stamp(this.characterId, this.token, this.revision);
+    this.revision = revision;
+    return { characterId: this.characterId, revision, token: this.token, ...(conversation ? { conversation } : {}),
       developerMode: this.developerMode, expressions: this.expressions,
       ...(this.directContactCancellation?.token === this.token && this.directContactCancellation.characterId === this.characterId
         ? { directContactCancellation: { ...this.directContactCancellation } } : {}),
-      ...(this.failure ? { storageError: this.failure } : {}),
+      ...(this.failure ? { storageError: this.failure } : {}), ...this.file.viewOf(this.characterId),
       parameters: structuredClone(p.parameters), snapshot, ...(fatigue ? { fatigue } : {}), ...(userState ? { userState } : {}), ...(relationship ? { relationship } : {}),
       ...(herLife ? { herLife } : {}),
+      ...(beside ? { beside } : {}), ...this.worry.part(this.characterId, this.expressions),
       ...(herNeed ? { herNeed } : {}),
       ...(pose ? { pose } : {}),
       ...(replyRhythm ? { replyRhythm } : {}),
@@ -600,11 +610,11 @@ export class MoodHost {
       ...(feedCue ? { feedCue } : {}),
       ...(touchFace ? { touchFace } : {}),
       ...(this.developerMode ? { feedCueWhy: this.feedCue.recent(this.characterId) } : {}),
-      ...(this.developerMode ? { moduleRouterWhy: this.moduleRouterLines() } : {}),
-      ...(this.developerMode ? this.moodJudgeLine() : {}),
-      ...(this.developerMode ? this.pauseTalkLine() : {}),
-      ...(this.developerMode ? this.budgetLine() : {}),
-      behavior: this.behavior.update(snapshot, this.token, this.expressions, idle ? { cueId: idle.view.cueId, bindingId: idle.bindingId } : null),
+      ...(this.developerMode ? { moduleRouterWhy: this.moduleRouterFor.read() ?? [] } : {}),
+      ...(this.developerMode ? panelLine('moodJudge', this.moodJudgeFor.read()) : {}),
+      ...(this.developerMode ? panelLine('pauseTalk', this.pauseTalkFor.read()) : {}),
+      ...(this.developerMode ? panelLine('interactionBudget', this.budgetFor.read()) : {}),
+      behavior: this.behavior.update(snapshot.cue?.under ? { ...snapshot, cue: shownMoodCue(snapshot.cue) } : snapshot, this.token, this.expressions && !this.worry.facesWait(this.characterId), idle ? { cueId: idle.view.cueId, bindingId: idle.bindingId } : null),
       body: this.body.observe(this.token, this.bodyGates(snapshot)),
       gesture: this.gesture ? { ...this.gesture } : null };
   }
@@ -655,9 +665,11 @@ export class MoodHost {
       ? advanceMood(profile.state, now, { online: true }, rules) : null;
     const unansweredBefore = profile.state.unansweredSpeech;
     profile.state = applyMoodEvent(profile.state, event, now, this.eventRules(rules, event, effect, blush), this.speechStretch);
+    if (!alreadyAccepted) handSeen(event, characterId); // I-312: her own page's (interaction) and the stage's
     if (tableBlush && profile.state.blushCue?.id === event.id && previousBlushCue?.id !== event.id) {
       profile.state.blushCue = previousBlushCue; profile.state.lastBlushAt = previousBlushAt;
     }
+    if (event.type === 'chat' && !alreadyAccepted) this.company.spoke(characterId, now); // I-309
     // I-039: a typed or spoken message (not a game move) the model accepted counts toward "chatting a lot".
     if (event.type === 'chat' && !event.topic && !alreadyAccepted && profile.state.recentEventIds.includes(event.id)) {
       const kept = recentChatTimes(this.chatTimes.get(characterId) ?? [], now);
@@ -726,7 +738,7 @@ export class MoodHost {
   }
   /** I-037: closeness gained inside the card's fast window up to `at` (the old closeness blush compared exactly this with fastThreshold). */
   private closenessRise(state: MoodState, at: number, rules: MoodParameters): number {
-    return state.trend.filter(sample => sample.at > at - rules.fastWindowMs && sample.at <= at).reduce((sum, sample) => sum + sample.delta.O, 0);
+    return closenessGained(state, at, rules.fastWindowMs);
   }
   /** I-037 新的反应方式: its port (null: off, everything as before). */
   setReactionPort(port: MoodReactionPort | null): void { this.reactionPort = port; }
@@ -766,12 +778,7 @@ export class MoodHost {
     const observer = this.blushJournal;
     if (!observer) return;
     try {
-      const state = profile.state, cue = state.blushCue, at = state.updatedAt, window = profile.parameters.fastWindowMs;
-      const sample = state.trend.at(-1)?.id === event.id ? state.trend.at(-1)! : null;
-      observer({ characterId, event: { type: event.type, context: 'context' in event ? event.context : undefined }, before, profile: prepared.profile, gated,
-        raised: !!cue && cue.id === event.id && before.cue?.id !== event.id,
-        applied: sample ? { O: sample.delta.O, E: sample.delta.E, N: sample.delta.N } : null,
-        total: state.trend.filter(item => item.at > at - window && item.at <= at).reduce((sum, item) => sum + item.delta.O, 0), threshold: profile.parameters.fastThreshold });
+      observer({ characterId, before, profile: prepared.profile, gated, ...blushRecord(profile.state, event, before.cue?.id, profile.parameters) });
     } catch { /* Keeping a record never changes her mood. */ }
   }
   /** 体验记录: told about each accepted change (its numbers, labels and the event's type; the journal maps the reason to a fixed one). */
@@ -828,6 +835,7 @@ export class MoodHost {
   /** Developer-panel readout of her read of the user (electron/senses/user-state.ts); the view carries it only in developer mode. */
   setUserStateSource(source: (characterId: string) => UserStateView | null): void { this.userStateFor = source; }
   userStateChanged(characterId: string): void {
+    this.userLow.read(this.userStateFor?.(characterId)?.state);
     if (this.developerMode && this.characterId && characterId === this.characterId) this.publish();
   }
   /** 熟悉度 (electron/memory/relationship/): the developer panel's numbers, and a touch / feeding that counts toward the day. */
@@ -853,7 +861,7 @@ export class MoodHost {
     if (this.developerMode && this.characterId && characterId === this.characterId) this.publish();
   }
   /** I-023 haiku 调度台 (electron/brain/module-router/): the developer panel's last few messages (developer mode only, memory only). */
-  setModuleRouterSource(source: () => readonly ModuleRouterWhy[]): void { this.moduleRouterFor = source; }
+  setModuleRouterSource(source: () => readonly ModuleRouterWhy[]): void { this.moduleRouterFor.set(source); }
   moduleRouterChanged(): void {
     if (this.developerMode && this.characterId) try { this.publish(); } catch { /* The panel line never disturbs a chat turn. */ }
   }
@@ -861,19 +869,19 @@ export class MoodHost {
   setUserActivitySource(source: () => UserActivityView | null): void { this.userActivityFor = source; }
   /** I-039: the 「她主动找你说话」 setting (少一点 = no busy-chat boost). Memory only; unset = 适中. */
   setProactiveTalkSource(source: () => ProactiveTalk | undefined): void { this.talkFor = source; }
-  /** I-039: how many of her own lines the user has not answered yet (the current character); for her prompt only. */
-  unansweredSpeech(): number { return this.profiles.get(this.characterId)?.state.unansweredSpeech ?? 0; }
+  /** I-039: how many of her own lines went unanswered (current character). `claimAt`: the opportunity being asked about now, charged but not said yet (I-309). */
+  unansweredSpeech(claimAt?: number): number { const s = this.profiles.get(this.characterId)?.state; return Math.max(0, (s?.unansweredSpeech ?? 0) - (s && claimAt !== undefined && s.lastSpeechAt === this.asOf(claimAt, turnOf(s)) ? 1 : 0)); }
   /** I-027 心情调整员 (electron/mood/mood-judge/): the developer panel's count today, cap and last few batches (developer mode only). */
-  setMoodJudgeSource(source: () => MoodJudgeView | null): void { this.moodJudgeFor = source; }
+  setMoodJudgeSource(source: () => MoodJudgeView | null): void { this.moodJudgeFor.set(source); }
   moodJudgeChanged(): void {
     if (this.developerMode && this.characterId) try { this.publish(); } catch { /* The panel line never disturbs her. */ }
   }
   /** F7 停停说说 (electron/brain/pause-talk/): the last few replies' plans and first characters (developer mode only, memory only). */
-  setPauseTalkSource(source: () => PauseTalkView | null): void { this.pauseTalkFor = source; }
+  setPauseTalkSource(source: () => PauseTalkView | null): void { this.pauseTalkFor.set(source); }
   /** I-010 互动余额 (electron/initiative/interaction-budget/): told about each accepted pat, pinch, snack and message (any character), once each. */
   setBudgetObserver(observer: ((characterId: string, note: MoodInteractionNote) => void) | null): void { this.budgetObserver = observer; }
   /** I-010: the developer panel's line (developer mode only, memory only). */
-  setBudgetSource(source: (characterId: string) => InteractionBudgetView | null): void { this.budgetFor = source; }
+  setBudgetSource(source: (characterId: string) => InteractionBudgetView | null): void { this.budgetFor.set(() => source(this.characterId)); }
   pauseTalkChanged(): void {
     if (this.developerMode && this.characterId) try { this.publish(); } catch { /* The panel line never disturbs a chat turn. */ }
   }
@@ -887,18 +895,9 @@ export class MoodHost {
     const hold = this.testMood;
     return !!hold && this.developerMode && hold.characterId === this.characterId && this.clock() < hold.until;
   }
-  private noteJudge(characterId: string, profile: Profile, event: { type: MoodJudgeMoodNote['type']; id: string; reason?: string; context?: MoodJudgeMoodNote['context'];
-    effectiveMs?: number; responseTo?: string }, session: string | null): void {
-    const observer = this.judgeObserver;
-    if (!observer || characterId !== this.characterId) return;
-    const sample = profile.state.trend.at(-1);
-    if (!sample || sample.id !== event.id) return; // Not applied (refused, a repeat, or nothing moved).
-    try {
-      observer({ characterId, type: event.type, id: event.id, ...(event.reason !== undefined ? { reason: event.reason } : {}),
-        ...(event.context !== undefined ? { context: event.context } : {}), ...(session ? { session } : {}),
-        ...(event.effectiveMs !== undefined ? { effectiveMs: event.effectiveMs } : {}), ...(event.responseTo !== undefined ? { responseTo: event.responseTo } : {}),
-        applied: { ...sample.delta } });
-    } catch { /* Watching never changes her mood. */ }
+  private noteJudge(characterId: string, profile: Profile, event: JudgedEvent, session: string | null): void {
+    const note = this.judgeObserver && characterId === this.characterId ? judgeMoodNote(characterId, profile.state, event, session) : null;
+    try { if (note) this.judgeObserver?.(note); } catch { /* Watching never changes her mood. */ }
   }
   /** 她也会需要你 (electron/mood/her-needs/host.ts): the small feeling she has now, for the stage and the developer panel. */
   setHerNeedSource(source: (characterId: string) => HerNeedView | null): void { this.herNeedFor = source; }
@@ -932,14 +931,9 @@ export class MoodHost {
    * label "释然" for a moment). Not a response from the user (the pat, snack or message already was one): no reply cue, no interaction
    * clock. Only while 自动表现 is on.
    */
-  lift(lift: { id: string; delta: Partial<MoodValues>; reason: string; relief?: number; context?: MoodJudgeMoodNote['context']; keepReason?: boolean; longingEase?: number }, characterId = this.characterId): boolean {
-    // #32: I-019 recognized what she was fed (electron/senses/feed-recognition/host.ts: id feed-taste-<session>): the next snack's sounds
-    // may lean on it for a while (shared/behaviors/feed-cue/knobs.ts tasteMinutes). Only the category, never the food or the picture.
-    if (typeof lift?.id === 'string' && lift.id.startsWith('feed-taste-')) {
-      const taste: FeedTaste | null = lift.reason === FEED_MOOD_REASONS.loved ? 'loved' : lift.reason === FEED_MOOD_REASONS.disliked ? 'disliked'
-        : lift.reason === FEED_MOOD_REASONS.notFood ? 'notFood' : null;
-      if (taste) this.feedTaste = { characterId, at: this.clock(), taste };
-    }
+  lift(lift: { id: string; delta: Partial<MoodValues>; reason: string; relief?: number; context?: MoodJudgeMoodNote['context']; keepReason?: boolean; longingEase?: number; boredomEase?: number; hurt?: boolean; hug?: boolean }, characterId = this.characterId): boolean {
+    const taste = feedTasteOf(lift);
+    if (taste) this.feedTaste = { characterId, at: this.clock(), taste };
     const p = this.profiles.get(characterId);
     if (!p || !this.expressions) return false;
     if (characterId === this.characterId && this.refresh()) this.publish();
@@ -977,14 +971,22 @@ export class MoodHost {
   /**
    * I-136 (electron/mood/touch/brain.ts): she decided to say something about a touch. One speech cue now without waiting for boredom; in the
    * companion window ('capped') the speech interval and hourly cap hold as always, in Unbound ('free') they are not applied (shared/foundation/mood.ts).
+   * With `answer` (a real touch) her own count is neither used nor moved: the answers' own cap (mood-touch-answer.ts).
    * The opening choice then gives it to the inner loop with the touch as its focus. False: refused.
    */
-  touchAttention(mode: 'capped' | 'free'): boolean {
+  touchAttention(mode: 'capped' | 'free', answer?: TouchAnswerCap): boolean {
     if (!this.characterId || (mode !== 'capped' && mode !== 'free')) return false;
     this.refresh();
     const id = randomUUID();
-    this.event({ type: 'attention', id, kind: 'speech', touch: mode }, this.characterId, { expressions: this.expressions });
+    this.event({ type: 'attention', id, kind: 'speech', touch: mode, answer }, this.characterId, { expressions: this.expressions });
     return this.profile().state.cue?.id === id;
+  }
+  /** Why a touch could not be answered now (asked before `touchAttention`, so a refusal costs nothing); null: it can. */
+  touchBlock(mode: 'capped' | 'free', answer?: TouchAnswerCap): TouchAttentionBlock | null {
+    if (!this.characterId) return 'contact';
+    this.refresh();
+    const p = this.profile();
+    return touchAttentionBlock(p.state, mode, p.state.updatedAt, this.rules(p), this.speechStretch, answer);
   }
   /**
    * I-188 (electron/initiative/moments/host.ts): a reminder the user asked her for is due. One speech cue now with only the hard state (idle, no
@@ -1055,6 +1057,7 @@ export class MoodHost {
         }
       }
     }
+    this.company.tick(this.characterId, this.clock(), this.herLifeFor(this.characterId), this.fatigue?.view(this.characterId)?.sleeping === true);
     this.publish();
     if (now - this.lastSaveScheduledAt >= 30_000) this.scheduleSave();
   }
@@ -1099,7 +1102,7 @@ export class MoodHost {
     const p = this.profiles.get(characterId);
     if (!p) return;
     if (characterId === this.characterId) this.refresh();
-    p.state = releaseUnspokenSpeech(p.state, claimed);
+    p.state = releaseUnspokenSpeech(p.state, { ...claimed, at: this.asOf(claimed.at, turnOf(p.state)) });
     this.scheduleSave();
   }
   /** Native blur retires the host session before a late release can settle it. */
@@ -1126,16 +1129,18 @@ export class MoodHost {
    */
   wakeByWords(characterId: string, messageId: string): boolean {
     if (!characterId || characterId !== this.characterId || !validId(messageId)) return false;
-    const phase = this.fatigue?.realPhase(characterId)?.phase;
-    if (phase !== 'asleep' && phase !== 'micro-awake' && phase !== 'falling-asleep') return false;
+    this.fatigue?.wakeLook(characterId);
+    const real = this.fatigue?.realPhase(characterId);
+    if (!wakeWordsApply(real?.phase, real?.heldBack === true)) return false;
     const woke = this.fatigue?.acceptWake(characterId, 'explicit-wake', `words:${messageId}`);
     if (!woke?.accepted) return false;
     this.publish(); this.scheduleSave();
     return true;
   }
-  interaction(value: unknown): MoodView {
+  interaction(raw: unknown): MoodView {
     if (this.refresh()) this.publish();
-    if (!object(value) || value.token !== this.token || !validId(value.sessionId)) throw new Error('互动已失效，请重新接触角色。');
+    const value = object(raw) ? inputOf(raw, this.scope.context(this.characterId, this.token)) : null; // made in this context (shared/mood/mood-context.ts)
+    if (!value || !validId(value.sessionId)) throw new Error('互动已失效，请重新接触角色。');
     const input = value as unknown as MoodInput;
     if (input.type === 'wake') {
       const keys = ['token', 'sessionId', 'type', 'id'];
@@ -1145,11 +1150,7 @@ export class MoodHost {
       this.publish(); this.scheduleSave(); return this.get();
     }
     if (input.type === 'cheek-step') return this.pinchStep(value, input.sessionId);
-    if (input.type === 'cheek' || (input.type === 'phase' && input.phase === 'cheek')) {
-      const keys = input.type === 'cheek' ? ['token', 'sessionId', 'type', 'id', 'activeMs', ...(Object.hasOwn(value, 'strength') ? ['strength'] : [])] : ['token', 'sessionId', 'type', 'phase'];
-      if (Object.keys(value).length !== keys.length || Object.keys(value).some(key => !keys.includes(key)))
-        throw new Error('捏脸输入字段不正确。');
-    }
+    if (input.type === 'cheek' || (input.type === 'phase' && input.phase === 'cheek')) readPinchPart(value);
     const p = this.profile(), now = p.state.updatedAt;
     if (input.type === 'phase') {
       if (!phases.includes(input.phase)) throw new Error('互动阶段不正确。');
@@ -1162,11 +1163,11 @@ export class MoodHost {
         if (input.phase === 'cheek' && (this.closedCheekSessions.has(input.sessionId) || p.state.recentEventIds.includes(`cheek:${input.sessionId}`)))
           throw new Error('这次捏脸已结束，请重新接触角色。');
         this.retireCheekSession();
-        this.activeSession = { id: input.sessionId, mode: input.phase === 'rua' ? 'rua' : input.phase === 'cheek' ? 'cheek' : 'food', startedAt: now, lastAt: now, creditedAt: now, budget: 0, accepted: false, readyAt: null };
+        this.activeSession = { id: input.sessionId, mode: input.phase === 'rua' ? 'rua' : input.phase === 'cheek' ? 'cheek' : 'food', startedAt: now, lastAt: now, creditedAt: now, budget: 0, accepted: false, readyAt: null, part: input.part, context: this.scope.context(this.characterId, this.token) };
         // #32: a new snack was dragged in: she picks how she opens her mouth for it (published with this view, before it reaches her mouth).
         if (this.activeSession.mode === 'food') this.feedCueOpen(p, input.sessionId);
         // I-136: a pinch began: her face for it is picked now from her mood numbers and character (published with this view).
-        if (this.activeSession.mode === 'cheek' && this.expressions) { try { this.touchPort?.started?.('pinch', input.sessionId, this.characterId); } catch { /* The pinch still moves her. */ } }
+        if (this.activeSession.mode === 'cheek' && this.expressions) { try { this.touchPort?.started?.('pinch', input.sessionId, this.characterId, input.press, input.part); } catch { /* The pinch still moves her. */ } }
       }
       const s = this.activeSession;
       const mode = input.phase === 'rua' ? 'rua' : input.phase === 'cheek' ? 'cheek' : 'food';
@@ -1205,8 +1206,8 @@ export class MoodHost {
         // I-256: how far the cheek was pulled (closed 0–1 or none); no reward reads it.
         const strength = readPinchStrength(input.strength);
         this.pinchStrength = strength;
-        try { this.applyEvent(p, { type: 'rua', id: `cheek:${s.id}`, effectiveMs: input.activeMs, reason: '有效捏脸' }, now); } finally { this.pinchStrength = null; }
-        this.contacted('touch', input.activeMs, 'pinch', strength);
+        try { this.applyEvent(p, { type: 'rua', id: `cheek:${s.id}`, effectiveMs: input.activeMs, reason: pinchReason(s.part) }, now); } finally { this.pinchStrength = null; }
+        this.contacted('touch', input.activeMs, s.part ?? 'pinch', strength);
       } else if (input.type === 'food') {
         if (p.state.phase !== 'food-ready' || s.readyAt === null || s.accepted) throw new Error('请在嘴边准备好后松手交付。');
         s.accepted = true;
@@ -1257,10 +1258,16 @@ export class MoodHost {
     if (event.type === 'appraisal' && event.delta && this.reactionPort && characterId === this.characterId && !p.state.recentEventIds.includes(event.id)) {
       try { event = { ...event, delta: this.reactionPort.appraisal(characterId, event.responseTo, event.delta, event.context) }; } catch { /* the whole tail, as before */ }
     }
-    this.applyEvent(p, event, this.clock(), options.expressions !== false, characterId);
+    if (event.type === 'attention' && event.claimed) event = { ...event, claimed: { ...event.claimed, at: this.asOf(event.claimed.at, turnOf(this.profile().state)) } };
+    const careKept = this.care.watch(characterId, event, p);
+    this.applyEvent(p, withWants(event, characterId), this.clock(), options.expressions !== false, characterId);
+    careKept();
     this.scheduleSave();
     if (characterId === this.characterId) this.publish();
   }
+  /** I-306: the last appraisal's worry or comfort, for her voice (recent-care.ts). */
+  readonly care = new RecentCare(() => this.clock());
+  readonly userLow = new UserLow(() => this.clock(), () => this.profiles.values(), () => { this.scheduleSave(); this.publish(); }); // I-312
   /** Capture acceptance before an async archive operation can change the model generation. */
   beginChatGesture(turnId: string, expectedToken: string): void {
     this.refresh();
@@ -1316,43 +1323,40 @@ export class MoodHost {
   /** I-115 A: with the situation switch on (shared/brain/prompt-switches.ts) the text is her situation in words (electron/mood/mood-situation.ts), no numbers; `today` is one or two of today's chat notes. */
   // I-139 (`relaxed`, the caller passes the switch and the card's language): the light line (shared/foundation/i139-texts.ts moodLightLine): what she
   // feels and why in plain words, no numbers, no labels of channels, nothing to deny; the numbers keep driving everything else as before.
-  chatContext(options: { today?: readonly string[]; relaxed?: boolean; language?: I139Language | null; characterId?: string } = {}): string {
-    const view = options.characterId ? this.liveOf(options.characterId) : this.get(), s = view?.snapshot, who = view?.characterId ?? ''; // I-209 step 2: the turn's own character
+  chatContext(options: { today?: readonly string[]; relaxed?: boolean; language?: I139Language | null; characterId?: string; heard?: string } = {}): string {
+    const view = worriedNow(options.heard !== undefined ? this.heardNow(options.heard) : options.characterId ? this.liveOf(options.characterId) : this.get()), s = view?.snapshot, who = view?.characterId ?? ''; // I-209 step 2: the turn's own character, and I-313: a worry that is not over is what she feels
     if (!view || !s || !view.expressions || s.intensity.text === 0) return '';
     if (options.relaxed) {
-      const fatigue = this.fatigue?.view(who);
-      const woken = fatigue?.phase === 'awake' ? this.fatigue?.recentlyWoken(who) : undefined;
-      const tired: MoodLightTired | null = woken ? (woken.A > MOOD_MOMENT_KNOBS.restedA ? 'woken-groggy' : 'woken') : fatigue && fatigue.phase !== 'awake' ? fatigue.phase : null;
-      const welcome = !!welcomeBackLine({ longing: s.longing, longingAt: view.parameters.longing.longingAt, lastInteractionAt: s.lastInteractionAt, reunion: !!s.reunion });
       this.lightVariant = (this.lightVariant + 1) % 2;
-      return moodLightLine({ primary: s.primary, companion: s.companion, context: s.context, eventContext: s.event?.context ?? null, reason: s.reason, welcome,
-        since: s.reunion ? null : sinceKey(s.lastInteractionAt, this.clock()), tired, variant: this.lightVariant }, options.language);
+      return moodLightText(view, this.fatigue?.tiredNow(who), this.clock(), this.lightVariant, options.language);
     }
-    const companions: Record<string, string> = { playful: '玩闹', close: '亲近', comfortable: '舒适', cautious: '谨慎', wistful: '想念余韵' };
-    // Every MoodContext has its words (typed, so a new context cannot be forgotten): 'fright' was missing and read "undefined" (Codex T-241).
-    const contexts: Record<MoodContext, string> = { neutral: '中性', positive: '积极', support: '受到支持', concern: '关切用户', disappointment: '失望', offense: '感到冒犯', fright: '受到惊吓' };
-    const trend = MOOD_CHANNELS.filter(channel => Math.abs(s.trend[channel]) >= 0.05)
-      .map(channel => `${channel}${s.trend[channel] > 0 ? '+' : ''}${s.trend[channel].toFixed(1)}${s.fast[channel] === 'up' ? '快速上升' : s.fast[channel] === 'down' ? '快速下降' : '缓变'}`).join('、');
-    const event = s.event ? `${contexts[s.event.context]}，${MOOD_CHANNELS.filter(channel => Math.abs(s.event!.delta[channel]) >= 0.05).map(channel => `${channel}${s.event!.delta[channel] > 0 ? '+' : ''}${s.event!.delta[channel].toFixed(1)}`).join('、') || '无显著通道冲击'}` : '近期无事件冲击；自然恢复不代表新的失望或冒犯';
     const fatigue = this.fatigue?.view(who);
-    const fatigueLabels = { awake: '清醒', 'light-drowsy': '轻微困倦', drowsy: '明显困倦', 'falling-asleep': '将睡未睡', asleep: '睡眠中仍可温和回应', 'micro-awake': '睡眠中轻微醒转' };
-    // I-078 第 2 步: the user woke her from a real sleep a moment ago (words, or touches and messages adding up): still a little groggy.
     const woken = fatigue?.phase === 'awake' ? this.fatigue?.recentlyWoken(who) : undefined;
-    const wokenLabel = woken ? (woken.A > MOOD_MOMENT_KNOBS.restedA ? '刚被你叫醒，没睡够、还有点迷糊' : '刚被你叫醒') : '';
-    const fatigueContext = fatigue && (fatigue.phase !== 'awake' || wokenLabel)
-      ? fatigueContextText(wokenLabel || fatigueLabels[fatigue.phase]) : '';
-    // L4: once she has been missing the user, and at the moment of the reunion, she is glad to see the user (never "伤感" + "don't force cheer", which invited reproach).
-    const welcome = welcomeBackLine({ longing: s.longing, longingAt: view.parameters.longing.longingAt, lastInteractionAt: s.lastInteractionAt, reunion: !!s.reunion });
+    const fatigueContext = fatigue ? fatigueNowText(fatigue.phase, woken ? woken.A : null, MOOD_MOMENT_KNOBS.restedA) : '';
+    const welcome = welcomeOf(view);
     // Round 2: with route on the program decides per turn (shared/brain/prompt-route.ts): the situation text only when her mood is heavy.
     const switches = getPromptSwitches();
     if (switches.route ? isHeavyMood({ primary: s.primary, companion: s.companion, strength: moodStrength(s.values, view.parameters.baseline, view.parameters.evidence.level), fatiguePhase: fatigue?.phase ?? null }) : switches.situation) {
-      const made = moodSituation({ primary: s.primary, companion: s.companion, context: s.context, eventContext: s.event?.context ?? null, reason: s.reason, welcome,
+      const made = moodSituation({ primary: s.primary, companion: s.companion, context: s.context, eventContext: s.event?.context ?? null, reason: s.reason, welcome, hurt: s.hurt,
         lastInteractionAt: s.lastInteractionAt, reunion: !!s.reunion, fatigue: fatigueContext, today: options.today ?? [], now: this.clock(), random: Math.random, lastPhrase: this.lastSituationPhrase });
       if (made.picked) this.lastSituationPhrase = made.picked;
       return made.text;
     }
-    const feeling = welcome || `主感受${MOOD_LABELS[s.primary]}${s.companion ? `，伴随${companions[s.companion]}（仅修饰主感受）` : ''}`;
-    return `当前角色内在状态（应用提供的模拟状态）：${feeling}；话题情境${contexts[s.context]}；最近原因：${s.reason || '自然陪伴'}。近期事件变化：${trend || '无'}；最近事件：${event}。以${s.intensity.text}/100的程度自然影响语气，认真回应当前话题；不声称这些数值是真实激素，不主动报数或提及调试设置。${fatigueContext}`;
+    return moodNumbersText(s, welcome, fatigueContext);
+  }
+  /** FatigueHost.tiredNow of the desktop companion (the perception line's tail reads it: shared/brain/turn-awareness.ts). */
+  tiredNow(): ReturnType<FatigueHost['tiredNow']> { return this.fatigue?.tiredNow(); }
+  /** I-257: `chatContext` for words she may never answer: the same lines, and the next turn's wording is not moved on. */
+  previewChatContext(options?: Parameters<MoodHost['chatContext']>[0]): string {
+    const { lightVariant, lastSituationPhrase } = this;
+    try { return this.chatContext(options); } finally { this.lightVariant = lightVariant; this.lastSituationPhrase = lastSituationPhrase; }
+  }
+  /** `chatContext`'s `heard`: her mood as it will stand once a line of the user's, with this reason, is accepted (event()'s chat). Nothing is kept or published. */
+  private heardNow(reason: string): LiveMood {
+    const p = this.profile(), now = Math.max(this.clock(), p.state.updatedAt), rules = this.rules(p);
+    const state = applyMoodEvent(p.state, { type: 'chat', id: 'heard', reason }, now, rules, this.speechStretch);
+    return { characterId: this.characterId, expressions: this.expressions, parameters: p.parameters,
+      snapshot: applyMoodResponse(getMoodSnapshot(state, now, rules, this.speechStretch), this.responseProfileFor(this.characterId)) };
   }
   private lastSituationPhrase: string | undefined;
   /** I-139: which phrasing of her feeling the light line used last (alternates, so the same words do not come twice running). */
@@ -1366,19 +1370,14 @@ export class MoodHost {
   }
   async flush(): Promise<void> {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+    // c614-6: fatigue-state.json is a store of its own, written whether or not the mood file can be (it never rejects).
+    const tired = this.fatigue.flush();
+    try { await this.saveMoodFile(); } finally { if (!await tired && this.characterId) this.publish(); }
+  }
+  private async saveMoodFile(): Promise<void> {
     if (this.loadBlocked) throw new Error(this.failure);
-    const data = JSON.stringify({ version: 1, profiles: [...this.profiles].map(([characterId, p]) => ({ characterId, parameters: p.parameters, state: serializeMoodState(p.state) })) });
-    const operation = async () => {
-      const temp = this.file + '.tmp';
-      await writeFile(temp, data, { encoding: 'utf8', mode: 0o600 });
-      await flushFile(temp); // L-02: at most once a second (scheduleSave), off the main thread
-      await rename(temp, this.file);
-    };
-    this.queue = this.queue.then(operation, operation);
     try {
-      await this.queue;
-      const fatigueSaved = await this.fatigue?.flush();
-      if (fatigueSaved === false && this.characterId) this.publish();
+      await this.file.write(this.worry.kept.file(this.profiles));
       if (this.failure) { this.failure = ''; if (this.characterId) this.publish(); }
     } catch (error) {
       this.failure = '心情状态保存失败，当前更改仅保留在内存。请检查本机数据目录。';

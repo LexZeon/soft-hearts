@@ -25,7 +25,7 @@ const WORDS = '帮我打开它吧';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 // 2026-11-24: generous bounds. Nothing here tests the timeout itself; under a loaded machine (the candidate build ran next to four
 // sub-agents) the first case took 3.2 s and a 2 s confirm timeout answered before the test did (confirm_timeout). These only bound a broken test.
-async function until(check: () => boolean, ms = 30_000): Promise<void> {
+async function until(check: () => boolean, ms = 60_000): Promise<void> {
   const end = Date.now() + ms;
   while (!check()) { if (Date.now() > end) throw new Error('timed out waiting'); await tick(); }
 }
@@ -87,7 +87,7 @@ const SENSITIVE = [
   settingCase('local_asr', 'installed'), settingCase('local_asr', 'not-installed'), settingCase('pose_sensing', 'installed'), settingCase('pose_sensing', 'not-installed'),
   settingCase('chat_model', ''), settingCase('chat_model', 'haiku'), settingCase('chat_model', 'sonnet'), settingCase('chat_model', 'follow-default'), // I-222: opus is the empty value now
   settingCase('pause_talk', true), settingCase('mood_judge', true), settingCase('new_reactions', true), settingCase('proactive_vision', true),
-  settingCase('feed_recognition', true), settingCase('user_activity', true),
+  settingCase('feed_recognition', true), settingCase('user_activity', true), settingCase('window_places', true),
 ];
 /** Consent-needing but ordinary: the user's words are the consent, no dialog (as before). */
 const ORDINARY = [
@@ -249,7 +249,7 @@ test('catalog: every setting that needs consent names a valid reason; only "beha
   }
   assert.equal(setting('realer_emotions').consent, 'behavior');
   for (const spec of AGENT_SETTINGS.filter(item => item.confirmWhen?.length || item.tier === 'confirm'))
-    assert.equal(sensitive!(spec), spec.id !== 'realer_emotions', spec.id);
+    assert.equal(sensitive!(spec), !['realer_emotions', 'early_feature'].includes(spec.id), spec.id); // I-307 early_feature: looks and behaviour only, the user's words, no dialog
   assert.equal(sensitive!({ ...setting('voice_input'), consent: 'whatever' } as any), true);
   assert.equal(sensitive!({ ...setting('voice_input'), consent: undefined } as any), true);
   assert.equal(sensitive!(setting('fps')), false, 'nothing to consent to');
@@ -268,7 +268,7 @@ test('read_handbook says, item by item, whether a dialog will still appear with 
     .flatMap(category => handbookCategory(category, { interconnect: true, value: () => undefined }).items);
   const byId = (id: string) => { const found = items.find(entry => entry.id === id) as any; assert.ok(found, id); return found; };
   for (const id of ['voice_input', 'voice_provider', 'local_asr', 'pose_sensing', 'chat_model', 'pause_talk', 'mood_judge', 'new_reactions',
-    'proactive_vision', 'feed_recognition', 'user_activity', 'screen_sharing', 'camera_sharing', 'system_audio', 'voice_preview'])
+    'proactive_vision', 'feed_recognition', 'user_activity', 'window_places', 'screen_sharing', 'camera_sharing', 'system_audio', 'voice_preview'])
     assert.equal(byId(id).dialog, true, id);
   for (const id of ['realer_emotions']) assert.equal(byId(id).dialog, false, id);
   for (const entry of items) if (!entry.needsUserWords) assert.equal((entry as any).dialog, false, `${entry.id}: no words, no dialog through the channel`);

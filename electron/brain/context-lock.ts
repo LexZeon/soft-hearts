@@ -12,11 +12,15 @@
 export class ContextLock {
   private bumped = 0;
   private committed = 0;
+  private waiting: (() => void)[] = [];
 
   /** The newest generation (a turn or a speech scope captures it when it starts). */
   get generation(): number { return this.bumped; }
   /** True between a bump and the end of its step. */
   get switching(): boolean { return this.committed !== this.bumped; }
+
+  /** When no change is under way: at once, or when the newest one has settled. */
+  async free(): Promise<void> { while (this.switching) await new Promise<void>(resolve => { this.waiting.push(resolve); }); }
 
   /** Invalidates every earlier generation now; the caller must hand the result to settle() (its queued step). */
   bump(): number { return ++this.bumped; }
@@ -33,5 +37,6 @@ export class ContextLock {
   private commit(generation: number): void {
     // Steps settle in order; an older step never moves the lock back over a newer one that already settled.
     if (generation > this.committed && generation <= this.bumped) this.committed = generation;
+    if (!this.switching) for (const go of this.waiting.splice(0)) go();
   }
 }

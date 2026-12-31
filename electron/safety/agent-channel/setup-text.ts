@@ -24,6 +24,17 @@ export function registrationArguments(launch: ShimLaunch, name: string): string[
     ...Object.entries(launch.env).map(([key, value]) => `--env=${key}=${value}`), name, '--', launch.command, ...launch.args];
 }
 
+/**
+ * The app's own mark on a registration it makes by itself (2026-12-21, docs/claude/2026-12-21-connector-follow.md): one environment line
+ * `claude mcp get` prints. The memory of "this profile registered it" (interconnect.json) lives in the profile folder and is lost when
+ * that folder is replaced or restored; the mark stays with the entry. Never in the text to copy: an entry the user adds is the user's.
+ */
+export const REGISTERED_BY_APP = Object.freeze({ key: 'SOFT_HEARTS_REGISTERED_BY', value: 'app' });
+
+/** registrationArguments as the app itself runs them: with its mark. */
+export const ownRegistrationArguments = (launch: ShimLaunch, name: string): string[] =>
+  registrationArguments({ ...launch, env: { ...launch.env, [REGISTERED_BY_APP.key]: REGISTERED_BY_APP.value } }, name);
+
 export function setupSnippets(launch: ShimLaunch, name: string): { claudeCode: string; desktopConfig: string } {
   const quote = (value: string) => `"${value.replace(/"/g, '\\"')}"`;
   const env = Object.entries(launch.env).map(([key, value]) => `--env=${key}=${value}`).join(' ');

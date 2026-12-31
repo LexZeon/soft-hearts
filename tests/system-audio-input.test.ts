@@ -128,8 +128,8 @@ test("system audio defaults off and only becomes active after a real audio strea
   assert.equal(env.input.active, false, "a host grant is not a ready audio stream");
   assert.deepEqual(env.requests, [{
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    video: true,
-  }], 'loopback requests no speech echo cancellation, noise suppression or automatic gain');
+    video: false,
+  }], 'loopback asks for the sound only (her hidden window can give no picture while she is out, so asking for one never ends), and requests no speech echo cancellation, noise suppression or automatic gain');
   pending.resolve(env.capture.stream); await start;
   assert.equal(env.capture.video.stops, 1, "discard the fallback self-window video immediately");
   assert.equal(env.capture.audio.stops, 0);
@@ -438,4 +438,47 @@ test('I-072: a 30 Hz display is read on every frame (they come 31–35 ms apart)
     const sample = env.samples[i]!;
     for (const key of ['onsetLow', 'onsetMid', 'onsetHigh'] as const) assert.ok(Number.isFinite(sample[key]), `${key} rides along`);
   }
+});
+
+test('its audio graph would not close once: said once, and later releases go through (the host waits for them)', async t => {
+  const env = environment(t);
+  await env.input.setEnabled(true); assert.equal(env.input.active, true);
+  env.contexts[0].close = async () => { throw new Error('would not close'); };
+  await env.input.releaseOwned(); assert.equal(env.capture.audio.stops, 1); assert.equal(env.errors.length, 1);
+  await env.input.releaseOwned(); assert.equal(env.errors.length, 1);
+});
+
+test('switched off while the sound service still wakes: the release does not wait with it, and no graph is built', async t => {
+  const env = environment(t);
+  // 2026-12-22 (docs/claude/2026-12-22-sound-device-wait.md): an element whose play() never answers, as on a sleeping device.
+  const g = globalThis as Record<string, any>, before = { Audio: g.Audio, createObjectURL: URL.createObjectURL };
+  g.Audio = class { loop = false; currentTime = 0; play() { return new Promise<void>(() => {}); } pause() {} removeAttribute() {} };
+  t.after(() => { g.Audio = before.Audio; });
+  const start = env.input.setEnabled(true); await flush();
+  assert.equal(env.contexts.length, 0, 'building it now would hold the window');
+  let released = false;
+  void env.input.releaseOwned().then(() => { released = true; });
+  await new Promise(resolve => setImmediate(resolve)); await flush();
+  assert.equal(released, true);
+  assert.equal(env.capture.audio.stops, 1);
+  await start;
+  assert.equal(env.contexts.length, 0);
+});
+
+test('a release that does not wait for the open answers with the permission off; what the open brings later is stopped unread', async t => {
+  const env = environment(t);
+  const native = deferred<MediaStream>(); env.displayQueue.push(native.promise);
+  const opening = env.input.setEnabled(true); await flush();
+  assert.equal(env.requests.length, 1, 'the native capture is asked for');
+  let whole = false, quick = false;
+  void env.input.releaseOwned().then(() => { whole = true; });
+  void env.input.releaseOwned(false).then(() => { quick = true; }); await flush(); await flush();
+  assert.equal(quick, true);
+  assert.equal(whole, false, 'the plain release still waits for the late capture');
+  assert.equal(env.permissions.at(-1), false);
+  native.resolve(env.capture.stream); await opening; await flush();
+  assert.equal(whole, true);
+  assert.ok(env.capture.audio.stops > 0);
+  assert.equal(env.contexts.length, 0);
+  assert.equal(env.input.active, false);
 });

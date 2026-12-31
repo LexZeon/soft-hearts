@@ -18,6 +18,7 @@ import { ClaudeStartGate } from '../electron/brain/claude-start-gate';
 import { launchClaude } from '../electron/brain/claude-launch';
 import { manualClock } from './helpers/manual-clock';
 import { fake } from './helpers/prewarm-fake-claude';
+import { within } from './helpers/until';
 
 const persona = '你是测试角色小桃，说话温柔。';
 const opening = '你们认识三天了。';
@@ -27,7 +28,7 @@ const a = (content: string): ChatMessage => ({ role: 'assistant', content });
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 // The fake Claude is a real child process: on a loaded machine (a full suite beside other heavy jobs) starting one took over 8 s once
 // (2026-11-29). The wait returns as soon as the condition holds, so a 20 s ceiling (as the other process tests) costs nothing when it passes.
-async function until(check: () => Promise<boolean> | boolean, ms = 20_000): Promise<void> {
+async function until(check: () => Promise<boolean> | boolean, ms = 60_000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await check())) { if (Date.now() > end) throw new Error('timed out waiting'); await wait(20); }
 }
@@ -57,7 +58,7 @@ function harness(script: string, knobs: Partial<LongChatKnobs> = {}, extra: Part
   const spares: string[] = [];
   const events = { availability: 0, failures: 0, newProcess: 0 };
   const clock = manualClock();
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, now: clock.now, timers: clock.timers,
     longChat: { ...LONG_CHAT_KNOBS, enabled: true, sessionMaxChars: 100_000, ...knobs },
     openingWindow: () => [...archive], restartLog: entry => restarts.push(entry), onSpare: why => spares.push(why), onNewProcess: () => { events.newProcess++; },
@@ -363,7 +364,7 @@ test('StartWarmer: a newer trigger for the same spare finds the pending request 
   w.begin('start', spare);
   w.begin('switch', spare);
   await until(() => started.length >= 1);
-  await wait(30);
+  await wait(30); // pause-ok: no second one
   assert.equal(started.length, 1);
   assert.equal(started[0].turns, 1);
 });
@@ -382,7 +383,7 @@ test('StartWarmer: another spare while one is pending cancels the older (when th
   two.begin('switch', spareB);
   gate.release!();
   await until(() => made.length === 2);
-  await wait(30);
+  await until(() => made[0].closed.length >= 1); await wait(30); // pause-ok: nothing more is sent
   assert.deepEqual(made.map(item => item.turns), [0, 1], 'the older never sent its request; the newer did');
   assert.ok(made[0].closed.length >= 1, 'and its throwaway process was closed');
 });
@@ -427,7 +428,7 @@ test('the spare takes its first turn while the throwaway process waits (as at th
     await until(() => waiting === 1); // the warm began; its process has not been launched yet
     assert.equal(await h.say('你好'), '第1轮回复。');
     held.release!();
-    await wait(200);
+    await wait(200); // pause-ok: nothing more is launched
     assert.deepEqual(launched, ['own'], 'only the spare was launched; the throwaway process had no use and never started');
     assert.equal((await roles(f)).warm.length, 0, 'no hidden request');
     assert.equal(warmState(h.chat), null);
@@ -442,7 +443,7 @@ test('ClaudeChatProcess.start: unwanted once the gate let it go, nothing is laun
     (error: unknown) => error instanceof ClaudeTurnError && error.kind === 'closed');
   assert.deepEqual(launches, []);
   // A cold gate whose holder never let go would keep the next caller waiting (its hold limit never fires on these timers).
-  const next = await Promise.race([gate.enter({ holdMs: 1000 }), wait(500).then(() => null)]);
+  const next = await within(gate.enter({ holdMs: 1000 }), 60_000, null);
   assert.ok(next, 'the pass was released');
   next.release();
 });

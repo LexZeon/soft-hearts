@@ -13,17 +13,28 @@
  * 同一家的门、冷却、嘟嘴只在停顿里；导演演，这里让位）；'lighter' 或问不到 → 这里原地演轻一点的：亲 → 害羞地笑（shy），
  * 抱 → 凑近一点、手臂张开一点（手被占着就不张，shared/unbound/close-moments/in-place.ts 的小抱抱）。从不什么都不做。
  */
-import type { UnboundBubble } from '../../shared/unbound/scene';
-import { CLOSE_BEAT_LIGHTER, LineHolds, SPEECH_BEAT_MEANINGS, SPEECH_BEAT_SHOWCASE, SpeechBeatSchedule, SpeechSpan, beatHold, isCloseBeatWord, isFrameBeatWord, isGoBeatWord, isSpeechBeatHow, isSpeechBeatWord, type SpeechBeatCloseWord, type SpeechBeatGoWord, type SpeechBeatShowcaseWord, type SpeechBeatWord } from '../../shared/brain'; // 边说边演 (shared/behaviors/speech-beats/)
+import { bubbleEndsInterrupted, type UnboundBubble } from '../../shared/unbound/scene';
+import { CLOSE_BEAT_LIGHTER, LineHolds, SPEECH_BEAT_MEANINGS, SPEECH_BEAT_SHOWCASE, SpeechBeatSchedule, SpeechSpan, beatHold, isBodyBeatWord, isCloseBeatWord, isFrameBeatWord, isGoBeatWord, isSpeechBeatHow, isSpeechBeatWord, type SpeechBeatCloseWord, type SpeechBeatGoWord, type SpeechBeatBodyWord, type SpeechBeatShowcaseWord, type SpeechBeatWord } from '../../shared/brain'; // 边说边演 (shared/behaviors/speech-beats/)
 import type { ShowcaseBeat } from '../../shared/unbound/showcase';
+import type { BodyActReport } from '../../shared/unbound/body-acts';
+import { bodyActPort, type BodyActPort } from './body-acts/port';
+import type { PerspectiveCamera } from 'three';
+import type { UnboundFigure } from './figure';
 import { IN_PLACE, InPlaceClose, inPlacePlan, isChatCloseAnswer, type ChatCloseAnswer, type FrameBeatAsk } from '../../shared/unbound/close-moments';
 import { REST_TARGETS, type BodySense, type MotionGenerator, type MotionIntent, type PoseTargets } from './motion/generator';
 import type { LensView } from './motion/lens-align';
 import { ShowcasePerformer } from './showcase/performer';
 import { HeldBeats } from './speech-beat-hold';
+import { keepLast } from './keep-last';
 import { closeIntent, layerClose } from './director/close-pose';
 import { CursorAcross } from './go-cursor';
 import { goTargetOf, isGoBeatAnswer, type GoBeatAsk, type GoTarget } from '../../shared/unbound/her-position';
+import type { BlinkCuePort } from '../../shared/stage';
+import type { HandPose } from './arm-reach-types';
+import type { TurnHand, TurnHands } from './window-mode/window-turn-hands';
+import { beatOnAHand } from './window-mode/beat-hand-side';
+import { sameMoodContext, type MoodContext } from '../../shared/mood';
+import type { MoodView } from '../../shared/mood';
 
 export const UNBOUND_SPEECH_BEATS = Object.freeze({
   /** How long each kind of beat lasts (s) and how strong (0..1); first picks, read against the showcase's own numbers. */
@@ -41,11 +52,32 @@ export const UNBOUND_SPEECH_BEATS = Object.freeze({
   liveliness: 0.5,
 });
 
+/** A hand by her face whose hand her action holds now: marked, so its head still goes without the hand (Codex T-1810; performer.ts). */
+export function handHeldBeat<B extends { kind: string; side?: string; handHeld?: boolean }>(beat: B, holding: readonly TurnHand[]): B {
+  return beat.kind === 'hand-face' && holding.includes(beat.side === 'left' ? 'left' : 'right') ? { ...beat, handHeld: true } : beat;
+}
+/** The arm layer's pose of a hand sign. */
+export const signPose = (sign: string | undefined): 'heart' | 'point' | 'hush' | 'pinky' | 'vsign' => sign === 'heart' || sign === 'point' || sign === 'hush' || sign === 'pinky' ? sign : 'vsign';
+/**
+ * The hand a played beat raises and roughly how (a hand by her face, a wave, a sign: its side, right unless it says left); none for any
+ * other beat. The pose only asks whether the arm layer can draw that hand at all (window-turn-hands.ts BEAT_CLAIM_MS).
+ */
+export function beatHands(beat: { kind: string; side?: string; sign?: string }): { side: TurnHand; pose: HandPose }[] {
+  const side: TurnHand = beat.side === 'left' ? 'left' : 'right';
+  if (beat.kind === 'hand-face') return [{ side, pose: 'cheek' }];
+  if (beat.kind === 'wave') return [{ side, pose: 'wave-small' }];
+  if (beat.kind === 'hand-sign') return [{ side, pose: signPose(beat.sign) }];
+  return [];
+}
 /** The words that move her arms (a pull, the game, an offer, her reach or a held hand owns them: not started then). */
-export const SPEECH_BEAT_HAND_WORDS: ReadonlySet<string> = new Set(['hand-cheek', 'v']);
+export const SPEECH_BEAT_HAND_WORDS: ReadonlySet<string> = new Set(['hand-cheek', 'v', 'spin', 'point']);
 /** What decides whether a beat may start now, the same in the window and in full-screen (I-174 item 5). */
 /** `armsCan` (I-192 follow-up, Codex T-261): false when the engine cannot move her arms on this model: a lighter hug here then opens no arms (the walk-up hug still goes through the host as on any model: her face comes). */
-export interface SpeechBeatGates { shown: boolean; asleep: boolean; armsHeld: boolean; armsCan?: boolean }
+export interface SpeechBeatGates { shown: boolean; asleep: boolean; armsHeld: boolean; armsCan?: boolean;
+  /** T-720 / I-174: a hand-picked expression owns her face (the motion layers' picked expression): her expression beats do not start; gestures and head beats do. */
+  faceOwned?: boolean }
+/** A point's hand as the registry of her hands sees it: a hand raised by her reply (the figure draws it itself: body-acts/in-figure.ts). */
+const POINTING = Object.freeze({ weight: 1, pose: 'point' as const, wave: 0, at: Object.freeze({ x: 0, y: 0, z: 0 }) });
 /** The gates from her mood view (asleep: the fatigue's sleeping), whether she is shown and whether her arms are held. */
 export function speechBeatGatesOf(view: { fatigue?: { sleeping?: boolean } | null } | null | undefined, shown: boolean, armsHeld: boolean): SpeechBeatGates {
   return { shown, asleep: view?.fatigue?.sleeping === true, armsHeld };
@@ -58,8 +90,21 @@ export function speechBeatGatesOf(view: { fatigue?: { sleeping?: boolean } | nul
  */
 export function speechBeatMayStart(word: string, gates: SpeechBeatGates): word is SpeechBeatWord {
   if (!isSpeechBeatWord(word) || !gates.shown || gates.asleep) return false;
+  if (gates.faceOwned && SPEECH_BEAT_MEANINGS[word].channel === 'expression') return false; // T-720: the picked face stays hers, in the window and in full-screen
   return !(SPEECH_BEAT_HAND_WORDS.has(word) && gates.armsHeld);
 }
+
+/**
+ * c598 item 3 (DeepSeek): whether a 'beats' event of a reply that is not the current one starts it (and so drops what the current one has not
+ * started). A reply's beats come before its words (the host may hold the words back for her voice), and a performance-only reply has nothing
+ * but beats, so a reply never current here starts with its first beats. Nothing else starts one: a reply that already gave way to a newer one
+ * stays gone (its late final, note or last beat), and an event with no beats to play (a final, a note) never makes a reply current. Pure.
+ */
+export function beatsStartReply(id: string, current: string | null, gone: ReadonlySet<string>, beats: number): boolean {
+  return id !== current && !gone.has(id) && beats > 0;
+}
+// c600: no cap on the replies that gave way. Reply ids are unique per session (a UUID per chat message and per call segment), so the set only
+// grows by one short id per reply that was cut off, and an evicted id would let a late delta or beats bring that reply back.
 
 export interface SpeechBeatBody { readonly sense: BodySense | null; setPoseTargets(targets: PoseTargets): void }
 
@@ -103,12 +148,14 @@ export class UnboundSpeechBeats {
   private held = new HeldBeats();
   private performer: ShowcasePerformer | null = null;
   private replyId: string | null = null;
+  /** c598 item 3: replies that were current here and gave way to a newer one (all of this session's, never evicted: c600). */
+  private readonly gone = new Set<string>();
   private text = '';
   private clockMs = 0;
   private lastBeatEnds = 0;
   private moved = false;
   private seed = 1;
-  /** Words this player performed (for the probe and the tests). I-185: a kiss or a hug is recorded as asked ('kiss'), then as what played ('kiss:play', 'kiss:lighter'). */
+  /** The newest words this player performed (for the probe and the tests). I-185: a kiss or a hug is recorded as asked ('kiss'), then as what played ('kiss:play', 'kiss:lighter'). */
   readonly played: string[] = [];
   /** I-185: the lighter in-place hug on this stage (no walk), and the kiss / hug words whose answer came back 'lighter' (played next frame). */
   private close: InPlaceClose | null = null;
@@ -121,29 +168,49 @@ export class UnboundSpeechBeats {
    * `ask` (I-185): the host's answer for a kiss or a hug ('play': its director performs the walk-up; anything else: the lighter one here).
    */
   constructor(private readonly generator: MotionGenerator, private readonly cancelled: () => void = () => {}, private readonly ask: CloseBeatAskPort | null = null,
-    private readonly goAsk: GoBeatAskPort | null = null, private readonly frames: FramePorts | null = null) {}
+    private readonly goAsk: GoBeatAskPort | null = null, private readonly frames: FramePorts | null = null,
+    /** I-301: her face's one blink rhythm: the actor sends it its moments and blinks nothing itself (null: the actor's own copy of the rhythm). */
+    private readonly blinks: BlinkCuePort | null = null,
+    /**
+     * One wrist, one owner (window-turn-hands.ts, the same registry the small window uses; Codex T-1764): each word played tags her hands with
+     * its reply, and her beats' hand requests pass it on their way to her body. null: they go as they are.
+     */
+    private readonly hands: Pick<TurnHands, 'beat' | 'gate' | 'beginning' | 'holding' | 'animated'> & Partial<Pick<TurnHands, 'canDrawHand' | 'gestureOff'>> | null = null,
+    /** I-128: spin and point, played by her own figure (body-acts/port.ts). */
+    private readonly acts: BodyActPort | null = null) {}
   /** I-203: frames reached and not yet told to the host (a pause waits for her voice to be quiet). */
   private frameAsks: { ask: FrameBeatAsk; replyId: string; at: number }[] = [];
 
   /** True while she is performing beats (and while they come back). */
-  get active(): boolean { return this.performer !== null || this.close !== null; }
+  get active(): boolean { return this.performer !== null || this.close !== null || this.acts?.busy === true; }
+  /** What it plays leaves her hands alone (no hug, no turn or pointing hand; a beat with a hand says so in its own targets). */
+  get handsFree(): boolean { return this.close === null && this.acts?.busy !== true; }
+  /** I-297: her floor's metres mean another screen now: her beats go on where she stands there. */
+  changeFloor(carry: (point: { x: number; z: number }) => { x: number; z: number }): void { this.performer?.changeFloor(carry); }
 
   /** Her bubble's events (the chat stream as the Unbound window gets it), including the host's 'beats'. */
   receive(bubble: UnboundBubble): void {
     if (!bubble || typeof bubble.id !== 'string') return;
     if (bubble.type === 'delta') {
-      if (bubble.id !== this.replyId) this.begin(bubble.id);
+      if (bubble.id !== this.replyId) { if (this.gone.has(bubble.id)) return; this.begin(bubble.id); } // c599 item 9: a late piece of a reply that gave way revives nothing; a new reply still starts with its first piece
       this.text += typeof bubble.text === 'string' ? bubble.text : '';
       this.schedule.text(bubble.id, this.text);
       this.schedule.shown(bubble.id, this.text.length, this.clockMs);
       this.span.text(bubble.id, this.text);
       this.span.shown(bubble.id, this.text.length, this.clockMs);
       this.lines.setText(this.text);
-    } else if (bubble.type === 'done') { this.schedule.done(bubble.id, this.text.length, this.clockMs); this.span.done(bubble.id, this.text.length, this.clockMs); }
-    else if (bubble.type === 'error') { this.schedule.cancel(bubble.id); this.span.cancel(bubble.id); this.lines.clear(); this.releaseHeld(); this.cancelled(); }
+    } else if (bubble.type === 'done' && !bubbleEndsInterrupted(bubble)) { this.schedule.done(bubble.id, this.text.length, this.clockMs); this.span.done(bubble.id, this.text.length, this.clockMs); }
+    else if (bubble.type === 'error' || bubbleEndsInterrupted(bubble)) {
+      // T-1069: the user's send interrupted it (the host says so on its end; the bubble keeps its text): this reply is over like a failed one.
+      // T-963: an error belongs to its own reply. A late one from an old reply leaves the current one alone; the current reply's own error
+      // also drops the beats already due and waiting for the stage (they would be played late, after the failure).
+      if (bubble.id !== this.replyId) return;
+      this.dropUnstarted(); // c594: its lighter close answers and frame asks too, and a host answer that comes late
+      this.schedule.cancel(bubble.id); this.span.cancel(bubble.id); this.lines.clear(); this.releaseHeld(); this.cancelled(); this.acts?.lower();
+    }
     else if (bubble.type === 'beats') {
-      if (bubble.id !== this.replyId) this.begin(bubble.id);
       const beats = Array.isArray(bubble.speechBeats?.beats) ? bubble.speechBeats.beats.filter(beat => isSpeechBeatWord(String(beat?.word)) && Number.isSafeInteger(beat.at)) : [];
+      if (bubble.id !== this.replyId) { if (!beatsStartReply(bubble.id, this.replyId, this.gone, beats.length)) return; this.begin(bubble.id); } // c598 item 3: an older reply's late event starts nothing
       if (beats.length) this.schedule.add(bubble.id, beats, this.clockMs);
       if (bubble.speechBeats?.final?.performanceOnly === true) { this.schedule.performanceOnly(bubble.id, this.clockMs); this.span.performanceOnly(bubble.id); this.releaseHeld(); }
     }
@@ -157,6 +224,7 @@ export class UnboundSpeechBeats {
   frame(dt: number, lens: LensView, home: { x: number; z: number }, body: SpeechBeatBody, allowed: boolean, gates?: SpeechBeatGates): boolean {
     const step = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0));
     this.clockMs += step * 1000;
+    this.hands?.animated(step * 1000); // a beat taken for a hand keeps it until the animation has run its claim too (window-turn-hands.ts, Codex T-1930)
     const fresh = (at: number) => this.clockMs - at <= UNBOUND_SPEECH_BEATS.waitS * 1000;
     // I-203: her frames are reached whatever has her now (a let-go comes while the kiss / hug has her): never waiting, never a beat of their own.
     const due = this.schedule.due(this.clockMs).filter(play => !isFrameBeatWord(play.word) || (this.frameReached(play), false));
@@ -169,9 +237,12 @@ export class UnboundSpeechBeats {
       this.waiting = this.waiting.filter(w => fresh(w.at) && w.play.replyId === this.replyId);
       for (const l of this.lighter) l.at ??= this.clockMs;
       this.lighter = this.lighter.filter(l => fresh(l.at!) && l.replyId === this.replyId);
+      this.acts?.lower();
       if (this.performer || this.close) this.stop(body, false);
       return false;
     }
+    // A game, an offer or a held hand has her arms now, or you turned her gestures off: a point gives its hand back (a turn finishes).
+    if (this.acts?.pointing && (gates?.armsHeld || this.hands?.gestureOff?.() === true)) this.acts.lower();
     this.askStale(fresh);
     const plays = [...this.waiting.filter(w => fresh(w.at) && w.play.replyId === this.replyId).map(w => w.play), ...due];
     this.waiting = [];
@@ -179,16 +250,17 @@ export class UnboundSpeechBeats {
       if (!isSpeechBeatWord(play.word) || isFrameBeatWord(play.word)) continue; // I-203: frames were taken above
       // 2026-11-23: a kiss / hug she cannot play now (asleep, not shown) still asks: her words after it wait for the host's answer (it journals why); the lighter one is dropped by these gates below.
       if (gates && !speechBeatMayStart(play.word, gates)) { if (isCloseBeatWord(play.word)) this.askClose(play.word, play.replyId); continue; }
-      if (isGoBeatWord(play.word)) { this.askGo(play.word, play.goTo); continue; } // I-193: the host walks her (the gait: no teleport); nothing is played here
+      if (isBodyBeatWord(play.word)) { this.playBody(play.word, play.replyId, play.goTo); continue; } // I-128: her own figure does it
+      if (isGoBeatWord(play.word)) { this.askGo(play.word, play.replyId, play.goTo); continue; } // I-193: the host walks her (the gait: no teleport); nothing is played here
       if (isCloseBeatWord(play.word)) { this.askClose(play.word, play.replyId); continue; } // I-185: the host decides walk-up or lighter
       this.playWord(play.word, home, play.how, play.replyId, play.at);
     }
     for (const waiting of this.lighter.splice(0)) {
       if (waiting.replyId !== this.replyId || (gates && !speechBeatMayStart(waiting.word, gates))) continue; // another reply since, or she cannot now
-      this.playLighter(waiting.word, home, gates?.armsHeld === true || gates?.armsCan === false);
+      this.playLighter(waiting.word, home, gates?.armsHeld === true || gates?.armsCan === false, gates);
     }
     const performer = this.performer, close = this.close;
-    if (!performer && !close) return false;
+    if (!performer && !close) { if (this.acts?.pointing) this.handsGated(REST_TARGETS); return false; } // only a point: the registry still hears whose hand it is
     if (performer) {
       if (this.span.ended(this.clockMs)) this.releaseHeld(); // her speaking of this reply is over: what stayed up falls
       else if (this.lines.holding && this.lines.reached(this.text.length)) this.held.releaseLine(performer.clock); // I-175: the bubble shows the next sentence
@@ -196,11 +268,14 @@ export class UnboundSpeechBeats {
     let intent: MotionIntent | null = performer ? performer.frame(step, lens).intent : null;
     if (close) {
       // I-185: the lighter hug where she stands, laid over the beats (its arms give way while something holds them).
-      const out = close.frame(step, { mayStart: false, speaking: !this.span.ended(this.clockMs) }, gates?.armsHeld !== true); // I-192: it stays while she speaks
+      // Wrist round 3 (Codex T-1812): her action holding a hand (the wave) takes both of the lighter hug's arms out together (eased), never
+      // half a hug; they come back if the hug is still on when it is done. Its lean and face go on.
+      // Codex T-1814: whether she is still speaking, read without taking the one-time "ended" (the performer above may have taken it).
+      const out = close.frame(step, { mayStart: false, speaking: this.span.speaking(this.clockMs) }, gates?.armsHeld !== true && !this.hands?.holding.length); // I-192: it stays while she speaks
       intent = intent ? layerClose(intent, out.channels, out.pucker) : closeIntent(lens, out.channels, out.pucker);
       if (!close.active) this.close = null;
     }
-    if (body.sense && intent) body.setPoseTargets(this.generator.generate({ intent, t: this.clockMs / 1000, dt: step, sense: body.sense }));
+    if (body.sense && intent) body.setPoseTargets(this.handsGated(this.generator.generate({ intent, t: this.clockMs / 1000, dt: step, sense: body.sense })));
     if (performer && performer.clock >= this.lastBeatEnds + UNBOUND_SPEECH_BEATS.releaseS) {
       if (!this.close) return this.stop(body, true);
       this.performer = null; this.held = new HeldBeats(); this.lastBeatEnds = 0; // the hug still easing out finishes first
@@ -208,12 +283,61 @@ export class UnboundSpeechBeats {
     return false;
   }
 
+  /**
+   * Her beats' hands through the registry: left out while her action holds that hand, let go for one that waits; otherwise the same targets.
+   * I-128: a point's hand is told there as a beat's, so an action of her reply waits for it; the figure draws it, so nothing more is asked here.
+   */
+  private handsGated(targets: PoseTargets): PoseTargets {
+    if (!this.hands) return targets;
+    const own = targets.hands ?? null, point = this.acts?.pointing ?? null;
+    const asked = point ? { left: own?.left ?? null, right: own?.right ?? null, [point]: POINTING } : own, gated = this.hands.gate(asked);
+    if (gated === asked) return targets;
+    if (point && !gated?.[point]) this.acts?.lower(); // her action has or needs this hand: the point gives it back as any beat does
+    return { ...targets, hands: gated && point ? { ...gated, [point]: own?.[point] ?? null } : gated ?? undefined };
+  }
+
+  /** Round 3E: the context her beats belong to (character, mood token, conversation; DeepSeek c613 §3). */
+  private context: MoodContext | null = null;
+  /**
+   * Her mood view (HerOut.moodFollows). Leaving the context is a stop, and the reply playing is over for good: what did not start is dropped,
+   * what is held falls back through the springs (never cut), and a late piece of that reply starts nothing. No view (a lost scope): skipped.
+   */
+  setMood(view: MoodContext | null): void {
+    if (!view) return;
+    const was = this.context;
+    this.context = { characterId: view.characterId, token: view.token, conversation: view.conversation };
+    if (!was || sameMoodContext(was, view)) return;
+    this.cancel();
+    if (this.replyId !== null) { this.gone.add(this.replyId); this.replyId = null; }
+  }
+
   /** Stop, a new reply, an error: what did not play is dropped (the one playing comes back through the springs). */
-  cancel(): void { this.schedule.cancel(); this.span.cancel(); this.lines.clear(); this.releaseHeld(); this.cancelled(); this.lighter = []; this.waiting = []; this.frameAsks = []; this.close?.cancel(); }
+  cancel(): void { this.schedule.cancel(); this.span.cancel(); this.lines.clear(); this.releaseHeld(); this.cancelled(); this.dropUnstarted(); this.close?.cancel(); this.acts?.lower(); }
+
+  /** The reply whose not-yet-started beats were dropped (a stop, a new reply, an error): a host answer for it that comes late is ignored. */
+  private dropped: string | null = null;
+  /**
+   * c594: every beat of the current reply that has not started goes: due beats waiting for the stage, lighter close answers waiting for their
+   * frame, frames reached and not yet told to the host, beats handed to the performer that have not started (T-1066). What already started is not touched here (it springs back by itself). One path for
+   * cancel(), a new reply and a reply's own error, so the three cannot drift apart.
+   */
+  private dropUnstarted(): void { this.dropped = this.replyId; this.lighter = []; this.waiting = []; this.frameAsks = []; this.revokeHanded(); }
+  /**
+   * T-1066: the beats already handed to the performer (append starts them 0.2 s on) are not started either: they go too. The performer then
+   * ends with what started (its release as usual); a step in or out that never started is no step.
+   */
+  private revokeHanded(): void {
+    const performer = this.performer;
+    if (!performer || !performer.revokeUnstarted()) return;
+    this.lastBeatEnds = Math.min(this.lastBeatEnds, Math.max(performer.clock, performer.endsAt ?? 0));
+    this.moved = performer.played.some(beat => beat.kind === 'approach' || beat.kind === 'retreat');
+  }
+  /** False for a reply that is no longer the current one or whose unstarted beats were dropped. */
+  private live(replyId: string): boolean { return replyId === this.replyId && replyId !== this.dropped; }
 
   /** I-203: a frame her words reached: recorded; a pause or a let-go is told to the host (tellFrames); the lighter hug here lets go at a let-go. */
   private frameReached(play: { word: SpeechBeatWord; replyId: string; how?: unknown }): void {
-    this.played.push(play.word);
+    keepLast(this.played, play.word);
     if (play.word === 'hug-held') return;
     if (play.word === 'let-go') this.close?.letGo();
     const ask: FrameBeatAsk = play.word === 'pause' ? (play.how === 'long' ? { frameBeat: 'pause', long: true } : { frameBeat: 'pause' }) : { frameBeat: 'let-go' };
@@ -225,9 +349,9 @@ export class UnboundSpeechBeats {
     let quiet = true;
     try { quiet = this.frames ? this.frames.quiet() : true; } catch { quiet = true; }
     this.frameAsks = this.frameAsks.filter(item => {
-      if (item.replyId !== this.replyId) return false; // another reply since: dropped, never told late
+      if (!this.live(item.replyId)) return false; // another reply since, or this one failed: dropped, never told late
       if (item.ask.frameBeat === 'pause' && !quiet && this.clockMs - item.at < FRAME_QUIET_MAX_S * 1000) return true;
-      this.played.push(`${item.ask.frameBeat}:told`);
+      keepLast(this.played, `${item.ask.frameBeat}:told`);
       try { void Promise.resolve(this.frames?.ask(item.ask)).catch(() => {}); } catch { /* the host may be gone */ }
       return false;
     });
@@ -241,55 +365,85 @@ export class UnboundSpeechBeats {
     for (const w of this.waiting) if (!fresh(w.at) && w.play.replyId === this.replyId && isCloseBeatWord(w.play.word)) this.askClose(w.play.word, w.play.replyId);
   }
 
+  /**
+   * I-128: a turn, or a point at the spot she wrote; recorded as done ('spin') or not ('spin:no'). A point is a hand word like any other
+   * (playWord): none with your gesture switch off for her model, and only with a hand her action does not hold, which is then this reply's.
+   */
+  private playBody(word: SpeechBeatBodyWord, replyId: string, goTo?: { percent?: number; down?: number }): void {
+    if (word === 'point' && this.hands?.gestureOff?.() === true) { keepLast(this.played, 'point:no-hand'); return; }
+    const done = word === 'spin' ? this.acts?.spin() === true : goTo?.percent !== undefined && goTo.down !== undefined && this.acts?.point(goTo.percent, goTo.down, this.hands?.holding) === true;
+    keepLast(this.played, done ? word : `${word}:no`);
+    if (done && word === 'point') this.hands?.beat(replyId, true); // its hand reaches the gate this frame
+  }
+
   /** One showcase word now, through the performer (held as she writes it to hold). */
   private playWord(word: SpeechBeatShowcaseWord, home: { x: number; z: number }, how: unknown, replyId: string, at: number, record: string = word): void {
-    this.performer ??= new ShowcasePerformer(home, UNBOUND_SPEECH_BEATS.liveliness, (this.seed++ % 97) / 97, 'standing');
-    const beat = speechBeatShowcase(word);
+    // Finger ownership round 4 (T-1921's full-screen half, DeepSeek c611 §5): a V or a hand at her cheek goes to a free hand the arm layer can
+    // draw, the right, else the left (beat-hand-side.ts, as the small window does); none: not played, nothing handed to the performer, no hand claimed.
+    // Codex T-1957: your gesture switch off for her model is a hard stop here too (turn-hands gestureOff, from her card).
+    const sided = beatOnAHand(speechBeatShowcase(word), this.hands?.canDrawHand ?? null, this.hands?.holding ?? [], this.hands?.gestureOff?.() === true);
+    if (!sided) { keepLast(this.played, `${record}:no-hand`); return; }
+    this.performer ??= new ShowcasePerformer(home, UNBOUND_SPEECH_BEATS.liveliness, (this.seed++ % 97) / 97, 'standing', {}, this.blinks);
+    const beat = handHeldBeat(sided, this.hands?.holding ?? []);
     const [played] = this.performer.append([beat]);
+    this.hands?.beat(replyId, true, beat.handHeld ? [] : beatHands(played)); // her hands are this reply's from now, a hand beat's hand before its request comes (window-turn-hands.ts)
     const hold = beatHold(isSpeechBeatHow(how) ? how : undefined, this.span.hold(replyId)); // I-175: once / line / as before
     if (hold === 'line') this.lines.hold(at);
     this.held.hold(word, played, this.performer.clock, hold); // a held beat lasts to the cap (or its release)
     this.lastBeatEnds = Math.max(this.lastBeatEnds, this.performer.clock + 0.2 + played.dur);
     if (beat.kind === 'approach' || beat.kind === 'retreat') this.moved = true;
-    this.played.push(record);
+    keepLast(this.played, record);
+  }
+
+  /**
+   * c595: the one gate every host answer passes through (a kiss / hug, a go). An answer that comes after its reply failed, was stopped or was
+   * replaced is ignored whatever its value ('play', 'lighter', 'go', 'stay', an error): nothing is recorded or queued for a reply that is gone.
+   * A new kind of ask goes through here too, so no branch can forget the check.
+   */
+  private hostAnswer(replyId: string, answer: unknown, settle: (value: unknown) => void): void {
+    const guarded = (value: unknown) => { if (this.live(replyId)) settle(value); };
+    if (answer && typeof (answer as Promise<unknown>).then === 'function') (answer as Promise<unknown>).then(guarded, () => guarded(undefined));
+    else guarded(answer);
   }
 
   /** I-193: tell the host she wants to go there. Recorded as asked ('go-left'), then as answered ('go-left:go' / 'go-left:stay'); no host or an error: she stays. */
-  private askGo(word: SpeechBeatGoWord, goTo?: unknown): void {
-    this.played.push(word);
-    const settle = (value: unknown) => { this.played.push(`${word}:${isGoBeatAnswer(value) ? value : 'stay'}`); };
+  private askGo(word: SpeechBeatGoWord, replyId: string, goTo?: unknown): void {
+    keepLast(this.played, word);
+    const settle = (value: unknown) => { keepLast(this.played, `${word}:${isGoBeatAnswer(value) ? value : 'stay'}`); };
     const target = word === 'go' ? goTargetOf(goTo) : null;
     if (!this.goAsk || (word === 'go' && !target)) { settle(undefined); return; } // a go without usable numbers: nowhere to ask for
     let answer: unknown;
     try { answer = target ? this.goAsk(word, target) : this.goAsk(word); } catch { settle(undefined); return; }
-    if (answer && typeof (answer as Promise<unknown>).then === 'function') (answer as Promise<unknown>).then(settle, () => settle(undefined));
-    else settle(answer);
+    this.hostAnswer(replyId, answer, settle);
   }
 
   /** I-185: ask the host; 'play' → its director walks her up (this player yields); anything else, an error or no host → the lighter one. */
   private askClose(word: SpeechBeatCloseWord, replyId: string): void {
-    this.played.push(word);
-    const lighter = () => { this.lighter.push({ word, replyId }); this.played.push(`${word}:lighter`); };
+    keepLast(this.played, word);
+    const lighter = () => { this.lighter.push({ word, replyId }); keepLast(this.played, `${word}:lighter`); };
     if (!this.ask) { lighter(); return; }
     let answer: unknown;
     try { answer = this.ask(word); } catch { lighter(); return; }
-    const settle = (value: unknown) => { const a: ChatCloseAnswer = isChatCloseAnswer(value) ? value : 'lighter'; if (a === 'play') this.played.push(`${word}:play`); else lighter(); };
-    if (answer && typeof (answer as Promise<unknown>).then === 'function') (answer as Promise<unknown>).then(settle, () => lighter());
-    else settle(answer);
+    this.hostAnswer(replyId, answer, value => { const a: ChatCloseAnswer = isChatCloseAnswer(value) ? value : 'lighter'; if (a === 'play') keepLast(this.played, `${word}:play`); else lighter(); });
   }
 
   /** I-185: the lighter kiss (a shy smile) or hug (lean in, arms open a little; none while her arms are held). */
-  private playLighter(word: SpeechBeatCloseWord, home: { x: number; z: number }, armsHeld: boolean): void {
+  private playLighter(word: SpeechBeatCloseWord, home: { x: number; z: number }, armsHeld: boolean, gates?: SpeechBeatGates): void {
     const stage = closeBeatStage(word, { lighter: true, armsHeld });
-    if (stage.kind === 'word') { this.playWord(stage.word, home, 'once', this.replyId ?? '', this.text.length, `${word}>${stage.word}`); return; }
+    if (stage.kind === 'word') {
+      if (gates && !speechBeatMayStart(stage.word, gates)) return; // the lighter kiss is a shy smile: a picked face keeps it out (T-720)
+      this.playWord(stage.word, home, 'once', this.replyId ?? '', this.text.length, `${word}>${stage.word}`);
+      return;
+    }
     if (this.close?.active) return; // one at a time
     this.close = new InPlaceClose(inPlacePlan(word, () => ((this.seed++ * 0.618034) % 1)), { arms: stage.arms, lean: stage.lean });
   }
 
   private begin(replyId: string): void {
-    this.releaseHeld(); this.cancelled(); // a new reply: the old one's held beats fall now, its waiting mouth shapes are dropped
-    this.close?.cancel(); this.lighter = []; this.waiting = []; this.frameAsks = []; // I-185: the lighter hug of the old reply eases out
-    this.replyId = replyId; this.text = ''; this.lines.clear();
+    this.releaseHeld(); this.hands?.beginning(replyId); this.cancelled(); // a new reply: the old one's held beats fall now, its waiting mouth shapes are dropped (not this reply's own action)
+    this.close?.cancel(); this.dropUnstarted(); this.acts?.lower(); // I-185: the lighter hug of the old reply eases out
+    if (this.replyId !== null && this.replyId !== replyId) this.gone.add(this.replyId);
+    this.replyId = replyId; this.dropped = null; this.text = ''; this.lines.clear();
     this.schedule.begin(replyId, 'shown', this.clockMs);
     this.span.begin(replyId, 'shown', this.clockMs);
   }
@@ -314,7 +468,9 @@ export class UnboundSpeechBeats {
 }
 
 /** The full-screen page's player (main.ts): its generator, the waiting mouth shapes dropped on a new reply (I-175), and the host's kiss / hug answer (I-185). */
-export function unboundSpeechBeats(generator: MotionGenerator, her: { dropWaitingMouth(): void; closeMouth?(): { speaking: boolean } }, api: { peekReport(ask: { closeBeat: SpeechBeatCloseWord } | GoBeatAsk | FrameBeatAsk): Promise<unknown> } | null | undefined): UnboundSpeechBeats {
+export function unboundSpeechBeats(generator: MotionGenerator, her: { dropWaitingMouth(): void; closeMouth?(): { speaking: boolean }; readonly blinkCues?: BlinkCuePort; readonly turnHands?: Pick<TurnHands, 'beat' | 'gate' | 'beginning' | 'holding' | 'animated'> & Partial<Pick<TurnHands, 'canDrawHand' | 'gestureOff'>>; moodFollows?: ((view: MoodView | null) => void) | null }, api: { peekReport(ask: { closeBeat: SpeechBeatCloseWord } | GoBeatAsk | FrameBeatAsk | BodyActReport): Promise<unknown> } | null | undefined,
+  figure: (() => UnboundFigure | null) | null = null, camera: PerspectiveCamera | null = null): UnboundSpeechBeats {
+  const acts = figure && camera ? bodyActPort(figure, camera, api ? result => { void api.peekReport(result).catch(() => {}); } : null) : null; // I-128: spin and point on her own figure
   // I-193: the pointer's place across the screen (this page's own mouse moves) rides only on a go-cursor question.
   const cursor = typeof window !== 'undefined' ? new CursorAcross(() => window.innerWidth).listen(window) : null;
   const goAsk: GoBeatAskPort | null = api ? (word, goTo) => {
@@ -323,5 +479,7 @@ export function unboundSpeechBeats(generator: MotionGenerator, her: { dropWaitin
   } : null;
   // I-203: her frames go to the host the same way; a pause once her held "she is speaking" is off (the words before it said).
   const frames: FramePorts | null = api ? { ask: ask => api.peekReport(ask), quiet: () => her.closeMouth?.().speaking !== true } : null;
-  return new UnboundSpeechBeats(generator, () => her.dropWaitingMouth(), api ? word => api.peekReport({ closeBeat: word }) : null, goAsk, frames);
+  const player = new UnboundSpeechBeats(generator, () => her.dropWaitingMouth(), api ? word => api.peekReport({ closeBeat: word }) : null, goAsk, frames, her.blinkCues ?? null, her.turnHands ?? null, acts);
+  her.moodFollows = view => { acts?.mood(view); player.setMood(view); }; // round 3E: another character, mood token or conversation ends her beats as a stop does
+  return player;
 }

@@ -58,7 +58,7 @@ export class HaikuPlanner {
     if (!this.screenOn) return { accepted: false, reason: 'screen-off' };
     if (kind !== 'look' && !this.watchOn) return { accepted: false, reason: 'watch-off' };
     if (kind === 'frame') {
-      this.frameStarts = this.frameStarts.filter(at => at > now - HOUR);
+      this.frameStarts = this.frameStarts.filter(at => at <= now && at > now - HOUR); // a start "after now": the clock was set back
       const queued = this.queue.filter(job => job.kind === 'frame').length;
       if (this.frameStarts.length + queued >= this.knobs.framesPerHour) return { accepted: false, reason: 'frame-budget' };
       if (queued >= this.knobs.queuedFrames) return { accepted: false, reason: 'queue-full' };
@@ -66,7 +66,7 @@ export class HaikuPlanner {
     if (kind === 'summary') {
       const open = [...this.queue, ...this.running.values()].some(job => job.kind === 'summary');
       if (open) return { accepted: false, reason: 'already-queued' };
-      if (this.lastSummaryAt !== null && now - this.lastSummaryAt < this.knobs.summaryGapMinutes * 60_000) return { accepted: false, reason: 'summary-gap' };
+      if (this.lastSummaryAt !== null && now >= this.lastSummaryAt && now - this.lastSummaryAt < this.knobs.summaryGapMinutes * 60_000) return { accepted: false, reason: 'summary-gap' };
     }
     const job: HaikuJob = { id: this.nextId++, kind, epoch: this.epoch };
     this.queue.push(job);

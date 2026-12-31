@@ -253,7 +253,7 @@ type Message = { phase: string; report?: PullReport } & Record<string, unknown>;
 async function fullScreen(group: 'arm' | 'torso', span: number | null, script: (pulls: UnboundPull, tick: (ms: number) => void, flush: () => Promise<unknown>) => Promise<void>) {
   const messages: Message[] = []; let clock = 0;
   const figure: UnboundPullFigure = { pullHit: () => ({ part: group === 'arm' ? 'hand' : 'torso', side: group === 'arm' ? 'right' : null, group, heightPx: 400 }) as never, pullStart: () => true, pullTo: () => {}, pullEnd: () => {}, setPullStance: () => {},
-    pullShownM: () => ({ x: 0, z: 0 }), rootM: { x: 0, z: -8 }, followTo: () => {}, setStance: () => {}, heightM: 1.5, report: { steps: 0 },
+    pullShownM: () => ({ x: 0, z: 0 }), rootM: { x: 0, z: -8 }, followTo: () => {}, holdStance: () => {}, heightM: 1.5, report: { steps: 0 },
     softPress: () => span !== null, softSpanPx: () => span ?? 60, softHand: () => {}, softLetGo: () => {} };
   const pulls = new UnboundPull({ figure: () => figure, view: () => ({ camera: new PerspectiveCamera(), width: 1600, height: 1000 }), eligible: () => true,
     send: async m => { messages.push(m as never); return m.phase === 'start' ? { accepted: true, stance: null, sleepy: 0 } as never : undefined; }, clampX: x => x, clampDepth: d => d, clock: () => clock });

@@ -85,6 +85,11 @@ export function refusedReadingAck(view: AudioReadingView, source: AudioReadingSo
  */
 export interface AmbientHeard { words: boolean; event: AsrEventTag | null }
 
+/** The same answer as `blocked` below, read only: no download question, no window brought up, no journal row (a panel reads it again and again). */
+export function wordsBlocked(config: VoiceInputConfig | undefined, local: Pick<LocalAsrHost, 'voiceRefusal'> | null): AmbientRefusal | null {
+  return config && engineOf(config) !== 'local' ? 'not-local' : local ? local.voiceRefusal : 'unavailable';
+}
+
 export class AmbientAsrRoute {
   private last: { failure: VoiceInputFailure; at: number } | null = null;
   private readonly now: () => number;

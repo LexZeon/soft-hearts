@@ -303,3 +303,22 @@ test('persistent host IDs satisfy the existing comment contract, keep source con
   }
   await noTemps(area.directory);
 });
+
+test('a connection forgotten through the bin: what is asked about is both archives whole, and a no keeps both (docs/claude/2026-12-11-deepseek-c517.md)', async t => {
+  const area = await ownTemp(t), store = new AudioReadingArchive(area.directory, { now: () => NOW });
+  await store.load();
+  await store.append(SCOPE, legacyInput('old-one')); await store.append(OTHER, legacyInput('other-one'));
+  await store.appendReading(SCOPE, publication('new-one').value, LANGUAGE); await store.appendReading(OTHER, publication('other-new').value, LANGUAGE);
+  const copy = await store.recycleCopy(SCOPE), asked: unknown[] = [];
+  assert.ok(copy?.records && copy.reading, 'fixture: something in both');
+  await assert.rejects(store.forgetScope(SCOPE, whole => { asked.push(whole); throw new Error('the bin has something else'); }), /something else/u);
+  assert.deepEqual([asked, await store.recycleCopy(SCOPE)], [[copy], copy], 'nothing went from either');
+  await store.forgetScope(SCOPE, whole => { asked.push(whole); });
+  assert.deepEqual([asked[1], await store.recycleCopy(SCOPE)], [copy, null]);
+  // Only the newer archive has something: it is asked about all the same.
+  await store.recycleRestore(SCOPE, { records: null, comments: null, reading: copy.reading });
+  const newer = await store.recycleCopy(SCOPE);
+  await assert.rejects(store.forgetScope(SCOPE, whole => { asked.push(whole); throw new Error('no'); }), /no/u);
+  assert.deepEqual([asked[2], await store.recycleCopy(SCOPE)], [newer, newer]);
+  assert.ok(await store.recycleCopy(OTHER), 'another connection is not touched');
+});

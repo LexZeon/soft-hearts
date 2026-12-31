@@ -9,12 +9,10 @@
  *    like everything else: the figure's springs still decide how fast she gets there.
  *  - back: upright, toes down, the loop let go; startled (a short head pull and wide eyes) or with an after-smile; then home.
  */
-import { REST_TARGETS, ZERO_ROT, type MotionGenerator, type MotionIntent, type MotionRequest, type PoseTargets, type Tempo } from './generator';
-import { eyePoint, onAxis, toHerFrame, type LensView, type V3 } from './lens-align';
+import { REST_TARGETS, ZERO_ROT, againstPosture, type MotionGenerator, type MotionIntent, type MotionRequest, type PoseTargets, type Tempo } from './generator';
+import { eyePoint, onAxis, toHerFrame, viewerEye, type LensView, type V3 } from './lens-align';
 import { hopTargets, stretchTargets, swayTargets } from './own-moves';
 import { ShowcaseMotion } from './showcase-motion';
-import { Spring, substeps } from '../dynamics';
-import { TEMPO } from '../intent-layer';
 import { ARRIVAL_LOOP, ArrivalLoop } from '../../../shared/unbound/arrival'; // I-192: the peek's loop, shared with the kiss and the hug
 
 /**
@@ -22,36 +20,6 @@ import { ARRIVAL_LOOP, ArrivalLoop } from '../../../shared/unbound/arrival'; // 
  * shoulders (upper body yaw) this one, each within a limit (rad); the eyes take the rest. Pitch is head only (and the nod).
  */
 export const ADDRESS_SHARES = Object.freeze({ head: 0.45, headYawMax: 0.35, headPitchMax: 0.25, torso: 0.15, torsoYawMax: 0.15, eyesMax: 0.35 });
-
-type AddressGroups = { headPitch: number; headYaw: number; neckPitch: number; torsoPitch: number; torsoYaw: number };
-/**
- * A forward model of her head, neck and upper body (the intent layer's own springs, same tempo): where they will be, so the eyes
- * take exactly the rest of the angle while the slower groups are still on their way. Her gaze stays on you through the turn and
- * the nod, instead of running ahead and then drifting back.
- */
-class AddressMirror {
-  private tempo: Tempo = 'calm';
-  private readonly s: Record<keyof AddressGroups, Spring>;
-  constructor() {
-    const t = TEMPO.calm;
-    this.s = { headPitch: new Spring({ ...t.head, eased: true }), headYaw: new Spring({ ...t.head, eased: true }), neckPitch: new Spring({ ...t.neck, eased: true }),
-      torsoPitch: new Spring({ ...t.torso, eased: true }), torsoYaw: new Spring({ ...t.torso, eased: true }) };
-  }
-  reset(): void { for (const spring of Object.values(this.s)) spring.reset(0); this.retune('calm'); }
-  private retune(tempo: Tempo): void {
-    if (tempo === this.tempo) return;
-    this.tempo = tempo; const t = TEMPO[tempo];
-    this.s.headPitch.retune(t.head); this.s.headYaw.retune(t.head); this.s.neckPitch.retune(t.neck); this.s.torsoPitch.retune(t.torso); this.s.torsoYaw.retune(t.torso);
-  }
-  /** Targets in; the predicted turn of her head's own direction out (rad, her frame). */
-  step(tempo: Tempo, targets: AddressGroups, dt: number): { yaw: number; pitch: number } {
-    this.retune(tempo);
-    for (const key of Object.keys(targets) as (keyof AddressGroups)[]) this.s[key].target = targets[key];
-    const { count, h } = substeps(dt);
-    for (let i = 0; i < count; i++) for (const spring of Object.values(this.s)) spring.advance(h);
-    return { yaw: this.s.headYaw.value + this.s.torsoYaw.value, pitch: this.s.headPitch.value + this.s.neckPitch.value + this.s.torsoPitch.value };
-  }
-}
 
 /** Closed-loop gain (1/s) and how far the hips may be moved (m). The figure's pelvis springs (2.2 Hz) sit after it. I-192: shared/unbound/arrival/loop.ts. */
 export const LENS_LOOP = ARRIVAL_LOOP;
@@ -73,16 +41,13 @@ export class ProceduralGenerator implements MotionGenerator {
   private readonly loop = new ArrivalLoop();
   /** The last loop error (m, her frame), for tests and the developer line. */
   get lastError(): V3 { return this.loop.lastError; }
-  private readonly mirror = new AddressMirror();
-  private addressing = false;
   /** Showcase (docs/claude/2026-11-14-lapwing-showcase.md): its own forward model of her head, made on first use. */
   private showcase: ShowcaseMotion | null = null;
 
   supports(_kind: MotionIntent['kind']): boolean { return true; }
-  reset(): void { this.loop.reset(); this.mirror.reset(); this.addressing = false; this.showcase?.reset(); }
+  reset(): void { this.loop.reset(); this.showcase?.reset(); }
 
   generate({ intent, t, dt, sense }: MotionRequest): PoseTargets {
-    if (intent.kind !== 'address') this.addressing = false;
     switch (intent.kind) {
       case 'address': return this.address(intent, dt, sense);
       case 'rest': case 'idle': return { ...REST_TARGETS }; // idle sources live in idle-*.ts; here the quiet fallback
@@ -121,7 +86,7 @@ export class ProceduralGenerator implements MotionGenerator {
   private look(lens: LensView, sense: MotionRequest['sense']): Pick<PoseTargets, 'eyes' | 'head'> {
     const from = sense.head ?? null;
     if (!from) return { eyes: { yaw: 0, pitch: 0 }, head: { ...ZERO_ROT } };
-    const a = aim(from, lens.camera, sense.root.heading);
+    const a = aim(from, viewerEye(lens), sense.root.heading);
     return { head: { ...ZERO_ROT }, eyes: { yaw: a.yaw, pitch: clamp(a.pitch, -1.2, 1.2) } };
   }
 
@@ -129,20 +94,19 @@ export class ProceduralGenerator implements MotionGenerator {
    * E3: turn to the lens before she speaks, and the nod on top. Targets only: the director staggers the groups (look weights) and
    * shapes the nod in time; the intent layer's springs carry them (eyes first by nature, the head after, the upper body last).
    */
-  private address(intent: Extract<MotionIntent, { kind: 'address' }>, dt: number, sense: MotionRequest['sense']): PoseTargets {
-    if (!this.addressing) { this.mirror.reset(); this.addressing = true; }
+  private address(intent: Extract<MotionIntent, { kind: 'address' }>, _dt: number, sense: MotionRequest['sense']): PoseTargets {
     // E1 rule (docs/claude/2026-11-14-eye-head-fix.md): the posture carries only the nod; where she looks is one gaze target, which
     // the figure's eye-head coordinator splits (eyes first, the head ~150 ms later, the upper body last: E3's order, now by E1).
-    // The gaze is measured from her head as the posture leaves it, so the nod's predicted pitch (the forward model of the same
-    // springs) is taken back out: her eyes stay on you through the nod. `look.eyes` still staggers the start.
+    // The gaze is measured from her head as the posture leaves it: the nod is taken back out, and the figure counts what of it her bones
+    // do not carry yet (eyes-against.ts; this used to be a forward model of the springs here): her eyes stay on you through the nod.
+    // `look.eyes` still staggers the start.
     const look = intent.look, nod = intent.nod;
-    const a = sense.head ? aim(sense.head, intent.lens.camera, sense.root.heading) : { yaw: 0, pitch: 0 };
+    const a = sense.head ? aim(sense.head, viewerEye(intent.lens), sense.root.heading) : { yaw: 0, pitch: 0 };
     const head = { pitch: nod.head, yaw: 0, roll: 0 };
     const neck = { pitch: nod.neck, yaw: 0, roll: 0 };
     const torso = { pitch: nod.torso, yaw: 0, roll: 0 };
-    const turned = this.mirror.step(intent.tempo, { headPitch: head.pitch, headYaw: 0, neckPitch: neck.pitch, torsoPitch: torso.pitch, torsoYaw: 0 }, dt);
-    const eyes = { yaw: a.yaw * look.eyes, pitch: clamp(a.pitch * look.eyes - turned.pitch, -1.2, 1.2) };
-    return { ...REST_TARGETS, torso, neck, head, eyes, tempo: intent.tempo };
+    const eyes = { yaw: a.yaw * look.eyes, pitch: clamp(a.pitch * look.eyes - head.pitch - neck.pitch - torso.pitch, -1.2, 1.2) };
+    return { ...REST_TARGETS, torso, neck, head, eyes, eyesAgainst: againstPosture({ torso, neck, head }), addressing: true, tempo: intent.tempo };
   }
 
   private lensEye(intent: Extract<MotionIntent, { kind: 'lens-eye' }>, dt: number, sense: MotionRequest['sense']): PoseTargets {
@@ -159,13 +123,13 @@ export class ProceduralGenerator implements MotionGenerator {
       // first-order filter (no integrator, so nothing winds up while the springs and her toes are still on their way).
       const target = onAxis(intent.lens, intent.distanceM), e = toHerFrame(sub(target, eye), sense.root.heading);
       this.loop.step(e, sense.offsets, rise, intent.loop, dt);
-      const a = aim(eye, intent.lens.camera, sense.root.heading);
+      const a = aim(eye, viewerEye(intent.lens), sense.root.heading);
       const net = lean - 0.3 * lean - 0.7 * lean; // the head's own pitch in the world after the lean and the pitch back: ~0
       eyes = { yaw: clamp(a.yaw + intent.saccade.yaw, -0.3, 0.3), pitch: clamp(a.pitch - net + intent.saccade.pitch, -0.3, 0.3) };
     }
     const up = this.loop.up;
     return {
-      ...REST_TARGETS, torso, neck, head, eyes, facing: alongLens(intent.lens),
+      ...REST_TARGETS, torso, neck, head, eyes, ...(eye ? { eyesAgainst: againstPosture({ torso, neck, head }) } : {}), facing: alongLens(intent.lens),
       pelvis: { lateral: this.loop.lateral, forward: this.loop.forward, vertical: Math.min(0, up) },
       tiptoe: up > 0 ? Math.min(1, up / rise) : 0,
       breath: 1 - 0.6 * intent.stare,

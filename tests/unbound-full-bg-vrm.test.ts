@@ -4,6 +4,9 @@
  * offer performer, her arm through the engine's reach on the standard skeleton, the prop in her hand), then falls asleep where she stands far
  * back (G: the sleep body on the standard skeleton, planned from the world camera, her pillow or desk beside her), sleeps, gets up. What is
  * drawn is the VRM's own bones (standard.present()). "Before": the same script on today's page (no games, no sleep layers).
+ * 2026-12-14 (DeepSeek C-552): this synthetic body has only index fingers and thumbs, so the engine's reach drives neither hand (no little
+ * finger root); the offer used to show the snack at her hanging hand and count a click as taken. It is now refused before anything shows (the
+ * offer on a hand that really rises: tests/give-rps-raise.test.ts, tests/give-rps-capability.test.ts); the sleep half is unchanged.
  * FULL_BG_VRM_REPORT=1 prints the numbers in the record.
  */
 import test from 'node:test';
@@ -58,11 +61,11 @@ async function run(fps: number, after: boolean) {
   else her.sleep.attach(null); // before: no sleep layers out here
   const bones = trackedBones(standard), wrist = figure.mesh.skeleton.bones.find(b => b.name === '右手首')!;
   const frames: Quaternion[][] = [], times: number[] = [], roots: Vector3[] = [], progress: number[] = [], props: number[] = [], snack: number[] = [], log: string[] = [];
-  let choice: string | null = null;
+  let choice: string | null = null, started: boolean | null = null;
   try {
     for (let i = 0; i <= Math.round(fps * SECONDS); i++) {
       const t = i / fps, dt = i ? 1 / fps : 0;
-      if (after && Math.abs(t - 1) < 0.5 / fps) her.games.stage.startGive({ id: 'g1', stage: 'hand', prop: 'snack', playful: false, picture: null, waitMs: 8000 }, (id, outcome) => log.push(`${id} ${outcome}`));
+      if (after && Math.abs(t - 1) < 0.5 / fps) started = her.games.stage.startGive({ id: 'g1', stage: 'hand', prop: 'snack', playful: false, picture: null, waitMs: 8000 }, (id, outcome) => log.push(`${id} ${outcome}`));
       if (after && Math.abs(t - 4) < 0.5 / fps) her.games.stage.takeGive();
       const view = faceView({ primary: 'calm', companion: null, phase: phaseAt(t), F: phaseAt(t) === 'awake' ? 0.2 : 0.9 });
       (her as unknown as { view: unknown }).view = view; her.face.setMood(view);
@@ -82,15 +85,16 @@ async function run(fps: number, after: boolean) {
   } finally { her.dispose(); figure.dispose(); standard.dispose(); }
   const span = (from: number, to: number) => frames.filter((_, i) => times[i] >= from && times[i] <= to);
   const row = (from: number, to: number) => ({ step: max(frameSteps(span(from, to))), surprise: max(surprises(span(from, to)).perFrame) });
-  return { frames, times, roots, progress, props, snack, log, choice, row };
+  return { frames, times, roots, progress, props, snack, log, choice, row, started };
 }
 
 for (const fps of [60, 30]) {
-  test(`full-screen VRM, ${fps} fps: a snack handed over, then asleep far back with her pillow or desk, up again; every frame eased, she never slides`, async () => {
+  test(`full-screen VRM, ${fps} fps: an offer it cannot hold out is refused, then asleep far back with her pillow or desk, up again; every frame eased, she never slides`, async () => {
     const before = await run(fps, false), after = await run(fps, true);
     const at = (t: number) => after.times.findIndex(x => x >= t);
-    assert.deepEqual(after.log, ['g1 taken'], 'the offer ended taken');
-    assert.ok(after.snack.some(d => d >= 0 && d < 0.12), `the snack in her hand (${Math.min(...after.snack.filter(d => d >= 0)).toFixed(3)} of her height)`);
+    assert.equal(after.started, false, 'no hand of this body can hold the offer out: refused');
+    assert.deepEqual(after.log, [], 'nothing taken, nothing reported by the stage (the overlay answers interrupted)');
+    assert.ok(after.snack.every(d => d < 0), 'no snack ever shows');
     assert.ok(after.progress[at(31)] > 0.5, `asleep in her pose (${after.progress[at(31)].toFixed(2)}, ${after.choice})`);
     assert.ok(after.progress.at(-1)! < 0.1, 'up again');
     assert.ok(max(after.props) > 0.9, `her ${after.choice} shows`);

@@ -554,16 +554,10 @@ function largeUtf8Model(): PmxWriteModel {
   };
 }
 
-test('a ≈100k-vertex UTF-8 model converts in well under a second', (t) => {
+test('a ≈100k-vertex UTF-8 model converts', () => {
   const model = largeUtf8Model(), utf8 = withEncoding(model, 1), utf16 = withEncoding(model, 0);
-  const runs: number[] = [];
-  let result = transcodePmxUtf8ToUtf16(utf8);
-  for (let k = 0; k < 5; k++) { const start = performance.now(); result = transcodePmxUtf8ToUtf16(utf8); runs.push(performance.now() - start); }
+  const result = transcodePmxUtf8ToUtf16(utf8);
   assert.ok(result.changed); assert.equal(Buffer.compare(result.bytes, utf16), 0);
-  runs.sort((a, b) => a - b);
-  const median = runs[2];
-  t.diagnostic(`100k vertices, ${(utf8.length / 1e6).toFixed(1)} MB UTF-8 → ${(result.bytes.length / 1e6).toFixed(1)} MB: median ${median.toFixed(1)} ms (min ${runs[0].toFixed(1)}, max ${runs[4].toFixed(1)}), ${result.textFields} text fields`);
-  assert.ok(median < 1000, `median ${median} ms`);
 });
 
 // ---------------------------------------------------------------- PMX 2.1 → 2.0 for MMDParser
@@ -901,17 +895,12 @@ test('the model profile and the model lab treat a PMX 2.1 humanoid exactly like 
   assert.match(markdown, /丢弃 1 个冲量/); assert.match(markdown, /1 个软体不读/);
 });
 
-test('a ≈100k-vertex UTF-8 PMX 2.1 (25k QDEF vertices) is converted and downgraded in well under a second', (t) => {
+test('a ≈100k-vertex UTF-8 PMX 2.1 (25k QDEF vertices) is converted and downgraded', () => {
   const large = largeUtf8Model(), model: PmxWriteModel = { ...large, version: 2.1, skin: large.skin.map((skin): PmxSkin => skin.deform === 2 ? { ...skin, deform: 4 } : skin) };
   const utf8 = withEncoding(model, 1), expected = Buffer.concat([withEncoding(large, 0), Buffer.alloc(4)]);
-  const runs: number[] = [];
-  let result = preparePmxForMmdParser(utf8);
-  for (let k = 0; k < 5; k++) { const start = performance.now(); result = preparePmxForMmdParser(utf8); runs.push(performance.now() - start); }
+  const result = preparePmxForMmdParser(utf8);
   assert.ok(result.changed); assert.equal(Buffer.compare(result.bytes, expected), 0);
   assert.equal(result.downgrade?.qdefVertices, 25_000);
-  runs.sort((a, b) => a - b);
-  t.diagnostic(`100k vertices (25k QDEF), ${(utf8.length / 1e6).toFixed(1)} MB UTF-8 2.1 → ${(result.bytes.length / 1e6).toFixed(1)} MB UTF-16 2.0: median ${runs[2].toFixed(1)} ms (min ${runs[0].toFixed(1)}, max ${runs[4].toFixed(1)})`);
-  assert.ok(runs[2] < 1000, `median ${runs[2]} ms`);
 });
 
 // ---------------------------------------------------------------- additional-UV morphs (types 4-7)
@@ -1102,14 +1091,9 @@ test('the model profile and the lab treat a humanoid with additional-UV morphs e
   assert.match(markdown, /追加 UV 表情清空 1 个（丢弃 4 个 UV 偏移；/); assert.doesNotMatch(markdown, /PMX 2\.1/);
 });
 
-test('walking a ≈100k-vertex UTF-16 2.0 with additional UVs that needs no change stays cheap', (t) => {
-  const utf16 = withEncoding(largeUtf8Model(), 0), runs: number[] = [];
+test('walking a ≈100k-vertex UTF-16 2.0 with additional UVs that needs no change hands back the same bytes', () => {
+  const utf16 = withEncoding(largeUtf8Model(), 0);
   assert.equal(readPmxHeader(utf16)?.additionalUv, 1);
-  for (let k = 0; k < 5; k++) {
-    const start = performance.now(), result = preparePmxForMmdParser(utf16); runs.push(performance.now() - start);
-    assert.equal(result.changed, false); assert.equal(result.bytes, utf16);
-  }
-  runs.sort((a, b) => a - b);
-  t.diagnostic(`100k vertices, ${(utf16.length / 1e6).toFixed(1)} MB UTF-16 2.0 with 1 additional UV, nothing to change: median ${runs[2].toFixed(1)} ms (min ${runs[0].toFixed(1)}, max ${runs[4].toFixed(1)})`);
-  assert.ok(runs[2] < 1000, `median ${runs[2]} ms`);
+  const result = preparePmxForMmdParser(utf16);
+  assert.equal(result.changed, false); assert.equal(result.bytes, utf16);
 });

@@ -12,10 +12,10 @@
  * 输入只有抽象的两样：`touch`（碰了一下：现在是点击，以后可以是姿势识别里你伸过来的手）和 `far`（你的手走远了）。
  * 输出：给舞台的命令、给主机的回答（每次伸手：点上一次；牵手再加结束一次），和 emoji 提示该不该显示（和摸头一样：在她手上时显示）。
  */
-import { HAND_DONE_EMOJI, HAND_EMOJI, HANDS_KNOBS, type HandEmoji, type HandOutcome, type HandStyle, type HandUse } from './knobs';
+import { HALF_DONE_EMOJI, HAND_DONE_EMOJI, HAND_EMOJI, HANDS_KNOBS, type HandEmoji, type HandOutcome, type HandStyle, type HandUse } from './knobs';
 
 export type HandsSessionPhase = 'reaching' | 'waiting' | 'held' | 'touched' | 'back' | 'done';
-export type HandsStageCommand = 'hold' | 'touch' | 'squeeze' | 'release';
+export type HandsStageCommand = 'hold' | 'touch' | 'squeeze' | 'release' /** 半个暗号, closed at a parting: the raised hand waves, then goes back by itself. */ | 'wave';
 
 export interface HandsSessionInput {
   readonly now: number;
@@ -45,8 +45,9 @@ export class HandsSession {
   private farSince: number | null = null;
   private nextSqueeze = Infinity;
   private finished = false;
+  private waving = false;
 
-  constructor(readonly offer: { readonly id: string; readonly use: HandUse; readonly waitMs: number; readonly style: HandStyle }, now: number,
+  constructor(readonly offer: { readonly id: string; readonly use: HandUse; readonly waitMs: number; readonly style: HandStyle; /** 半个暗号: closed, her hand stays this long, then goes back by itself (a hold too). */ readonly half?: { readonly closeMs: number; readonly wave?: true } }, now: number,
     private readonly random: () => number = Math.random, private readonly knobs = HANDS_KNOBS) {
     this.started = now;
   }
@@ -59,6 +60,7 @@ export class HandsSession {
   /** The emoji hint (the head pat's): over her hand while she reaches and waits; while holding and at the touch, wherever you are. */
   emoji(hovered: boolean): HandEmoji | null {
     const phase = this.phaseValue;
+    if ((phase === 'held' || phase === 'touched') && this.offer.half) return HALF_DONE_EMOJI[this.offer.use];
     if (phase === 'held' || phase === 'touched') return HAND_DONE_EMOJI[this.offer.use]; // taken: the "done" emoji (a hold keeps it until let-go)
     if ((phase === 'reaching' || phase === 'waiting') && hovered) return HAND_EMOJI[this.offer.use];
     return null;
@@ -96,17 +98,18 @@ export class HandsSession {
         return NOTHING;
       }
       case 'touched':
-        if (input.blocked || now - this.touchSince >= this.knobs.touchMs) return this.back(null);
+        if (input.blocked || now - this.touchSince >= (this.offer.half?.closeMs ?? this.knobs.touchMs)) return this.back(null, !input.blocked && this.offer.half?.wave === true);
         return NOTHING;
       case 'back':
         if (input.stageIdle) this.phaseValue = 'done';
+        else if (this.waving && input.blocked) { this.waving = false; return { commands: ['release'], answers: [] }; }
         return NOTHING;
       default: return NOTHING;
     }
   }
 
   private take(now: number): HandsSessionStep {
-    if (this.offer.use === 'hold') {
+    if (this.offer.use === 'hold' && !this.offer.half) {
       this.phaseValue = 'held'; this.farSince = null;
       this.scheduleSqueeze(now);
       return { commands: ['hold'], answers: ['taken'] };
@@ -115,11 +118,12 @@ export class HandsSession {
     return { commands: ['touch'], answers: ['taken'] };
   }
 
-  private back(outcome: HandOutcome | null): HandsSessionStep {
+  private back(outcome: HandOutcome | null, wave = false): HandsSessionStep {
     this.phaseValue = 'back';
     const owed = outcome && !this.finished ? [outcome] : [];
     this.finished = true;
-    return { commands: ['release'], answers: owed };
+    this.waving = wave;
+    return { commands: [wave ? 'wave' : 'release'], answers: owed };
   }
 
   /** The next gentle squeeze while holding: random within the knob's range; sooner when she squeezes back (O high); none when sleepy. */

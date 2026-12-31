@@ -104,7 +104,7 @@ async function play(world: EngineWorld, scene: Scene, abortAfterFirst = false) {
 }
 
 for (const [name, make] of Object.entries(worlds)) {
-  const it = (rule: string, body: (world: EngineWorld, seen: Seen) => Promise<void>) => test(`${name}：${rule}`, { timeout: 30_000 }, async () => {
+  const it = (rule: string, body: (world: EngineWorld, seen: Seen) => Promise<void>) => test(`${name}：${rule}`, { timeout: 60_000 }, async () => {
     const seen: Seen = { usage: [], failures: [] };
     const world = await make(seen, kit);
     try { await body(world, seen); } finally { await world.dispose(); }

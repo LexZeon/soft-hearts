@@ -86,7 +86,7 @@ test('L-02 · a settings.json that cannot even be opened stays where it is and e
   const settings = store(directory); await settings.load();
   assert.deepEqual(settings.unreadable, { kind: 'kept-in-place' });
   await assert.rejects(settings.save(settings.current), new RegExp(UNREADABLE_SETTINGS_SAVE_REFUSED.slice(0, 12)));
-  await assert.rejects(settings.persist(settings.current), new RegExp(UNREADABLE_SETTINGS_SAVE_REFUSED.slice(0, 12)));
+  await assert.rejects(settings.update(() => settings.current), new RegExp(UNREADABLE_SETTINGS_SAVE_REFUSED.slice(0, 12)));
   assert.equal(await readFile(path.join(file, 'inside.txt'), 'utf8'), 'untouched');
   assert.deepEqual(await asideFiles(directory), []);
 });

@@ -60,6 +60,8 @@ export interface SafetyDesktopAPI {
   onSafetyCard(callback: (view: import('../safety').SafetyCardView) => void): () => void;
   getSafetyCard(): Promise<import('../safety').SafetyCardView>;
   safetyCardAnswer(answer: import('../safety').SafetyCardAnswer): Promise<import('../safety').SafetyCardView>;
+  /** This window has drawn the card with this id (she is told of it only once it could be seen). */
+  safetyCardSeen(id: string): Promise<void>;
   /**
    * D2 developer test commands ("测试：xxx", electron/safety/test-commands/): the window asks with the literal text; the host answers whether
    * it was a command (developer mode on and "测试：" prefix). Not handled: the window sends it as ordinary chat. The note lines

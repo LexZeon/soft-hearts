@@ -4,11 +4,11 @@
  "slack": 4096,
  "hotspots": {
   "electron/main.ts": {
-   "bytes": 63240,
+   "bytes": 62605,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "src/main.ts": {
-   "bytes": 5912,
+   "bytes": 5893,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "shared/contracts.ts": {
@@ -16,8 +16,8 @@
    "reason": "2026-11-17 baseline when the check was added"
   },
   "electron/safety/preload.ts": {
-   "bytes": 37298,
-   "reason": "2026-12-01 2026-12-01 (docs/claude/2026-12-01-deform-page.md): the soft layer settings page needs four typed entries (getSoft, trySoft, reportSoft, onSoft: the wiring golden reads the preload's literal invoke and subscribe calls, so they cannot be spread in from another file). +204 bytes, nothing else of the preload changed"
+   "bytes": 37525,
+   "reason": "2026-12-26 setRecycleBinDays passes deleteNow through the bridge (+24 B)"
   }
  },
  "handlers": {
@@ -27,7 +27,7 @@
  },
  "pinned": {
   "electron/brain/claude-session.ts": {
-   "bytes": 52583,
+   "bytes": 52234,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "electron/brain/companion.ts": {
@@ -39,7 +39,7 @@
    "reason": "2026-11-17 baseline when the check was added"
   },
   "electron/cards/character-cards.ts": {
-   "bytes": 48321,
+   "bytes": 43559,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "electron/cards/character-convert/translate.ts": {
@@ -63,7 +63,7 @@
    "reason": "2026-11-17 baseline when the check was added"
   },
   "electron/senses/listen-together/core.ts": {
-   "bytes": 45971,
+   "bytes": 43470,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "scripts/ambient-audio-smoke.mjs": {
@@ -107,11 +107,11 @@
    "reason": "2026-11-17 baseline when the check was added"
   },
   "shared/foundation/mood.ts": {
-   "bytes": 54150,
+   "bytes": 50364,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "shared/foundation/ui-copy.character.en.ts": {
-   "bytes": 80417,
+   "bytes": 55126,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "shared/foundation/ui-copy.en.ts": {
@@ -130,16 +130,12 @@
    "bytes": 51880,
    "reason": "2026-11-17 baseline when the check was added"
   },
-  "shared/senses/look-request.ts": {
-   "bytes": 43783,
-   "reason": "2026-11-17 baseline when the check was added"
-  },
   "shared/settings/capabilities.ts": {
-   "bytes": 49661,
+   "bytes": 49441,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "shared/stage/model-profile.ts": {
-   "bytes": 51273,
+   "bytes": 48222,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "src/cards/CharacterCards.ts": {
@@ -159,15 +155,11 @@
    "reason": "2026-11-17 baseline when the check was added"
   },
   "src/stage/sleep-body.ts": {
-   "bytes": 51906,
+   "bytes": 44535,
    "reason": "2026-11-17 baseline when the check was added"
   },
   "src/voice/EmotionalVoice.ts": {
    "bytes": 53748,
-   "reason": "2026-11-17 baseline when the check was added"
-  },
-  "src/voice/VoiceOutput.ts": {
-   "bytes": 44625,
    "reason": "2026-11-17 baseline when the check was added"
   }
  }

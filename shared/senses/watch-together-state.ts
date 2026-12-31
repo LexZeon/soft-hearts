@@ -34,7 +34,7 @@ export interface WatchTogetherLook {
 }
 
 export const WATCH_TOGETHER_TOOLTIPS = Object.freeze({
-  off: '和她一起看：点一下，她看你的屏幕，也听视频里的台词',
+  off: '和她一起看：点一下，她看你的屏幕，也听视频里的台词、读正在播放的标题',
   hearing: '和她一起看：开着，在看画面，也在听台词。点一下都关掉',
   starting: '和她一起看：开着，在看画面；台词还没听到，正在准备…',
   paused: '和她一起看：开着，在看画面；你说话或她朗读时，台词先停一下',
@@ -66,6 +66,14 @@ export function watchTogetherLook(facts: WatchTogetherFacts): WatchTogetherLook 
       : hearing === 'paused' ? WATCH_TOGETHER_TOOLTIPS.paused : hearing === 'error' ? WATCH_TOGETHER_TOOLTIPS.error : WATCH_TOGETHER_TOOLTIPS.starting)
     : dialogue ? WATCH_TOGETHER_TOOLTIPS.dialogueOnly : WATCH_TOGETHER_TOOLTIPS.off;
   return { on, seeing, dialogue, hearing, notHeard, tooltip };
+}
+
+/**
+ * The title Windows reports as now playing may be read: exactly while a switch that says so shows on, 「和她一起听」 with words (not the rhythm
+ * alone) or 「和她一起看」. The dialogue left on without the screen shows as neither (docs/claude/2026-12-27-promises.md, the second review, item 11).
+ */
+export function playingTitlesOn(facts: WatchTogetherFacts): boolean {
+  return facts.view?.sources?.['system-audio']?.music?.intent === true || watchTogetherLook(facts).on;
 }
 
 export interface WatchTogetherPlan {

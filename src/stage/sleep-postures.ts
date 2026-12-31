@@ -15,141 +15,51 @@
  * Pure planning: no bone of the mesh is touched (forward kinematics on copies of the rest positions). The stage layer
  * (sleep-body.ts) blends toward the planned local rotations; the props (sleep-props.ts) are placed from the plan.
  */
-import { Matrix4, Quaternion, Vector3, type Bone, type SkinnedMesh } from 'three';
-import type { CollisionProxy, ProxySegment } from '../../shared/actions';
-import type { StandardBone } from '../../shared/actions';
+import { Quaternion, Vector3 } from 'three';
+import type { ProxySegment } from '../../shared/actions';
+import { KNEEL_AT_DESK_SPEC, KNEEL_SPEC, kneeling, skirtLie } from './sleep-hem';
+import { legEndsOf, lowOf, type LegEnds } from './sleep-cloth';
+import { skullLow } from './sleep-head';
+import { BED_STYLES, layOver, ON_HEELS, restArms } from './sleep-styles';
+import { palmsDown, placeHands } from './sleep-hands';
+import { restLegs } from './sleep-legs';
+import type { BedPose } from '../../shared/mood';
 
 export type SleepKind = 'lie' | 'desk' | 'sit';
 /** Which way the pose turns on screen: lie = head to the camera's left (-1) or right (+1); desk = she faces left / right. */
 export type SleepSide = -1 | 1;
 const DEG = Math.PI / 180;
 
-// ---------------------------------------------------------------- the rig
-
-export interface RigBone { bone: Bone; name: string; parent: number; rest: Vector3 }
-export interface RigCapsule { segment: ProxySegment; bone: number; a: Vector3; b: Vector3; radius: number }
-/** The standard slots the postures write (each maps to one bone of the model, or is missing). */
-export const SLEEP_SLOTS = ['center', 'groove', 'waist', 'upperBody', 'upperBody2', 'neck', 'head', 'lowerBody',
-  'shoulderLeft', 'shoulderRight', 'armLeft', 'armRight', 'armTwistLeft', 'armTwistRight', 'elbowLeft', 'elbowRight',
-  'wristTwistLeft', 'wristTwistRight', 'wristLeft', 'wristRight', 'legLeft', 'legRight', 'kneeLeft', 'kneeRight', 'ankleLeft', 'ankleRight'] as const satisfies readonly StandardBone[];
-export type SleepSlot = typeof SLEEP_SLOTS[number];
-
-export interface SleepRig {
-  readonly mesh: SkinnedMesh;
-  readonly bones: readonly RigBone[];
-  /** Rig index per slot (-1 missing). */
-  readonly slot: Readonly<Record<SleepSlot, number>>;
-  readonly capsules: readonly RigCapsule[];
-  /** Model height (rest bounds) and the floor (rest bounds bottom). */
-  readonly height: number;
-  readonly floorY: number;
-  /** Rest directions (unit, model space) of the segments the postures aim or bend. */
-  readonly restDir: Readonly<Partial<Record<SleepSlot, Vector3>>>;
-  /** Grant children (付与, rotation, non-local) whose source the postures write: they follow by delta. */
-  readonly grants: readonly { child: number; parent: number; ratio: number }[];
-}
-
-/** The slots a body needs before any lying or desk posture is tried (the seated doze needs only the spine and head). */
-export const REQUIRED_SLOTS: readonly SleepSlot[] = ['center', 'upperBody', 'head', 'legLeft', 'legRight', 'kneeLeft', 'kneeRight', 'armLeft', 'armRight', 'elbowLeft', 'elbowRight'];
-
-/** Rest (bind) positions from the skeleton's inverses (MMD bones carry no rest rotation). */
-function restPositions(mesh: SkinnedMesh): Vector3[] {
-  const matrix = new Matrix4();
-  return mesh.skeleton.bones.map((bone, i) => {
-    const inverse = mesh.skeleton.boneInverses[i];
-    return inverse ? new Vector3().setFromMatrixPosition(matrix.copy(inverse).invert()) : bone.getWorldPosition(new Vector3());
-  });
-}
-
-/**
- * The model as the postures see it. `slot(name)` is the profile's standard bone lookup; `proxy` the profile's collision
- * capsules (a body without them gets capsules estimated from its bones). Null when the spine or head is missing.
- */
-export function buildSleepRig(mesh: SkinnedMesh, slot: (name: StandardBone) => Bone | null | undefined, proxy?: CollisionProxy | null, floorY?: number): SleepRig | null {
-  const bones = mesh.skeleton?.bones;
-  if (!bones?.length) return null;
-  const rest = restPositions(mesh), index = new Map<Bone, number>(bones.map((bone, i) => [bone, i]));
-  const rig: RigBone[] = bones.map((bone, i) => ({ bone, name: bone.name, parent: bone.parent && index.has(bone.parent as Bone) ? index.get(bone.parent as Bone)! : -1, rest: rest[i] }));
-  const slots = {} as Record<SleepSlot, number>;
-  for (const name of SLEEP_SLOTS) { const bone = slot(name); slots[name] = bone && index.has(bone) ? index.get(bone)! : -1; }
-  if (slots.head < 0 || slots.upperBody < 0 || slots.center < 0) return null;
-  // Height and floor from her own joints (helper bones far away must not count): head joint to the lowest ankle, plus the
-  // head above its joint and the foot below the ankle (Gene: 17.3 + 1.33 → 19.96).
-  const feet = (['ankleLeft', 'ankleRight', 'kneeLeft', 'kneeRight'] as const).map(name => slots[name]).filter(i => i >= 0).map(i => rest[i].y);
-  const headY = rest[slots.head].y, low = feet.length ? Math.min(...feet) : rest[slots.center].y * 0.1;
-  const floor = Number.isFinite(floorY) ? floorY! : low - (headY - low) * 0.08;
-  const height = Math.max(1, (headY - floor) * 1.15);
-  // Rest directions: from a slot's joint to the next joint down the limb (or up the spine).
-  const at = (name: SleepSlot) => slots[name] >= 0 ? rest[slots[name]] : null;
-  const dir = (from: SleepSlot, to: SleepSlot | null, fallback: Vector3): Vector3 => {
-    const a = at(from), b = to ? at(to) : null;
-    const d = a && b ? b.clone().sub(a) : fallback.clone();
-    return d.lengthSq() > 1e-10 ? d.normalize() : fallback.clone().normalize();
-  };
-  const restDir: Partial<Record<SleepSlot, Vector3>> = {
-    upperBody: dir('upperBody', slots.upperBody2 >= 0 ? 'upperBody2' : 'neck', new Vector3(0, 1, 0)),
-    armLeft: dir('armLeft', 'elbowLeft', new Vector3(1, -0.6, 0)), armRight: dir('armRight', 'elbowRight', new Vector3(-1, -0.6, 0)),
-    elbowLeft: dir('elbowLeft', 'wristLeft', new Vector3(1, -0.6, 0)), elbowRight: dir('elbowRight', 'wristRight', new Vector3(-1, -0.6, 0)),
-    legLeft: dir('legLeft', 'kneeLeft', new Vector3(0, -1, 0)), legRight: dir('legRight', 'kneeRight', new Vector3(0, -1, 0)),
-    kneeLeft: dir('kneeLeft', 'ankleLeft', new Vector3(0, -1, 0)), kneeRight: dir('kneeRight', 'ankleRight', new Vector3(0, -1, 0)),
-  };
-  const capsules = proxyCapsules(proxy, slots, rest, height) ?? estimatedCapsules(slots, rest, height);
-  // Grant children of what the postures write (rotation, non-local), in the helper's order.
-  const written = new Set(SLEEP_SLOTS.map(name => slots[name]).filter(i => i >= 0));
-  const grants: { child: number; parent: number; ratio: number }[] = [];
-  const raw = (mesh.geometry?.userData?.MMD?.grants ?? []) as { index: number; parentIndex: number; ratio: number; affectRotation: boolean; isLocal: boolean }[];
-  for (const grant of raw)
-    if (grant.affectRotation && !grant.isLocal && Number.isFinite(grant.ratio) && bones[grant.index] && bones[grant.parentIndex]
-      && (written.has(grant.parentIndex) || grants.some(g => g.child === grant.parentIndex)) && !written.has(grant.index))
-      grants.push({ child: grant.index, parent: grant.parentIndex, ratio: grant.ratio });
-  return { mesh, bones: rig, slot: slots, capsules, height, floorY: floor, restDir, grants };
-}
-
-const SEGMENT_SLOT: Readonly<Record<ProxySegment, SleepSlot>> = {
-  pelvis: 'lowerBody', abdomen: 'upperBody', chest: 'upperBody2', neck: 'neck', head: 'head',
-  upperArmLeft: 'armLeft', forearmLeft: 'elbowLeft', handLeft: 'wristLeft', upperArmRight: 'armRight', forearmRight: 'elbowRight', handRight: 'wristRight',
-  thighLeft: 'legLeft', shinLeft: 'kneeLeft', thighRight: 'legRight', shinRight: 'kneeRight',
-};
-function proxyCapsules(proxy: CollisionProxy | null | undefined, slots: Record<SleepSlot, number>, rest: Vector3[], height: number): RigCapsule[] | null {
-  if (!proxy?.capsules?.length) return null;
-  const out: RigCapsule[] = [];
-  for (const capsule of proxy.capsules) {
-    const name = SEGMENT_SLOT[capsule.segment];
-    let bone = name ? slots[name] : -1;
-    if (bone < 0 && name === 'upperBody2') bone = slots.upperBody;
-    if (bone < 0 && name === 'lowerBody') bone = slots.center;
-    if (bone < 0 || !(capsule.radius > 0)) continue;
-    out.push({ segment: capsule.segment, bone, a: new Vector3(...capsule.a), b: new Vector3(...capsule.b), radius: Math.min(capsule.radius, height * 0.12) });
-  }
-  return out.some(c => c.segment === 'head') ? out : null;
-}
-/** Without a profile's proxy: segments between joints, radii as fractions of the height (Gene-like proportions). */
-function estimatedCapsules(slots: Record<SleepSlot, number>, rest: Vector3[], height: number): RigCapsule[] {
-  const out: RigCapsule[] = [];
-  const seg = (segment: ProxySegment, from: SleepSlot, to: SleepSlot | null, radius: number, up = 0) => {
-    const i = slots[from]; if (i < 0) return;
-    const a = rest[i].clone(), b = to && slots[to] >= 0 ? rest[slots[to]].clone() : a.clone().add(new Vector3(0, up, 0));
-    out.push({ segment, bone: i, a, b, radius: radius * height });
-  };
-  seg('head', 'head', null, 0.054, height * 0.05);
-  seg('chest', slots.upperBody2 >= 0 ? 'upperBody2' : 'upperBody', 'neck', 0.045);
-  seg('abdomen', 'upperBody', slots.upperBody2 >= 0 ? 'upperBody2' : 'neck', 0.05);
-  for (const [s, side] of [['Left', 1], ['Right', -1]] as const) {
-    void side;
-    seg(`upperArm${s}`, `arm${s}`, `elbow${s}`, 0.04); seg(`forearm${s}`, `elbow${s}`, `wrist${s}`, 0.036);
-    seg(`thigh${s}`, `leg${s}`, `knee${s}`, 0.035); seg(`shin${s}`, `knee${s}`, `ankle${s}`, 0.022);
-  }
-  return out;
-}
+export { buildSleepRig, REQUIRED_SLOTS, SLEEP_SLOTS, type RigBone, type RigCapsule, type SleepRig, type SleepSlot } from './sleep-rig';
+import { SLEEP_SLOTS, type SleepRig, type SleepSlot } from './sleep-rig';
 
 // ---------------------------------------------------------------- forward kinematics on rest copies
 
 export interface Fk { rot: Quaternion[]; pos: Vector3[] }
-/** World rotations and positions for local rotations `local` (identity where unset) and an added center offset. */
+const orders = new WeakMap<SleepRig, readonly number[]>();
+/**
+ * The bones a posture turns on (its slots, what carries her capsules, and all they hang from), every parent before its children, whatever order
+ * the model lists them in (an uploaded one may list a child first). Her hair, fingers and skirt hang from these and hold nothing up: placing a
+ * pose asks this some thousand times, and over all of them it cost most of a tenth of a second.
+ */
+function parentsFirst(rig: SleepRig): readonly number[] {
+  let order = orders.get(rig);
+  if (!order) {
+    const bones = rig.bones, out: number[] = [], done = new Set<number>(), chain: number[] = [];
+    for (const i of [...Object.values(rig.slot).filter(i => i >= 0), ...rig.capsules.map(c => c.bone)]) {
+      for (let b = i; b >= 0 && !done.has(b); b = bones[b].parent) { done.add(b); chain.push(b); }
+      while (chain.length) out.push(chain.pop()!);
+    }
+    orders.set(rig, order = out);
+  }
+  return order;
+}
+/** World rotations and positions for local rotations `local` (identity where unset) and an added center offset, of the bones a posture turns on (the others: absent). */
 export function forward(rig: SleepRig, local: ReadonlyMap<number, Quaternion>, centerOffset?: Vector3, out?: Fk): Fk {
-  const n = rig.bones.length, fk = out ?? { rot: Array.from({ length: n }, () => new Quaternion()), pos: Array.from({ length: n }, () => new Vector3()) };
+  const fk = out ?? { rot: [], pos: [] };
   const offset = new Vector3();
-  for (let i = 0; i < n; i++) {
+  for (const i of parentsFirst(rig)) {
+    fk.rot[i] ??= new Quaternion(); fk.pos[i] ??= new Vector3();
     const bone = rig.bones[i], q = local.get(i);
     if (bone.parent < 0) { fk.rot[i].copy(q ?? IDENTITY); fk.pos[i].copy(bone.rest); }
     else {
@@ -160,15 +70,6 @@ export function forward(rig: SleepRig, local: ReadonlyMap<number, Quaternion>, c
       if (q) fk.rot[i].multiply(q);
     }
     if (i === rig.slot.center && centerOffset) fk.pos[i].add(centerOffset);
-  }
-  // Children were placed after their parents only if the bone list is parent-first (MMD's is); fix the rest in a second pass.
-  for (let i = 0; i < n; i++) {
-    const p = rig.bones[i].parent;
-    if (p > i) {
-      offset.copy(rig.bones[i].rest).sub(rig.bones[p].rest).applyQuaternion(fk.rot[p]);
-      fk.pos[i].copy(fk.pos[p]).add(offset);
-      fk.rot[i].copy(fk.rot[p]); const q = local.get(i); if (q) fk.rot[i].multiply(q);
-    }
   }
   return fk;
 }
@@ -196,7 +97,7 @@ export interface PostureSpec {
    * front), whatever the spine does: arms placed in the room (on a desk, by her face) rather than relative to the chest.
    * Applied after the spine, upper arm before forearm; wins over `aim` / `bend` for the same bone.
    */
-  reach?: Partial<Record<'armLeft' | 'armRight' | 'elbowLeft' | 'elbowRight', V3>>;
+  reach?: Partial<Record<'armLeft' | 'armRight' | 'elbowLeft' | 'elbowRight' | 'wristLeft' | 'wristRight', V3>>; // wrist: where the hand goes on from the forearm
 }
 
 const euler = (v: V3 | undefined, out = new Quaternion()) => {
@@ -268,13 +169,14 @@ export function specRotations(rig: SleepRig, spec: PostureSpec): Map<number, Qua
   // Body-frame reaches: the parent's rotation (relative to the center, which is identity here) is undone, so the segment
   // points where the spec says in her body frame whatever the spine above it does.
   const want = new Vector3(), inverse = new Quaternion();
-  for (const name of ['armLeft', 'elbowLeft', 'armRight', 'elbowRight'] as const) {
-    const v = spec.reach?.[name], i = rig.slot[name], rest = rig.restDir[name];
+  for (const name of ['armLeft', 'elbowLeft', 'wristLeft', 'armRight', 'elbowRight', 'wristRight'] as const) {
+    const v = spec.reach?.[name], i = rig.slot[name], rest = rig.restDir[name === 'wristLeft' ? 'elbowLeft' : name === 'wristRight' ? 'elbowRight' : name];
     if (!v || i < 0 || !rest) continue;
     want.set(...v);
     if (want.lengthSq() < 1e-10) continue;
-    const fk = forward(rig, out), parent = rig.bones[i].parent;
-    if (parent >= 0) want.applyQuaternion(inverse.copy(fk.rot[parent]).invert());
+    // Its parent's turn as posed: up its own line of bones, each undone in turn.
+    inverse.identity(); for (let b = rig.bones[i].parent; b >= 0; b = rig.bones[b].parent) { const q = out.get(b); if (q) inverse.premultiply(q); }
+    want.applyQuaternion(inverse.invert());
     out.get(i)!.setFromUnitVectors(rest, want.normalize());
   }
   return out;
@@ -344,7 +246,9 @@ export interface PlacedPose {
   headLow: number;
   /** Prop anchors (model space): the pillow under her head, or the desk under her forearms. */
   pillow?: { center: Vector3; width: number; depth: number; height: number; yaw: number; sink: number };
-  desk?: { center: Vector3; width: number; depth: number; height: number; yaw: number };
+  desk?: { center: Vector3; width: number; depth: number; height: number; yaw: number; away: number };
+  /** However she leans, her head would be in the desk: not a pose for this body. */
+  sunk?: boolean;
   /** Points that must stay in frame besides the head (the rest of the body, for the scoring's body term). */
   body: Vector3[];
 }
@@ -361,12 +265,12 @@ export function softMin(values: readonly number[], softness: number): number {
 
 const HAIR_MARGIN = 1.35;
 /** Lowest posed points of the capsules (each capsule's lowest y). */
-function capsuleLows(rig: SleepRig, fk: Fk, skip: (segment: ProxySegment) => boolean): number[] {
+function capsuleLows(rig: SleepRig, fk: Fk, skip: (segment: ProxySegment) => boolean, ends: LegEnds | null = null, heel = 0): number[] {
   const a = new Vector3(), b = new Vector3(), out: number[] = [];
   for (const c of rig.capsules) {
     if (skip(c.segment)) continue;
     posedPoint(rig, fk, c.bone, c.a, a); posedPoint(rig, fk, c.bone, c.b, b);
-    out.push(Math.min(a.y, b.y) - c.radius);
+    out.push(lowOf(c, a.y, b.y, ends, heel));
   }
   return out;
 }
@@ -389,10 +293,14 @@ export interface PlacementInput {
   cameraYaw: number;
   /** 0..1 closeness: the hug variant's share (lie) and how far the face turns to the camera (desk). */
   hug?: number;
+  /** I-308: tonight's own way of it (sleep-styles.ts); absent: the two poses as they were. */
+  style?: BedPose;
 }
 
+/** Which way she sits at the desk: sideways to you. */
+const deskYaw = (input: PlacementInput): number => input.cameraYaw + (input.side < 0 ? -1 : 1) * 90 * DEG;
 /** The center's global rotation for a kind: face the camera (lie, sit) or turn sideways to it (desk). */
-function centerRotation(input: PlacementInput, out = new Quaternion()): Quaternion {
+function centerRotation(input: PlacementInput, skirt: boolean, out = new Quaternion()): Quaternion {
   const yaw = new Quaternion();
   if (input.kind === 'lie') {
     // Face the camera, then roll onto her right side (head to the camera's left) or left side (head to its right).
@@ -402,43 +310,67 @@ function centerRotation(input: PlacementInput, out = new Quaternion()): Quaterni
   }
   if (input.kind === 'desk') {
     // Her front (+z) to the camera's left (side −1) or right (+1): yaw = cameraYaw ∓ 90°; DESK_SPEC turns her head back.
-    return out.setFromAxisAngle(Y, input.cameraYaw + (input.side < 0 ? -Math.PI / 2 : Math.PI / 2));
+    return out.setFromAxisAngle(Y, deskYaw(input));
   }
   return out.setFromAxisAngle(Y, input.cameraYaw * 0.35);
 }
 
 /** The spec this placement uses (sides mirrored so the head and face always end up toward the camera). */
-export function placementSpec(input: PlacementInput): PostureSpec {
+export function placementSpec(input: PlacementInput, skirt = false): PostureSpec {
   if (input.kind === 'sit') return SIT_DOZE_SPEC;
+  const style = input.style ? BED_STYLES[input.style] : null;
+  if (style) {
+    let spec = layOver(input.kind === 'lie' ? LIE_SPEC : DESK_SPEC, style.over);
+    if (skirt && input.kind === 'lie') spec = style.skirt ? layOver(spec, style.skirt) : skirtLie(spec);
+    return input.side < 0 === (input.kind === 'lie') ? spec : mirrorSpec(spec);
+  }
   if (input.kind === 'lie') {
-    const spec = mixSpec(LIE_SPEC, LIE_HUG_SPEC, input.hug ?? 0);
+    const curled = mixSpec(LIE_SPEC, LIE_HUG_SPEC, input.hug ?? 0), spec = skirt ? skirtLie(curled) : curled;
     // LIE_SPEC lies on her right side (head to the camera's left); the other side mirrors it.
     return input.side < 0 ? spec : mirrorSpec(spec);
   }
   // DESK_SPEC faces her left with the head turned to her right; facing the camera's left means facing her own right? No:
   // with yaw = cameraYaw − 90° her front points to the camera's left and her own left side is toward the camera, so the
   // head turns to her left to show the face: the mirrored spec. Facing the camera's right uses DESK_SPEC as written.
-  return input.side < 0 ? mirrorSpec(DESK_SPEC) : DESK_SPEC;
+  const desk = skirt ? kneeling(DESK_SPEC) : DESK_SPEC;
+  return input.side < 0 ? mirrorSpec(desk) : desk;
 }
 
 /**
  * Where the pose goes: local rotations, the center offset that sets the lowest body point on the floor, the head volume,
  * the props. The horizontal slide (camera framing) is not part of this: placeOnScreen adds it.
  */
-export function placePose(rig: SleepRig, input: PlacementInput): PlacedPose {
-  let spec = placementSpec(input);
-  if (input.kind === 'desk') spec = deskLean(rig, input, spec);
+export const placePose = (rig: SleepRig, input: PlacementInput): PlacedPose => finished(placeSteps(rig, input));
+/** The same in pieces of a millisecond or two, a `yield` between them: what is done ahead, while she stands there, is not one long frame (sleep-framing.ts readyForNight). */
+export type Steps<T> = Generator<void, T>;
+export function finished<T>(steps: Steps<T>): T { for (;;) { const at = steps.next(); if (at.done) return at.value; } }
+export function* placeSteps(rig: SleepRig, input: PlacementInput): Steps<PlacedPose> {
+  let spec = placementSpec(input, rig.skirt);
+  if (input.kind === 'desk') spec = yield* deskLean(rig, input, spec);
+  if (input.style) {
+    // Laid by this body's own shape: placed, her arms cleared of her and the floor, placed again (her trunk stays where it was).
+    const laid = (s: PostureSpec) => { const at = place(rig, input, s), fk = forward(rig, at.local, at.centerOffset), point = (bone: number, p: Vector3) => posedPoint(rig, fk, bone, p); return { at, fk, point }; };
+    if (input.kind === 'lie') { const l = laid(spec); yield; spec = restLegs(rig, spec, l.fk, l.point); yield; }
+    const { at, fk, point } = laid(spec), rests = (at: PlacedPose) => palmsDown(rig, at, forward(rig, at.local, at.centerOffset));
+    yield;
+    if (input.kind === 'lie') { spec = yield* placeHands(rig, spec, at, fk, point); yield; return rests(place(rig, input, spec)); }
+    const top = at.desk && at.desk.center.y + at.desk.height;
+    spec = yield* restArms(rig, spec, at.local.get(rig.slot.center)!, fk, point, { floor: top ?? rig.floorY + rig.height * 0.004, table: !!at.desk, pillow: at.pillow, toYou: input.cameraYaw }); yield;
+    return rests(place(rig, input, spec, undefined, top));
+  }
   return place(rig, input, spec);
 }
 
-function place(rig: SleepRig, input: PlacementInput, spec: PostureSpec, center?: Quaternion): PlacedPose {
+/** A night's own pose rests with her weight: a leg or a knee is thinner than its capsule, and hung a finger's width over the floor (sleep-ground.ts lets nothing of her through it). */
+export const SINKS = -0.008;
+export function place(rig: SleepRig, input: PlacementInput, spec: PostureSpec, center?: Quaternion, table?: number): PlacedPose {
   const local = specRotations(rig, spec);
-  local.set(rig.slot.center, center ?? centerRotation(input));
+  local.set(rig.slot.center, center ?? centerRotation(input, !!rig.skirt));
   const zero = forward(rig, local);
-  const onFloor = (segment: ProxySegment) => segment === 'head' || (input.kind === 'desk' && /^(forearm|hand)/.test(segment));
-  const lows = capsuleLows(rig, zero, onFloor);
+  const onFloor = (segment: ProxySegment) => segment === 'head' || (input.kind === 'desk' && /^(forearm|hand)/.test(segment)) || (!!input.style && /Arm|^forearm|^hand/.test(segment)); // a night's own pose: her arms rest by themselves (restArms)
+  const ends = input.style ? legEndsOf(rig) : null, heel = input.kind === 'lie' ? 1 : 0, lows = capsuleLows(rig, zero, onFloor, ends, heel);
   const bodyLow = Math.min(...lows);
-  const centerOffset = new Vector3(0, rig.floorY + rig.height * 0.004 - bodyLow, 0);
+  const centerOffset = new Vector3(0, rig.floorY + rig.height * (input.style ? SINKS : 0.004) - bodyLow, 0);
   // Keep her where she stood: the posed pelvis over the rest pelvis (horizontally), so the pose does not walk away.
   const pelvis = rig.slot.lowerBody >= 0 ? rig.slot.lowerBody : rig.slot.center;
   const drift = zero.pos[pelvis].clone().sub(rig.bones[pelvis].rest);
@@ -453,9 +385,10 @@ function place(rig: SleepRig, input: PlacementInput, spec: PostureSpec, center?:
   const head = headVolume(rig, fk);
   const body = rig.capsules.filter(c => c.segment !== 'head').flatMap(c => [posedPoint(rig, fk, c.bone, c.a), posedPoint(rig, fk, c.bone, c.b)]);
   const placed: PlacedPose = { kind: input.kind, side: input.side, local, centerOffset, head: { center: head.center, radius: head.radius },
-    bodyLow: Math.min(...capsuleLows(rig, fk, onFloor)), headLow: head.low, body };
+    bodyLow: Math.min(...capsuleLows(rig, fk, onFloor, ends, heel)), headLow: head.low, body };
   if (input.kind === 'lie') placed.pillow = pillowFor(rig, fk, head, input);
-  if (input.kind === 'desk') placed.desk = deskFor(rig, fk, input);
+  if (input.kind === 'desk') placed.desk = deskFor(rig, fk, input, table);
+  if (input.style && placed.desk && skullLow(rig, fk.pos[rig.slot.head], fk.rot[rig.slot.head]) < placed.desk.center.y + placed.desk.height) placed.sunk = true;
   return placed;
 }
 
@@ -471,29 +404,39 @@ function pillowFor(rig: SleepRig, fk: Fk, head: { center: Vector3; radius: numbe
   if (along.lengthSq() > 1e-8) center.add(along.normalize().multiplyScalar(r * 0.25));
   return { center, width: r * 4.2, depth: r * 3.0, height, yaw: input.cameraYaw, sink };
 }
-/** The desk under her forearms: its top at the lower forearm's underside; wide enough to clear her knees and thighs. */
-function deskFor(rig: SleepRig, fk: Fk, input: PlacementInput): NonNullable<PlacedPose['desk']> {
+/** The desk under her forearms: its top (unless told: `table`) at the lower forearm's underside; wide enough to clear her knees and thighs. */
+function deskFor(rig: SleepRig, fk: Fk, input: PlacementInput, table?: number): NonNullable<PlacedPose['desk']> {
   const arms = capsulePoints(rig, fk, ['forearmLeft', 'forearmRight', 'handLeft', 'handRight']);
-  const low = Math.min(...arms.map(v => Math.min(v.a.y, v.b.y) - v.r));
+  const low = table ?? Math.min(...arms.map(v => Math.min(v.a.y, v.b.y) - v.r));
   const center = new Vector3(), n = arms.length * 2;
   for (const v of arms) center.add(v.a).add(v.b);
   center.multiplyScalar(1 / Math.max(1, n)).setY(rig.floorY);
   const shoulders = rig.slot.armLeft >= 0 && rig.slot.armRight >= 0 ? rig.bones[rig.slot.armLeft].rest.distanceTo(rig.bones[rig.slot.armRight].rest) : rig.height * 0.14;
-  const yaw = input.cameraYaw + (input.side < 0 ? -Math.PI / 2 : Math.PI / 2);
+  const yaw = deskYaw(input); let width = shoulders * 2.6;
+  // Across, it stands before her middle; her arms do not lie even on it.
+  if (input.style && rig.slot.armLeft >= 0 && rig.slot.armRight >= 0) { const across = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), middle = fk.pos[rig.slot.armLeft].clone().add(fk.pos[rig.slot.armRight]).multiplyScalar(0.5); center.addScaledVector(across, middle.sub(center).dot(across)); width = Math.max(width, 2 * (Math.max(...arms.flatMap(v => [v.a, v.b].map(p => Math.abs(p.clone().sub(center).dot(across)) + v.r))) + rig.height * 0.01)); }
   // Push the desk a little forward (her front) so its near edge stays clear of her knees.
   center.add(new Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(rig.height * 0.02));
-  return { center, width: shoulders * 2.6, depth: rig.height * 0.17, height: Math.max(rig.height * 0.05, low - rig.floorY), yaw };
+  // How much farther it stands until she sits: her knees (in a skirt, its hem before them) come forward and down in front of it, not through it.
+  const f = new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), least = rig.height * 0.17, far = input.style ? Math.max(...arms.flatMap(v => [v.a, v.b].map(p => p.dot(f) + v.r))) : -Infinity;
+  // On a night with its own pose as far as her hands reach, and in under her elbows: before them she hung on her forearms.
+  const mid = center.dot(f), from = input.style ? Math.min(mid - least / 2, ...([rig.slot.elbowLeft, rig.slot.elbowRight].filter(i => i >= 0).map(i => fk.pos[i].dot(f)))) - rig.height * UNDER_ELBOW : mid - least / 2;
+  const to = Math.max(mid + least / 2, far + rig.height * 0.03), depth = to - from; center.addScaledVector(f, (from + to) / 2 - mid);
+  const thigh = rig.bones[rig.slot.legLeft].rest.distanceTo(rig.bones[rig.slot.kneeLeft].rest), hip = rig.bones[rig.slot.legLeft].rest;
+  const front = (center.x - hip.x) * Math.sin(yaw) + (center.z - hip.z) * Math.cos(yaw) - depth / 2;
+  const away = Math.min(rig.height * 0.3, Math.max(0, thigh * (input.style ? 1.44 : rig.skirt ? 1.35 : 1.2) - front));
+  return { center, width, depth, height: Math.max(rig.height * 0.05, low - rig.floorY), yaw, away };
 }
 
 /** The extra lean (deg) that brings her head down onto her forearms (bisection; clamped to a plausible range). */
-function deskLean(rig: SleepRig, input: PlacementInput, spec: PostureSpec): PostureSpec {
+function* deskLean(rig: SleepRig, input: PlacementInput, spec: PostureSpec): Steps<PostureSpec> {
   // The desk top: a low table at her seated navel (where the forearms of an upright seiza would rest), from her own body.
-  const seiza = place(rig, { kind: 'sit', side: input.side, cameraYaw: input.cameraYaw }, SIT_SPEC);
+  const seiza = place(rig, { kind: 'sit', side: input.side, cameraYaw: input.cameraYaw, ...(input.style ? { style: input.style } : {}) }, input.style ? layOver(SIT_SPEC, ON_HEELS) : rig.skirt ? KNEEL_SPEC : SIT_SPEC);
   const fkSit = forward(rig, seiza.local, seiza.centerOffset);
   const upper = fkSit.pos[rig.slot.upperBody].y, chest = fkSit.pos[rig.slot.neck >= 0 ? rig.slot.neck : rig.slot.head].y;
-  const deskTop = upper + (chest - upper) * DESK_TOP_SHARE;
+  const deskTop = upper + (chest - upper) * (input.style ? NIGHT_TOP_SHARE : DESK_TOP_SHARE);
   const c = rig.capsules.find(v => v.segment === 'head'), sink = (c?.radius ?? rig.height * 0.05) * 0.12;
-  const forearms: ProxySegment[] = ['forearmLeft', 'forearmRight', 'handLeft', 'handRight'];
+  const forearms = ['forearmLeft', 'forearmRight', 'handLeft', 'handRight'] as const;
   const reachAt = (s: PostureSpec, down: number): PostureSpec => {
     const r = s.reach ?? {}, set = (v: V3 | undefined): V3 | undefined => v && [v[0], down, v[2]];
     return { ...s, reach: { ...r, armLeft: set(r.armLeft), armRight: set(r.armRight) } };
@@ -509,23 +452,31 @@ function deskLean(rig: SleepRig, input: PlacementInput, spec: PostureSpec): Post
     for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; if (bottom(mid).y > deskTop) hi = mid; else lo = mid; }
     const chosen = reachAt(leaned, (lo + hi) / 2), { placed, fk } = bottom((lo + hi) / 2);
     const top = Math.max(...capsulePoints(rig, fk, forearms).map(v => Math.max(v.a.y, v.b.y) + v.r));
-    return { spec: chosen, gap: placed.headLow - (top - sink) };
+    if (!input.style) return { spec: chosen, gap: placed.headLow - (top - sink) };
+    // Her capsule on her arms, and all of her head there is (a doll's is far wider than its capsule) over the desk.
+    const arm = Math.max(...capsulePoints(rig, fk, ['forearmLeft', 'forearmRight']).map(v => v.r));
+    return { spec: chosen, gap: Math.min(placed.headLow - (deskTop + arm * HEAD_DOWN - sink), skullLow(rig, fk.pos[rig.slot.head], fk.rot[rig.slot.head]) - (deskTop + arm * CHEEK_IN)) };
   };
-  let low = -15, high = 40;
-  if (fit(low).gap <= 0) return fit(low).spec;
-  if (fit(high).gap > 0) return fit(high).spec;
-  for (let i = 0; i < 12; i++) { const mid = (low + high) / 2; if (fit(mid).gap > 0) low = mid; else high = mid; }
+  let low = -15, high = input.style ? 62 : 40;
+  yield; if (fit(low).gap <= 0) return fit(low).spec;
+  yield; if (fit(high).gap > 0) return fit(high).spec;
+  for (let i = 0; i < 12; i++) { yield; const mid = (low + high) / 2; if (fit(mid).gap > 0) low = mid; else high = mid; }
   return fit((low + high) / 2).spec;
 }
+/** The desk reaches in past her elbow by this much of her height; and her head rests that low between her arms, not up on top of both (of her forearm's thickness over the desk). */
+const UNDER_ELBOW = 0.02, HEAD_DOWN = 1.2, /** Her cheek is no lower than this between her arms (the same share). */ CHEEK_IN = 0.4;
 /** Where the desk top sits between her seated hip joint (0) and her neck (1). */
-const DESK_TOP_SHARE = 0.38;
+const DESK_TOP_SHARE = 0.38, /** On a night with its own pose lower: she lies on it, she is not propped up at it. */ NIGHT_TOP_SHARE = 0.2;
 
+/** Going to lie down she goes to her knees turned this far from you toward her pillow (rad): her legs fold where you can see it, and she lets herself down that way. */
+export const TO_PILLOW = 28 * DEG;
 /**
  * The seiza waypoint for a placement: facing the way its pose will (desk: already turned sideways; lie: toward the camera),
  * so she turns while she sits down and then only leans or rolls.
  */
-export function placeWaypoint(rig: SleepRig, input: PlacementInput): PlacedPose {
-  const yaw = input.kind === 'desk' ? input.cameraYaw + (input.side < 0 ? -Math.PI / 2 : Math.PI / 2) : input.kind === 'lie' ? input.cameraYaw : input.cameraYaw * 0.35;
-  const placed = place(rig, { kind: 'sit', side: input.side, cameraYaw: input.cameraYaw }, SIT_SPEC, new Quaternion().setFromAxisAngle(Y, yaw));
+export function placeWaypoint(rig: SleepRig, input: PlacementInput): PlacedPose { // a night's own pose: on her heels as her legs really fold
+  const yaw = input.kind === 'desk' ? deskYaw(input) : input.kind === 'lie' ? input.cameraYaw + (input.style ? input.side * TO_PILLOW : 0) : input.cameraYaw * 0.35;
+  const spec = input.style ? layOver(SIT_SPEC, ON_HEELS) : !rig.skirt ? SIT_SPEC : input.kind === 'desk' ? KNEEL_AT_DESK_SPEC : KNEEL_SPEC;
+  const placed = place(rig, { ...input, kind: 'sit' }, spec, new Quaternion().setFromAxisAngle(Y, yaw));
   return { ...placed, kind: input.kind, side: input.side };
 }

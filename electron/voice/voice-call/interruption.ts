@@ -37,6 +37,9 @@ export class InterruptionLedger {
     this.reading = replyId;
   }
 
+  /** The next utterance's first request will tell her where she was cut. */
+  get waiting(): boolean { return this.pending !== null; }
+
   /** The newest reply read aloud in this call, or null. */
   get current(): string | null { return this.reading; }
 
@@ -58,11 +61,12 @@ export class InterruptionLedger {
   }
 
   /** The stretch of `text` (the reply being read) the echo check compares against: the sentence before, this one, a little after. All of it when unknown. */
-  echoWindow(text: string): string {
+  echoWindow(text: string, /** How many sentences before this one. */ back = 1): string {
     const latest = this.latest();
     if (!latest || typeof text !== 'string') return typeof text === 'string' ? text : '';
-    const before = this.sentences.get(this.latestIndex() - 1);
-    return text.slice(Math.min(before?.start ?? latest.start, latest.start), Math.min(text.length, latest.end + ECHO_AHEAD));
+    let from = latest.start;
+    for (let at = this.latestIndex(), n = 1; n <= back; n++) from = Math.min(from, this.sentences.get(at - n)?.start ?? from);
+    return text.slice(from, Math.min(text.length, latest.end + ECHO_AHEAD));
   }
 
   /** The user talked over her reading of `replyId` (`line`: what they said): true when this marked it (first time, and it is the newest reading). */
@@ -73,6 +77,9 @@ export class InterruptionLedger {
     this.pending = { replyId, point: this.point(), line: typeof line === 'string' ? line.slice(0, LINE_MAX) : '' };
     return true;
   }
+
+  /** I-250: she was stopped in the middle of the user's sentence; now it is whole. */
+  line(text: string): void { if (this.pending && !this.pending.line && typeof text === 'string') this.pending.line = text.slice(0, LINE_MAX); }
 
   /**
    * The private line for the next utterance's first request, once; '' when nothing was interrupted (or the window had reported the

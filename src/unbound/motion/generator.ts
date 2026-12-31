@@ -16,7 +16,9 @@
 import type { BodyFrame, EyeAim, LensView, V3 } from './lens-align';
 import type { HopPhase, HopRequest } from '../gait';
 import type { HandTargets } from '../arm-reach';
+import type { PairAsk } from '../joined-hands';
 import type { MorphSlot } from '../../../shared/actions';
+import type { HeldLids } from '../../../shared/behaviors/part-mix/held-lids';
 import type { FaceGeometry } from '../../../shared/unbound/arrival';
 
 /** A small rotation (rad) in the bone's parent frame: pitch about her left-right axis (+ = forward / down), yaw about up (+ = toward her left), roll about forward (+ = toward her left shoulder). */
@@ -34,6 +36,11 @@ export interface PoseTargets {
   talking?: boolean;
   /** I-175 step 4, optional: how much a deliberate head action (a nod, a beat's tilt) holds her head now (0..1; shared/behaviors/part-mix/lids-head.ts). Only the idle layer reads it: its own head sway yields. */
   headHeld?: number;
+  /**
+   * 表演层 (I-290 step 1), optional: her mood's tuning of the calm tempo's springs (shared/behaviors/performance/mood.ts: `hz` multiplies each
+   * group's frequency, `zeta` is added to its damping, inside the knobs' bounds). Only the intent layer reads it; other tempos keep their own.
+   */
+  tune?: { hz: number; zeta: number };
   /** I-269, optional: how much of the idle's own head drift stays while the head's rhythm is here (0..1; absent: all). Only the idle layer reads it, its head and neck only. */
   idleHead?: number;
   /** Where she stands (her floor, world m): the gait walks there. null: stay. */
@@ -52,6 +59,26 @@ export interface PoseTargets {
    * it go when it is behind her. REST_TARGETS' own `eyes` object means "no target" (asksForGaze).
    */
   eyes: { yaw: number; pitch: number };
+  /**
+   * Optional (docs/claude/2026-12-15-gaze-follows-real-head.md): the posture (targets, per group) the look above was measured against, when
+   * the source took its own turn or nod back out of it. The figure then counts what of it her bones do not carry yet (still on its way
+   * through the springs, or a group the model has no bone for) as head she does not have, so her eyes take exactly the rest
+   * (src/unbound/eyes-against.ts). Absent: the look rides on the posture as before.
+   */
+  eyesAgainst?: Readonly<{ torso: Rot; neck: Rot; head: Rot }>;
+  /**
+   * Optional (Codex T-1371, the same record's follow-up): posture laid under the look after it was chosen (targets, per group, already in
+   * torso, neck and head above): the idle, unbound-idle.ts, while its owner holds a look. What of it her bones carry is head she has, so
+   * her eyes hold the look through it; the head's plan does not see it (her idle sway stays hers). Absent: the look rides on it.
+   */
+  eyesUnder?: Readonly<{ torso: Rot; neck: Rot; head: Rot }>;
+  /**
+   * Optional: what her eyes alone take back (rad, eye angle) of a turn her bones still carry, when whoever turned her has let go of it (her worry over
+   * her jealousy, window-worried.ts). The head's plan does not see it, as with `eyesUnder`: her head comes round by itself.
+   */
+  eyesHold?: Readonly<{ yaw: number; pitch: number }>;
+  /** Optional: her turning to you before she speaks (E3's address): the one look at you that gives way to a place you just named (I-107). */
+  addressing?: true;
   /** Hips offset from where the gait has them (her frame, m): lateral + = her left, forward, vertical. */
   pelvis: { lateral: number; forward: number; vertical: number };
   /** Up on her toes, 0..1 (the contact owner rolls both planted feet about their toes and lifts her hips by the same). */
@@ -74,6 +101,8 @@ export interface PoseTargets {
   expr?: Partial<Record<MorphSlot, number>>;
   /** Showcase: shapes outside the slots, keyed by '|'-separated name candidates (the first the model has; none: skipped). */
   exprNamed?: Record<string, number>;
+  /** Optional: her eyes under a held expression (shared/behaviors/part-mix/held-lids.ts): layer 3 turns it into weights for this model's own lids. */
+  heldLids?: HeldLids;
   /** Showcase: how much of a held look the head takes over (E1's recenterShare, 0..1); absent: the coordinator's own. */
   gazeRecenter?: number;
   hands?: HandTargets;
@@ -83,6 +112,21 @@ export interface PoseTargets {
    */
   hips?: Rot;
   armRot?: { left: ArmRot; right: ArmRot };
+  /**
+   * I-292 (window-mode/window-stance.ts), optional: her spine's curve over her hips, the bottom and the top of her back each its own way (a
+   * lean, `torso`, turns both the same way). Through the upper body's spring; a model without both bones gets none of it.
+   */
+  spine?: { waist: Rot; chest: Rot };
+  /**
+   * Optional (window-mode/window-mood-show.ts): both shoulders up and forward (shares of her height), her arms going along as they are (limb-residual.ts).
+   * A model without shoulder bones shows none of it.
+   */
+  shoulders?: { up: number; forward: number };
+  /** Optional (window-mode/window-wants.ts): where her clasped hands go together (joined-hands.ts PairAsk); hands apart in the motion stay as they are. */
+  handsPair?: PairAsk;
+  /** I-292, optional: how much of the idle's own hip shift stays while she stands her way (0..1; absent: all), and how lively the idle is (0..1; absent: its own). Only the idle layer reads them. */
+  idleSway?: number;
+  idleActivity?: number;
 }
 export interface ArmRot { upper: Rot; elbow: Rot }
 
@@ -106,8 +150,17 @@ export interface BodySense {
   head: V3 | null;
   /** Her current measurements in her own frame (null when the model lacks eye bones). */
   frame: BodyFrame | null;
+  /** T-1265, optional: a one-eyed model's only eye (`frame` then has its mirror across her head for the other: model/eye-slots.ts); bring this one to the lens. */
+  oneEye?: 'left' | 'right';
+  /**
+   * T-1265 follow-up, with `oneEye`: the stand-in for her missing eye (world m: her real eye mirrored across her head). Only for head geometry
+   * (the line her aim, mouth and ear are measured from); never an eye to be seen: motion/eye-line.ts. `eyes` stays the eyes really read.
+   */
+  eyeStandIn?: V3;
   /** The hip offset and height the intent layer has realized right now (her frame, m; up includes her toes): the closed loop reads it. */
   offsets: { lateral: number; forward: number; up: number };
+  /** I-203, optional: how far her gait will still move her hips on its own (Gait.toCome; her frame, m: lateral + her left, forward; absent: none). */
+  gaitToCome?: { lateral: number; forward: number };
   /** How tall one of her eyes is (m; per model, at rest; null when unknown): the director sizes the close-up by it. `eyes` are the eyes as you see them (on their surface), not the bones. */
   eyeSizeM: number | null;
   /** How much higher her tiptoes can bring her (m). */
@@ -118,6 +171,12 @@ export interface BodySense {
   hop?: { phase: HopPhase | null; id: number; landed: number };
   /** U2 E2: her COM's margin over her support (m; null in the air or when it cannot be measured). */
   comMargin?: number | null;
+}
+
+/** I-297: the same body measured `dx, dz` away (her floor's metres mean another screen now), so nothing reads the old screen's until her next frame. */
+export function movedSense(sense: BodySense, dx: number, dz: number): BodySense {
+  const at = <T extends { x: number; z: number } | null | undefined>(p: T): T => p ? { ...p, x: p.x + dx, z: p.z + dz } : p;
+  return { ...sense, root: at(sense.root), eyes: { left: at(sense.eyes.left), right: at(sense.eyes.right) }, head: at(sense.head), ...(sense.eyeStandIn ? { eyeStandIn: at(sense.eyeStandIn) } : {}) };
 }
 
 /**
@@ -169,6 +228,8 @@ export interface ShowcaseFace {
   mouth: { a: number; i: number; u: number; e: number; o: number };
   /** I-184, optional: one eye closed (0..1, a wink after a kiss or a hug). */
   wink?: number;
+  /** How far the held expressions' eyes have got (held-lids.ts), and the part of `content` that has her eyes shut now; absent: `content` as asked. */
+  held?: HeldLids; contentShut?: number;
 }
 export interface ShowcaseIntent {
   kind: 'showcase'; lens: LensView; gaze: ShowcaseGaze;
@@ -229,6 +290,14 @@ const mixArm = (a: ArmRot, b: ArmRot, w: number): ArmRot => ({ upper: mixRot(a.u
 const mixArms = (a: PoseTargets['armRot'], b: PoseTargets['armRot'], w: number) =>
   ({ left: mixArm(a?.left ?? REST_ARM, b?.left ?? REST_ARM, w), right: mixArm(a?.right ?? REST_ARM, b?.right ?? REST_ARM, w) });
 
+/** A source's own posture as what its look was measured against (PoseTargets.eyesAgainst): its torso, neck and head targets. */
+export const againstPosture = (t: Pick<PoseTargets, 'torso' | 'neck' | 'head'>): NonNullable<PoseTargets['eyesAgainst']> => ({ torso: t.torso, neck: t.neck, head: t.head });
+const NO_AGAINST = { torso: ZERO_ROT, neck: ZERO_ROT, head: ZERO_ROT };
+const mixAgainst = (a: PoseTargets['eyesAgainst'], b: PoseTargets['eyesAgainst'], w: number) => {
+  const x = a ?? NO_AGAINST, y = b ?? NO_AGAINST;
+  return { torso: mixRot(x.torso, y.torso, w), neck: mixRot(x.neck, y.neck, w), head: mixRot(x.head, y.head, w) };
+};
+
 /** Blends two generators' targets (w = 0: a, 1: b). Discrete fields (place, tempo) come from the heavier side. */
 export function blendPoseTargets(a: PoseTargets, b: PoseTargets, w: number): PoseTargets {
   const k = Math.min(1, Math.max(0, Number.isFinite(w) ? w : 0)), heavier = k >= 0.5 ? b : a;
@@ -242,6 +311,7 @@ export function blendPoseTargets(a: PoseTargets, b: PoseTargets, w: number): Pos
     face: { curious: mixN(a.face.curious, b.face.curious, k), smile: mixN(a.face.smile, b.face.smile, k), startle: mixN(a.face.startle, b.face.startle, k) },
     blink: Math.max(a.blink, b.blink),
     ...(a.hips || b.hips ? { hips: mixRot(a.hips ?? ZERO_ROT, b.hips ?? ZERO_ROT, k) } : {}),
+    ...(a.eyesAgainst || b.eyesAgainst ? { eyesAgainst: mixAgainst(a.eyesAgainst, b.eyesAgainst, k) } : {}), // the looks are mixed: so is what each was measured against
     ...(a.armRot || b.armRot ? { armRot: mixArms(a.armRot, b.armRot, k) } : {}),
   };
 }

@@ -6,11 +6,14 @@ import type { FullscreenProbe } from './fullscreen-watch';
 import type { PetPort, UnboundWindowPort } from './mode'; // no-pet-ok: the mode's port name for the companion window
 import type { UnboundControlView, UnboundState } from '../../shared/unbound/scene';
 import type { DisplayFacts, MonitorMeasurement, Rect } from '../../shared/unbound/world';
+import type { BodyActReport } from '../../shared/unbound/body-acts';
+import type { SavedDisplay } from '../../shared/unbound/life/place-record';
 import type { UnboundSource } from './source';
 import type { PeekPorts } from './peek';
 import type { UnboundTouchReport } from '../../shared/unbound/typing';
 import type { LifePorts } from './life';
 import type { PlaceFilePort } from './place-keeper';
+import type { UnboundCameraStore } from './camera-view/store';
 import type { CompanyPorts } from './company/host';
 import type { UnboundMoodPorts } from './mood-bridge';
 import type { UnboundGamesPorts } from './games-bridge';
@@ -28,6 +31,8 @@ export interface UnboundWindowLike extends UnboundWindowPort {
   raise?(): void;
   setIgnoreMouseEvents(ignore: boolean, options?: { forward: boolean }): void;
   setBounds(bounds: Rect): void;
+  /** Where the window really is (null: gone); absent: not known, its `setBounds` is taken as done. */
+  boundsNow?(): Rect | null;
   /** 'closed', or the page went away ('gone'). */
   onGone(callback: () => void): void;
 }
@@ -50,8 +55,22 @@ export interface UnboundHostPorts {
   reviewed?(): Promise<boolean>;
   /** Her default stand when the companion has no pose layer: the bundled stand pose's asset URL (source.ts withRestPose); absent or null: none. */
   restPose?(): Promise<string | null>;
-  display(): DisplayFacts;
+  /** The facts of the display with this id (I-297: the one she is on); absent or gone: the primary display. */
+  display(id?: number): DisplayFacts;
+  /** I-297: every display, with its id (so she can be handed to the one beyond an edge); absent: she stays on one display. */
+  displays?(): DisplayFacts[];
+  /** I-297: the display under the companion window (an entry opens there); absent: the primary. */
+  companionDisplayId?(): number | undefined;
+  /**
+   * I-297 step 2: another one on stage picks her display once her places are read (`remembered`: her last place's display); absent: the
+   * small window's (the first one), as in step 1.
+   */
+  entryDisplay?(remembered: SavedDisplay | null): number | undefined;
+  /** I-297 step 2: she is on another display now (a push past the edge, or hers went away): the stage counts her there. */
+  displayMoved?(id: number | undefined): void;
   measure(): Promise<MonitorMeasurement[] | null>;
+  /** The app is quitting (host.quit): the first one's host tells the stage, so the others go at once. */
+  quitting?(): void;
   /** Makes the window (hidden) at once and starts loading its page. */
   openWindow(bounds: Rect): { window: UnboundWindowLike; loaded: Promise<void> };
   fullscreen?: FullscreenProbe;
@@ -63,12 +82,22 @@ export interface UnboundHostPorts {
   savedPlace?: PlaceFilePort;
   /** 2026-11-23: the place the user set as her default (`unbound-default-place.json`); she starts there on every entry. Absent: none can be set. */
   defaultPlace?: PlaceFilePort & { clear(): void };
+  /** I-271: the user's camera, one for everyone on stage (electron/unbound/camera-view/store.ts); absent: none is kept. */
+  cameraStore?: UnboundCameraStore;
+  /** I-271: she is one more on stage: the camera is not fitted to her when she comes out. */
+  cameraBeside?: true;
   /** I-209 step 1: the cards, the one you talk with, an extra's model (electron/unbound/company/host.ts); absent: nobody else can come out. */
   company?: CompanyPorts;
+  /** The user pressed 「挂断」 in the call strip beside her (the same call both windows end); absent: nothing to hang up. */
+  hangUp?(): void;
   /** Step 2: she was clicked (electron/unbound/typing.ts: one touch report, and the input box). */
   touch?(report: UnboundTouchReport): void;
   /** Step 5c: a pull's report as a touch (kind 'pull', place 'unbound'; electron/mood/touch/sink.ts reportTouch checks it). */
   pull?(report: Record<string, unknown>): void;
+  /** I-128: what came of a body word of her reply (electron/unbound/body-acts.ts). */
+  bodyAct?(report: BodyActReport): void;
+  /** The user turned 「身体自己做」 on or off: an early run keeps an "off" across restarts. */
+  bodyActsChosen?(on: boolean): void;
   /** Her mood view and a direct touch's mood input, as the companion window has them (electron/unbound/mood-bridge.ts); absent: refused. */
   mood?: UnboundMoodPorts;
   /** Batch B: the game hosts' methods (electron/unbound/games-bridge.ts), read when a request comes; absent: refused. */
@@ -78,7 +107,11 @@ export interface UnboundHostPorts {
   /** How long the page has to say where her head is (ms). */
   headTimeoutMs?: number;
   /** After she is back in the companion window: the host's settings sync. */
+  /** Something she is drawn from changed (a setting, the model): the others on stage read it too (company/build.ts). */
+  refreshed?(): void;
   restored(): void;
+  /** I-297: the hidden companion window went with her to another display: remember it as the companion's place (companion-place.json). Absent: not kept. no-pet-ok: the existing file name */
+  companionPlaced?(bounds: Rect): void;
   publish(view: UnboundControlView): void;
   /** The normal way in (the control window's button) is on; false hides it (shared/foundation/channel-defaults.ts). Absent: on. */
   entryAllowed?(): boolean;

@@ -33,6 +33,10 @@ export const CALL_NO_FRAME_NOTE_ZH = '\n（这一轮没有画面，截图没成�
 /** The same meaning for an English card, which only ever speaks English. */
 export const CALL_NO_FRAME_NOTE_EN = '\n(No picture this turn: the capture did not work. Do not guess what you saw; say plainly that you did not see it this time.)';
 
+/** A clear picture it asked for is missing while another picture is attached: "this turn has no picture" would be false. */
+export const CALL_PART_MISSED_NOTE_ZH = '\n（要拍清楚的画面这一轮有没拿到的；没拿到的别猜，照实说。）'; // ui-zh-ok: 给模型的话
+export const CALL_PART_MISSED_NOTE_EN = '\n(A clear picture that was wanted did not come this turn; do not guess what is in it, and say so plainly.)';
+
 /**
  * I-161 A (electron/brain/call-glances.ts): in a call the small frames of earlier sentences stay in her
  * process until hang-up. When it holds some, each segment says which picture is now, so she does not take an old one for the present.
@@ -51,5 +55,6 @@ const HEAD = '\n【此刻的感知】'; // ui-zh-ok: 给模型的话（和打字
 export function callFrameNote(frames: CallFrames, language: CardLanguage | null | undefined): string {
   // The same function a typed turn's line uses for its frames (shared/brain/perception-rule.ts sightWords).
   const attached = attachedFramesWords({ screen: frames.screen, camera: frames.camera, glance: frames.glance && !frames.camera, curious: frames.curious === true, screenSmall: frames.screenSmall === true });
-  return (attached ? HEAD + attached : '') + (frames.missed ? (language === 'en' ? CALL_NO_FRAME_NOTE_EN : CALL_NO_FRAME_NOTE_ZH) : '');
+  const missed = attached ? (language === 'en' ? CALL_PART_MISSED_NOTE_EN : CALL_PART_MISSED_NOTE_ZH) : language === 'en' ? CALL_NO_FRAME_NOTE_EN : CALL_NO_FRAME_NOTE_ZH;
+  return (attached ? HEAD + attached : '') + (frames.missed ? missed : '');
 }

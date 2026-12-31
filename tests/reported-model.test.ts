@@ -58,7 +58,7 @@ async function firstCharEntry(model: string): Promise<Record<string, unknown>> {
   const lines: string[] = [];
   const probe = new ReplyLatencyProbe({ enabled: () => true, file: () => null, now: () => 0, wallNow: () => 1_800_000_000_000, log: line => lines.push(line), timers: { set: callback => { callback(); return 0; }, clear: () => {} } });
   const persona = '你是测试角色小桃。';
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [script, model], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script, model], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, timing: probe.claudeTiming() });
   try {
     probe.begin('r1', 'claude');

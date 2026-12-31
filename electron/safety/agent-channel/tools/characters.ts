@@ -3,12 +3,17 @@
 // them is read before the user's OK; always the dialog), bind / unbind the model, create a character for the current model, and (I-173)
 // delete_character (into the recycle bin; the user's words and always the dialog; never the active character or the last card).
 import { cardLanguageOf, type CharacterCardState } from '../../../../shared/foundation/character-card';
-import { cardUpdateSummaryLines, type CharacterCardUpdatePlanView } from '../../../../shared/cards';
+import { MEMORIES_AFTER_EXPIRY, cardUpdateSummaryLines, type CharacterCardUpdatePlanView } from '../../../../shared/cards';
+import type { CharacterVoice } from '../../../../shared/foundation/character-voice';
+import { IMPORTED_VOICE_COST } from '../../../../shared/voice';
+import { isPaidProvider, voiceCostLine } from './voice-spend';
 import { DISPOSITIONS, DISPOSITION_IDS, type DispositionId } from '../../../../shared/mood';
-import { AgentToolError, type AgentCallContext, type AgentToolDefinition } from '../registry';
+import { AGENT_MAX_RESULT_BYTES, AgentToolError, type AgentCallContext, type AgentToolDefinition } from '../registry';
+import { bytesOf, fitLists } from './fit-result';
 import { argsObject, assertUnchanged, cardId, inspectLocalFile, localFilePath, noArgs, type FileFacts } from '../validate';
 import { readConfirmedText } from '../file-binding';
 import { title, unavailable, type ToolContext } from './common';
+import { joinSentences, t, uiCopy as say } from '../../../../shared/foundation/ui-language'; // say: the dialogs' words, in the interface language
 import { SLOT_AGENTS } from '../../../../shared/foundation/edition.mjs';
 
 /**
@@ -26,40 +31,61 @@ function refuseDeleting(state: CharacterCardState, target: { id: string; name: s
   if (state.activeId === target.id) throw unavailable(`「${target.name}」正在陪着你，不能直接删：先和用户确认换成谁，用 activate_character 换过去，再删。`);
   if (state.cards.length <= 1) throw unavailable('至少要保留一张角色卡，最后一张不能删。');
 }
+/**
+ * What the file's voice costs, for the dialog before it is taken; nothing for a free one. The voice is the plan's: read by the same card
+ * reader that writes it (readCharacterCardFile), never parsed a second time here (a file with a byte order mark once lost its price line).
+ * A plan that takes the voice without saying which one: the price cannot be told, and the dialog says that.
+ */
+function paidFileVoiceLine(voice: CharacterVoice | undefined, at: Date): string[] {
+  if (!voice) return [say('这次说不准文件里的声音要不要花钱：如果是百炼或 Drama 3，她每读一句都会用你的账号计费。拿不准就先不允许。')];
+  return isPaidProvider(voice.provider) ? [voiceCostLine(voice.provider, at, say)] : [];
+}
+/** A file as a dialog names it: its name, place and size (from its stat; nothing of it is read). */
+const fileLines = (facts: FileFacts): string[] => [say('文件：{0}', facts.name), say('位置：{0}', facts.directory), say('大小：{0} KB', Math.max(1, Math.round(facts.size / 1024)))];
 /** The dialog's text: the 角色页's own question (recycle bin, days, memories stay unless asked). */
 export function characterDeleteDetail(target: CharacterDeleteRequest, days: number): string {
-  return [`要删除的角色：${target.name}`,
-    target.forgetMemories ? '同时删除她的记忆：聊天记录、日记和画像、熟悉度和昵称、她记得的计划和笔记、一起听一起看、我们的小东西、特别的日子等。' : '只删这张角色卡和模型关联；她的聊天记忆、日记和画像都留着。',
-    `会先放进回收站，留 ${days} 天，期间可以完整找回；到期才真正删除。`].join('\n');
+  return [say('要删除的角色：{0}', target.name),
+    target.forgetMemories ? say('同时删除她的记忆：聊天记录、日记和画像、熟悉度和昵称、她记得的计划和笔记、一起听一起看、我们的小东西、特别的日子等。') : joinSentences([say('只删这张角色卡和模型关联；她的聊天记忆、日记和画像都留着。'), say(MEMORIES_AFTER_EXPIRY)]),
+    say('会先放进回收站，留 {0} 天，期间可以完整找回；到期才真正删除。', days)].join('\n');
 }
 
 export function characterTools(context: ToolContext): AgentToolDefinition<any, any>[] {
-  const { bridge, fs, platform, fileBytes, card, activeId, targetCardStill } = context;
+  const { bridge, fs, platform, fileBytes, card, activeId, targetCardStill, now } = context;
   return [
     {
       name: 'list_characters', title: title('list_characters'), tier: 'read', validate: noArgs,
       run: () => {
         const state = bridge.characters();
-        return { activeId: state.activeId, characters: state.cards.map(item => ({
-          id: item.id, name: item.name, modelName: item.modelName ?? null, active: item.id === state.activeId,
-          language: cardLanguageOf(item) })) }; // I-071 v2: the one language this card speaks
+        const rows = state.cards.map(item => ({ id: item.id, name: item.name, modelName: item.modelName ?? null, active: item.id === state.activeId,
+          language: cardLanguageOf(item) })); // I-071 v2: the one language this card speaks
+        const result = { activeId: state.activeId, characters: rows };
+        if (bytesOf(result) <= AGENT_MAX_RESULT_BYTES) return result;
+        // Review c627: a full roster with long names was dropped whole. The character who is here is always listed.
+        const trimmed = ([kept]: unknown[][]) => ({ ...result, characters: kept, charactersInAll: rows.length, charactersNotListed: rows.length - kept.length,
+          listed: '角色太多，这里只列一部分（现在的角色一定在）；还有 charactersNotListed 位没列，用户要找的不在里面时，请用户在角色页看。' });
+        return trimmed(fitLists([{ rows, rank: row => row.active ? 0 : 1 }], trimmed));
       },
     },
     {
       name: 'activate_character', title: title('activate_character'), tier: 'reversible',
       validate: raw => ({ id: cardId(argsObject(raw, ['id']).id) }),
       prepare: (input: { id: string }) => card(input.id),
-      noticeDetail: (target: { name: string }) => `换成「${target.name}」`,
+      noticeDetail: (target: { id: string; name: string }) => target.id === activeId() ? t('现在已经是「{0}」', { 0: target.name }) : `换成「${target.name}」`,
       run: async (target: { id: string; name: string }, context: AgentCallContext) => {
         const previous = activeId();
-        await bridge.activateCharacter(target.id, context.check);
+        const answer = await bridge.activateCharacter(target.id, context.check) as { alreadyHere?: boolean } | undefined;
         const state = bridge.characters();
         const back = state.cards.find(item => item.id === previous);
         if (back && previous !== state.activeId) context.offerUndo({ label: `换回「${back.name}」`, run: async guard => {
           if (activeId() !== target.id) throw unavailable('之后又换过角色了，没有撤回。');
           await bridge.activateCharacter(back.id, guard);
         } });
-        return { activeId: state.activeId, name: state.cards.find(item => item.id === state.activeId)?.name ?? null };
+        const name = state.cards.find(item => item.id === state.activeId)?.name ?? null;
+        if (previous === state.activeId) context.unchanged(); // the one who is with the user did not change: the last undo stays
+        // Only the app knows whether anything was done: choosing her also finishes a switch or a model that was left half done.
+        const note = answer?.alreadyHere ? '现在陪着用户的已经是她：没有换，什么都没变。'
+          : previous === target.id ? '没有换人（本来就是她），但上次没换完整的部分重新做了一遍，对话画面可能从头开始了。' : undefined;
+        return { activeId: state.activeId, name, ...(note ? { note } : {}) };
       },
     },
     {
@@ -90,9 +116,20 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
       run: async (values: Partial<Record<DispositionId, number>> | null, context: AgentCallContext) => {
         const result = await bridge.setReactionDispositions!(values, context.check);
         const characterId = result.characterId, after = result.values, stored = result.stored;
-        context.offerUndo({ label: '把她的反应倾向改回原来的值', run: async guard => {
-          if (bridge.reactionDispositions?.()?.characterId !== characterId) throw unavailable('之后换过角色了，没有撤回。');
-          await bridge.setReactionDispositions!(result.before, guard);
+        // 撤回 takes back only what this call changed; what was changed again since stays, and is named.
+        const earlier = result.before ?? result.derived;
+        // The same six values again (or a reset of what was never set): nothing to take back, and the change before keeps its way back.
+        if (result.before ? !!after && stored && DISPOSITION_IDS.every(id => result.before![id] === after[id]) : !stored) context.unchanged();
+        else context.offerUndo({ label: '把她的反应倾向改回原来的值', run: async guard => {
+          const now = bridge.reactionDispositions?.();
+          if (now?.characterId !== characterId) throw unavailable('之后换过角色了，没有撤回。');
+          const values = now.values;
+          if (!values || !after || !earlier || (DISPOSITION_IDS.every(id => values[id] === after[id]) && now.stored === stored)) { await bridge.setReactionDispositions!(result.before, guard); return; }
+          const changed = DISPOSITION_IDS.filter(id => earlier[id] !== after[id]), back = changed.filter(id => values[id] === after[id]);
+          if (!back.length) throw unavailable('她的反应倾向之后又改过了，没有撤回。');
+          await bridge.setReactionDispositions!(Object.fromEntries(back.map(id => [id, earlier[id]])), guard);
+          const kept = changed.filter(id => !back.includes(id));
+          return kept.length ? { note: `只撤回了一部分：之后又改过的${kept.map(id => DISPOSITIONS[id].label).join('、')}保持现在的值。` } : undefined;
         } });
         return { characterId, values: after, fromCard: !stored, before: result.before ?? '按角色卡推算',
           note: '只属于当前角色，存在本机，不写进角色卡；从下一件事起生效。' };
@@ -107,8 +144,8 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
       prepare: (file: string) => inspectLocalFile(file, ['.json'], 1_000_000, fs, platform),
       noticeDetail: (facts: FileFacts) => facts.name,
       confirmation: (facts: FileFacts) => ({
-        title: `${SLOT_AGENTS.channel.name} 请求导入一张角色卡`,
-        detail: `文件：${facts.name}\n位置：${facts.directory}\n大小：${Math.max(1, Math.round(facts.size / 1024))} KB\n\n只读取这个 JSON 并按角色卡格式检查；导入不授予任何文件或执行权限。`,
+        title: say('{0} 请求导入一张角色卡', SLOT_AGENTS.channel.name),
+        detail: [...fileLines(facts), '', say('只读取这个 JSON 并按角色卡格式检查；导入不授予任何文件或执行权限。'), say(IMPORTED_VOICE_COST)].join('\n'),
       }),
       run: async (facts: FileFacts, context: AgentCallContext) => {
         const content = await readConfirmedText(facts, fileBytes, fs);
@@ -138,11 +175,10 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
         return { facts, id: target.id, name: target.name, ...(input.useFileVoice ? { useFileVoice: true } : {}) };
       },
       confirmation: (request: CardUpdateRequest) => ({
-        title: `${SLOT_AGENTS.channel.name} 请求读取一个角色卡文件，用来更新「${request.name}」`,
-        detail: [`要更新的角色：${request.name}`, `文件：${request.facts.name}`, `位置：${request.facts.directory}`,
-          `大小：${Math.max(1, Math.round(request.facts.size / 1024))} KB`, '',
-          '允许后才会读这个文件；读完会再给你看具体要改哪些地方，你再确认一次才会更新。'].join('\n'),
-        buttons: ['不读', '允许读取'],
+        title: say('{0} 请求读取一个角色卡文件，用来更新「{1}」', SLOT_AGENTS.channel.name, request.name),
+        detail: [say('要更新的角色：{0}', request.name), ...fileLines(request.facts), '',
+          say('允许后才会读这个文件；读完会再给你看具体要改哪些地方，你再确认一次才会更新。')].join('\n'),
+        buttons: [say('不读'), say('允许读取')],
       }),
       load: async (request: CardUpdateRequest): Promise<CardUpdateRequest> => {
         const content = await readConfirmedText(request.facts, fileBytes, fs);
@@ -156,10 +192,11 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
         return { ...request, content, id: plan.id, name: target.name, plan };
       },
       confirmLoaded: (request: CardUpdateRequest) => ({
-        title: request.plan!.summary.name.changed ? `${SLOT_AGENTS.channel.name} 请求用角色卡文件更新一个角色（名字不一样，请看清）` : `${SLOT_AGENTS.channel.name} 请求用角色卡文件更新一个角色`,
-        detail: [`要更新的角色：${request.name}（原地更新，还是同一个她）`, `文件：${request.facts.name}`, `位置：${request.facts.directory}`, '',
-          ...cardUpdateSummaryLines(request.plan!.summary).map(line => (line.warning ? '⚠ ' : '') + line.text),
-          ...(request.useFileVoice ? [request.plan!.summary.voice === 'replaced' ? '声音也换成文件里的（你在对话里要求的）；不允许就什么都不改。' : '你要求换成文件里的声音，但文件里没有别的声音，她的声音不变。'] : [])].join('\n'),
+        title: say(request.plan!.summary.name.changed ? '{0} 请求用角色卡文件更新一个角色（名字不一样，请看清）' : '{0} 请求用角色卡文件更新一个角色', SLOT_AGENTS.channel.name),
+        detail: [say('要更新的角色：{0}（原地更新，还是同一个她）', request.name), ...fileLines(request.facts).slice(0, 2), '',
+          ...cardUpdateSummaryLines(request.plan!.summary, say).map(line => (line.warning ? '⚠ ' : '') + line.text),
+          ...(request.useFileVoice && request.plan!.summary.voice === 'replaced' ? paidFileVoiceLine(request.plan!.summary.fileVoice, now()) : []),
+          ...(request.useFileVoice ? [request.plan!.summary.voice === 'replaced' ? say('声音也换成文件里的（你在对话里要求的）；不允许就什么都不改。') : say('你要求换成文件里的声音，但文件里没有别的声音，她的声音不变。')] : [])].join('\n'),
       }),
       noticeDetail: (request: CardUpdateRequest) => `「${request.name}」，用 ${request.facts.name}（更新前已备份）`,
       run: async (request: CardUpdateRequest, context: AgentCallContext) => {
@@ -187,8 +224,8 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
         return { id: target.id, name: target.name, modelName: model.name, modelPath: model.path };
       },
       confirmation: (target: { name: string; modelName: string }) => ({
-        title: `${SLOT_AGENTS.channel.name} 请求把当前模型关联到角色`,
-        detail: `角色：${target.name}\n模型：${target.modelName}\n\n以后切换到这个角色时会自动载入这个模型。`,
+        title: say('{0} 请求把当前模型关联到角色', SLOT_AGENTS.channel.name),
+        detail: [say('角色：{0}', target.name), say('模型：{0}', target.modelName), '', say('以后切换到这个角色时会自动载入这个模型。')].join('\n'),
       }),
       noticeDetail: (target: { name: string; modelName: string }) => `「${target.modelName}」→「${target.name}」`,
       run: async (target: { id: string; name: string; modelPath: string }, context: AgentCallContext) => {
@@ -240,7 +277,7 @@ export function characterTools(context: ToolContext): AgentToolDefinition<any, a
         refuseDeleting(state, target);
         return { id: target.id, name: target.name, forgetMemories: input.forgetMemories };
       },
-      confirmation: (target: CharacterDeleteRequest) => ({ title: `${SLOT_AGENTS.channel.name} 请求删除角色「${target.name}」`, detail: characterDeleteDetail(target, bridge.memories?.days() ?? 7) }),
+      confirmation: (target: CharacterDeleteRequest) => ({ title: say('{0} 请求删除角色「{1}」', SLOT_AGENTS.channel.name, target.name), detail: characterDeleteDetail(target, bridge.memories?.days() ?? 7) }),
       wordsItem: (target: CharacterDeleteRequest) => ({ item: 'delete_character', value: target.forgetMemories ? 'card+memories' : 'card' }),
       noticeDetail: (target: CharacterDeleteRequest) => `「${target.name}」${target.forgetMemories ? '连同她的记忆' : ''}进了回收站（${bridge.memories?.days() ?? 7} 天内可找回）`,
       run: async (target: CharacterDeleteRequest, context: AgentCallContext) => {

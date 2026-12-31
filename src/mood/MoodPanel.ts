@@ -8,6 +8,7 @@ import { USER_STATE_LABELS, type UserStateView } from '../../shared/senses';
 import { STAGE_LABELS, type RelationshipStage, type RelationshipView } from '../../shared/memory';
 import { HER_LIFE_TABLE, type HerLifeView } from '../../shared/stage';
 import { formatHerNeedLine, type HerNeedView } from '../../shared/mood/her-needs';
+import { feltNow } from '../../shared/mood';
 import { formatRhythmMultiplier, rhythmSourceLabels, type ReplyRhythmView } from '../../shared/brain';
 import type { ExpressionRecipe, ExpressionSupport } from '../../shared/stage';
 import { ExpressionPreviewButtons } from '../stage';
@@ -157,7 +158,7 @@ function relationshipStageSetter(): ((stage: RelationshipStage | null) => Promis
  */
 export function formatIdleGestureLines(entries: readonly IdleGestureWhy[] | undefined, count = 3): string {
   if (!entries?.length) return uiText('小动作：暂无');
-  return entries.slice(0, count).map(entry => uiTemplate`小动作：${new Date(entry.at).toLocaleTimeString()} ${entry.kind === 'look' ? uiText('看你一眼') : uiText('动一动')} → ${entry.shape} · ${entry.face}｜${entry.why.join('；')}（分量：${entry.weights}）`).join('\n');
+  return entries.slice(0, count).map(entry => uiTemplate`小动作：${new Date(entry.at).toLocaleTimeString()} ${entry.kind === 'look' ? uiText('看你一眼') : uiText('动一动')} → ${entry.shape} · ${entry.face}｜${entry.why.join(uiText('；'))}（分量：${entry.weights}）`).join('\n');
 }
 
 const BOREDOM_KIND_WORDS: Readonly<Record<BoredomKind, string>> = { look: '看你', motion: '动一下', speech: '想开口' };
@@ -172,7 +173,7 @@ export function formatBoredomTimingLines(entries: readonly BoredomTimingWhy[] | 
       const plan = entry.plan[kind], done = entry.happened[kind];
       return `${uiText(BOREDOM_KIND_WORDS[kind])} ${plan === null ? uiText('不会') : uiTemplate`第 ${plan} 分钟`}${done === undefined ? '' : uiTemplate`（到了：第 ${done} 分钟）`}`;
     }).join(' · ');
-    return uiTemplate`什么时候找你：${entry.current ? uiText('这一轮') : uiText('前一轮')}（${new Date(entry.startedAt).toLocaleTimeString()} 起）${moments}｜${entry.why.join('；')}｜${entry.rules}（分量：${entry.weights}）`;
+    return uiTemplate`什么时候找你：${entry.current ? uiText('这一轮') : uiText('前一轮')}（${new Date(entry.startedAt).toLocaleTimeString()} 起）${moments}｜${entry.why.join(uiText('；'))}｜${entry.rules}（分量：${entry.weights}）`;
   }).join('\n');
 }
 
@@ -182,7 +183,7 @@ export function formatBoredomTimingLines(entries: readonly BoredomTimingWhy[] | 
  */
 export function formatReplyLingerLines(entries: readonly ReplyLingerWhy[] | undefined, count = 3): string {
   if (!entries?.length) return uiText('气泡：暂无');
-  return entries.slice(0, count).map(entry => uiTemplate`气泡：${new Date(entry.at).toLocaleTimeString()} 留 ${(Math.round(entry.ms / 100) / 10).toFixed(1)} 秒｜${entry.why.join('；')}`).join('\n');
+  return entries.slice(0, count).map(entry => uiTemplate`气泡：${new Date(entry.at).toLocaleTimeString()} 留 ${(Math.round(entry.ms / 100) / 10).toFixed(1)} 秒｜${entry.why.join(uiText('；'))}`).join('\n');
 }
 
 const TOUCH_FEED_CONTACT_WORDS: Readonly<Record<TouchFeedWhy['contact'], string>> = { pat: '摸头', pinch: '捏脸', food: '喂点心' };
@@ -194,7 +195,7 @@ export function formatTouchFeedLines(entries: readonly TouchFeedWhy[] | undefine
   if (!entries?.length) return uiText('摸头喂食：暂无');
   return entries.slice(0, count).map(entry => {
     const fresh = entry.fresh.first === entry.fresh.last ? `${entry.fresh.first}%` : `${entry.fresh.first}% → ${entry.fresh.last}%`;
-    return uiTemplate`摸头喂食：${new Date(entry.at).toLocaleTimeString()} ${uiText(TOUCH_FEED_CONTACT_WORDS[entry.contact])} → ${entry.landing} × ${entry.scale}｜${entry.why.join('；')}｜新鲜感 ${fresh}（这次 ${entry.doses} 剂）（分量：${entry.weights}）`;
+    return uiTemplate`摸头喂食：${new Date(entry.at).toLocaleTimeString()} ${uiText(TOUCH_FEED_CONTACT_WORDS[entry.contact])} → ${entry.landing} × ${entry.scale}｜${entry.why.join(uiText('；'))}｜新鲜感 ${fresh}（这次 ${entry.doses} 剂）（分量：${entry.weights}）`;
   }).join('\n');
 }
 
@@ -205,7 +206,7 @@ const BLUSH_CONTACT_WORDS: Readonly<Record<BlushWhy['contact'], string>> = { pat
  */
 export function formatBlushLines(entries: readonly BlushWhy[] | undefined, count = 3): string {
   if (!entries?.length) return uiText('脸红：暂无');
-  return entries.slice(0, count).map(entry => uiTemplate`脸红：${new Date(entry.at).toLocaleTimeString()} ${uiText(BLUSH_CONTACT_WORDS[entry.contact])} → ${entry.look}｜${entry.why.join('；')}｜${entry.shape}｜下次至少隔 ${Math.round(entry.cooldownMs / 1000)} 秒（分量：${entry.weights}）`).join('\n');
+  return entries.slice(0, count).map(entry => uiTemplate`脸红：${new Date(entry.at).toLocaleTimeString()} ${uiText(BLUSH_CONTACT_WORDS[entry.contact])} → ${entry.look}｜${entry.why.join(uiText('；'))}｜${entry.shape}｜下次至少隔 ${Math.round(entry.cooldownMs / 1000)} 秒（分量：${entry.weights}）`).join('\n');
 }
 
 /**
@@ -215,10 +216,10 @@ export function formatBlushLines(entries: readonly BlushWhy[] | undefined, count
 export function formatFeedCueLines(entries: readonly FeedCueWhy[] | undefined, count = 3): string {
   if (!entries?.length) return uiText('喂食声音：暂无');
   return entries.slice(0, count).map(entry => {
-    const eat = entry.eat ? uiTemplate` → 吃到 ${entry.eat.sound}（${entry.eat.why.join('；')}）` : uiText(' → 还没咬下去');
+    const eat = entry.eat ? uiTemplate` → 吃到 ${entry.eat.sound}（${entry.eat.why.join(uiText('；'))}）` : uiText(' → 还没咬下去');
     const weights = [entry.open.weights ? uiTemplate`张嘴前 ${entry.open.weights}` : '', entry.eat?.weights ? uiTemplate`吃到 ${entry.eat.weights}` : ''].filter(Boolean).join('｜');
     const numbers = entry.manner.numbers === '和原来一样' ? uiText('和原来一样') : entry.manner.numbers;
-    return uiTemplate`喂食声音：${new Date(entry.at).toLocaleTimeString()} 张嘴前 ${entry.open.sound}（${entry.open.why.join('；')}）${eat}｜吃法：${uiText(entry.manner.label)}（${entry.manner.why.join('；')}）${numbers}（分量：${weights}）`;
+    return uiTemplate`喂食声音：${new Date(entry.at).toLocaleTimeString()} 张嘴前 ${entry.open.sound}（${entry.open.why.join(uiText('；'))}）${eat}｜吃法：${uiText(entry.manner.label)}（${entry.manner.why.join(uiText('；'))}）${numbers}（分量：${weights}）`;
   }).join('\n');
 }
 
@@ -242,7 +243,7 @@ export function formatModuleRouterLines(entries: readonly ModuleRouterWhy[] | un
     const time = new Date(entry.at).toLocaleTimeString();
     const local = entry.local.map(item => `${item.module} ${item.kind === 'called' ? uiText('叫了') : uiText('拒绝')}`).join(uiText('、'));
     let asked: string;
-    if (!entry.answer) asked = uiTemplate`没问 haiku（${uiText(ROUTER_SKIP_WORDS[entry.skipped ?? 'prefilter'])}${local ? `：${local}` : ''}）`;
+    if (!entry.answer) asked = uiTemplate`没问 haiku（${uiText(ROUTER_SKIP_WORDS[entry.skipped ?? 'prefilter'])}${local ? uiText('：{0}', local) : ''}）`;
     else {
       const status = entry.answer.status, took = entry.answer.ms === null ? '' : uiTemplate` · ${seconds(entry.answer.ms)} 秒`;
       const result = status === 'answered'
@@ -270,7 +271,7 @@ const JUDGE_CHANNEL_WORDS: Readonly<Record<MoodChannel, string>> = { D: 'D 期�
  */
 export function formatMoodJudgeLines(view: MoodJudgeView | undefined, count = 3): string {
   if (!view) return uiText('心情调整员：暂无');
-  const head = !view.enabled ? uiText('心情调整员：关着（在「隐私与设置」里打开）')
+  const head = !view.enabled ? uiText('心情调整员：关着（在「她 → 心情调整员」里打开）')
     : view.capReached ? uiText('心情调整员：今天 {0} / {1} 次，今天的次数用完了，只用本机规则', view.today, view.cap)
     : uiText('心情调整员：今天 {0} / {1} 次', view.today, view.cap);
   const lines = view.recent.slice(0, count).map(entry => {
@@ -312,7 +313,7 @@ export function formatPauseTalkPlan(plan: PauseTalkPlan | null): string {
  */
 export function formatPauseTalkLines(view: PauseTalkView | undefined, count = 3): string {
   if (!view) return uiText('停停说说：暂无');
-  const head = view.enabled ? uiText('停停说说：开') : uiText('停停说说：关着（在「连接与声音 → 声音」里打开）');
+  const head = view.enabled ? uiText('停停说说：开') : uiText('停停说说：关着（在「声音与感知 → 朗读与试听」里打开）');
   const on = view.firstChar.filter(item => item.on).map(item => item.ms), off = view.firstChar.filter(item => !item.on).map(item => item.ms);
   const side = (values: number[]) => { const m = median(values); return m === null ? uiText('还没有') : uiText('中位 {0} 秒（{1} 条）', seconds(m), values.length); };
   const first = view.firstChar.length
@@ -372,6 +373,7 @@ export class MoodPanel {
   private jsonDirty = false;
   private busy = false;
   private disposed = false;
+  private readonly expressionPreview?: ExpressionPreviewButtons;
   private readonly panel = node("section", "mood-panel");
   private readonly title = node("strong", "", uiText("心情状态 · 试验版"));
   private readonly summary = node("p", "mood-summary");
@@ -451,8 +453,10 @@ export class MoodPanel {
       this.rhythmTrial = box; this.panel.append(label);
     }
     // E1: 「预览：惊喜 / 害羞」 on the companion (any model; missing parts skipped).
-    if (typeof (globalThis as { window?: { desktop?: { playExpressionPreview?: unknown } } }).window?.desktop?.playExpressionPreview === 'function')
-      this.panel.append(new ExpressionPreviewButtons({ support: recipe => options.expressionSupport?.(recipe) ?? null }, { className: 'mood-expression-preview' }).root);
+    if (typeof (globalThis as { window?: { desktop?: { playExpressionPreview?: unknown } } }).window?.desktop?.playExpressionPreview === 'function') {
+      this.expressionPreview = new ExpressionPreviewButtons({ support: recipe => options.expressionSupport?.(recipe) ?? null }, { className: 'mood-expression-preview' });
+      this.panel.append(this.expressionPreview.root);
+    }
     const setStage = relationshipStageSetter();
     if (setStage) {
       // Developer mode only (the host refuses otherwise): try "熟悉" without waiting for the days; undone by pressing again or on restart.
@@ -518,8 +522,9 @@ export class MoodPanel {
     this.view = structuredClone(view);
     if (identityChanged) { this.dirty = false; this.jsonDirty = false; }
     const state = view.snapshot;
-    this.summary.textContent = `${labels[state.primary] ? uiText(labels[state.primary]) : state.primary}${state.companion ? ` · ${labels[state.companion] ? uiText(labels[state.companion]) : state.companion}` : ""}`;
-    this.phase.textContent = uiTemplate`互动：${labels[state.phase] ? uiText(labels[state.phase]) : state.phase}${state.cue ? ` · ${labels[state.cue.kind] ? uiText(labels[state.cue.kind]) : state.cue.kind}` : ""}`;
+    const word = (key: string) => labels[key] ? uiText(labels[key]) : key;
+    this.summary.textContent = word(feltNow(view)) + (state.companion ? ` · ${word(state.companion)}` : '');
+    this.phase.textContent = uiTemplate`互动：${word(state.phase)}${state.cue ? ` · ${word(state.cue.kind)}` : ''}`;
     for (const channel of channels) {
       const row = this.rows.get(channel)!;
       row.value.textContent = number(state.values[channel]);
@@ -534,7 +539,7 @@ export class MoodPanel {
     if (fatigue.A !== null) this.adenosineMeter.value = fatigue.A;
     const display = (value: number | null) => value === null ? uiText('未知') : number(value);
     this.fatigueSummary.textContent = fatigue.connected
-      ? uiTemplate`疲倦 F ${display(fatigue.F)} · 短时清醒 W ${display(fatigue.W)} · ${fatigue.phase ?? uiText('状态未知')}；活动来源${fatigue.entryReady === true ? uiText('已接入') : fatigue.entryReady === false ? uiText('尚未全部接入') : uiText('状态未知')}${fatigue.storageError ? `；${fatigue.storageError}` : ''}`
+      ? uiTemplate`疲倦 F ${display(fatigue.F)} · 短时清醒 W ${display(fatigue.W)} · ${fatigue.phase ?? uiText('状态未知')}；活动来源${fatigue.entryReady === true ? uiText('已接入') : fatigue.entryReady === false ? uiText('尚未全部接入') : uiText('状态未知')}${fatigue.storageError ? uiText('；{0}', fatigue.storageError) : ''}`
       : uiText('疲倦状态尚未接入。');
     const rest = fatigue.connected ? fatigueRestLine(view.fatigue?.rest) : '';
     this.fatigueRestLine.textContent = rest; this.fatigueRestLine.hidden = !rest;
@@ -637,5 +642,13 @@ export class MoodPanel {
   }
   private setNotice(message: string): void { this.notice.textContent = message; }
   private error(error: unknown): void { const message = String(error); this.setNotice(message); this.options.onError?.(message); }
-  dispose(): void { if (this.disposed) return; this.disposed = true; this.sign?.dispose(); this.innerLoop?.dispose(); this.panel.remove(); this.view = null; }
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.expressionPreview?.dispose();
+    this.sign?.dispose();
+    this.innerLoop?.dispose();
+    this.panel.remove();
+    this.view = null;
+  }
 }

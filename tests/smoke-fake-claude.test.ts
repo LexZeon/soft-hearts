@@ -204,7 +204,7 @@ test('interposer refuses every other Claude Code launch and records leaked sessi
   assert.deepEqual({ ...record.findings }, { electronRunAsNode: true, sessionVariables: 1, configDirMatches: false, noColor: true, noAutoUpdater: true, ownedTurnFolder: true, hidden: true });
 });
 
-test('the app\'s persistent Claude Code process drives the real fake through the interposer: reuse, interrupt, drain', { timeout: 20_000 }, async () => {
+test('the app\'s persistent Claude Code process drives the real fake through the interposer: reuse, interrupt, drain', { timeout: 60_000 }, async () => {
   const owned = await realpath(await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-smoke-fake-')));
   // Like the smoke's whitelisted app environment: no inherited Claude variables except the owned folder and decoys.
   const saved = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase().startsWith('CLAUDE')));
@@ -223,7 +223,7 @@ test('the app\'s persistent Claude Code process drives the real fake through the
     assert.deepEqual(deltas, rawDeltas); assert.ok(chat.verified);
     const stop = new AbortController();
     const held = chat.run(claudeInput({ prompt: followUp('WAIT') }), stop.signal, emit);
-    const until = async (predicate: () => boolean) => { const end = Date.now() + 20_000; // a real condition; 20 s of margin on a busy machine
+    const until = async (predicate: () => boolean) => { const end = Date.now() + 60_000; // a real condition; the limit only ends a hang
       while (!predicate()) { assert.ok(Date.now() < end, 'timed out'); await new Promise(resolve => setTimeout(resolve, 20)); } };
     await until(() => readFakeClaudeLogs(fakeLog).turns.length === 2);
     stop.abort(new Error('已停止。'));
@@ -253,13 +253,13 @@ test('the app\'s persistent Claude Code process drives the real fake through the
   }
 });
 
-test('the same fake also serves the one-process-per-message fallback (SOFT_HEARTS_CLAUDE_PERSISTENT=0)', { timeout: 20_000 }, async () => {
+test('the same fake also serves the one-process-per-message fallback (SOFT_HEARTS_CLAUDE_PERSISTENT=0)', { timeout: 60_000 }, async () => {
   const owned = await realpath(await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-smoke-fake-')));
   try {
     const log = path.join(owned, 'spawn-0.jsonl');
     const deltas: string[] = [];
     await streamClaude({ kind: 'chat', model: 'haiku', workingDirectory: owned, writable: false, prompt: opening('你好') }, new AbortController().signal,
-      (type, text) => { if (type === 'delta') deltas.push(text); }, process.execPath, [fakeScript, FAKE_CLAUDE_MARKER, log]);
+      (type, text) => { if (type === 'delta') deltas.push(text); }, process.execPath, [fakeScript, FAKE_CLAUDE_MARKER, log], { firstResponseTimeoutMs: 180_000 });
     assert.deepEqual(deltas, [...FAKE_CLAUDE_REPLY]);
     const logs = readFakeClaudeLogs(owned);
     assert.ok(logs.spawns[0].start?.argvOk && logs.spawns[0].stdinEnded);
@@ -286,7 +286,8 @@ test('only the harness can install the fake: no product source, bundle input or 
   assert.ok(shipped.every((entry: string) => !entry.startsWith('scripts/lib') && !entry.includes('fake-claude') && entry !== 'scripts/**/*'), 'The fake is never packaged.');
   // The harness itself is pinned to the trusted updater's bytes, and changing it never counts as a production change.
   assert.deepEqual(helper.SMOKE_HARNESS_FILES, ['scripts/smoke.mjs', 'scripts/lib/smoke-isolation.mjs', 'scripts/lib/fake-claude.mjs', 'scripts/lib/smoke-stand-in.mjs', 'scripts/lib/smoke-interposer.mjs',
-    'scripts/lib/smoke-chat-shape.mjs']); // I-246: the edition's chat stand-in; the interposer in its own file; the chat checks by process shape
+    'scripts/lib/smoke-chat-shape.mjs', 'scripts/lib/test-home.mjs']); // test-home: the smoke's own user folder, and the app's side of it
+  // I-246: the edition's chat stand-in; the interposer in its own file; the chat checks by process shape
   const rows = [['electron/brain/claude.ts', 'a'.repeat(64)], ['scripts/lib/fake-claude.mjs', 'b'.repeat(64)]];
   helper.assertRuntimeSourceEquivalence(rows, [rows[0], ['scripts/lib/fake-claude.mjs', 'c'.repeat(64)]]);
   assert.throws(() => helper.assertRuntimeSourceEquivalence(rows, [['electron/brain/claude.ts', 'd'.repeat(64)], rows[1]]));
@@ -312,7 +313,7 @@ test('launchesAccountedFor: a receipt, or ended before it ran (closed, silent); 
   for (const [label, spawned, logs] of cases) assert.equal(helper.launchesAccountedFor(spawned, logs).done, false, label);
 });
 
-test('the interposer records what the app saw of each launch: a process ended at once closes silent; a live one is waited for', { timeout: 20_000 }, async () => {
+test('the interposer records what the app saw of each launch: a process ended at once closes silent; a live one is waited for', { timeout: 120_000 }, async () => {
   const owned = await realpath(await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-smoke-fake-')));
   const children: ClaudeChild[] = [];
   try {
@@ -322,7 +323,7 @@ test('the interposer records what the app saw of each launch: a process ended at
     const args = claudeArguments({ model: 'haiku' }, CLAUDE_SESSION_SYSTEM_PROMPT), options = { ...chatOptions(), cwd: folder, env: { ...process.env } };
     const state = () => runInContext('globalThis.__safeSmokeClaude', rig.context).spawned.map((record: { index: number; life: { closed: boolean; printed: number } }) =>
       ({ index: record.index, ended: { closed: record.life.closed, printed: record.life.printed } }));
-    const until = async (predicate: () => boolean) => { const end = Date.now() + 15_000;
+    const until = async (predicate: () => boolean) => { const end = Date.now() + 60_000;
       while (!predicate()) { assert.ok(Date.now() < end, 'timed out'); await new Promise(resolve => setTimeout(resolve, 20)); } };
     const ended = rig.hook(rig.expected.claudePlaceholder, args, options);
     children.push(ended);

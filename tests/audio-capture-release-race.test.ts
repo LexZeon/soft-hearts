@@ -12,14 +12,14 @@ test('navigation revokes consumers but cannot resolve physical release or create
   let done = false; const release = lease.release().then(() => { done = true; });
   await Promise.resolve(); assert.equal(done, false);
   assert.equal(host.getState().slots.microphone, null); assert.deepEqual(lost, ['microphone']);
-  assert.throws(() => host.setChat('pet'), /release is still pending/);
+  host.setChat('pet'); assert.equal(host.getState().slots.microphone, null, 'nothing new before the release is certified'); host.setChat(null);
   const final = [...states].reverse().find(state => state.slots.microphone)?.slots.microphone!;
   assert.equal(final.chat, false); assert.equal(final.ambient, null);
   assert.equal(host.ack('controls', { source: first.source, id: first.id, revision: final.revision, phase: 'released' }), true);
   await release; assert.equal(done, true);
   host.setChat('pet'); assert.notEqual(host.getState().slots.microphone!.id, first.id);
-  host.revokeOwner('pet'); assert.throws(() => host.setChat('pet'), /release is still pending/);
-  host.dropOwner('pet'); host.setChat('pet');
+  host.revokeOwner('pet'); host.setChat('pet'); assert.equal(host.getState().slots.microphone, null);
+  host.dropOwner('pet'); assert.equal(host.getState().slots.microphone, null, 'a destroyed window takes what it was waiting for with it'); host.setChat('pet');
   assert.equal(host.getState().slots.microphone!.chat, true);
   host.clear(); host.dropOwner('pet');
 });
@@ -38,7 +38,7 @@ test('a delayed physical-loss receipt survives metadata/off edits and releases o
   const completion = lease.release().then(() => { released = true; });
   await Promise.resolve();
   assert.equal(released, false); assert.equal(host.getState().slots.microphone, null);
-  assert.throws(() => host.setChat('pet'), /release is still pending/);
+  host.setChat('pet'); assert.equal(host.getState().slots.microphone, null); host.setChat(null);
   assert.equal(host.ack('controls', { id: first.id, source: 'microphone', revision: first.revision, phase: 'lost' }), false);
   assert.equal(host.ack('pet', { id: first.id, source: 'microphone', revision: first.revision, phase: 'lost' }), true);
   await completion;

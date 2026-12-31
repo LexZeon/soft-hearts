@@ -13,6 +13,14 @@ export type PartHints = Readonly<Record<string, unknown>>;
 
 const context = (source: PartSource, _hints?: PartHints): DeformContext => ({ source, parts: findParts(source) });
 
+/** A loaded model's reading, once for as long as it is there: the soft layer and the jelly (../jelly/soft-body.ts) work from the same one. */
+const sources = new WeakMap<LoadedModel, PartSource>();
+export function softSourceOf(loaded: LoadedModel): PartSource {
+  let source = sources.get(loaded);
+  if (!source) sources.set(loaded, source = partSourceFromLoaded(loaded));
+  return source;
+}
+
 /** A figure's mesh (an MMD model's own, or the standard skeleton a VRM hangs under). */
 export function findSoftParts(mesh: SkinnedMesh, hints?: PartHints): DeformContext | null {
   const loaded = softModelOf(mesh);
@@ -21,5 +29,5 @@ export function findSoftParts(mesh: SkinnedMesh, hints?: PartHints): DeformConte
 }
 /** A model loaded as it is (a VRM; the lab shows one without a figure). */
 export function findSoftPartsOfModel(loaded: LoadedModel, hints?: PartHints): DeformContext | null {
-  try { return context(partSourceFromLoaded(loaded), hints); } catch { return null; }
+  try { return context(softSourceOf(loaded), hints); } catch { return null; }
 }

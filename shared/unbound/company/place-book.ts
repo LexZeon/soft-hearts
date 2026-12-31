@@ -43,7 +43,7 @@ export function placeBookFile(places: ReadonlyMap<string, SavedPlace>, sizeRange
   for (const [id, raw] of places) {
     const place = parseSavedPlace(raw, sizeRange);
     if (!place || !COMPANY_ID.test(id) || n >= PLACE_BOOK_MAX) continue;
-    out[id] = place.version === 2 ? { version: 2, across: place.across, size: place.size } : { version: 1, across: place.across, depthM: place.depthM }; n++;
+    out[id] = place.version === 2 ? { version: 2, across: place.across, size: place.size, ...(place.display ? { display: place.display } : {}) } : { version: 1, across: place.across, depthM: place.depthM }; n++;
   }
   return { version: 2, places: out };
 }

@@ -19,13 +19,14 @@
 // What stays in electron/main.ts and why (docs/claude/2026-11-16-wiring-step-4d.md): the experience journal and app session (other parts
 // record through them while main.ts is evaluated), the order lists (saveSettings, the ready chain, before-quit), the songs' handler (I-077,
 // 感知's), the special days (I-059, made beside the keepsakes; 记忆 reads them through needs).
+import { setCalledUserSource } from '../../shared/cards';
 import path from 'node:path';
 import type { BrowserWindow } from 'electron';
 import { MemoryStore, registerMemoryNotesIpc, TEXT_INVITATION_ID_PREFIX, TextMemorialHost, UserProfileSource, type DiaryWriter } from '../memory';
 import { registerSemanticControls } from '../memory/memory-semantic/electron-wiring';
-import { registerRecycleIpc, songsThroughBin, takeAmbientTranscript, takeChatRecord, takeDiary, takeHerNickname, takeListenRaw, takeNickname, takePlans, takeProfileEntry,
+import { clearDiaryThroughBin, registerRecycleIpc, songsThroughBin, takeAmbientTranscript, takeChatRecord, takeDiary, takeHerNickname, takeListenRaw, takeNickname, takePlans, takeProfileEntry,
   takeReview, takeTextMemorial, type RecycleStores } from '../memory/recycle-wiring';
-import { composeSpeechConfig } from '../mood';
+import { completeReading } from '../mood';
 import { characterSpeechPersona } from '../voice';
 import { registerListenTogetherIpc } from '../senses';
 import { memoryProviderScope } from '../foundation/memory-provider-scope';
@@ -35,16 +36,24 @@ import type { CharacterCardStore, PersonalizeLanguageStore } from '../cards';
 import type { CompanionService } from '../brain';
 import { speechBeatsFor } from '../brain'; // 边说边演: her beats follow her chat records (docs/claude/2026-11-20-speech-beats-leftovers.md)
 import type { AppJournal } from '../memory';
+import type { AppSessionHost } from '../memory/app-session/host';
 import type { CharacterCard } from '../../shared/cards';
 import { broadcast, windows } from './shell-wiring';
 import type { RecoverableMemoryWiring } from './safety-wiring';
-import { ambientComments, ambientStore, listenTogether, userInputUntil, watchTogether } from './senses-wiring';
+import { ambientComments, ambientStore, listenTogether, userInputUntil, watchTogether, type SensesProvides } from './senses-wiring';
 import type { VoiceNeeds } from './voice-wiring';
 import type { ReplySpeechStyles } from '../mood';
 import type { PartIpc } from './ipc-wiring';
 import type { PartHandle } from './parts-wiring';
-import { herNote, memoryNotes, movingMemory, semantic, upcoming, userProfileManagement, userProfiles, wireMemoryProfile } from './memory-profile-wiring';
+import { assertShownPage, herNote, memoryNotes, movingMemory, semantic, upcoming, userProfileManagement, userProfiles, wireMemoryProfile } from './memory-profile-wiring';
+import { herDay } from './memory-her-day-wiring';
 import { registerCharacterArchive } from './character-archive-wiring';
+import { takeHerNote } from '../memory/recycle-wiring';
+import { registerHerNotePage } from '../memory/her-note/page';
+import { heldInStep } from './recycle-in-step-wiring';
+import { registerHerDayPage } from './her-day-page-wiring'; // I-287 step 1: 「她的一天」 page
+import { recordingAllowed } from '../memory/recording-allowed';
+import { tellsWhatChanged } from '../memory/read-gone';
 import { field, herWritingNow, privacyRefusal, recycleHost, recycleSingle, recycleStores, registerPrivacyStores, wireMemoryRecycle } from './memory-recycle-wiring';
 
 type DiaryOptions = ConstructorParameters<typeof DiaryWriter>[0];
@@ -73,6 +82,7 @@ export interface MemoryNeeds {
   readonly mutations: { run<T>(operation: () => Promise<T>, guard?: Parameters<RecoverableMemoryWiring['change']>[3]): Promise<T> };
   readonly LONG_CHAT: { readonly enabled: boolean };
   readonly appJournal: AppJournal;
+  readonly appSession: AppSessionHost; // I-287: how the last run ended (the closed stretch of her day)
   // what the diary and the plans read of other parts (G1, I-019, I-087), and 记忆's special days (I-059, still made by electron/main.ts)
   readonly rps: { readonly host: { diaryLine: NonNullable<DiaryOptions['games']> extends (scope: never, ...rest: infer A) => infer R ? (characterId: string, ...rest: A) => R : never } };
   readonly feeding: { readonly host: { diaryLine: NonNullable<DiaryOptions['feeds']> extends (scope: never, ...rest: infer A) => infer R ? (characterId: string, ...rest: A) => R : never } };
@@ -82,10 +92,10 @@ export interface MemoryNeeds {
   mutate<T>(operation: () => Promise<T>): Promise<T>;
   speechScope(): string;
   stopSystemAudio(): void;
-  clearVisionContext(): void;
+  clearVisionContext: SensesProvides['clearVisionContext'];
   refreshVisionContext(): unknown;
-  clearReplySpeech(): void;
-  cancelReplyStyle(id: string): void;
+  clearReplySpeech(by?: import('../../shared/voice').ReadingCancelBy): void;
+  cancelReplyStyle(id: string, by?: import('../../shared/voice').ReadingCancelBy): void;
   replySpeechBusy(): boolean;
   completedFatigueFeeling(identity: string, cardId: string): ReturnType<VoiceNeeds['completedFatigueFeeling']>;
   syncCharacter(applyModel: boolean, previousCard: CharacterCard): Promise<unknown>;
@@ -101,8 +111,11 @@ export interface MemoryProvides {
 }
 
 // ---- state other parts read (live bindings electron/main.ts imports) ----
-export { userProfiles, userProfileManagement, userProfileContext, diaryWriter, reviewWriter, herNote, movingMemory, memoryNotes, semantic, upcoming,
+export { onRecordingOff } from '../memory/privacy-wiring'; // 大脑 listens (electron/wiring/brain-wiring.ts attachChatWindows)
+export { onReadGone, readGone } from '../memory/read-gone'; // the same
+export { assertShownPage, userProfiles, userProfileManagement, userProfileContext, diaryWriter, reviewWriter, herNote, movingMemory, memoryNotes, semantic, upcoming,
   currentProfileMessage, acceptProfileMessage, startMemory } from './memory-profile-wiring';
+export { herDay, herDayInnerLoop, herDayWorld } from './memory-her-day-wiring'; // I-287 her day: the host the clock and the next job read
 export let userProfileSource!: UserProfileSource;
 export let textMemorialHost: TextMemorialHost | null = null;
 export let textInvitationMemory: MemoryStore | null = null;
@@ -120,7 +133,7 @@ export type { RecycleStores } from '../memory/recycle-wiring'; // the other part
 // 主动's wiring (electron/wiring/initiative-wiring.ts, step 4e) makes I-059's special days beside the keepsakes and deletes one of 我们的小东西
 // into the bin: 记忆's own modules, handed over here so that wiring reaches into no other part's inside.
 export { createSpecialDay } from '../memory/special-day/wiring';
-export { takeCardMilestone, takeObjectNote, takeOurThing } from '../memory/recycle-wiring';
+export { stickerKeeper, takeCardMilestone, takeLeftLetter, takeObjectNote, takeOurThing } from '../memory/recycle-wiring';
 export function wireMemory(given: MemoryNeeds): PartHandle<MemoryProvides> & { register(ipc: PartIpc): void } {
   needs = given;
   // The feature files read the same needs (memory-profile-wiring.ts, memory-recycle-wiring.ts).
@@ -130,14 +143,17 @@ export function wireMemory(given: MemoryNeeds): PartHandle<MemoryProvides> & { r
     recycle: () => { const { companion, specialDay } = needs; /* read when called */ return { memory: companion.memory, textInvitations: textInvitationMemory, notes: memoryNotes, keywords: watchTogether?.keywords ?? null,
       semantic: semantic?.recall ?? null, profiles: userProfiles ?? null, upcoming, herNote: herNote?.store ?? null, movingMemory: movingMemory ?? null, relationship: companion.relationship,
       specialDay, textMemorials: textMemorialHost ?? null, upcomingStore: userProfiles?.companionStores().upcoming ?? null, reviews: userProfiles?.companionStores().reviews ?? null,
-      speechBeats: speechBeatsFor(needs.store.directory).archive }; }, // 边说边演: her beats follow her chat records
-    recordingOff: () => { const { companion } = needs; /* read when called */ return { memory: companion.memory, profiles: userProfiles, relationship: companion.relationship, herNote: herNote?.store,
-      movingMemory: movingMemory?.store, semantic: semantic?.recall, upcoming }; },
+      herDay: herDay?.store ?? null, // I-287
+      speechBeats: speechBeatsFor(needs.store.directory).archive, // 边说边演: her beats follow her chat records
+      inStep: heldInStep(companion) }; },
+    recordingOff: () => { return { herNote: herNote?.store,
+      movingMemory: movingMemory?.store, plans: userProfiles?.companionStores().upcoming, upcoming }; },
   });
   userProfileSource = new UserProfileSource();
   async function activateUserProfile(): Promise<void> {
     if (!userProfileManagement) return;
     try {
+      await needs.companion.settledChange(); // 「新对话」 pressed during a switch hides who is on stage for a moment: her profile would stay closed until the next switch
       const scope = needs.companion.currentScope();
       await userProfileManagement.activate({ characterId: scope.characterId, providerScope: scope.providerScope });
       textMemorialHost?.sync();
@@ -175,7 +191,7 @@ export function wireMemory(given: MemoryNeeds): PartHandle<MemoryProvides> & { r
         const mood={primary:snapshot.primary,context:snapshot.context};
         const config=characterTtsConfig(store.current, card);
         replySpeechStyles.begin(owner,offer.id,identity);
-        replySpeechStyles.complete(owner,offer.id,identity,mood,composeSpeechConfig(config,mood,characterSpeechPersona(card),completedFatigueFeeling(identity,card.id)));
+        completeReading(replySpeechStyles,companion.mood,{owner,replyId:offer.id,scope:identity,characterId:card.id,mood,config,persona:characterSpeechPersona(card),fatigue:completedFatigueFeeling(identity,card.id)});
       },
       cancelSpeech:id=>{for(const win of windows())speechRuntime.cancelReply(win.webContents.id,id);cancelReplyStyle(id);},
     });
@@ -196,22 +212,26 @@ export function wireMemory(given: MemoryNeeds): PartHandle<MemoryProvides> & { r
 
   return {
     id: 'memory',
-    units: ['user-profiles', 'diary', 'period-review', 'her-note', 'moving-memory', 'text-memorials', 'upcoming', 'memory-semantic', 'memory-notes', 'recycle-bin'],
+    units: ['user-profiles', 'diary', 'period-review', 'her-note', 'moving-memory', 'her-day', 'text-memorials', 'upcoming', 'memory-semantic', 'memory-notes', 'recycle-bin'],
     /** Overhaul step 7: the recycle bin stays fatal (every deletion goes through it; the agent channel and the card handlers are made with it). */
     core: ['recycle-bin'],
-    ipc: { 'user-profiles': ['getUserProfile', 'setUserProfileEnabled', 'editUserProfile', 'deleteUserProfile', 'editUserDiary', 'deleteUserDiary', 'clearUserDiary', 'deleteUserUpcoming', 'clearUserUpcoming', 'editUserReview', 'deleteUserReview'],
+    ipc: { 'user-profiles': ['getUserProfile', 'setUserProfileEnabled', 'eraseRecorded', 'editUserProfile', 'deleteUserProfile', 'editUserDiary', 'deleteUserDiary', 'clearUserDiary', 'deleteUserUpcoming', 'clearUserUpcoming', 'editUserReview', 'deleteUserReview'],
       'text-memorials': ['getCurrentTextMemorialOffer', 'acknowledgeTextMemorial', 'getTextMemorials', 'editTextMemorial', 'deleteTextMemorial'],
       'memory-semantic': ['getSemanticRecall', 'setSemanticRecall', 'retrySemanticDownload', 'cancelSemanticDownload', 'removeSemanticRecall'],
-      'memory-notes': ['readMemoryNote', 'deleteMemoryNote', 'getPeopleThings', 'changePeopleThings'], 'moving-memory': ['getMovingMemory', 'deleteMovingMemory', 'restoreMovingMemory'] },
+      'memory-notes': ['readMemoryNote', 'deleteMemoryNote', 'getPeopleThings', 'changePeopleThings'], 'moving-memory': ['getMovingMemory', 'deleteMovingMemory', 'restoreMovingMemory'], 'her-note': ['herNotePage'], 'her-day': ['getHerDay', 'changeHerDay'] },
     provides: { activateUserProfile, initTextMemorials, songsBin },
     register(ipc: PartIpc): void {
-      const { host, scopedHost } = ipc;
+      const told = tellsWhatChanged(ipc, () => needs.companion.currentScope().characterId), { host, scopedHost } = told; // what the user rewrites on a page also leaves her chat process
       // What the handlers read: set before the ready chain registers (registerIPC) and not replaced later.
       const { companion, mutate, speechScope, stopSystemAudio, proactiveSpeechGate, clearVisionContext, speechRuntime, clearReplySpeech, refreshVisionContext, pending } = needs;
-      registerCharacterArchive(ipc, needs); // I-208: the character page's 档案 (read only)
+      registerCharacterArchive(ipc, needs, async () => userProfileManagement?.settled(), () => recordingAllowed(userProfiles)); // I-208: the character page's 档案 (read only)
+      registerHerDayPage(told); // I-287 step 1: the page 「她的一天」 (read, and the user's own changes; deletions go into the bin first)
       scopedHost('getMovingMemory', () => movingMemory?.view(userProfileManagement?.get() ? companion.currentScope() : null) ?? { active: false, versions: [] }, true); // I-139 A3: the control page's view, delete and restore
       scopedHost('deleteMovingMemory', async (_sender, chosenAt) => { const scope = userProfileManagement?.get() ? companion.currentScope() : null; return (recycleHost && movingMemory?.view(scope).active ? await recycleHost.deleteMovingMemory(scope, chosenAt) : null) ?? movingMemory?.view(scope) ?? { active: false, versions: [] }; }, true); // I-144: into the recycle bin; // the version the window showed, by chosenAt
       scopedHost('restoreMovingMemory', (_sender, chosenAt) => movingMemory?.restore(userProfileManagement?.get() ? companion.currentScope() : null, chosenAt) ?? { active: false, versions: [] }, true);
+      registerHerNotePage(host, { scope: () => userProfileManagement?.get() ? companion.currentScope() : null, store: () => herNote?.store ?? null,
+        recording: () => userProfileManagement?.get()?.enabled === true,
+        bin: () => { const host = recycleHost; return host ? (scope, remove) => host.recycled(() => takeHerNote(recycleStores(), scope), remove, went => went) : null; } }); // 「她眼中的你」: control window only; a deletion goes into the bin first
       host('listMemories', query => {
         const page = companion.memory.list(companion.currentScope(), query, Date.now(), textInvitationMemory ?? undefined);
         if (textInvitationMemoryError) page.notice = [page.notice, textInvitationMemoryError].filter(Boolean).join(' ');
@@ -228,12 +248,12 @@ export function wireMemory(given: MemoryNeeds): PartHandle<MemoryProvides> & { r
           if (!selected.memory.read(scope,selected.id)) throw new Error('主动邀请记录不属于当前角色和连接。');
           textMemorialHost?.cancel();
         }
-        await selected.memory.edit(scope, selected.id, edit, selected.invitation ? () => !needs.exiting && identity === speechScope() : undefined); void movingMemory?.prune(scope); // I-139 A3: a bookmark whose words are no longer in her records goes
+        await selected.memory.edit(scope, selected.id, edit, selected.invitation ? () => !needs.exiting && identity === speechScope() : undefined); // title, tags, category only: no word of the chat changes, so nothing that quotes it is touched
         broadcast('desk:memory-changed', undefined);
       });
       host('deleteMemory', id => mutate(() => recycleSingle(() => { const selected = managedMemory(id); return takeChatRecord(recycleStores(), companion.currentScope(), selected.id, selected.invitation ? 'text-invitations' : 'conversation'); }, async () => { // I-144b: into the recycle bin first
         const selected = managedMemory(id), scope = companion.currentScope(), record = selected.memory.read(scope, selected.id);
-        if (selected.invitation && !record) throw new Error('主动邀请记录不属于当前角色和连接。');
+        if (!record) throw new Error(selected.invitation ? '主动邀请记录不属于当前角色和连接。' : '聊天记录不存在或不属于当前角色和连接。'); // queued behind a switch or another delete: it must not stop who is here now
         textMemorialHost?.cancel();
         if (selected.invitation) {
           const identity = speechScope();
@@ -262,12 +282,16 @@ export function wireMemory(given: MemoryNeeds): PartHandle<MemoryProvides> & { r
       host('getTextMemorials', () => textMemorialHost?.get() ?? null, false);
       host('editTextMemorial', value => {if(!textMemorialHost)throw Error('文字纪念尚未就绪。');return textMemorialHost.edit(value);}, false);
       host('deleteTextMemorial', value => {if(!textMemorialHost)throw Error('文字纪念尚未就绪。');const memorials=textMemorialHost;return recycleSingle(() => takeTextMemorial(recycleStores(), field(value, 'id')), () => memorials.delete(value));}, false); // I-144b: into the recycle bin first
-      scopedHost('getUserProfile', () => userProfileManagement?.get() ?? null, false);
+      scopedHost('getUserProfile', async () => { await companion.settledChange(); return userProfileManagement?.page() ?? null; }, false); // not in the middle of a change: null would read as nobody's page
       scopedHost('setUserProfileEnabled', (_sender, request) => {
         if (!userProfileManagement) throw Error('用户画像暂时不可用。');
-        if (field(request, 'enabled') === false) { const refused = privacyRefusal(); if (refused) throw refused; } // step 7: 「允许记录」 off clears everything or nothing
         return userProfileManagement.setEnabled(request);
       }, false);
+      scopedHost('eraseRecorded', (sender, request) => { // 「把已经记下的也删掉」: the control window's own button only
+        if (!userProfileManagement) throw Error('用户画像暂时不可用。');
+        const refused = privacyRefusal(); if (refused) throw refused; // step 7: everything or nothing
+        return userProfileManagement.eraseRecorded(request);
+      }, true);
       scopedHost('editUserProfile', (_sender, request) => {
         if (!userProfileManagement) throw Error('用户画像暂时不可用。');
         return userProfileManagement.edit(request);
@@ -286,7 +310,7 @@ export function wireMemory(given: MemoryNeeds): PartHandle<MemoryProvides> & { r
       }, false);
       scopedHost('clearUserDiary', (_sender, request) => {
         if (!userProfileManagement) throw Error('用户画像暂时不可用。');
-        const profiles = userProfileManagement; return recycleSingle(() => takeDiary(recycleStores(), companion.currentScope(), '*'), () => profiles.clearDiary(request)); // I-144b
+        const profiles = userProfileManagement; return clearDiaryThroughBin(recycleSingle, recycleStores, companion.currentScope(), () => profiles.clearDiary(request), field(request, 'counts') === true); // I-144b
       }, false);
       scopedHost('deleteUserUpcoming', (_sender, request) => {
         if (!userProfileManagement) throw Error('用户画像暂时不可用。');
@@ -305,38 +329,60 @@ export function wireMemory(given: MemoryNeeds): PartHandle<MemoryProvides> & { r
         const profiles = userProfileManagement; return recycleSingle(() => takeReview(recycleStores(), companion.currentScope(), field(request, 'kind'), field(request, 'key')), () => profiles.deleteReview(request)); // I-144b
       }, false);
       host('setMemoryConfig', async config => { await companion.memory.configure(config); });
+      setCalledUserSource(id => companion?.relationship.nickname(id) ?? null); // what she calls the user fills a card's {{user}} (shared/cards/card-macros.ts)
       host('getRelationshipNickname', async () => {
         if (!companion) return null;
+        await userProfileManagement?.settled();
         const id = companion.mood.get().characterId;
         await companion.relationship.ensure(id);
         return companion.relationship.nickname(id);
       }, false);
-      host('setRelationshipNickname', async value => {
+      host('setRelationshipNickname', async (value, page) => {
         if (!companion) throw Error('关系数据暂时不可用。');
+        assertShownPage(page);
         const characterId = companion.mood.get().characterId;
-        return value === null ? recycleSingle(() => takeNickname(recycleStores(), characterId), () => companion.relationship.setNickname(characterId, null)) : companion.relationship.setNickname(characterId, value); // I-144b: deleting it goes into the recycle bin first
+        if (value === null) {
+          const relationship = companion.relationship;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            let copied: Awaited<ReturnType<typeof relationship.nicknameCopy>> = null;
+            const result = await recycleSingle(async () => {
+              const item = await takeNickname(recycleStores(), characterId);
+              copied = (item?.data?.part as Awaited<ReturnType<typeof relationship.nicknameCopy>> | undefined) ?? null;
+              return item;
+            }, () => relationship.setNickname(characterId, null, copied), removed => removed !== false);
+            if (result !== false) return result;
+          }
+          throw Error('操作没有完成，内容可能已变化；请重新读取后核对。');
+        }
+        const saved = await companion.relationship.setNickname(characterId, value);
+        broadcast('desk:memory-changed', undefined); // the other window's open page shows it too
+        return saved;
       }, false);
       host('setRelationshipStage', stage => { companion.relationship.setStageOverride(stage); }, false);
       // Unbound v1 step 3: the nickname table (her real name, what you call her, what she calls you); removing one goes into the bin first.
       host('getNicknameTable', async () => {
+        await userProfileManagement?.settled();
         const characterId = companion.mood.get().characterId;
         await companion.relationship.ensure(characterId);
         return { herName: needs.characterCards.getActive().id === characterId ? needs.characterCards.getActive().name ?? null : null,
           herNicknames: companion.relationship.herNicknames(characterId), userNickname: companion.relationship.nickname(characterId) };
       }, false);
-      host('addHerNickname', async value => {
+      host('addHerNickname', async (value, page) => {
+        assertShownPage(page);
         const characterId = companion.mood.get().characterId;
         await companion.relationship.ensure(characterId);
         if (await companion.relationship.addHerNickname(characterId, value) === 'invalid') throw Error('称呼需要是 1 到 8 个字的普通文字。');
+        broadcast('desk:memory-changed', undefined);
         return companion.relationship.herNicknames(characterId);
-      });
-      host('removeHerNickname', async value => {
+      }, false); // the user profile page is in both windows: these two are the user's own click there (the page check refuses a late one)
+      host('removeHerNickname', async (value, page) => {
+        assertShownPage(page);
         const characterId = companion.mood.get().characterId;
         await companion.relationship.ensure(characterId);
         await recycleSingle(() => takeHerNickname(recycleStores(), characterId, value), () => companion.relationship.removeHerNickname(characterId, value));
         return companion.relationship.herNicknames(characterId);
-      });
-      registerListenTogetherIpc(host, () => listenTogether, id => recycleHost ? recycleHost.deleteListenNote(id) : Promise.reject(new Error('回收站还没准备好，这条记录没有删。')), () => recycleSingle(() => takeListenRaw(recycleStores(), companion.currentScope().characterId), () => listenTogether!.clearRaw())); // I-144b: 「清空原文」 too // I-144: into the recycle bin; // I-016: the control window's 一起听 records
+      }, false);
+      registerListenTogetherIpc(host, () => listenTogether, id => recycleHost ? recycleHost.deleteListenNote(id) : Promise.reject(new Error('回收站还没准备好，这条记录没有删。')), () => recycleSingle(() => takeListenRaw(recycleStores(), companion.currentScope().characterId), () => listenTogether!.clearRawSaved())); // I-144b: 「清空原文」 too // I-144: into the recycle bin; // I-016: the control window's 一起听 records
       registerMemoryNotesIpc(host, () => memoryNotes, id => recycleHost ? recycleHost.deleteMemoryNote(id) : Promise.reject(new Error('回收站还没准备好，这条笔记没有删。'))); registerRecycleIpc(host, () => recycleHost); // I-144: into the recycle bin; // I-021: one memory's note in 聊天记忆 (read, delete)
       registerSemanticControls(host, () => semantic?.host ?? null); // I-111: the recall-by-meaning switch in 聊天记忆
       host('deleteAmbientTranscript', id => mutate(() => recycleSingle(() => { const scope = companion.currentScope(); return takeAmbientTranscript(recycleStores(), scope, String(id), ambientStore.comments(scope, String(id)).flatMap(comment => { const handle = companion.memory.findInitiative(scope, comment.id); return handle ? [handle.recordId] : []; })); }, async () => { // I-144b: into the recycle bin first

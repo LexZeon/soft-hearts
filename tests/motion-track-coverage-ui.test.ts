@@ -1,4 +1,5 @@
 import * as uiCopy from '../src/foundation/ui-language';
+import * as pathWords from '../src/foundation/path-words';
 const { uiText, uiHtml, uiMarkup, uiTemplate } = uiCopy;
 import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
@@ -48,7 +49,7 @@ test('actual complete library caller reads one selected content, filters by know
     getMotionLibrary:async()=>({directory:'synthetic-source-only',packs:[{id:'gene',installedMotionIds:['first','second'],complete:true,bundled:true}]}),onMotionDownload:()=>()=>{},
     invalidateMotionWeightSelection:async()=>{},readMotionWeights:async()=>{throw Error('No annotation read requested');}};
   globals(t,api);const exports={},context={exports,document:(globalThis as any).document,window:(globalThis as any).window,Option:OptionElement,
-    require:(name:string)=>{if(name==='../foundation/ui-language')return uiCopy;if(name.endsWith('.css'))return{};if(name.endsWith('motion-catalog.json'))return c;if(name==='./MotionWeights')return{MotionWeightControls};if(name==='./MotionTrackCoverage')return{MotionTrackCoverageControls};if(name==='./motion-filters')return filters;if(name.endsWith('motion-layers'))return layers;throw Error('Unexpected import '+name);}};
+    require:(name:string)=>{if(name==='../foundation/ui-language')return uiCopy;if(name==='../foundation/path-words')return pathWords;if(name.endsWith('.css'))return{};if(name.endsWith('motion-catalog.json'))return c;if(name==='./MotionWeights')return{MotionWeightControls};if(name==='./MotionTrackCoverage')return{MotionTrackCoverageControls};if(name==='./motion-filters')return filters;if(name.endsWith('motion-layers'))return layers;throw Error('Unexpected import '+name);}};
   const source=fs.readFileSync(new URL('../src/actions/MotionLibrary.ts',import.meta.url),'utf8');vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,Object.assign(context, { uiText, uiHtml, uiMarkup, uiTemplate }));
   const root=new Element('div');ui=new(exports as any).MotionLibraryControls(root,{getModel:()=>({path:'synthetic.pmx',url:'synthetic-model',name:'synthetic'}),onEnabled:async()=>{enabled++;},onPreview:async()=>{previewed++;return true;},onStopPreview:async()=>{},onError:(message:string)=>assert.fail(message)});await ui.init();
   assert.equal(requests.length,0,'No background whole-library coverage scan');click(root,'读取当前动作轨道');await flush();assert.equal(requests.length,1);
@@ -138,7 +139,7 @@ test('actual library hard exclusion intersects include filters, distinguishes bo
     getMotionLibrary:async()=>({directory:'synthetic-only',packs:[{id:'gene',installedMotionIds:['first','second'],complete:true,bundled:true}]}),onMotionDownload:()=>()=>{},
     invalidateMotionWeightSelection:async()=>{},readMotionWeights:async()=>{throw Error('No weight read requested');}};
   globals(t,api);const exports={},context={exports,document:(globalThis as any).document,window:(globalThis as any).window,Option:OptionElement,
-    require:(name:string)=>{if(name==='../foundation/ui-language')return uiCopy;if(name.endsWith('.css'))return{};if(name.endsWith('motion-catalog.json'))return c;if(name==='./MotionWeights')return{MotionWeightControls};if(name==='./MotionTrackCoverage')return{MotionTrackCoverageControls};if(name==='./motion-filters')return filters;if(name.endsWith('motion-layers'))return layers;throw Error('Unexpected import '+name);}};
+    require:(name:string)=>{if(name==='../foundation/ui-language')return uiCopy;if(name==='../foundation/path-words')return pathWords;if(name.endsWith('.css'))return{};if(name.endsWith('motion-catalog.json'))return c;if(name==='./MotionWeights')return{MotionWeightControls};if(name==='./MotionTrackCoverage')return{MotionTrackCoverageControls};if(name==='./motion-filters')return filters;if(name.endsWith('motion-layers'))return layers;throw Error('Unexpected import '+name);}};
   const source=fs.readFileSync(new URL('../src/actions/MotionLibrary.ts',import.meta.url),'utf8');vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,Object.assign(context, { uiText, uiHtml, uiMarkup, uiTemplate }));
   const root=new Element('div');ui=new(exports as any).MotionLibraryControls(root,{getModel:()=>({path:'synthetic',url:'synthetic',name:'synthetic'}),onEnabled:async()=>{enabled++;},onPreview:async()=>{previewed++;return true;},onStopPreview:async()=>{},onError:(message:string)=>assert.fail(message)});await ui.init();
   const select=find(root,n=>n.id==='motion-select-gene'),include=find(root,n=>n.attributes['aria-label']==='按已知轨道目标或已核模型部位筛选'),exclude=find(root,n=>n.attributes['aria-label']==='排除已读源目标或已核部位');
@@ -167,4 +168,22 @@ test('exclusion clears with model/hide identity and late reads cannot restore st
   assert.equal(exclude.value,'none');assert.equal(ui.filtering,false);assert.equal(all(exclude).some(n=>n.value===JSON.stringify(['bone','右腕'])),false);
   defer=false;backend=host(c);ui.setAvailable('gene',true);click(pack,'读取当前动作轨道');await flush();exclude.value='part:head';exclude.onchange?.();listeners[0]({visible:false});
   assert.equal(exclude.value,'none');assert.equal(ui.filtering,false);
+});
+
+test('English: a motion pack\'s licence note is translated', async t => {
+  let ui: any; t.after(() => { ui?.dispose(); uiCopy.setUiLanguage('zh-CN'); });
+  const c = catalog(), note = (JSON.parse(fs.readFileSync(new URL('../shared/actions/motion-catalog.json', import.meta.url), 'utf8')) as MotionCatalog).packs.find(p => p.modifications)!.modifications!;
+  c.packs[0].modifications = note;
+  globals(t, { onWindowVisibility: () => () => {}, getMotionLibrary: async () => ({ directory: 'synthetic', packs: [{ id: 'gene', installedMotionIds: [], complete: false, bundled: false }] }),
+    onMotionDownload: () => () => {}, invalidateMotionWeightSelection: async () => {} });
+  const exports = {}, context = { exports, document: (globalThis as any).document, window: (globalThis as any).window, Option: OptionElement,
+    require: (name: string) => { if (name === '../foundation/ui-language') return uiCopy; if (name === '../foundation/path-words') return pathWords; if (name.endsWith('.css')) return {}; if (name.endsWith('motion-catalog.json')) return c;
+      if (name === './MotionWeights') return { MotionWeightControls }; if (name === './MotionTrackCoverage') return { MotionTrackCoverageControls }; if (name === './motion-filters') return filters; if (name.endsWith('motion-layers')) return layers; throw Error('Unexpected import ' + name); } };
+  const source = fs.readFileSync(new URL('../src/actions/MotionLibrary.ts', import.meta.url), 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, Object.assign(context, { uiText, uiHtml, uiMarkup, uiTemplate }));
+  uiCopy.setUiLanguage('en');
+  const root = new Element('div'); ui = new (exports as any).MotionLibraryControls(root, { getModel: () => undefined, onEnabled: async () => {}, onPreview: async () => true, onStopPreview: async () => {}, onError: (message: string) => assert.fail(message) });
+  await ui.init();
+  const line = all(root).find(n => n.tagName === 'p' && n.textContent.startsWith('synthetic · '));
+  assert.ok(line, 'the licence line'); assert.doesNotMatch(line.textContent, /[\u3400-\u9fff]/, line.textContent);
 });

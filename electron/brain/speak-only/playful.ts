@@ -13,7 +13,7 @@ export const PLAYFUL_TIMEOUT_MS = 6_000;
 /** Memory only, like the mood book's own cap (judge-host.ts). */
 export const PLAYFUL_DAILY_CAP = 400;
 
-export interface PlayfulExchange { user: string; reply: string }
+export interface PlayfulExchange { user: string; reply: string; /** Who replied. */ characterId?: string }
 const line = (value: string) => { const chars = [...value.replace(/\s+/gu, ' ').trim()]; return chars.length > PLAYFUL_TEXT_MAX ? chars.slice(0, PLAYFUL_TEXT_MAX).join('') + '…' : chars.join(''); };
 
 export function playfulPrompt(exchange: PlayfulExchange): string {
@@ -52,7 +52,7 @@ export class PlayfulGate {
     (timer as { unref?: () => void }).unref?.();
     try {
       const gone = new Promise<null>(resolve => controller.signal.addEventListener('abort', () => resolve(null), { once: true }));
-      const answer = await Promise.race([this.ask(playfulPrompt(exchange), PLAYFUL_SYSTEM, controller.signal), gone]);
+      const answer = await Promise.race([this.ask(playfulPrompt(exchange), PLAYFUL_SYSTEM, controller.signal, exchange.characterId), gone]);
       if (controller.signal.aborted || answer === null) return null;
       return playfulAnswer(typeof answer === 'object' ? answer.text : answer);
     } catch { return null; }

@@ -20,6 +20,8 @@ export interface ProactiveVisionDependencies {
   /** Final synchronous proof check, in the same continuation as lease commit. */
   presentationCurrent: (message: Readonly<ProactiveVisionMessage>) => boolean;
   current: () => boolean;
+  /** Someone other than the user clearly sits there now: true, and this cue's turn goes back (OpeningHost.turnedAway). Absent: the user. */
+  turnedAway?: (opportunityId: string) => boolean;
   archive: (message: ProactiveVisionMessage) => Promise<void>;
   cancelOffer?: (id: string) => void;
   /** Static stage only. Never expose a provider response or observed private content. */
@@ -67,7 +69,7 @@ export class ProactiveVision {
   async start(scope: string, cue: { id: string; kind: string; until: number; source?: unknown }, eligible: boolean): Promise<void> {
     const now = this.now();
     if (this.disposed || this.pending || !eligible || !this.current() || !Number.isFinite(now)
-      || !cue || cue.kind !== 'speech' || cue.source !== undefined || !Number.isFinite(cue.until) || cue.until <= now) return;
+      || !cue || cue.kind !== 'speech' || cue.source !== undefined || !Number.isFinite(cue.until) || cue.until <= now || this.turnedAway(cue.id)) return;
     const lease = this.dependencies.gate.tryAcquire({ scope, opportunityId: cue.id, expiresAt: now + REQUEST_MS }, 'vision');
     if (!lease) return;
     const pending: Pending = { lease, deadline: now + REQUEST_MS, stage: 'capture', message: null,
@@ -91,7 +93,7 @@ export class ProactiveVision {
       }
       pending.stage = 'generation';
       const text = boundedText(await untilAborted(this.dependencies.generate(attachments, lease.signal), lease.signal));
-      if (!this.live(pending)) return this.cancelPending(pending);
+      if (!this.live(pending) || this.turnedAway(lease.id)) return this.cancelPending(pending);
       if (!text) {
         this.report('generation');
         this.cancelPending(pending);
@@ -148,7 +150,7 @@ export class ProactiveVision {
       }
       // Do not await between this exact host proof and commit. An earlier true
       // promise may describe a presentation revision that is no longer visible.
-      if (this.dependencies.presentationCurrent(presentation) !== true) {
+      if (this.dependencies.presentationCurrent(presentation) !== true || this.turnedAway(id)) {
         this.report('delivery');
         this.cancelPending(pending);
         return false;
@@ -175,6 +177,10 @@ export class ProactiveVision {
 
   private current(): boolean {
     try { return this.dependencies.current() === true; } catch { return false; }
+  }
+
+  private turnedAway(id: string): boolean {
+    try { return this.dependencies.turnedAway?.(id) === true; } catch { return false; } // uncertain counts as the user
   }
 
   private now(): number {

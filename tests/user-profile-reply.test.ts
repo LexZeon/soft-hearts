@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { CompanionService, type CompanionTurn } from '../electron/brain/companion';
 import { UserProfileStore, type UserProfileOptions } from '../electron/memory/user-profile';
 import { literalUserProfileCandidates, UserProfileReplyCollector } from '../electron/memory/user-profile-reply';
@@ -11,8 +11,7 @@ const provider = { kind: 'claude' as const, baseUrl: 'http://127.0.0.1:9', model
 const metadata = { context: 'neutral', delta: {}, reason: '本轮正常回应', confidence: 0.9, gesture: 'none' };
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; }
 async function fixture(run: (x: { service: CompanionService; store: UserProfileStore; directory: string }) => Promise<void>, options: UserProfileOptions = {}) {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../candidate-runtime-tests'); await mkdir(root, { recursive: true });
-  const directory = await mkdtemp(path.join(root, 'case-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-user-profile-reply-'));
   const service = new CompanionService(path.join(directory, 'ordinary'), () => {});
   const store = new UserProfileStore(path.join(directory, 'profiles'), options);
   try {
@@ -21,8 +20,8 @@ async function fixture(run: (x: { service: CompanionService; store: UserProfileS
     await store.settled(); // P-001: turning it on also saves the switch; let that write finish before a test injects faults
     await run({ service, store, directory });
   } finally {
-    store.dispose(); await service.mood.flush();
-    assert.equal(path.dirname(path.resolve(directory)), root); assert.ok(path.basename(directory).startsWith('case-'));
+    store.dispose(); await service.flush(); // every store: one that wrote a second later (her-needs.json) left its folder behind after each run
+    assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir())); assert.ok(path.basename(directory).startsWith('soft-hearts-user-profile-reply-'));
     // Under the full suite's load a late archive write can land while the folder is being removed (ENOTEMPTY on Windows): retry.
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
@@ -155,7 +154,7 @@ test('collector cancellation reaches a completing store ticket before rename wit
     const pending = capture.finish(acceptedTurn('writing'), 'complete'); await entered.promise; capture.cancel(); release.resolve();
     assert.equal((await pending).status, 'ignored'); assert.equal(store.view().entries.length, 0);
     // Only the saved switch (P-001) is in the folder: one profile file, no leftover temp file, and nothing of the cancelled reply in it.
-    const files = (await readdir(path.join(directory, 'profiles'))).filter(n => n !== 'recording.json');
+    const files = (await readdir(path.join(directory, 'profiles'))).filter(n => n !== 'recording.json' && n !== 'recording-gaps.json');
     assert.equal(files.length, 1); assert.deepEqual(JSON.parse(await readFile(path.join(directory, 'profiles', files[0]), 'utf8')).entries, []);
     pause = false; const next = collector(store, 'next', '我喜欢白天。'); assert.ok(next);
     assert.equal((await next.finish(acceptedTurn('next'), 'complete')).added, 1);

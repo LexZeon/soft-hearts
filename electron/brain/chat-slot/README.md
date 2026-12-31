@@ -19,7 +19,7 @@
   5. 首次回应的时限：插口的时限再加 1 秒（`BOARD_DEADLINE_GRACE_MS`），一直没回应就按"连不上"（`network`）结束、关掉这段聊天。有回应、正在中途停的不算。
   6. 认不出的结束不当成功；空回复是失败（`empty`）；不在已知几类里的失败算 `other`；成功时交给应用的字只算板子放过去的。
   - `guardLine(slot, line)` 把这些检查套在任何一块实现外面。Claude 版自己的两处跑一轮的地方（`claude-process.ts` 的常驻进程、`claude.ts` 的 `streamClaude`）每一轮也过同一个 `ChatTurnWatch`，排在 Claude Code 自己的检查后面，只会多停，不会少停。
-- `launch.ts`：聊天程序从哪起，只这一处。三个起聊天进程的地方都问它：`streamClaude`、`PersistentClaudeChat`（常驻和备用进程）、`initiative/inner-loop/warm-line.ts`（待命的反应判定）。实现自己登记怎么找程序（`provideChatLaunch`），这里按版本文件的 `slots.chat` 挑。块可以在 `ChatLaunch.env` 里加几个普通变量（I-246 共用部分第 6 项：比如转接用应用自己的 Electron 当 Node 跑要的 `ELECTRON_RUN_AS_NODE=1`），两处启动点用 `withLaunchEnvironment(claudeEnvironment(), …)` 叠在上面；名字像密钥的、Claude Code 自己的 `ANTHROPIC_*`/`CLAUDE*`、值像密钥的，开始前就拒绝（`tests/chat-launch-env.test.ts`，变异 LE1～LE3）。Claude 版这一块不加。
+- `launch.ts`：聊天程序从哪起，只这一处。（2026-12-22 起可以多带一个 `quietFolder`，只有 Claude Code 用，见 `../claude-quiet/`。）三个起聊天进程的地方都问它：`streamClaude`、`PersistentClaudeChat`（常驻和备用进程）、`initiative/inner-loop/warm-line.ts`（待命的反应判定）。实现自己登记怎么找程序（`provideChatLaunch`），这里按版本文件的 `slots.chat` 挑。这次运行里找到过、现在找不到（多半在自己更新），先等最多 4 秒再找，还没有才说找不到（2026-12-25，`tests/chat-launch-while-updating.test.ts`）。块可以在 `ChatLaunch.env` 里加几个普通变量（I-246 共用部分第 6 项：比如转接用应用自己的 Electron 当 Node 跑要的 `ELECTRON_RUN_AS_NODE=1`），两处启动点用 `withLaunchEnvironment(claudeEnvironment(), …)` 叠在上面；名字像密钥的、Claude Code 自己的 `ANTHROPIC_*`/`CLAUDE*`、值像密钥的，开始前就拒绝（`tests/chat-launch-env.test.ts`，变异 LE1～LE3）。Claude 版这一块不加。
 - `claude-code/`：Claude 版这一块。
   - `descriptor.ts`：它的定值：agent 名 `claude-code`、首次回应时限 30 秒、两页帮助。
   - `facts.ts`：把 Claude Code 的 stream-json 事件翻成板子的话，条件和 `ClaudeStreamReader` 的一样（测试逐个事件对过）。

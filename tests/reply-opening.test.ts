@@ -130,13 +130,19 @@ test('a plan in front of the marker is never shown, read or archived, however th
 test('the first character after the marker goes out in the same push as the marker\'s end (no waiting for more)', () => {
   const protocol = new MoodReplyProtocol(text => shown.push(text), { opening: true, chineseChat: true, settingProposal: { instruction: null } });
   const shown: string[] = [];
-  protocol.push(PLAIN_PLAN);
+  protocol.push('\n');
   assert.deepEqual(shown, [], 'nothing before the marker');
   protocol.push(protocol.open.slice(0, 5));
   protocol.push(protocol.open.slice(5) + '哈');
   assert.deepEqual(shown, ['哈'], 'the first character with the marker\'s last part');
   protocol.push('哈，又被你骗了');
   assert.equal(shown.join(''), '哈哈，又被你骗了');
+  // 2026-12-21: with planning in front, the marker may only be named there, so her words wait until they are complete.
+  const planned: string[] = [], held = new MoodReplyProtocol(text => planned.push(text), { opening: true, chineseChat: true, settingProposal: { instruction: null } });
+  held.push(`${PLAIN_PLAN}${held.open}哈哈，又被你骗了`);
+  assert.deepEqual(planned, []);
+  held.push(`\n${held.start}`);
+  assert.equal(planned.join(''), '哈哈，又被你骗了');
 });
 
 test('blanks and line breaks right after the marker are not part of the reply; a leading <br> run still goes', () => {
@@ -272,7 +278,7 @@ test('a turn stopped, superseded or failed before the marker shows nothing it he
   }
   let shown = '';
   const protocol = new MoodReplyProtocol(text => { shown += text; }, { opening: true, chineseChat: true, settingProposal: { instruction: null } });
-  protocol.push(`${PLAN}${protocol.open}哈哈，又是`);
+  protocol.push(`${protocol.open}哈哈，又是`);
   protocol.finish(false);
   assert.equal(shown, '哈哈，又是');
   let marked = '';
@@ -306,7 +312,7 @@ test('settings and memorial turns (any private marker hides the rest) keep worki
 test('the gate alone: release() hands what it holds to the tail; finish() never leaves a marker fragment', () => {
   const marker = '<sh-open-0123abcd>';
   const gate = new OpeningGate({ marker, tailAt: text => text.indexOf('<sh-state-x>'), mayBeTail: text => '<sh-state-x>'.startsWith(text) });
-  assert.equal(gate.push('计划'), '');
+  assert.equal(gate.push('\n'), '');
   assert.equal(gate.push(marker + '好'), '好');
   assert.equal(gate.push('呀<sh-op'), '呀');
   assert.equal(gate.release(), '<sh-op', 'held text goes to the tail as written');

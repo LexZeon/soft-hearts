@@ -70,14 +70,14 @@ test('when the broken file cannot be kept aside, it is never overwritten (record
 
 /** The host over a real store in a temporary folder, a fake haiku and the current model's key. */
 async function host(options: { answer?: (prompt: string, system: string, signal: AbortSignal) => Promise<{ text: string }>; available?: () => boolean;
-  developer?: boolean; timeoutMs?: number } = {}) {
+  developer?: boolean; timeoutMs?: number; changed?: () => void } = {}) {
   const directory = await folder();
   const store = new ModelCapabilityStore(directory); await store.load();
   const asked: { prompt: string; system: string }[] = [], broadcasts: ModelCapabilityUpdate[] = [], logs: string[] = [];
   let current: string | null = KEY;
   const capabilities = new ModelCapabilityHost({ store, current: async () => ({ modelKey: current, modelUrl: 'local://model' }), profile: async () => null,
     available: options.available ?? (() => true), developerMode: () => options.developer === true, log: line => logs.push(line),
-    broadcast: update => broadcasts.push(update), timeoutMs: options.timeoutMs,
+    broadcast: update => broadcasts.push(update), timeoutMs: options.timeoutMs, changed: options.changed,
     ask: async (prompt, system, signal) => { asked.push({ prompt, system }); return (options.answer ?? (async () => ({ text: '{"morphs":{"blink":["めとじ"]},"bones":{"neck":["くび"]}}' })))(prompt, system, signal); } });
   return { capabilities, store, asked, broadcasts, logs, switchTo: (key: string | null) => { current = key; }, cleanup: () => rm(directory, { recursive: true, force: true }) };
 }
@@ -199,4 +199,26 @@ test('试一下 goes to the pet and its stage answers: shown, cannot, not ready 
   assert.equal(await relay.request('gesture'), 'pet-hidden');
   await assert.rejects(relay.request('fly'), /能力编号/u);
   assert.deepEqual(sent.map(request => request.id), ['closeEyes', 'tears', 'blush']);
+});
+
+test('c600: a changed choice tells the changed port, once per change, and a change that changes nothing tells nothing', async () => {
+  let told = 0;
+  const h = await host({ changed: () => { told++; } });
+  try {
+    await h.capabilities.setChoice(KEY, 'gesture', 'off');
+    assert.equal(told, 1);
+    await h.capabilities.setChoice(KEY, 'gesture', 'off');
+    assert.equal(told, 1, 'the same choice again: nothing changed');
+    await h.capabilities.setChoice(KEY, 'gesture', null);
+    assert.equal(told, 2);
+  } finally { await h.cleanup(); }
+});
+
+test('c600: a changed port that throws does not stop the choice from being stored and broadcast', async () => {
+  const h = await host({ changed: () => { throw new Error('not ready'); } });
+  try {
+    const record = await h.capabilities.setChoice(KEY, 'gesture', 'off');
+    assert.equal(record.choices.gesture, 'off');
+    assert.equal(h.broadcasts.length, 1);
+  } finally { await h.cleanup(); }
 });

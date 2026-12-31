@@ -4,6 +4,7 @@
 
 import { execFile } from 'node:child_process';
 import { NowPlayingTracker, nowPlayingBlock, nowPlayingForProactive, parseNowPlaying, type NowPlayingKnobs, type NowPlayingSnapshot } from '../../../shared/senses/now-playing';
+import { besidePlaying } from '../../../shared/behaviors/watch-together/playing';
 import { NOW_PLAYING_SCRIPT } from './script';
 
 export type NowPlayingReader = () => Promise<string | null>;
@@ -19,7 +20,7 @@ export const readSystemNowPlaying: NowPlayingReader = () => new Promise(resolve 
 });
 
 export interface NowPlayingServiceDeps {
-  /** The switch's words part is on. Off: nothing is read and what was known is forgotten. */
+  /** A switch that says so is on (playingTitlesOn). Off: nothing is read and what was known is forgotten. */
   listening(): boolean;
   read?: NowPlayingReader;
   now?(): number;
@@ -69,6 +70,9 @@ export class NowPlayingService {
   block(): string { return nowPlayingBlock(this.snapshot(), this.now()); }
   /** The paragraph for her pause-point prompt ('' when nothing is known). */
   proactive(): string { return nowPlayingForProactive(this.snapshot(), this.now()); }
+
+  /** Both, while 「一起看，像坐在旁边」 is on: the same facts without the report's tone. */
+  beside(): string { return besidePlaying(this.snapshot(), this.now()); }
 
   private listening(): boolean { try { return this.deps.listening(); } catch { return false; } }
 }

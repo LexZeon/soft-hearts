@@ -26,7 +26,7 @@ const PRIVATE = '<sh-';
  * The scan's stage: still in the beat's own sentence ('end'), just after a '.' (is it an end?), past the end looking for the next spoken
  * character ('next'), or done without a stop ('off': the protocol's private part began; nothing after it is hers).
  */
-export type ContactSeek = 'end' | 'dot' | 'next' | 'off';
+export type ContactSeek = 'end' | 'dot' | 'next' | 'off' | `${'end' | 'dot' | 'next'}+${string}`;
 
 /** Do her words wait for the contact at all (the knob; read once per turn). */
 export const contactHoldOn = (): boolean => SPEECH_BEAT_CONTACT.wordsWaitForContact === true;
@@ -36,16 +36,21 @@ export const contactHoldOn = (): boolean => SPEECH_BEAT_CONTACT.wordsWaitForCont
  * next sentence), or the stage to carry into the next chunk. Code points are read whole (an emoji counts as spoken).
  */
 export function contactCut(text: string, from: number, seek: ContactSeek = 'end'): { cut: number } | { seek: ContactSeek } {
-  let stage = seek;
-  if (stage === 'off') return { seek: 'off' };
+  if (seek === 'off') return { seek: 'off' };
+  // `held`: the last chunk ended in a lone "<" or half an emoji, which only this chunk can tell. It is read again in front of it.
+  const [base, held = ''] = seek.split('+') as ['end' | 'dot' | 'next', string?];
+  let stage: 'end' | 'dot' | 'next' = base;
   let i = Math.max(0, Math.min(text.length, Math.floor(from) || 0));
+  const start = i;
+  if (held) text = text.slice(0, i) + held + text.slice(i);
   while (i < text.length) {
     const ch = String.fromCodePoint(text.codePointAt(i)!);
+    if (i === text.length - 1 && (ch === '<' || /[\ud800-\udbff]/.test(ch))) return { seek: `${stage}+${ch}` };
     // K14: the private part (or what may still become it at this chunk's end) ends the scan in any stage; a lone '<' ("<3") is her words.
     if (ch === '<' && PRIVATE.startsWith(text.slice(i, i + PRIVATE.length))) return { seek: 'off' };
     if (stage === 'dot') stage = SPACE.test(ch) ? 'next' : 'end';
     if (stage === 'end') { if (END.test(ch)) stage = 'next'; else if (ch === '.') stage = 'dot'; }
-    else if (stage === 'next' && SPOKEN.test(ch)) return { cut: i };
+    else if (stage === 'next' && SPOKEN.test(ch)) return { cut: Math.max(start, i - held.length) };
     i += ch.length;
   }
   return { seek: stage };

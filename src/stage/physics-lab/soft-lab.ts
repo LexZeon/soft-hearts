@@ -66,8 +66,9 @@ export class SoftLab {
     if (!layer) return;
     if (this.bench) {
       const on = this.bench.on;
-      const { grab, puff, spot, box } = this.settings.tools;
-      layer.configure(resolveDeform({ ...this.settings, enabled: on, tools: { grab: { ...grab, enabled: this.measured === 'grab' }, puff: { ...puff, enabled: this.measured === 'puff' }, spot: { ...spot, enabled: this.measured === 'spot' }, box: { ...box, enabled: this.measured === 'box' } } }, this.ports.tuning().deform));
+      const { grab, puff, spot, box, press, eyes, sway } = this.settings.tools;
+      layer.configure(resolveDeform({ ...this.settings, enabled: on, tools: { grab: { ...grab, enabled: this.measured === 'grab' }, puff: { ...puff, enabled: this.measured === 'puff' }, spot: { ...spot, enabled: this.measured === 'spot' }, box: { ...box, enabled: this.measured === 'box' },
+        press: { ...press, enabled: this.measured === 'press' }, eyes: { ...eyes, enabled: this.measured === 'eyes' }, sway: { ...sway, enabled: this.measured === 'sway' } } }, this.ports.tuning().deform));
       if (on) layer.tryOut(this.measured, 1, true); else layer.hide();
     } else if (this.demo && (this.demoTime += dt) >= DEMO_EVERY && layer.tryOut(this.demo, this.side = this.side === 1 ? -1 : 1)) this.demoTime = 0;
     layer.update({ dt, view: null, pinch: null, breath: this.breath.step(dt) });
@@ -161,6 +162,13 @@ export class SoftLab {
     knob(uiText('慢半拍快慢倍数'), xb.scale, 0.05, () => fleshNow().follow.hzScale, value => { fleshEdit().follow.hzScale = value; }, '×');
     knob(uiText('慢半拍阻尼倍数'), xb.scale, 0.05, () => fleshNow().follow.dampingScale, value => { fleshEdit().follow.dampingScale = value; }, '×');
 
+    const wb = DEFORM_BOUNDS.sway, swayNow = () => this.ports.tuning().deform?.sway ?? defaultDeformTuning().sway, swayEdit = () => this.deform().sway;
+    more.append(el('p', 'hint', uiText('头发晃一晃')));
+    knob(uiText('晃的幅度倍数'), wb.scale, 0.05, () => swayNow().amountScale, value => { swayEdit().amountScale = value; }, '×');
+    knob(uiText('自己飘动的倍数（0 = 站着不动时发梢也不动）'), wb.driftScale, 0.05, () => swayNow().driftScale, value => { swayEdit().driftScale = value; }, '×');
+    knob(uiText('晃回来快慢倍数'), wb.scale, 0.05, () => swayNow().follow.hzScale, value => { swayEdit().follow.hzScale = value; }, '×');
+    knob(uiText('晃回来阻尼倍数'), wb.scale, 0.05, () => swayNow().follow.dampingScale, value => { swayEdit().follow.dampingScale = value; }, '×');
+
     this.refreshers.push(check(box, uiText('自动捏给我看（只在调参台的画面里，左右脸轮流）'), () => this.demo === 'grab', value => { this.demo = value ? 'grab' : null; this.demoTime = DEMO_EVERY; this.measured = 'grab'; }));
     this.refreshers.push(check(box, uiText('自动拉给我看（袖子，左右轮流）'), () => this.demo === 'spot', value => { this.demo = value ? 'spot' : null; this.demoTime = DEMO_EVERY; this.measured = 'spot'; }));
     this.refreshers.push(check(box, uiText('自动鼓给我看（只在调参台的画面里）'), () => this.demo === 'puff', value => { this.demo = value ? 'puff' : null; this.demoTime = DEMO_EVERY; this.measured = 'puff'; }));
@@ -183,5 +191,5 @@ export function feelText(feel: DeformFeel): string { return feel === 'real' ? ui
 
 /** Why a tool cannot be used on this model, in words (shared/stage/deform-settings.ts DEFORM_REASONS). */
 export function reasonText(reason: DeformReason): string {
-  return reason === 'no-head' ? uiText('没认出头') : reason === 'no-cheeks' ? uiText('没认出脸颊') : uiText('没有能动的地方');
+  return reason === 'no-head' ? uiText('没认出头') : reason === 'no-cheeks' ? uiText('没认出脸颊') : reason === 'no-eyes' ? uiText('没认出眼睛') : reason === 'no-loose-hair' ? uiText('头发都由物理带着') : uiText('没有能动的地方');
 }

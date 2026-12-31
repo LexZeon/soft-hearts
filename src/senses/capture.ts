@@ -1,13 +1,18 @@
 import type { Attachment } from "../../shared/foundation/chat";
 import { openCamera } from './camera-choice';
 
+let ending: (() => void) | null = null;
+/** The user locked the screen: the snapshot being taken in this window is given up and its camera let go. */
+export function endCameraSnapshot(): void { ending?.(); }
+
 /** Capture one frame and release the device, including tracks returned after cancellation. */
 export async function cameraSnapshot(
   signal?: AbortSignal,
 ): Promise<Attachment> {
+  let locked = false;
   const canceled = () => new DOMException("拍摄已取消", "AbortError");
   const check = () => {
-    if (signal?.aborted) throw canceled();
+    if (signal?.aborted || locked) throw canceled();
   };
   check();
   let stream: MediaStream | undefined;
@@ -27,6 +32,8 @@ export async function cameraSnapshot(
     rejectAbort(canceled());
   };
   signal?.addEventListener("abort", abort, { once: true });
+  const end = ending = () => { locked = true; abort(); };
+  abortPromise.catch(() => {}); // also when it ends between two waits
   try {
     check();
     permissionRequested = true;
@@ -39,7 +46,7 @@ export async function cameraSnapshot(
     // getUserMedia cannot be canceled. Its eventual result must not reopen observation.
     void media.then(
       (lateStream) => {
-        if (finished || signal?.aborted) stop(lateStream);
+        if (finished || locked || signal?.aborted) stop(lateStream);
       },
       () => {},
     );
@@ -75,6 +82,7 @@ export async function cameraSnapshot(
     return { source: "camera", dataUrl: canvas.toDataURL("image/jpeg", 0.8) };
   } finally {
     finished = true;
+    if (ending === end) ending = null;
     signal?.removeEventListener("abort", abort);
     clearTimeout(frameTimer);
     if (video) {

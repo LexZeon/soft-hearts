@@ -18,6 +18,8 @@ export interface CardsDesktopAPI {
   cancelCharacterSticker():Promise<import('../cards').CharacterStickerView>;
   onCharacterStickers(callback:(view:import('../cards').CharacterStickerView)=>void):()=>void;
   getCharacterCards(): Promise<CharacterCardState>;
+  /** Codex T-1771: the control window showed these set-aside voice choices (CharacterCardState.voiceSetAside keys) where the owner can read them. */
+  cardVoiceNoticeShown(keys: string[]): Promise<CharacterCardState>;
   saveCharacterCard(draft: CharacterDraft, id?: string): Promise<CharacterCardState>;
   /** F6 "更真实的情绪" of one card: on asks the user first in a native dialog (declined: the cards come back unchanged); off saves at once. */
   requestCharacterRealerEmotions(id: string, value: boolean): Promise<CharacterCardState>;

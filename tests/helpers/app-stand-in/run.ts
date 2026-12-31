@@ -5,11 +5,14 @@
 // and STAND_IN_METHODS=<desk method>[=<json argument>];;<…> (each is called once from the control window after the boot; its answer or error is reported).
 // It prints one line `STAND-IN-REPORT <json>`: the error dialogs, whether the app quit, the part health, one chat turn's events, which clock
 // entries ran in one tick (in order), and the methods' answers. No window, tray, process or Claude call is real.
-import './boot';
+import { refusedPrograms } from './boot';
 import path from 'node:path';
+import { until as waitUntil } from '../until';
 
 process.env.SOFT_HEARTS_CLAUDE_PERSISTENT = '0'; // the chat goes through streamClaude (the stand-in), never a long-lived process
 process.env.SOFT_HEARTS_CLAUDE_CODE_LINK = 'off'; // the agent channel never looks for the real Claude Code
+// STAND_IN_DICE: every roll of the dice comes out like this (F7 asks its small call only on some replies of a quiet character).
+if (process.env.STAND_IN_DICE) Math.random = () => Number(process.env.STAND_IN_DICE);
 const uncaught: string[] = [];
 process.on('uncaughtException', error => { uncaught.push(`${(error as Error)?.name ?? 'Error'}: ${String((error as Error)?.message ?? error).slice(0, 200)}`); });
 process.on('unhandledRejection', () => { /* the stand-ins leave some optional promises unanswered on purpose */ });
@@ -41,7 +44,7 @@ const parts = await import('../../../electron/wiring/parts-wiring');
 const state = (globalThis as Record<string, any>).__softHeartsStandIn;
 await state.ready;
 // the ready chain: wait until the windows were made and it went past its last step (or failed)
-for (let i = 0; i < 1200 && !state.quit && !state.dialogs.length && !state.sent.some((m: any) => m.channel === 'desk:settings'); i++) await new Promise(r => setTimeout(r, 25));
+for (let i = 0; i < 2400 && !state.quit && !state.dialogs.length && !state.sent.some((m: any) => m.channel === 'desk:settings'); i++) await new Promise(r => setTimeout(r, 25));
 await new Promise(r => setTimeout(r, 200));
 const readyMs = Date.now() - started;
 const controls = state.windows.find((w: any) => w.role === 'controls');
@@ -63,19 +66,23 @@ if (!state.quit && controls) {
     runner.tick = ((part: any, unit: string, run: () => unknown) => tick(part, unit, () => { ran.push(`${typeof part === 'string' ? part : part.id}/${unit}`); return run(); })) as typeof runner.tick;
   }
   // wait for the clock's first tick itself (a fixed 1.15 s could pass with no tick under load); a tick is synchronous, so one more macrotask finds it whole
-  for (let i = 0; i < 1200 && !ran.length; i++) await new Promise(r => setTimeout(r, 25));
+  for (let i = 0; i < 2400 && !ran.length; i++) await new Promise(r => setTimeout(r, 25));
   await new Promise(r => setTimeout(r, 50));
   const firstTick: string[] = [];
   for (const entry of ran) { if (firstTick.includes(entry) && entry === ran[0]) break; firstTick.push(entry); }
   report.clock = firstTick;
   // one chat turn with the stand-in Claude
   const turn = await call('chat', { id: 'stand-in-turn', messages: [{ role: 'user', content: '你好' }], attachments: [], sentAt: Date.now() });
-  for (let i = 0; i < 1200; i++) {
-    if (state.sent.some((m: any) => m.channel === 'desk:stream' && m.args[0]?.id === 'stand-in-turn' && (m.args[0]?.type === 'done' || m.args[0]?.type === 'error'))) break;
-    await new Promise(r => setTimeout(r, 25));
-  }
+  await waitUntil(() => state.sent.some((m: any) => m.channel === 'desk:stream' && m.args[0]?.id === 'stand-in-turn' && (m.args[0]?.type === 'done' || m.args[0]?.type === 'error')), 'the chat turn of the stand-in app to end');
   report.chat = { call: turn, events: state.sent.filter((m: any) => m.channel === 'desk:stream' && m.window === 'controls' && m.args[0]?.id === 'stand-in-turn').map((m: any) => ({ type: m.args[0].type, text: m.args[0].text })) };
+  // STAND_IN_MORE_TURNS: that many more lines of the user's, one after the other (what a conversation has to build up first needs them).
+  for (let i = 1; i <= Number(process.env.STAND_IN_MORE_TURNS ?? 0); i++) {
+    const id = `stand-in-turn-${i}`;
+    await call('chat', { id, messages: [{ role: 'user', content: `再说一句，第${i}句` }], attachments: [], sentAt: Date.now() });
+    await waitUntil(() => state.sent.some((m: any) => m.channel === 'desk:stream' && m.args[0]?.id === id && (m.args[0]?.type === 'done' || m.args[0]?.type === 'error')), 'a further chat turn of the stand-in app to end');
+  }
   report.claudeCalls = ((globalThis as Record<string, any>).__softHeartsClaudeCalls ?? []).map((c: any) => ({ kind: c.kind, writable: c.writable }));
+  if (process.env.STAND_IN_PROMPTS) report.prompts = ((globalThis as Record<string, any>).__softHeartsClaudeCalls ?? []).map((c: any) => ({ prompt: String(c.prompt ?? ''), system: String(c.systemPrompt ?? ''), model: String(c.model ?? '') })); // what each call was asked (I-307)
   // `name` or `name=<json argument>`, separated by `;;`; each answer is reported under its name.
   const methods = (process.env.STAND_IN_METHODS ?? '').split(';;').filter(Boolean);
   const answers: Record<string, unknown> = {};
@@ -90,7 +97,7 @@ if (!state.quit && controls) {
   if (process.env.STAND_IN_WAIT_MS) {
     await new Promise(r => setTimeout(r, Number(process.env.STAND_IN_WAIT_MS)));
     // under load the three ticks can come late: wait until the unit is off (bounded) rather than trust the fixed time
-    for (let i = 0; i < 1200 && process.env.SOFT_HEARTS_FAIL_PART && !(runner?.health().off.length); i++) await new Promise(r => setTimeout(r, 25));
+    if (process.env.SOFT_HEARTS_FAIL_PART) await waitUntil(() => runner?.health().off.length, 'the failing part to be switched off');
   }
   report.health = runner?.health() ?? null;
   report.partHealthIpc = state.handlers.has('desk:getPartHealth') ? await call('getPartHealth') : null;
@@ -100,4 +107,5 @@ if (!state.quit && controls) {
 report.profile = path.relative(state.root, (await import('electron')).app.getPath('userData'));
 // Exit once the line is written: on macOS Node writes to a pipe asynchronously (on Windows and Linux synchronously), and an exit right
 // after console.log cut the report at 44883 characters (I-272).
+report.programs = refusedPrograms();
 process.stdout.write(`STAND-IN-REPORT ${JSON.stringify(report)}\n`, () => process.exit(0));

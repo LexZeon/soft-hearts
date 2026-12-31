@@ -6,13 +6,18 @@
 //   2. the snapshot's frozen identity (source hash, input count, test-input count), as update-desktop.mjs prepare() computes it;
 //   3. update-desktop.mjs --prepare pinned to that identity (unit tests + packaged smoke in an isolated profile);
 //   4. the critical pretrial set (K1–K7, then K14 「Unbound 走一圈」, then K15 「第一次启动」 in an app of its own on an empty profile) on the candidate.
-// prepare and the pretrial pass the I-030 heavy gate themselves. Stops at the first failure.
-//   node scripts/dev/build-candidate.mjs <commit> [--skip-pretrial] [--logs <folder>]
+//   3b. real-machine-check.mjs on this machine as it is: her voice on every output that is plugged in, her page killed and back, every screen,
+//      nothing left behind (2026-12-21; the maintainer's tree only, the public snapshot does not have it);
+// prepare, the check and the pretrial pass the I-030 heavy gate themselves. Stops at the first failure. Afterwards one line says whether Windows'
+// kernel memory grew during the build (kernel-pool.mjs).
+//   node scripts/dev/build-candidate.mjs <commit> [--skip-pretrial] [--skip-real-machine] [--logs <folder>]
 import { execFileSync, spawn } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tarExtractArguments, tarProgram } from '../lib/unpack-archive.mjs';
+import { watchKernelPool } from './kernel-pool.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..', '..');
 
@@ -78,11 +83,26 @@ const tail = async (file, lines) => {
   return (await readFile(file, 'utf8')).trimEnd().split(/\r?\n/u).slice(-lines).join('\n');
 };
 
+/** What still runs after the packaged smoke, in order: [script, args]. A check this tree does not have is left out. Pure. */
+export function afterSmoke({ commit, args, exists = file => existsSync(path.join(repo, file)) }) {
+  const check = 'scripts/dev/real-machine-check.mjs', steps = [];
+  if (!args.includes('--skip-real-machine') && exists(check)) steps.push({ name: 'real-machine', command: [check, commit], lines: 40 });
+  if (!args.includes('--skip-pretrial')) steps.push({ name: 'pretrial', command: ['scripts/pretrial/run.mjs', '--commit', commit, '--set', 'critical'], lines: 16 });
+  return steps;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const commitArg = args.find(arg => !arg.startsWith('--') && args[args.indexOf(arg) - 1] !== '--logs');
-  if (!commitArg) { console.error('用法：node scripts/dev/build-candidate.mjs <提交> [--skip-pretrial] [--logs <文件夹>]'); process.exit(2); }
-  const skipPretrial = args.includes('--skip-pretrial');
+  if (!commitArg) { console.error('用法：node scripts/dev/build-candidate.mjs <提交> [--skip-pretrial] [--skip-real-machine] [--logs <文件夹>]'); process.exit(2); }
+  const kernelPool = watchKernelPool('这次打包');
+  const code = await build(args, commitArg);
+  await kernelPool();
+  process.exit(code);
+}
+
+/** The exit code. */
+async function build(args, commitArg) {
   const logsAt = args.indexOf('--logs');
   const git = (...gitArgs) => execFileSync('git', gitArgs, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const commit = git('rev-parse', '--short=8', `${commitArg}^{commit}`).trim();
@@ -94,7 +114,7 @@ async function main() {
   if (drift.harmless.length) console.log(`（换行和 git 不一致但不影响打包：${drift.harmless.join('、')}）`);
   if (drift.blocking.length) {
     console.error(`停：这些文件的换行被改成了 CRLF，和 git 里不一致（内容没变的话，删掉后 git checkout -- <文件> 即可）：\n  ${drift.blocking.join('\n  ')}`);
-    process.exit(1);
+    return 1;
   }
 
   const source = path.join(repo, '.local', 'sources', `main-${commit}`);
@@ -102,8 +122,8 @@ async function main() {
   await mkdir(source, { recursive: true });
   const tarball = path.join(logs, `main-${commit}.tar`);
   git('archive', '--format=tar', '-o', tarball, commit);
-  const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-  execFileSync(tar, ['-x', '-f', tarball, '-C', source], { stdio: 'inherit' });
+  const tar = tarProgram();
+  execFileSync(tar, tarExtractArguments(tar, tarball, source), { stdio: 'inherit' });
   await rm(tarball, { force: true });
 
   const identity = await snapshotIdentity(source);
@@ -115,15 +135,15 @@ async function main() {
   const prepareTail = await tail(prepareLog, 15);
   if (prepared !== 0 || !prepareTail.includes('Validated candidate')) {
     console.error(`停：打包没通过（${prepareLog}）\n${prepareTail}`);
-    process.exit(1);
+    return 1;
   }
   console.log(prepareTail.split('\n').slice(-2).join('\n'));
-  if (skipPretrial) return;
-
-  const pretrialLog = path.join(logs, `${commit}-pretrial.log`);
-  const pretrial = await runLogged([path.join('scripts', 'pretrial', 'run.mjs'), '--commit', commit, '--set', 'critical'], pretrialLog);
-  console.log(await tail(pretrialLog, 16));
-  process.exit(pretrial);
+  for (const step of afterSmoke({ commit, args })) {
+    const log = path.join(logs, `${commit}-${step.name}.log`), code = await runLogged(step.command, log);
+    console.log(await tail(log, step.lines));
+    if (code !== 0) return code;
+  }
+  return 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

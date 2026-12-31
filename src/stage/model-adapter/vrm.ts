@@ -15,11 +15,13 @@ import { glbWithJson, readGlbJson } from '../../../shared/foundation/glb-json';
 import type { GltfJson } from '../../../shared/stage/vrm/gltf-json';
 import { readVrm, type HumanBone, type VrmSource } from '../../../shared/stage/vrm/vrm-read';
 import { STANDARD_FROM_VRM, VRM_EXPRESSION_SLOTS, VRM_FINGER_BONES } from '../../../shared/stage/vrm/humanoid';
-import { VRM_SHAPE_MIXES, VRM_SLOT_MIXES, type VrmFaceMix } from '../../../shared/stage/vrm/face-shapes';
+import { VRM_EYES_SPREAD, VRM_SHAPE_MIXES, VRM_SLOT_MIXES, type VrmFaceMix } from '../../../shared/stage/vrm/face-shapes';
+import { SET_ASIDE, setAsideMtoonTangents } from '../../../shared/stage/vrm/mtoon-tangents';
 import { translateVrm0Materials } from '../../../shared/stage/vrm/vrm0-mtoon';
-import { MORPH_ALIASES, NAMED_FACE_SHAPES, normalizeProfileName, type FingerSlot, type MorphSlot, type NamedFaceShape, type StandardBone } from '../../../shared/foundation/universal-skeleton';
+import { MORPH_ALIASES, NAMED_FACE_SHAPES, expressionPartOfName, normalizeProfileName, type FingerSlot, type MorphSlot, type StandardBone, type VrmFaceShape, VRM_ONLY_FACE_SHAPES } from '../../../shared/foundation/universal-skeleton';
 import { CappedTextureLoader } from '../textures';
 import { disposeObjectTree } from './dispose';
+import { mipmapObjectTextures } from './vrm-texture-sampling';
 import { measureObjectBounds, restArmPose } from './rest-data';
 import type { LoadedModel, ModelBounds, MorphBind, SpringChain, SpringCollider } from './types';
 
@@ -57,13 +59,19 @@ export async function loadVrmModel(url: string, options: VrmLoadOptions = {}): P
   return parseVrmModel(new Uint8Array(bytes), options);
 }
 
+/** What a texture leaves out of a skirt or a lock of hair is not drawn. The MToon package tells its shader the cut-off only in its own `update`, which nothing here calls: those parts were drawn solid black. */
+function cutOut(root: Object3D): void {
+  root.traverse(object => { for (const m of [(object as SkinnedMesh).material ?? []].flat() as { alphaTest: number; uniforms?: { alphaTest?: { value: number } } }[]) if (m.uniforms?.alphaTest) m.uniforms.alphaTest.value = m.alphaTest; });
+}
+
 /** A VRM's bytes → the loaded model. Throws (in Chinese, for the status line) when the bytes are not a VRM. */
 export async function parseVrmModel(bytes: Uint8Array, options: VrmLoadOptions = {}): Promise<LoadedModel> {
   const json = readGlbJson(bytes) as GltfJson | null;
   if (!json) throw new Error(uiText('这个 .vrm 读不出来（不是 GLB 文件）'));
   const source = readVrm({ json });
   let glb = bytes;
-  if (source.version === '0.x' && translateVrm0Materials(json as Record<string, unknown>).translated) glb = glbWithJson(bytes, json);
+  const translated = source.version === '0.x' && translateVrm0Materials(json as Record<string, unknown>).translated > 0, tangents = setAsideMtoonTangents(json as Record<string, unknown>) > 0;
+  if (translated || tangents) glb = glbWithJson(bytes, json);
   const loader = new GLTFLoader(options.manager);
   const makeTextureLoader = options.textureLoader ?? (manager => new CappedTextureLoader(manager));
   loader.register(parser => {
@@ -74,6 +82,9 @@ export async function parseVrmModel(bytes: Uint8Array, options: VrmLoadOptions =
   loader.register(parser => new MToonMaterialLoaderPlugin(parser));
   const buffer = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer;
   const gltf = await new Promise<GLTF>((resolve, reject) => loader.parse(buffer, '', resolve, reject));
+  cutOut(gltf.scene);
+  if (tangents) gltf.scene.traverse(object => { (object as SkinnedMesh).geometry?.deleteAttribute(SET_ASIDE); });
+  mipmapObjectTextures(gltf.scene); // VRoid's samplers are LINEAR only: mipmaps and anisotropy keep lashes and eyeliner clean when smaller than the texture
   return vrmLoadedModel(gltf, source, { relaxArms: options.relaxArms !== false });
 }
 
@@ -94,6 +105,9 @@ function nodeObjects(parser: GLTFParser, root: Object3D): Map<number, Object3D> 
   });
   return out;
 }
+
+/** What stands before "eyeblink" in "L_EyeBlink", "leftEyeBlink" (normalized): that one shuts one eye, so it is not her blink. */
+const ONE_SIDE = /^[lr]$|left$|(?<!b)right$|[左右]$/u;
 
 export function vrmLoadedModel(gltf: GLTF, source: VrmSource, options: { relaxArms?: boolean } = {}): LoadedModel {
   const scene = gltf.scene;
@@ -124,16 +138,19 @@ export function vrmLoadedModel(gltf: GLTF, source: VrmSource, options: { relaxAr
     if (Number.isInteger(index)) byMesh.set(index!, [...byMesh.get(index!) ?? [], mesh]);
   }
   const expressions = new Map<string, MorphBind[]>();
-  for (const expression of source.expressions) {
-    const binds = expression.binds.flatMap(bind => (byMesh.get(bind.mesh) ?? [])
-      .filter(mesh => (mesh.morphTargetInfluences?.length ?? 0) > bind.index).map(mesh => ({ mesh, index: bind.index, weight: bind.weight })));
-    if (binds.length && !expressions.has(expression.name)) expressions.set(expression.name, binds);
-  }
+  // Each expression's own binds, before names are deduplicated: a preset and a custom expression may share a name (VRM
+  // keeps the two groups apart), and the preset group is read first, so the name-keyed map below keeps the preset.
+  const perExpression = source.expressions.map(expression => ({ preset: expression.preset, name: expression.name,
+    binds: expression.binds.flatMap(bind => (byMesh.get(bind.mesh) ?? [])
+      .filter(mesh => bind.index >= 0 && (mesh.morphTargetInfluences?.length ?? 0) > bind.index)
+      .map(mesh => ({ mesh, index: bind.index, weight: bind.weight }))) }));
+  for (const entry of perExpression) if (entry.binds.length && !expressions.has(entry.name)) expressions.set(entry.name, entry.binds);
   // The meshes' own morph targets by normalized name (every primitive of a mesh carries them), for the part shapes above.
   const parts = new Map<string, MorphBind[]>();
   for (const mesh of meshes) {
     for (const [name, index] of Object.entries(mesh.morphTargetDictionary ?? {})) {
-      const key = normalizeProfileName(name);
+      // VRoid's own parts, whatever its exporter put before their names (a VRM 0.x: 'Face.M_F00_000_00_Fcl_MTH_Angry').
+      const key = normalizeProfileName(/(?:^|[._])(Fcl_[A-Z]+_\w+)$/.exec(name)?.[1] ?? name);
       parts.set(key, [...parts.get(key) ?? [], { mesh, index, weight: 1 }]);
     }
   }
@@ -155,13 +172,48 @@ export function vrmLoadedModel(gltf: GLTF, source: VrmSource, options: { relaxAr
   // Custom expressions by normalized name (a model's own "cheekPuff", "Tongue_Out" …).
   const customs = new Map<string, MorphBind[]>();
   for (const [name, binds] of expressions) { const key = normalizeProfileName(name); if (!customs.has(key)) customs.set(key, binds); }
+  // The same, without the presets: a slot's alias such as "sad" must not find the preset of that name (a whole face) ahead of "brow_sad".
+  // Use each expression's OWN binds: the name-keyed map has the preset when a custom expression shares its name.
+  const ownExpressions = new Map<string, MorphBind[]>();
+  for (const entry of perExpression) {
+    const key = normalizeProfileName(entry.name);
+    if (!entry.preset && entry.binds.length && !ownExpressions.has(key)) ownExpressions.set(key, entry.binds);
+  }
+  /**
+   * A model's own (non-preset) expression named by one of the slot's aliases. Aliases that name a face part come first,
+   * then the generic ones (C-481): the table is ordered "MMD Japanese first", so at "sad" a generic custom "sad" (a whole
+   * face, or only the mouth) would otherwise win over the model's own "brow_sad". The table keeps its order for the MMD
+   * profile and partShape; only this search is reordered, and a generic alias is still tried when no part-specific one
+   * matches.
+   *
+   * C-482: an exporter may prefix its expression names ("EA_brow_sad", Charakuru-like) while the alias is "brow_sad". A
+   * part-specific alias therefore also matches a custom expression that ends with it, after the exact part names and before
+   * the generic aliases (a generic "sad" must not win over a prefixed part-specific one). Only part-specific aliases do this:
+   * a generic suffix would match "notsad" too.
+   */
+  const ownExpression = (slot: MorphSlot): readonly MorphBind[] => {
+    const aliases = MORPH_ALIASES[slot] ?? [];
+    const parts = aliases.filter(alias => expressionPartOfName(alias) !== null);
+    const generic = aliases.filter(alias => expressionPartOfName(alias) === null);
+    const exact = (alias: string): readonly MorphBind[] => ownExpressions.get(normalizeProfileName(alias)) ?? [];
+    for (const alias of parts) { const binds = exact(alias); if (binds.length) return binds; }
+    for (const alias of parts) {
+      const key = normalizeProfileName(alias);
+      for (const [name, binds] of ownExpressions) if (name.length > key.length && name.endsWith(key)
+        && !(slot === 'blink' && ONE_SIDE.test(name.slice(0, -key.length)))) return binds;
+    }
+    for (const alias of generic) { const binds = exact(alias); if (binds.length) return binds; }
+    return [];
+  };
   /** A named face shape of her face actions: an expression by that name, else a morph target by it, else a VRoid stand-in. */
-  const faceShape = (shape: NamedFaceShape): readonly MorphBind[] => {
-    const names = [shape, ...NAMED_FACE_SHAPES[shape]].map(normalizeProfileName);
+  const faceShape = (shape: VrmFaceShape): readonly MorphBind[] => {
+    const names = [shape, ...{ ...NAMED_FACE_SHAPES, ...VRM_ONLY_FACE_SHAPES }[shape]].map(normalizeProfileName);
     for (const name of names) { const binds = customs.get(name); if (binds) return binds; }
     for (const name of names) { const binds = parts.get(name); if (binds) return binds; }
-    return mixOf(VRM_SHAPE_MIXES[shape]);
+    return shape in VRM_ONLY_FACE_SHAPES ? [] : mixOf(VRM_SHAPE_MIXES[shape as keyof typeof VRM_SHAPE_MIXES]);
   };
+  /** A slot's own shape: the face's part shape, else the model's own expression for it, before a whole-face preset. */
+  const slotShape = (slot: MorphSlot): readonly MorphBind[] => { const own = partShape(slot); return own.length ? own : ownExpression(slot); };
   const worldDir = (dir: readonly [number, number, number]) => springWorldDir(source.version, dir);
   const chains: SpringChain[] = source.springs.map(spring => ({
     name: spring.name, colliderGroups: [...spring.colliderGroups], leafTail: source.version === '0.x',
@@ -193,14 +245,15 @@ export function vrmLoadedModel(gltf: GLTF, source: VrmSource, options: { relaxAr
     },
     finger: (slot: FingerSlot) => human(VRM_FINGER_BONES[slot]),
     expression(slot: MorphSlot) {
-      if (VRM_PRESET_FIRST.has(slot)) { const own = preset(slot); return own.length ? own : partShape(slot); }
-      const own = partShape(slot);
+      if (VRM_PRESET_FIRST.has(slot)) { const own = preset(slot); return own.length ? own : slotShape(slot); }
+      const own = slotShape(slot);
       if (own.length) return own;
       const named = preset(slot);
       return named.length ? named : mixOf(VRM_SLOT_MIXES[slot]); // I-164: じと目, 嘟嘴 from VRoid part shapes
     },
+    wholeFace: (slot: MorphSlot) => !VRM_PRESET_FIRST.has(slot) && !slotShape(slot).length && preset(slot).length > 0,
     expressionNamed: (name: string) => expressions.get(name) ?? [],
-    faceShape,
+    faceShape, eyesSpread: () => VRM_EYES_SPREAD.map(mix => mixOf(mix)).find(binds => binds.length) ?? [],
     lookAt: source.lookAt,
     physics: chains.length ? { kind: 'vrm-spring', chains, colliders: source.colliders.length, shapes, groups: source.colliderGroups.map(group => [...group.colliders]) } : { kind: 'none' },
     rest: { pose: restPose, sourceFacing: source.facing === 1 ? '+z' : '-z', unitsPerMeter: VRM_UNITS_PER_METER, scale: VRM_UNITS_PER_METER },

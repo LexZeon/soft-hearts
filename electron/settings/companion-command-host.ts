@@ -1,3 +1,4 @@
+import { t } from '../../shared/foundation/ui-language';
 import type { CompanionBooleanActionId, CompanionCommandAction, CompanionCommandCandidate, CompanionCommandChoiceRequest,
   CompanionCommandIntentInput, CompanionCommandReceipt, CompanionCommandView } from '../../shared/settings/companion-commands';
 
@@ -132,7 +133,7 @@ export class CompanionCommandHost {
       r.view.choices.push({ choiceId: id, label: option.label });
     }
     const cancel = this.ports.id(); r.options.set(cancel, null);
-    r.view.choices.push({ choiceId: cancel, label: '取消' });
+    r.view.choices.push({ choiceId: cancel, label: t('取消') });
     return this.publish(r);
   }
 

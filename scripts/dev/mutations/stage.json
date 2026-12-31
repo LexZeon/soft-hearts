@@ -1,5 +1,16 @@
 [
  {
+  "id": "C815-07-vrm-custom-after-shape",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "return own.length ? own : slotShape(slot);",
+  "replace": "return own.length ? own : partShape(slot);",
+  "what": "无预设且形状只有编号时漏掉自定义闭眼与口型",
+  "tests": [
+   "tests/c480-vrm-custom-expression-edges.test.ts"
+  ]
+ },
+ {
   "id": "P1-pointer-any-window",
   "part": "stage",
   "file": "electron/wiring/stage-window-wiring.ts",
@@ -25,7 +36,7 @@
   "id": "P3-apply-settings-skipped",
   "part": "stage",
   "file": "electron/wiring/stage-window-wiring.ts",
-  "find": "    applyPetWindowSettings(pet, unbound?.petSettings(s.pet) ?? s.pet, petPointerInput); // the same path at startup and on every change (electron/stage/pet-window-settings.ts)\n",
+  "find": "    applyPetWindowSettings(pet, unbound?.petSettings(s.pet) ?? s.pet, petPointerInput, wanted); // the same path at startup and on every change (electron/stage/pet-window-settings.ts)\n",
   "replace": "",
   "what": "设置同步时跳过 applyPetWindowSettings（点穿、置顶、鼠标接收不跟设置）",
   "tests": [
@@ -38,7 +49,7 @@
   "id": "P4-apply-settings-no-unbound",
   "part": "stage",
   "file": "electron/wiring/stage-window-wiring.ts",
-  "find": "applyPetWindowSettings(pet, unbound?.petSettings(s.pet) ?? s.pet, petPointerInput);",
+  "find": "applyPetWindowSettings(pet, unbound?.petSettings(s.pet) ?? s.pet, petPointerInput, wanted);",
   "replace": "applyPetWindowSettings(pet, s.pet, petPointerInput);",
   "what": "同步时不看 Unbound（她出去时桌宠窗口照常点不穿、照常置顶）",
   "tests": [
@@ -50,8 +61,8 @@
   "id": "P5-gone-pointer-kept",
   "part": "stage",
   "file": "electron/wiring/stage-cleanup-wiring.ts",
-  "find": "petWindowDrag?.cancel(); petPointerInput.reset(); stopSystemAudio(); cancelCompletedReply('window'); }",
-  "replace": "petWindowDrag?.cancel(); stopSystemAudio(); cancelCompletedReply('window'); }",
+  "find": "petWindowDrag?.cancel(); petPointerInput.reset(); stopSystemAudio(); }",
+  "replace": "petWindowDrag?.cancel(); stopSystemAudio(); }",
   "what": "桌宠渲染进程挂掉后不重置鼠标接收",
   "tests": [
    "tests/stage-gates.test.ts",
@@ -63,8 +74,8 @@
   "id": "P6-gone-drag-kept",
   "part": "stage",
   "file": "electron/wiring/stage-cleanup-wiring.ts",
-  "find": "petWindowDrag?.cancel(); petPointerInput.reset(); stopSystemAudio(); cancelCompletedReply('window'); }",
-  "replace": "petPointerInput.reset(); stopSystemAudio(); cancelCompletedReply('window'); }",
+  "find": "petWindowDrag?.cancel(); petPointerInput.reset(); stopSystemAudio(); }",
+  "replace": "petPointerInput.reset(); stopSystemAudio(); }",
   "what": "桌宠渲染进程挂掉后不取消拖动",
   "tests": [
    "tests/stage-gates.test.ts",
@@ -143,7 +154,7 @@
   "id": "D6-hide-drag-kept",
   "part": "stage",
   "file": "electron/wiring/stage-window-wiring.ts",
-  "find": "if (!s.pet.visible && petWindowDrag?.active) { windowOperationRevision++; petWindowDrag.cancel(); }",
+  "find": "if (!wanted && petWindowDrag?.active) { windowOperationRevision++; petWindowDrag.cancel(); }",
   "replace": "",
   "what": "设置把她藏起来时不取消正在进行的拖动",
   "tests": [
@@ -675,8 +686,8 @@
   "id": "V1-show-not-armed",
   "part": "stage",
   "file": "electron/wiring/stage-window-wiring.ts",
-  "find": "        if (visible) petPresentation.arm('show');\n",
-  "replace": "",
+  "find": "  petPresentation.arm('show');\n  return { persistence",
+  "replace": "  return { persistence",
   "what": "「显示桌宠」之后不守住呈现",
   "tests": [
    "tests/stage-gates.test.ts"
@@ -780,9 +791,9 @@
   "id": "Y1-toggle-clickthrough",
   "part": "stage",
   "file": "electron/wiring/stage-window-wiring.ts",
-  "find": "store.persist(toggledVisibility(store.current))",
-  "replace": "store.persist(store.current)",
-  "what": "显示/隐藏桌宠不再翻转显示（I-223 起这一步只翻显示、不碰穿透；写穿透的那一半由 CT1 守）",
+  "find": "store.update(current => shownOrHidden(current, false))",
+  "replace": "store.update(current => current)",
+  "what": "隐藏桌宠不再把她藏起来（I-223 起这一步只改显示、不碰穿透；写穿透的那一半由 CT1 守）",
   "tests": [
    "tests/stage-gates.test.ts"
   ]
@@ -959,18 +970,19 @@
   "id": "R01-switches-file-no-tuning",
   "part": "stage",
   "file": "electron/stage/model-physics-settings.ts",
-  "find": "          next = normalizeModelPhysicsSettings(settings);\n          // The lab's per-model tuning has its own sidecar (physics-tuning-store.ts); this file never carries one.\n          delete next.tuning;",
+  "find": "          next = switchesOf(normalizeModelPhysicsSettings(settings));",
   "replace": "          next = normalizeModelPhysicsSettings(settings);",
-  "what": "物理开关的文件里混进物理调参（不按模型区分，换模型也带着）",
+  "what": "物理开关的文件里混进别处的东西：物理调参（不按模型区分，换模型也带着）、软层、碰了才软（DeepSeek c641 第 7 项）",
   "tests": [
-   "tests/physics-tuning.test.ts"
+   "tests/physics-tuning.test.ts",
+   "tests/unreadable-sidecar.test.ts"
   ]
  },
  {
   "id": "R01-sidecar-in-data-map",
   "part": "stage",
   "file": "electron/foundation/data-map-rows-character.ts",
-  "find": ", 'library/motions/**', 'physics-tuning.json'],",
+  "find": ", 'library/motions/**', 'physics-tuning.json', 'physics-tuning.json.unreadable-*'],",
   "replace": ", 'library/motions/**'],",
   "what": "物理调参的侧车文件不在数据地图里（不知道它会不会进角色卡导出、备份和删除）",
   "tests": [
@@ -1079,9 +1091,9 @@
  {
   "id": "J12-soft-attribute-removed",
   "part": "stage",
-  "file": "src/stage/jelly/soft-jelly.ts",
-  "find": "    if (geometry.getAttribute(JELLY_REGION_ATTRIBUTE)) { geometry.deleteAttribute(JELLY_REGION_ATTRIBUTE); geometry.deleteAttribute(JELLY_WEIGHT_ATTRIBUTE); }\n",
-  "replace": "",
+  "file": "src/stage/jelly/soft-drawn.ts",
+  "find": "    release() { for (const [name] of attributes) if (mesh.geometry.getAttribute(name)) mesh.geometry.deleteAttribute(name); },",
+  "replace": "    release() {},",
   "what": "全身果冻第 3 层：关掉后加在模型几何上的区域数据不拿掉",
   "tests": [
    "tests/jelly-soft.test.ts"
@@ -1216,6 +1228,17 @@
   "find": "    if (distance < 1 || distance > STEP_ASIDE.maxStep || coversRegion(win, region, clickThrough)) continue;",
   "replace": "    if (distance < 1 || coversRegion(win, region, clickThrough)) continue;",
   "what": "让位：不限距离，可能一下挪到屏幕另一头",
+  "tests": [
+   "tests/companion-step-aside.test.ts"
+  ]
+ },
+ {
+  "part": "stage",
+  "id": "T253-S7-off-the-ground",
+  "file": "electron/stage/companion-step-aside.ts",
+  "find": "    const win = { ...home, x: Math.round(Math.max(area.x, Math.min(right(area) - home.width, home.x + dx))) };",
+  "replace": "    const win = { ...home, y: Math.max(area.y, Math.floor(region.y - m - bottom(body) + home.y)) };",
+  "what": "让位：往上挪，打开控制窗口时她凭空浮起来",
   "tests": [
    "tests/companion-step-aside.test.ts"
   ]
@@ -1371,8 +1394,8 @@
   "id": "draw-order-window-renderer",
   "part": "stage",
   "file": "src/unbound/window-mode/window-stage.ts",
-  "find": "this.renderer = fileOrderRenderer(new WebGLRenderer(",
-  "replace": "this.renderer = (new WebGLRenderer(",
+  "find": "wholeRenderer(fileOrderRenderer(new WebGLRenderer(",
+  "replace": "wholeRenderer((new WebGLRenderer(",
   "what": "桌宠窗口的 Unbound 引擎不按文件顺序画材质",
   "tests": [
    "tests/draw-order.test.ts"
@@ -1470,8 +1493,8 @@
   "part": "stage",
   "id": "VS5-no-body-colliders",
   "file": "src/stage/vrm-spring/spring-rig.ts",
-  "find": "if (options.bodyColliders !== false && hangsBelowHips(",
-  "replace": "if (false && hangsBelowHips(",
+  "find": "if (options.bodyColliders !== false && (chain.against?.legs ?? hangsBelowHips(",
+  "replace": "if (false && (chain.against?.legs ?? hangsBelowHips(",
   "what": "I-152 第 3 步 VRM 物理：没有自带腿部碰撞体的大衣、裙摆不再补上她腿上的胶囊（走路时下摆穿进腿里）",
   "tests": [
    "tests/vrm-springs.test.ts"
@@ -1602,7 +1625,7 @@
   "id": "I171-close-keeps-rule",
   "part": "stage",
   "file": "shared/foundation/step-away.ts",
-  "find": "closing.owner === 'controls' && herOnScreen;",
+  "find": "closing.owner === 'controls' && herHere;",
   "replace": "closing.owner === 'controls' && false;",
   "what": "关掉控制窗口保留回复的规则失效（总是中止）",
   "tests": [
@@ -1613,7 +1636,7 @@
   "id": "I171-leave-clears-vision",
   "part": "stage",
   "file": "shared/foundation/step-away.ts",
-  "find": "return owner === 'controls' ? !herOnScreen : !minimizedAway(win);",
+  "find": "return owner === 'controls' ? !herHere : !minimizedAway(win);",
   "replace": "return true;",
   "what": "窗口离开屏幕（最小化、控制窗口藏起）总是结束看屏幕的上下文，把这一轮回复停掉",
   "tests": [
@@ -1837,7 +1860,7 @@
   "id": "head-pat-one-half",
   "part": "stage",
   "file": "src/stage/pull/stage-pull.ts",
-  "find": "names, this.aboveEyes(mesh, chain.find(bone => partOfBoneName(bone.name) === 'head'), found.point))",
+  "find": "names, this.aboveEyes(mesh, chain.find(bone => partOfBoneName(readBoneName(bone)) === 'head'), found.point))",
   "replace": "names, null)",
   "what": "摸头只算头的一半：头顶和两侧的头发、额头不再算头（右侧头发骨按\"头发\"报，一按变成拉头发）",
   "tests": [
@@ -3587,8 +3610,8 @@
   "id": "DF-14-other-version-read",
   "part": "stage",
   "file": "electron/stage/deform-settings-store.ts",
-  "find": "if ((raw as { version?: unknown } | null)?.version === 1) this.value = normalizeDeformSettings(raw);",
-  "replace": "this.value = normalizeDeformSettings({ ...(raw as object), version: 1 });",
+  "find": "        if ((raw as { version?: unknown } | null)?.version === 1) {\n          this.value = normalizeDeformSettings(raw);",
+  "replace": "        if (raw) {\n          this.value = normalizeDeformSettings({ ...(raw as object), version: 1 });",
   "what": "别的版本的软层设置文件也照读",
   "tests": [
    "tests/deform-rules.test.ts"
@@ -3708,8 +3731,8 @@
   "id": "DF-25-tools-before-jelly",
   "part": "stage",
   "file": "src/stage/deform/deform-shader.ts",
-  "find": "${base}\\n${JELLY_BODY}${moves}`)",
-  "replace": "${base}${moves}\\n${JELLY_BODY}`)",
+  "find": "${base}\\n${jelly}${moves}`)",
+  "replace": "${base}${moves}\\n${jelly}`)",
   "what": "果冻在总上限之后才加",
   "tests": [
    "tests/deform-hook.test.ts"
@@ -3730,8 +3753,8 @@
   "id": "DF-27-dead-wrapper-injects",
   "part": "stage",
   "file": "src/stage/deform/deform-shader.ts",
-  "find": "        if (!state.live) return;\n        const changed = injectDeform",
-  "replace": "        const changed = injectDeform",
+  "find": "        if (!state.live) return;\n        const changed = fitted",
+  "replace": "        const changed = fitted",
   "what": "拿掉以后被别人留着的钩子还在注入",
   "tests": [
    "tests/deform-hook.test.ts"
@@ -3797,8 +3820,8 @@
   "id": "DF-33-spot-leaks",
   "part": "stage",
   "file": "src/mood/CheekPinch.ts",
-  "find": "this.report({ hover: false, pinching: true, side: region.side, x: 0, y: 0 });",
-  "replace": "this.report({ hover: false, pinching: true, side: region.side, x: 0.3, y: 0 });",
+  "find": "this.report({ hover: false, pinching: true, side: region.side, x: 0, y: 0, ...this.hold.part });",
+  "replace": "this.report({ hover: false, pinching: true, side: region.side, x: 0.3, y: 0, ...this.hold.part });",
   "what": "按下的那一刻报出不是零的位移",
   "tests": [
    "tests/cheek-pinch.test.ts"
@@ -4534,8 +4557,8 @@
   "id": "DS-5-answer-from-other-stage",
   "part": "stage",
   "file": "electron/stage/soft-link.ts",
-  "find": "if (entry && entry.stage === from) {",
-  "replace": "if (entry) {",
+  "find": "if (entry.stage !== from) continue;",
+  "replace": "",
   "what": "没被问的那个舞台的回答也算数，「试一下」会收到别人的回执",
   "tests": [
    "tests/deform-page.test.ts"
@@ -4721,8 +4744,8 @@
   "id": "DS-22-reset-not-defaults",
   "part": "stage",
   "file": "src/settings/soft-layer-page.ts",
-  "find": "    this.save({ enabled: base.enabled, softness: base.softness, tools });",
-  "replace": "    this.save({ enabled: base.enabled, tools });",
+  "find": "    this.save({ enabled: base.enabled, softness: base.softness, tools }, true);",
+  "replace": "    this.save({ enabled: base.enabled, tools }, true);",
   "what": "「恢复默认」没把整体软硬也改回默认",
   "tests": [
    "tests/soft-layer-page.test.ts"
@@ -4954,7 +4977,7 @@
   "id": "DB-11-cut-kicks",
   "part": "stage",
   "file": "src/stage/deform/box/box-drive.ts",
-  "find": "for (const part of [this.head, this.chest, this.stress, this.pat, this.land, this.laugh, ...this.drawn]) part.zero();",
+  "find": "for (const part of [this.head, this.chest, this.stress, this.pat, this.beat, this.land, this.laugh, ...this.drawn]) part.zero();",
   "replace": "",
   "what": "硬切后慢半拍还留着（回来时弹一下）",
   "tests": [
@@ -5112,8 +5135,8 @@
   "id": "DB-25-default-on",
   "part": "stage",
   "file": "shared/stage/deform-settings.ts",
-  "find": "box: { enabled: false, amount: BOX_AMOUNT, breath: BOX_BREATH } } };",
-  "replace": "box: { enabled: true, amount: BOX_AMOUNT, breath: BOX_BREATH } } };",
+  "find": "box: { enabled: false, amount: BOX_AMOUNT, breath: BOX_BREATH },",
+  "replace": "box: { enabled: true, amount: BOX_AMOUNT, breath: BOX_BREATH },",
   "what": "盒默认开着",
   "tests": [
    "tests/deform-box.test.ts"
@@ -5363,5 +5386,6426 @@
   "tests": [
    "tests/single-emoji-window.test.ts"
   ]
- }
+ },
+ {
+  "id": "DK-1-press-past-clip-guard",
+  "part": "stage",
+  "file": "src/unbound/director/close-press.ts",
+  "find": "return pressM > 0 ? Math.max(distanceM - pressM, clipM) : distanceM;",
+  "replace": "return pressM > 0 ? distanceM - pressM : distanceM;",
+  "what": "贴到屏幕时她越过镜头的安全距离（离镜头比 I-192 的守门线还近）",
+  "tests": [
+   "tests/deform-press.test.ts"
+  ]
+ },
+ {
+  "id": "DK-2-press-page-uncapped",
+  "part": "stage",
+  "file": "src/unbound/director/close-press.ts",
+  "find": "? Math.min(PRESS_MOST_M, value) : 0;",
+  "replace": "? value : 0;",
+  "what": "页面递来多大就靠近多少，没有最多 3 厘米的上限",
+  "tests": [
+   "tests/deform-press.test.ts"
+  ]
+ },
+ {
+  "id": "DK-3-hug-presses",
+  "part": "stage",
+  "file": "src/unbound/director/close-press.ts",
+  "find": "export const pressesIn = (kind: string): boolean => kind === 'kiss';",
+  "replace": "export const pressesIn = (kind: string): boolean => kind !== '';",
+  "what": "抱抱也压：脸侧着时先压到的是眼角",
+  "tests": [
+   "tests/deform-press.test.ts"
+  ]
+ },
+ {
+  "id": "DK-4-press-ignores-eyes",
+  "part": "stage",
+  "file": "src/stage/deform/press/press-tool.ts",
+  "find": "return Math.min(this.knobs.amount * this.worldWidth, this.allowed * u * u * (3 - 2 * u));",
+  "replace": "return this.knobs.amount * this.worldWidth;",
+  "what": "靠近多少只看设置，不看眼睛等不压的部分会不会比原来更靠前",
+  "tests": [
+   "tests/deform-press.test.ts"
+  ]
+ },
+ {
+  "id": "DK-5-press-partial-points-ignored",
+  "part": "stage",
+  "file": "src/stage/deform/press/press-shape.ts",
+  "find": "if (w >= 0.999) continue;",
+  "replace": "if (w >= 0) continue;",
+  "what": "只压一部分的皮肤不再限制靠近多少：脸边、眼周会比原来更靠前",
+  "tests": [
+   "tests/deform-press.test.ts",
+   "tests/deform-press-real.test.ts"
+  ]
+ },
+ {
+  "id": "DK-6-press-flattens-eyes",
+  "part": "stage",
+  "file": "src/stage/deform/press/press-field.ts",
+  "find": "* softstep(0.06, 0.38, eye) ",
+  "replace": "* 1 ",
+  "what": "贴的时候眼睛和眼皮也被压扁",
+  "tests": [
+   "tests/deform-press-real.test.ts"
+  ]
+ },
+ {
+  "id": "DK-7-press-moves-physics-hair",
+  "part": "stage",
+  "file": "src/stage/deform/press/press-field.ts",
+  "find": "out[v] = values[v] * freeOfPhysics(mine?.[v] ?? 0);",
+  "replace": "out[v] = values[v];",
+  "what": "贴的时候物理管的头发（刘海）也被推动",
+  "tests": [
+   "tests/deform-press-real.test.ts"
+  ]
+ },
+ {
+  "id": "DK-8-press-below-chin",
+  "part": "stage",
+  "file": "src/stage/deform/press/press-field.ts",
+  "find": "* softstep(marks.chinY - 0.25 * d, marks.chinY + 0.1 * d, y);",
+  "replace": "* 1;",
+  "what": "贴的时候下巴以下也被压",
+  "tests": [
+   "tests/deform-press-real.test.ts"
+  ]
+ },
+ {
+  "id": "DK-9-press-off-midway-stays-close",
+  "part": "stage",
+  "file": "src/unbound/director/close-press.ts",
+  "find": "this.usualM - Math.min(this.live, this.pressM)",
+  "replace": "this.usualM - this.pressM",
+  "what": "亲亲中途关掉贴，她仍停在靠近的位置，不缓缓退回平时的地方",
+  "tests": [
+   "tests/deform-press.test.ts"
+  ]
+ },
+ {
+  "id": "DK-10-press-reach-when-layer-off",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "if (!this.supported || !this.usable('press')) return 0;",
+  "replace": "if (!this.supported) return 0;",
+  "what": "软软总开关关了，导演仍让她靠近",
+  "tests": [
+   "tests/deform-press.test.ts"
+  ]
+ },
+ {
+  "id": "DK-11-press-jumps-after-pause",
+  "part": "stage",
+  "file": "src/stage/deform/press/press-tool.ts",
+  "find": "const step = this.fresh ? 0 : dt;",
+  "replace": "const step = dt;",
+  "what": "停顿或硬切之后贴一下子跳到最深，不是慢慢压上去",
+  "tests": [
+   "tests/deform-press.test.ts"
+  ]
+ },
+ {
+  "id": "DE-1-lag-euler",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-drive.ts",
+  "find": "[this.x[i], this.v[i]] = springTo(this.x[i], this.v[i], this.goal[i], next[i], spring, dt);",
+  "replace": "this.v[i] += ((next[i] - this.x[i]) * (2 * Math.PI * spring.hz) ** 2 - this.v[i] * 4 * Math.PI * spring.hz * spring.damping) * dt, this.x[i] += this.v[i] * dt;",
+  "what": "亮点的跟随改成固定步长积分：帧率不同结果不同",
+  "tests": [
+   "tests/deform-eyes.test.ts"
+  ]
+ },
+ {
+  "id": "DE-2-lag-unbounded",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-drive.ts",
+  "find": "const k2 = soften(s * R, LAG_LIMIT * Math.min(1, 0.4 + 0.6 * size)) / (s * R);",
+  "replace": "const k2 = 1;",
+  "what": "亮点挪动没有上限（大幅转眼时挪到眼外）",
+  "tests": [
+   "tests/deform-eyes.test.ts",
+   "tests/deform-eyes-real.test.ts"
+  ]
+ },
+ {
+  "id": "DE-3-shiver-without-sad",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-drive.ts",
+  "find": "const amp = SHIVER_SIZE * shiverSize * sad * seen *",
+  "replace": "const amp = SHIVER_SIZE * shiverSize * seen *",
+  "what": "不难过时亮点也在发颤",
+  "tests": [
+   "tests/deform-eyes.test.ts"
+  ]
+ },
+ {
+  "id": "DE-4-closed-still-shows",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-drive.ts",
+  "find": "seen = 1 - smooth(0.15, 0.85, closed),",
+  "replace": "seen = 1,",
+  "what": "闭眼、眨眼时眼睛里的小动作照样显示",
+  "tests": [
+   "tests/deform-eyes.test.ts",
+   "tests/deform-eyes-real.test.ts"
+  ]
+ },
+ {
+  "id": "DE-5-cut-keeps-history",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-drive.ts",
+  "find": "this.goal = [0, 0, 0]; this.has = false; }",
+  "replace": "this.goal = [0, 0, 0]; this.has = true; }",
+  "what": "硬切、藏起来之后亮点从零开始追，给一个冲量",
+  "tests": [
+   "tests/deform-eyes.test.ts"
+  ]
+ },
+ {
+  "id": "DE-6-pupil-lets-go-fast",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-drive.ts",
+  "find": "want >= this.pupil.x ? SPRINGS.attack : SPRINGS.release",
+  "replace": "SPRINGS.attack",
+  "what": "惊讶过后瞳孔和收的时候一样快放开",
+  "tests": [
+   "tests/deform-eyes.test.ts"
+  ]
+ },
+ {
+  "id": "DE-7-shader-shrink-outward",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-tool.ts",
+  "find": "- shDeformEyesShrink.",
+  "replace": "+ shDeformEyesShrink.",
+  "what": "着色器里瞳孔往外胀而不是往中心收",
+  "tests": [
+   "tests/deform-eyes.test.ts"
+  ]
+ },
+ {
+  "id": "DE-8-off-keeps-patch",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-tool.ts",
+  "find": "if (!this.knobs.enabled && !this.drive.visible) { this.rest(); return false; }",
+  "replace": "if (!this.knobs.enabled && !this.drive.visible) { this.rest(); return true; }",
+  "what": "关着时仍然给材质装着补丁（她和没有这层时不一样）",
+  "tests": [
+   "tests/deform-eyes-real.test.ts"
+  ]
+ },
+ {
+  "id": "DE-9-iris-takes-skin",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-field.ts",
+  "find": "if (on < IRIS_SHARE) continue;",
+  "replace": "",
+  "what": "虹膜把不是眼骨带着的点也算进去（眼睑、脸皮会跟着收）",
+  "tests": [
+   "tests/deform-eyes-real.test.ts"
+  ]
+ },
+ {
+  "id": "DE-10-gaze-nan",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-drive.ts",
+  "find": "const act: Vec3 = [Number.isFinite(at[0]) ? at[0] : 0,",
+  "replace": "const act: Vec3 = [at[0],",
+  "what": "视线里出现坏数时照样用（一个 NaN 毁掉整只眼）",
+  "tests": [
+   "tests/deform-eyes.test.ts"
+  ]
+ },
+ {
+  "id": "DE-11-lids-never-closed",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-lids.ts",
+  "find": "out[0] = 1 - closed[0]; out[1] = 1 - closed[1];",
+  "replace": "out[0] = 1; out[1] = 1;",
+  "what": "读不到眼睑闭上了（闭眼时小动作还显示）",
+  "tests": [
+   "tests/deform-eyes-real.test.ts"
+  ]
+ },
+ {
+  "id": "DE-12-tier-acted",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-tool.ts",
+  "find": "readonly tier = 'always';",
+  "replace": "readonly tier = 'acted';",
+  "what": "自己动的眼睛被算成「她有意演的」那一档（逃出头宽 3% 的小上限）",
+  "tests": [
+   "tests/deform-eyes-real.test.ts"
+  ]
+ },
+ {
+  "id": "DE-13-sad-not-read",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-tool.ts",
+  "find": "sad: face?.sad ?? 0,",
+  "replace": "sad: 0,",
+  "what": "读不到脸给的难过",
+  "tests": [
+   "tests/deform-eyes-real.test.ts"
+  ]
+ },
+ {
+  "id": "DE-14-surprise-not-read",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-tool.ts",
+  "find": "surprise: face?.surprise ?? 0 }",
+  "replace": "surprise: 0 }",
+  "what": "读不到脸给的惊讶",
+  "tests": [
+   "tests/deform-eyes-real.test.ts"
+  ]
+ },
+ {
+  "id": "DE-15-gaze-not-read",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-tool.ts",
+  "find": "rotationVector(this.q.normalize(), this.gaze[e]);",
+  "replace": "this.gaze[e].fill(0);",
+  "what": "读不到眼珠转向哪里（亮点不跟）",
+  "tests": [
+   "tests/deform-eyes-real.test.ts"
+  ]
+ },
+ {
+  "id": "DE-16-trial-plays-when-off",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-tool.ts",
+  "find": "if (!this.knobs.enabled || this.drive.trial >= 0) return false;",
+  "replace": "if (this.drive.trial >= 0) return false;",
+  "what": "关着时「试一下」也演",
+  "tests": [
+   "tests/deform-eyes-real.test.ts",
+   "tests/deform-eyes-figure.test.ts"
+  ]
+ },
+ {
+  "id": "DE-17-default-on",
+  "part": "stage",
+  "file": "shared/stage/deform-settings.ts",
+  "find": "eyes: { enabled: false, amount: EYES_AMOUNT },",
+  "replace": "eyes: { enabled: true, amount: EYES_AMOUNT },",
+  "what": "眼睛默认开着",
+  "tests": [
+   "tests/deform-eyes.test.ts"
+  ]
+ },
+ {
+  "id": "DE-18-knob-unbounded",
+  "part": "stage",
+  "file": "shared/stage/deform-tuning.ts",
+  "find": "lag: clamp(own(own(input, 'eyes'), 'lag'), DEFORM_BOUNDS.eyes.part, 1),",
+  "replace": "lag: Number(own(own(input, 'eyes'), 'lag')),",
+  "what": "存下来的眼睛旋钮不再卡范围（可以要求无限大的挪动）",
+  "tests": [
+   "tests/deform-eyes.test.ts"
+  ]
+ },
+ {
+  "id": "DW-1-hips-move",
+  "part": "stage",
+  "file": "src/stage/deform/sway/sway-field.ts",
+  "find": "feet = ease5((y - hips) / (ABOVE_HIPS * width));",
+  "replace": "feet = 1;",
+  "what": "晃的头发在髋部和髋部以下也动",
+  "tests": [
+   "tests/deform-sway.test.ts",
+   "tests/deform-sway-real.test.ts"
+  ]
+ },
+ {
+  "id": "DW-2-physics-hair-moves",
+  "part": "stage",
+  "file": "src/stage/deform/sway/sway-field.ts",
+  "find": "const free = away[prep.groupOf[prep.offset[m] + v]];",
+  "replace": "const free = 1;",
+  "what": "物理骨骼带着的头发又被晃推一遍",
+  "tests": [
+   "tests/deform-sway.test.ts",
+   "tests/deform-sway-real.test.ts"
+  ]
+ },
+ {
+  "id": "DW-3-no-cap",
+  "part": "stage",
+  "file": "src/stage/deform/sway/sway-drive.ts",
+  "find": "k = most > 0 ? limit * Math.tanh(most / limit) / most : 0;",
+  "replace": "k = most > 0 ? 1 : 0;",
+  "what": "晃的幅度不再被 3% 头宽上限管住",
+  "tests": [
+   "tests/deform-sway.test.ts",
+   "tests/deform-sway-real.test.ts"
+  ]
+ },
+ {
+  "id": "DW-4-no-cut",
+  "part": "stage",
+  "file": "src/stage/deform/sway/sway-drive.ts",
+  "find": "if (this.ease === 0 && still(this.lin, 1) && still(this.rot, arm)) { this.cut(); return; }",
+  "replace": "if (false) { this.cut(); return; }",
+  "what": "停下后不归零（一直带着极小的残余）",
+  "tests": [
+   "tests/deform-sway.test.ts"
+  ]
+ },
+ {
+  "id": "DW-5-drift-zero-still-moves",
+  "part": "stage",
+  "file": "src/stage/deform/sway/sway-drive.ts",
+  "find": "const wants = input.on && input.drift > 0 ? 1 : 0;",
+  "replace": "const wants = input.on ? 1 : 0;",
+  "what": "漂移调到 0 仍然在漂",
+  "tests": [
+   "tests/deform-sway.test.ts"
+  ]
+ },
+ {
+  "id": "DW-6-face-hair-full",
+  "part": "stage",
+  "file": "src/stage/deform/sway/sway-field.ts",
+  "find": "const share = Math.min(1, own * free * feet * (1 - (1 - FACE_KEEP) * inFront));",
+  "replace": "const share = Math.min(1, own * free * feet);",
+  "what": "脸前的头发也按全幅晃（会推进皮肤）",
+  "tests": [
+   "tests/deform-sway.test.ts",
+   "tests/deform-sway-real.test.ts"
+  ]
+ },
+ {
+  "id": "DW-7-default-on",
+  "part": "stage",
+  "file": "shared/stage/deform-settings.ts",
+  "find": "sway: { enabled: false, amount: SWAY_AMOUNT, rebound: 0.5 }",
+  "replace": "sway: { enabled: true, amount: SWAY_AMOUNT, rebound: 0.5 }",
+  "what": "头发晃一晃默认开着",
+  "tests": [
+   "tests/deform-sway.test.ts"
+  ]
+ },
+ {
+  "id": "DF-42-unreadable-head-keeps-the-patch",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "if (!head) { this.hide(); return; }",
+  "replace": "if (!head) { this.cut(true); return; }",
+  "what": "头读不出来时软层不收起（上一帧的晃动留在着色器里，补丁还挂着）",
+  "tests": [
+   "tests/deform-sway.test.ts"
+  ]
+ },
+ {
+  "id": "DF-43-physics-save-not-told-to-full-screen",
+  "part": "stage",
+  "file": "electron/wiring/stage-model-wiring.ts",
+  "find": "        syncUnbound();\n        return accepted;",
+  "replace": "        return accepted;",
+  "what": "保存物理设置后不叫全屏重读（全屏开着时改「软软的」要等下一次场景更新才生效）",
+  "tests": [
+   "tests/model-physics-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "DF-44-any-named-light-is-the-eyes",
+  "part": "stage",
+  "file": "src/stage/deform/parts/eyes.ts",
+  "find": "      if (p.c[0] < body.lo[0] - pad || p.c[0] > body.hi[0] + pad || p.c[1] < body.lo[1] - pad || p.c[1] > body.hi[1] + pad) continue;",
+  "replace": "      if (false) continue;",
+  "what": "叫「高光」的材质不问在不在眼睛上就当成眼睛的高光（脸颊的高光会跟着眼睛动）",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DF-45-hidden-spare-lights-taken",
+  "part": "stage",
+  "file": "src/stage/deform/parts/eyes.ts",
+  "find": "      if (p.front < body.lo[2] - pad) continue;",
+  "replace": "      if (false) continue;",
+  "what": "藏在头里面的备用高光也被当成眼睛的高光",
+  "tests": [
+   "tests/deform-parts.test.ts"
+  ]
+ },
+ {
+  "id": "DF-46-eyeball-is-the-eye-bone-alone",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-field.ts",
+  "find": "    if (at === bone) flags[i] = 1;",
+  "replace": "    if (i === bone) flags[i] = 1;",
+  "what": "只认眼骨自己带的点（虹膜和高光挂在眼骨下面小骨上的模型：虹膜认不出，高光被多转一次）",
+  "tests": [
+   "tests/deform-eyes-rig.test.ts"
+  ]
+ },
+ {
+  "id": "DF-47-eyeball-through-a-swinging-bone",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-field.ts",
+  "find": "at !== bone && !source.bones[at].physics && steps < flags.length",
+  "replace": "at !== bone && steps < flags.length",
+  "what": "物理骨下面的点也算成眼球带着的",
+  "tests": [
+   "tests/deform-eyes-rig.test.ts"
+  ]
+ },
+ {
+  "id": "DF-48-teleport-read-at-the-models-origin",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "this.point.copy(this.joint).applyMatrix4(head.toWorld);",
+  "replace": "this.point.setFromMatrixPosition(head.toWorld);",
+  "what": "瞬移量的是头带着的模型原点而不是头的关节（快速点头被当成瞬移，刚晃起来的头发被清掉）",
+  "tests": [
+   "tests/deform-sway.test.ts"
+  ]
+ },
+ {
+  "id": "DF-49-lens-glint-and-tear-shine-taken-as-the-eyes",
+  "part": "stage",
+  "file": "src/stage/deform/parts/eyes.ts",
+  "find": "if (!(role & (ROLE_HAIR | ROLE_FACE_DETAIL | ROLE_OVER_EYE))) lights.push(g);",
+  "replace": "if (!(role & (ROLE_HAIR | ROLE_FACE_DETAIL))) lights.push(g);",
+  "what": "镜片的反光、泪光也被当成眼睛的亮点（会跟着眼珠转、难过时发颤）",
+  "tests": [
+   "tests/deform-eyes-rig.test.ts"
+  ]
+ },
+ {
+  "id": "DF-50-lashes-on-the-iris-bone-drawn-in-with-the-iris",
+  "part": "stage",
+  "file": "src/stage/deform/eyes/eyes-field.ts",
+  "find": "!(dist < NEAR * spacing) || beside[m]?.[v]) continue;",
+  "replace": "!(dist < NEAR * spacing)) continue;",
+  "what": "挂在眼骨下面小骨上的睫毛被当成虹膜（惊讶时跟着收缩）",
+  "tests": [
+   "tests/deform-eyes-rig.test.ts"
+  ]
+ },
+ {
+  "id": "DK-12-press-spread-too-wide",
+  "part": "stage",
+  "file": "shared/stage/deform-tuning.ts",
+  "find": "PRESS_SPREAD = 0.5;",
+  "replace": "PRESS_SPREAD = 1;",
+  "what": "压平往两边摊开摊到一倍：鼻子两侧的皮肤折进去（One 上有三角形翻面）",
+  "tests": [
+   "tests/deform-press-real.test.ts",
+   "tests/deform-press.test.ts"
+  ]
+ },
+ {
+  "id": "DK-13-fog-without-a-press",
+  "part": "stage",
+  "file": "src/stage/deform/press/press-tool.ts",
+  "find": "if (!(width > 0) || !(depth >= LEAST_CLOSER * width)) return { epoch: this.cuts, spot: null };",
+  "replace": "if (!(width > 0)) return { epoch: this.cuts, spot: null };",
+  "what": "没有压深（抱抱、没亲上）也起雾",
+  "tests": [
+   "tests/deform-press-fog.test.ts"
+  ]
+ },
+ {
+  "id": "DK-14-fog-stays-when-press-off",
+  "part": "stage",
+  "file": "src/stage/deform/press/press-fog.ts",
+  "find": "if (!input.on || (this.epoch !== null && input.epoch !== this.epoch)) this.clear();",
+  "replace": "if (this.epoch !== null && input.epoch !== this.epoch) this.clear();",
+  "what": "关掉「贴到屏幕」或总开关，雾不立刻清掉，之后还会回来",
+  "tests": [
+   "tests/deform-press-fog.test.ts"
+  ]
+ },
+ {
+  "id": "DK-15-fog-survives-hard-cut",
+  "part": "stage",
+  "file": "src/stage/deform/press/press-fog.ts",
+  "find": "if (!input.on || (this.epoch !== null && input.epoch !== this.epoch)) this.clear();",
+  "replace": "if (!input.on) this.clear();",
+  "what": "硬切、打断重来时雾不清掉，残留到下一次",
+  "tests": [
+   "tests/deform-press-fog.test.ts"
+  ]
+ },
+ {
+  "id": "DK-16-fog-interrupt-not-quick",
+  "part": "stage",
+  "file": "src/stage/deform/press/press-fog.ts",
+  "find": "step / (input.interrupted ? PRESS_FOG.hurryS : this.fadeS)",
+  "replace": "step / this.fadeS",
+  "what": "她被打断后雾还慢慢散 2～3 秒",
+  "tests": [
+   "tests/deform-press-fog.test.ts"
+  ]
+ },
+ {
+  "id": "DK-17-fog-takes-the-mouse",
+  "part": "stage",
+  "file": "src/unbound/press-fog-view.ts",
+  "find": "this.node.style.pointerEvents = 'none';",
+  "replace": "this.node.style.pointerEvents = 'auto';",
+  "what": "雾挡住鼠标：雾的位置不再穿透、也不再等于点她",
+  "tests": [
+   "tests/deform-press-fog.test.ts"
+  ]
+ },
+ {
+  "id": "DK-18-fog-stays-when-hidden",
+  "part": "stage",
+  "file": "src/unbound/press-fog-view.ts",
+  "find": "if (!visible) { this.clear(); return null; }",
+  "replace": "if (!visible) return null;",
+  "what": "窗口藏起来（退出全屏、淡出）雾还留着，回来时还在",
+  "tests": [
+   "tests/deform-press-fog.test.ts"
+  ]
+ },
+ {
+  "id": "DK-19-fog-layer-off-reads-on",
+  "part": "stage",
+  "file": "src/stage/deform/soft-layer.ts",
+  "find": "if (!this.supported || !this.usable('press')) return null;\n    return this.tools.find(tool => tool.name === 'press')?.fog?.() ?? null;",
+  "replace": "if (!this.supported) return null;\n    return this.tools.find(tool => tool.name === 'press')?.fog?.() ?? null;",
+  "what": "「贴到屏幕」没开（这个模型用不了或关着）也读出雾的位置",
+  "tests": [
+   "tests/deform-press-fog.test.ts"
+  ]
+ },
+ {
+  "id": "VT-1-vrm-textures-not-mipmapped",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "  mipmapObjectTextures(gltf.scene);",
+  "replace": "  void mipmapObjectTextures;",
+  "what": "VRM 载入时不再给贴图加 mipmap 和各向异性（睫毛、眼线远处又碎成锯齿）",
+  "tests": [
+   "tests/vrm-texture-sampling.test.ts"
+  ]
+ },
+ {
+  "id": "VT-2-vrm-data-textures-mipmapped",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm-texture-sampling.ts",
+  "find": "  if (!isImageTexture(texture)) return false;\n",
+  "replace": "",
+  "what": "数据、深度这类不是图像的贴图也被改了采样设置",
+  "tests": [
+   "tests/vrm-texture-sampling.test.ts"
+  ]
+ },
+ {
+  "id": "VC-1-vrm-custom-expression-skipped",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "return own.length ? own : ownExpression(slot); };",
+  "replace": "return own; };",
+  "what": "表情槽不再按别名找模型自己的自定义表情（brow_sad、smile_eye 等），难过、生气、眯眼又落回整脸预设（眉眼嘴一起动）",
+  "tests": [
+   "tests/vrm-custom-expressions.test.ts"
+  ]
+ },
+ {
+  "id": "VC-2-vrm-custom-expression-takes-presets",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "if (!entry.preset && entry.binds.length && !ownExpressions.has(key))",
+  "replace": "if (entry.binds.length && !ownExpressions.has(key))",
+  "what": "自定义表情的查找把整脸预设也算进去（别名 sad 先命中预设 sad，而不是 brow_sad）",
+  "tests": [
+   "tests/vrm-custom-expressions.test.ts"
+  ]
+ },
+ {
+  "id": "C480-custom-keeps-own-binds",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "ownExpressions.set(key, entry.binds);",
+  "replace": "ownExpressions.set(key, expressions.get(entry.name) ?? entry.binds);",
+  "what": "自定义表情和预设同名（都叫 sad）时，自定义的那份拿到预设的整脸绑定：只动眉的困扰脸变回眉眼嘴一起动（C-480）",
+  "tests": [
+   "tests/c480-vrm-custom-expression-edges.test.ts"
+  ]
+ },
+ {
+  "id": "C481-part-named-aliases-first",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "    const parts = aliases.filter(alias => expressionPartOfName(alias) !== null);\n    const generic = aliases.filter(alias => expressionPartOfName(alias) === null);\n",
+  "replace": "    const parts: string[] = [];\n    const generic = aliases;\n",
+  "what": "自定义表情按别名表原顺序找：一个叫 sad 的自定义表情（只动嘴或整脸）挡住模型自己的 brow_sad，困扰脸变成动嘴或判成没有（C-481）",
+  "tests": [
+   "tests/c481-vrm-custom-expression-alias-order.test.ts"
+  ]
+ },
+ {
+  "id": "FF-1-forward-by-eyes-in-front",
+  "part": "stage",
+  "file": "src/stage/face-frame.ts",
+  "find": "if (forward.dot(frame ? frame.forward : eyes) < 0) forward.negate();",
+  "replace": "if (forward.dot(eyes) < 0) forward.negate();",
+  "what": "脸朝哪边又按\"眼睛在头骨原点前面\"判断，不看她根节点的 +Z（头骨转轴和眼睛一样深，或头骨坐标轴转过的模型上脸颊朝后，捏脸区域被筛光）",
+  "tests": [
+   "tests/face-forward.test.ts"
+  ]
+ },
+ {
+  "id": "FF-2-left-right-by-local-x",
+  "part": "stage",
+  "file": "src/stage/face-frame.ts",
+  "find": "if (!frame || byX.length !== 2) return byX;",
+  "replace": "return byX;",
+  "what": "左右又按头骨局部 x 排，不看她根节点的 +X（头骨轴转过的模型上 left/right 在屏幕上和别的模型相反）",
+  "tests": [
+   "tests/face-forward.test.ts"
+  ]
+ },
+ {
+  "id": "FF-3-profile-cheeks-no-frame",
+  "part": "stage",
+  "file": "src/stage/model-profile.ts",
+  "find": "cheekAnchorsFrom(eyes, mouth, faceFrame(head, root))",
+  "replace": "cheekAnchorsFrom(eyes, mouth)",
+  "what": "模型档案的后备脸颊不传朝向参考，退回\"眼睛在原点前面\"的老判断",
+  "tests": [
+   "tests/face-forward.test.ts"
+  ]
+ },
+ {
+  "id": "FF-4-vrm-fallback-cheeks-no-frame",
+  "part": "stage",
+  "file": "src/unbound/her/vrm-blush.ts",
+  "find": "cheekAnchorsFrom(eyes, mouth, frame) : null;",
+  "replace": "cheekAnchorsFrom(eyes, mouth) : null;",
+  "what": "VRM 画家自己的后备脸颊不传朝向参考，退回老判断",
+  "tests": [
+   "tests/face-forward.test.ts"
+  ]
+ },
+ {
+  "id": "FF-5-probe-frame-ignores-root",
+  "part": "stage",
+  "file": "src/stage/procedural-blush.ts",
+  "find": "const face = faceFrame(head, root ?? mesh);",
+  "replace": "const face = faceFrame(head, mesh);",
+  "what": "红晕探针不用调用方给的根节点，只用探针网格自己的坐标（VRM 0.x 的脸网格在转过半圈的节点里，朝向判反）",
+  "tests": [
+   "tests/face-forward.test.ts"
+  ]
+ },
+ {
+  "id": "FF-6-window-blush-no-surface-frame",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-blush.ts",
+  "find": "this.mouth, this.surface?.frame);\n",
+  "replace": "this.mouth);\n",
+  "what": "WindowBlush 量脸颊时不把 surface 的根节点交给探针",
+  "tests": [
+   "tests/face-forward.test.ts"
+  ]
+ },
+ {
+  "id": "FF-7-vrm-surface-no-frame",
+  "part": "stage",
+  "file": "src/unbound/her/vrm-blush.ts",
+  "find": "    frame: body.mesh,\n",
+  "replace": "",
+  "what": "VRM 的 surface 不带根节点（探针和 WindowBlush 都拿不到她的朝向）",
+  "tests": [
+   "tests/face-forward.test.ts"
+  ]
+ },
+ {
+  "id": "C482-prefixed-part-alias",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "if (name.length > key.length && name.endsWith(key)",
+  "replace": "if (false",
+  "what": "VRM 自定义表情名带导出前缀（EA_brow_sad）时找不到，困扰脸落到泛用 sad 或没有（C-482）",
+  "tests": [
+   "tests/c482-expression-name-prefix.test.ts"
+  ]
+ },
+ {
+  "id": "FT-layer-hold-keeps-accents",
+  "part": "stage",
+  "file": "src/voice/speech-face/layer.ts",
+  "find": "if (!item.voiced || item.startAt < from) return true;",
+  "replace": "return true;",
+  "what": "暂停后按旧时间排好的说话重音照样做出来，和声音错开（I-286 暂停对时）",
+  "tests": [
+   "tests/i286-face-timeline.test.ts"
+  ]
+ },
+ {
+  "id": "I693-stall-animation-cap",
+  "part": "stage",
+  "file": "src/stage/frame-clock.ts",
+  "find": "export const MAX_ANIMATION_DELTA = 0.1;",
+  "replace": "export const MAX_ANIMATION_DELTA = 0.2;",
+  "what": "卡顿一下之后，动画一帧最多走 100 毫秒被放大成 200 毫秒，动作跳一步",
+  "tests": [
+   "tests/stage-frame-clock.test.ts"
+  ]
+ },
+ {
+  "id": "T719-model-change-keeps-old-replies",
+  "part": "stage",
+  "file": "src/wiring/model-lids-wiring.ts",
+  "find": "previewFeedback.change(); deps.keep(view);",
+  "replace": "deps.keep(view);",
+  "what": "换模型或重载同一个模型后，旧模型迟到的试演成功还能盖掉新模型刚写的结果（T-719）",
+  "tests": [
+   "tests/model-lids-wiring.test.ts"
+  ]
+ },
+ {
+  "id": "C520-T769-song-match-owner-character",
+  "part": "stage",
+  "file": "src/stage/music-react/stage.ts",
+  "find": "if (!owner || owner.character !== character || owner.token !== view?.token) {",
+  "replace": "if (!owner || owner.token !== view?.token) {",
+  "what": "她认歌时换了角色（同一个模型），上一位的认歌结果仍让新角色表现出熟悉（Codex T-769，记忆按角色分）",
+  "tests": [
+   "tests/window-music-recognition-owner.test.ts"
+  ]
+ },
+ {
+  "id": "C520-T769-song-match-late-answer",
+  "part": "stage",
+  "file": "src/stage/music-react/stage.ts",
+  "find": "if (request === this.scope && found",
+  "replace": "if (found",
+  "what": "上一位发起的认歌回复晚到，换人后还是被新角色收下（Codex T-769）",
+  "tests": [
+   "tests/window-music-recognition-owner.test.ts"
+  ]
+ },
+ {
+  "id": "C520-T775-scope-change-drops-waiting-choice",
+  "part": "stage",
+  "file": "src/stage/music-react/stage.ts",
+  "find": "if (owner) this.dropScope();",
+  "replace": "",
+  "what": "副歌里等拍点的表情，在换了角色或会话后仍交给新角色并上报（Codex T-775）",
+  "tests": [
+   "tests/window-music-mode-change.test.ts"
+  ]
+ },
+ {
+  "id": "C540-2-link-delivers-other-scene-answer",
+  "part": "stage",
+  "file": "electron/stage/soft-link.ts",
+  "find": "entry.resolve(mine && report.scene === entry.scene ? (answer!.ok ? 'shown' : 'cannot') : 'not-ready');",
+  "replace": "entry.resolve(mine ? (answer!.ok ? 'shown' : 'cannot') : 'not-ready');",
+  "what": "C-540 #2：另一个场景（换了角色或模型）里做出的回执，被当成这次「试一下」的结果送回页面",
+  "tests": [
+   "tests/soft-scene.test.ts"
+  ]
+ },
+ {
+  "id": "C540-2-link-keeps-try-after-scene-change",
+  "part": "stage",
+  "file": "electron/stage/soft-link.ts",
+  "find": "if (!mine && report.scene === entry.scene) continue;",
+  "replace": "if (!mine) continue;",
+  "what": "C-540 #2：场景换了，还在等的「试一下」不结束",
+  "tests": [
+   "tests/soft-scene.test.ts"
+  ]
+ },
+ {
+  "id": "C540-2-page-scene-ignores-counter",
+  "part": "stage",
+  "file": "shared/stage/deform-page.ts",
+  "find": "`${report.model}|${report.where}|${report.scene}`",
+  "replace": "`${report.model}|${report.where}`",
+  "what": "C-540 #2：软软的页面分不出两个共用模型的角色（场景键不含场景序号）",
+  "tests": [
+   "tests/soft-layer-page.test.ts"
+  ]
+ },
+ {
+  "id": "C540-2-page-keeps-old-notes-on-scene-change",
+  "part": "stage",
+  "file": "src/settings/soft-layer-page.ts",
+  "find": "this.trialGen++; this.trying = null; this.clearTryNotes(); if (this.tryLine) this.setNote('');",
+  "replace": "this.trialGen++; this.trying = null;",
+  "what": "C-540 #2：场景换了，上一个场景里「试一下」留下的话还在页面上",
+  "tests": [
+   "tests/soft-layer-page.test.ts"
+  ]
+ },
+ {
+  "id": "C569-mode2-pin-world",
+  "part": "stage",
+  "file": "src/stage/model-physics.ts",
+  "find": "    this.applied = true;\n    runtime.applied = true;",
+  "replace": "    for (const l of runtime.layers) if (l.output && runtime.rig.rigidBodies.some(b => b.boneIndex === l.index && b.type === 2)) {\n      l.bone.position.copy(l.bone.parent!.worldToLocal(l.baseWorldPosition.clone()));\n      l.appliedPosition.copy(l.bone.position);\n    }\n    this.applied = true;\n    runtime.applied = true;",
+  "what": "C569 模式 2 子骨被钉回结算前的动画世界位置，不能再随已经摆动的父骨移动",
+  "tests": [
+   "tests/model-physics-mode2.test.ts"
+  ]
+ },
+ {
+  "id": "hair-spring-tick-by-ceil",
+  "part": "stage",
+  "file": "src/stage/hair-pinch-spring.ts",
+  "find": "      const n = Math.floor(this.owed / HAIR_TICK_S + 1e-9), h = HAIR_TICK_S;\n      this.owed = Math.max(0, this.owed - n * h);",
+  "replace": "      const n = Math.ceil(this.owed * 240), h = this.owed / n;\n      this.owed = 0;",
+  "what": "捏头发的弹簧又按每帧时间取整分步：同一次松手在 30/60/144 帧下轨迹不同（DeepSeek c582 §5，2026-12-14）",
+  "tests": [
+   "tests/hair-pinch-frame-rate.test.ts"
+  ]
+ },
+ {
+  "id": "hair-spring-frame-capped",
+  "part": "stage",
+  "file": "src/stage/hair-pinch-spring.ts",
+  "find": "  return Number.isFinite(dt) && dt > 0 ? (dt > STALL_S ? 1 / 30 : dt) : 0;",
+  "replace": "  return Number.isFinite(dt) && dt > 0 ? Math.min(dt, 1 / 30) : 0;",
+  "what": "低于 30 帧时每帧只推进 1/30 秒：24 帧下头发比墙钟慢约两成（DeepSeek c582 §5，2026-12-14）",
+  "tests": [
+   "tests/hair-pinch-frame-rate.test.ts"
+  ]
+ },
+ {
+  "id": "glitch-stall-scaled-step",
+  "part": "stage",
+  "file": "src/stage/motion-glitch.ts",
+  "find": "const stalled = Number.isFinite(frameMs) && ((frameMs as number) >= MOTION_GLITCH_STALL_MS || ratio >= MOTION_GLITCH_STALL_RATIO);",
+  "replace": "const stalled = false;",
+  "what": "卡住很久之后又按上一步放大去猜：没动的姿势被记成头 150°、颈 81° 的跳变（Codex T-928，2026-12-14）",
+  "tests": [
+   "tests/motion-glitch.test.ts"
+  ]
+ },
+ {
+  "id": "glitch-relative-stall-missing",
+  "part": "stage",
+  "file": "src/stage/motion-glitch.ts",
+  "find": "|| ratio >= MOTION_GLITCH_STALL_RATIO);",
+  "replace": ");",
+  "what": "比上一帧长很多、但还没到 250 毫秒的一帧，又把上一步放大十几倍去猜：没动的姿势被记成 14.9° 的跳变（DeepSeek c591，2026-12-14）",
+  "tests": [
+   "tests/motion-glitch.test.ts"
+  ]
+ },
+ {
+  "id": "I297-drag-clamp-start-display",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "next = clampPetBounds(proposed, display.workArea);",
+  "replace": "next = clampPetBounds(proposed, origin.area);",
+  "what": "拖动一直按开始那块屏幕的工作区夹住她，过不去另一块屏幕",
+  "tests": [
+   "tests/companion-window-drag-displays.test.ts"
+  ]
+ },
+ {
+  "id": "I297-drag-size-not-restored",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "again < 2;",
+  "replace": "again < 0;",
+  "what": "跨屏后窗口被系统改了大小，不再把她原来的逻辑大小写回去",
+  "tests": [
+   "tests/companion-window-drag-displays.test.ts"
+  ]
+ },
+ {
+  "id": "I297-place-gone-display-offscreen",
+  "part": "stage",
+  "file": "electron/stage/companion-place.ts",
+  "find": "  if (!display) return fallback();",
+  "replace": "  if (!display) return { x: display!.bounds.x + place.dx, y: place.dy! };",
+  "what": "记住的那块屏幕拔掉了，她还按旧位置打开（在屏幕外），不回主屏",
+  "tests": [
+   "tests/companion-place.test.ts"
+  ]
+ },
+ {
+  "id": "I297c-drag-unplug-not-settled",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "{ this.settleMoved(current, display, windows); this.cancel(); return; }",
+  "replace": "{ this.cancel(); return; }",
+  "what": "I-297（DeepSeek c591 第 5 条）：拖着小窗时那块屏被拔掉，拖动结束后小窗停在别的屏的缩放大小、可能出了工作区",
+  "tests": [
+   "tests/companion-window-drag-displays.test.ts"
+  ]
+ },
+ {
+  "id": "I297c-drag-unplug-size-kept-wrong",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "const size = windows && this.requested ? this.requested : current;",
+  "replace": "const size = current;",
+  "what": "I-297（DeepSeek c591 第 5 条）：拖着时屏被拔掉，只夹进工作区，不把她的逻辑大小（400x560）写回去",
+  "tests": [
+   "tests/companion-window-drag-displays.test.ts"
+  ]
+ },
+ {
+  "id": "glitch-stall-ratio-boundary",
+  "part": "stage",
+  "file": "src/stage/motion-glitch.ts",
+  "find": "|| ratio >= MOTION_GLITCH_STALL_RATIO);",
+  "replace": "|| ratio > MOTION_GLITCH_STALL_RATIO);",
+  "what": "恰好是上一帧 4 倍长的一帧不算卡住：没动的姿势被记成 32° 的跳变，真实的 12° 转动反而漏掉（DeepSeek c592，2026-12-14）",
+  "tests": [
+   "tests/motion-glitch.test.ts"
+  ]
+ },
+ {
+  "id": "I297d-drag-late-rescale-ends-hold",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "if (windows && display.id === this.displayId",
+  "replace": "if (false && display.id === this.displayId",
+  "what": "I-297（DeepSeek c593 第 3 条）：跨屏后 Windows 晚一拍按新屏缩放改了小窗大小，拖动就此结束：你还按着，她却不跟鼠标了",
+  "tests": [
+   "tests/companion-window-drag-displays.test.ts",
+   "tests/pet-window-drag-dpi.test.ts"
+  ]
+ },
+ {
+  "id": "I297f-drag-unannounced-taken-as-windows",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "const windows = said !== null && rescaledBy(current, this.expected, announcedFactor(said));",
+  "replace": "const windows = uniformlyScaled(current, this.expected);",
+  "what": "I-297（DeepSeek c595 第 1 条）：拖着小窗时，Windows 没说它改了缩放，别人把窗口改成跨屏比例的大小，也被当成 Windows 的缩放拖回去、拖动还继续",
+  "tests": [
+   "tests/pet-window-drag-dpi.test.ts",
+   "tests/companion-window-drag-displays.test.ts"
+  ]
+ },
+ {
+  "id": "I297f-drag-message-ignored",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "    this.said = { from: this.said ? this.said.from : this.windowScale, to };\n",
+  "replace": "",
+  "what": "I-297（DeepSeek c595 第 2 条）：Windows 说了它为跨屏改了缩放（WM_DPICHANGED），晚到的那次改动却被当成别人改的：留着 667x933、拖动结束",
+  "tests": [
+   "tests/pet-window-drag-dpi.test.ts",
+   "tests/companion-window-drag-displays.test.ts"
+  ]
+ },
+ {
+  "id": "I297f-drag-message-lingers",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "const said = this.said; this.said = null;",
+  "replace": "const said = this.said;",
+  "what": "I-297（DeepSeek c595）：Windows 的一次消息一直留着：它那次改动早已过去，很久以后别人把小窗改成同样比例的大小，也被拖回去",
+  "tests": [
+   "tests/pet-window-drag-dpi.test.ts"
+  ]
+ },
+ {
+  "id": "I297f-drag-own-write-message-lingers",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "    this.said = null; // what Windows said during this write is set right here\n",
+  "replace": "",
+  "what": "I-297（DeepSeek c595）：拖动自己那次写入里 Windows 已经改了缩放、当场改正了，这条消息却留到下一拍：下一拍别人改的同比例大小被拖回去",
+  "tests": [
+   "tests/pet-window-drag-dpi.test.ts"
+  ]
+ },
+ {
+  "id": "I297f-drag-any-size-with-message",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "const windows = said !== null && rescaledBy(current, this.expected, announcedFactor(said));",
+  "replace": "const windows = said !== null;",
+  "what": "I-297（DeepSeek c595）：Windows 的消息和别人的改动落在同一拍里，别人改成的不是等比缩放的大小（300x300），也被当成 Windows 的缩放拖回去",
+  "tests": [
+   "tests/pet-window-drag-dpi.test.ts"
+  ]
+ },
+ {
+  "id": "I297f-drag-message-only-on-crossing",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "(crossed || this.said !== null) && again < 2",
+  "replace": "crossed && again < 2",
+  "what": "I-297（DeepSeek c595）：Windows 按重叠面积换了她的缩放、拖动按窗口中心还没算跨屏：自己那次写入被 Windows 改大了，没当场改回来，她停在错的大小上",
+  "tests": [
+   "tests/pet-window-drag-dpi.test.ts"
+  ]
+ },
+ {
+  "id": "I297f-drag-message-from-before-hold",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "this.placedScale = display.scaleFactor; this.said = null;",
+  "replace": "this.placedScale = display.scaleFactor;",
+  "what": "I-297（DeepSeek c595）：拖动开始前 Windows 的一条消息被带进这次拖动：刚开始拖，别人改的同比例大小被拖回去",
+  "tests": [
+   "tests/pet-window-drag-dpi.test.ts"
+  ]
+ },
+ {
+  "id": "I297f-drag-rescaled-display-hold-goes-on",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": " && display.scaleFactor === this.placedScale) this.write(",
+  "replace": ") this.write(",
+  "what": "I-297（DeepSeek c593 第 4 条）：拖着时脚下那块屏自己改了缩放，写回大小后拖动还继续（坐标空间已经变了，应当结束）",
+  "tests": [
+   "tests/companion-window-drag-displays.test.ts"
+  ]
+ },
+ {
+  "id": "C596-drag-unchanged-size-taken-as-rescale",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "  return low > 1 || high < 1;",
+  "replace": "  return true;",
+  "what": "I-297（DeepSeek c596 第 1 条）：拖着小窗时 Windows 发了缩放消息、大小却没变，同一拍别的程序挪了窗口：没变的大小被当成\"等比缩放\"，别人的挪动被拖回去、拖动还继续",
+  "tests": [
+   "tests/pet-window-drag-rescale.test.ts"
+  ]
+ },
+ {
+  "id": "C596-drag-ratio-tolerance",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "  if (low > high) return false; // no one factor fits both sides",
+  "replace": "  if (Math.abs(current.height - before.height * current.width / before.width) > SIZE_TOLERANCE + 1) return false;",
+  "what": "I-297（DeepSeek c596 第 2 条）：按\"高宽比误差不超过 3 DIP\"认缩放：又高又窄的小窗（203x1491）从 150% 到 125%，Windows 自己按整数 DIP 取整后的缩放差 3.14 DIP，被当成别人改的，留着错的大小、拖动结束",
+  "tests": [
+   "tests/pet-window-drag-rescale.test.ts"
+  ]
+ },
+ {
+  "id": "I297f-dpi-not-hooked",
+  "part": "stage",
+  "file": "electron/wiring/stage-wiring.ts",
+  "find": "      watchWindowDpi(pet, scale => petWindowDrag?.windowsRescaled(scale));",
+  "replace": "      void watchWindowDpi;",
+  "what": "I-297（DeepSeek c595）：桌宠窗口没有接上 Windows 的 WM_DPICHANGED：真机上拖动永远听不到 Windows 说它改了缩放",
+  "tests": [
+   "tests/wiring-golden.test.mjs"
+  ]
+ },
+ {
+  "id": "I297f-dpi-high-word",
+  "part": "stage",
+  "file": "electron/stage/window-dpi.ts",
+  "find": "const dpi = wParam.readUInt16LE(0);",
+  "replace": "const dpi = wParam.readUInt16LE(2);",
+  "what": "I-297（DeepSeek c595）：读 WM_DPICHANGED 的新 DPI 读错了字（高字而不是低字）",
+  "tests": [
+   "tests/pet-window-drag-dpi.test.ts"
+  ]
+ },
+ {
+  "id": "I297f-dpi-hooked-everywhere",
+  "part": "stage",
+  "file": "electron/stage/window-dpi.ts",
+  "find": "if (platform !== 'win32' || typeof win.hookWindowMessage !== 'function') return false;",
+  "replace": "if (typeof win.hookWindowMessage !== 'function') return false;",
+  "what": "I-297（DeepSeek c595）：不是 Windows 也去挂 Windows 的窗口消息（macOS 上没有这个消息，也没有按缩放改窗口这回事）",
+  "tests": [
+   "tests/pet-window-drag-dpi.test.ts"
+  ]
+ },
+ {
+  "id": "T945-same-developer-mode",
+  "part": "stage",
+  "file": "src/settings/soft-layer-page.ts",
+  "find": "if (on === this.developer && !this.rangePending) return;",
+  "replace": "",
+  "what": "开发模式的通知值没变，软软的设置页也整页重画一遍",
+  "tests": [
+   "tests/soft-layer-mood.test.ts"
+  ]
+ },
+ {
+  "id": "T945-focused-slider-written-back",
+  "part": "stage",
+  "file": "src/settings/soft-layer-page.ts",
+  "find": "if (on === this.developer && !this.rangePending) return;",
+  "replace": "if (on === this.developer) return;",
+  "what": "滑杆有焦点时跳过了写值，失焦后的同值通知不再补写，滑杆停在拖出来的值",
+  "tests": [
+   "tests/soft-layer-mood.test.ts"
+  ]
+ },
+ {
+  "id": "T970-first-show-not-framed",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "if (firstShow) this.frameIfUnframed();",
+  "replace": "",
+  "what": "三秒兜底先让她出现、等站姿到了才取景（出现后镜头突然拉远）",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "T970-frames-while-user-drags",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "    if (this.cameraEdit.interacting || this.swapping) return; // the user's drag keeps the camera",
+  "replace": "    if (this.swapping) return; // the user's drag keeps the camera",
+  "what": "用户正在拖镜头时，自动取景也照样改镜头",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "C597-drag-announced-factor-ignored",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "  if (factor === null || !(factor > 0) || !Number.isFinite(factor)) return uniformlyScaled(current, before);",
+  "replace": "  return uniformlyScaled(current, before);",
+  "what": "拖小窗跨屏（DeepSeek c597 第 5 条）：不看 Windows 报的缩放倍数，只要一个倍数能凑上两边就认：同一拍里别人改的非等比大小被拖回去，101% 这种接近 1 的真缩放又认不出",
+  "tests": [
+   "tests/pet-window-drag-c597.test.ts"
+  ]
+ },
+ {
+  "id": "C597-drag-measured-direction-dropped",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "  return [factor, 1 / factor].some(f => off(f) <= SIZE_TOLERANCE && off(f) < unchanged);",
+  "replace": "  return [1 / factor].some(f => off(f) <= SIZE_TOLERANCE && off(f) < unchanged);",
+  "what": "拖小窗：Windows 报的倍数只按\"旧/新\"一个方向认，真机量到的\"新/旧\"（拖到另一块屏上变大 1.2 倍）不认",
+  "tests": [
+   "tests/pet-window-drag-c597.test.ts"
+  ]
+ },
+ {
+  "id": "C597-drag-other-direction-dropped",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "  return [factor, 1 / factor].some(f => off(f) <= SIZE_TOLERANCE && off(f) < unchanged);",
+  "replace": "  return [factor].some(f => off(f) <= SIZE_TOLERANCE && off(f) < unchanged);",
+  "what": "拖小窗：Windows 报的倍数只按\"新/旧\"一个方向认，保持物理大小的\"旧/新\"不认",
+  "tests": [
+   "tests/pet-window-drag-c597.test.ts",
+   "tests/pet-window-drag-rescale.test.ts",
+   "tests/companion-window-drag-displays.test.ts"
+  ]
+ },
+ {
+  "id": "C597-drag-unchanged-not-compared",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "  return [factor, 1 / factor].some(f => off(f) <= SIZE_TOLERANCE && off(f) < unchanged);",
+  "replace": "  return [factor, 1 / factor].some(f => off(f) <= SIZE_TOLERANCE);",
+  "what": "拖小窗：接近 1 的倍数下，大小没变（只差一个像素的取整）也算 Windows 改的：同一拍里别人挪了她，被拖回去",
+  "tests": [
+   "tests/pet-window-drag-c597.test.ts"
+  ]
+ },
+ {
+  "id": "C597-drag-scale-not-followed",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "    this.windowScale = this.announced = to ?? undefined;\n",
+  "replace": "    this.announced = to ?? undefined;\n",
+  "what": "拖小窗：两次缩放消息之间不记新的缩放，第二次按开始拖时那块屏的缩放算倍数，认不出 Windows 的第二次缩放",
+  "tests": [
+   "tests/pet-window-drag-c597.test.ts"
+  ]
+ },
+ {
+  "id": "C597-dpi-unreadable-dropped",
+  "part": "stage",
+  "file": "electron/stage/window-dpi.ts",
+  "find": "wParam => listener(Buffer.isBuffer(wParam) ? dpiScaleOf(wParam) : null)",
+  "replace": "wParam => { const scale = Buffer.isBuffer(wParam) ? dpiScaleOf(wParam) : null; if (scale) listener(scale); }",
+  "what": "拖小窗：读不出新缩放的 WM_DPICHANGED 被当成没发生（应当照旧按两边同一倍数判断）",
+  "tests": [
+   "tests/pet-window-drag-dpi.test.ts"
+  ]
+ },
+ {
+  "id": "capability-arm-words-per-side",
+  "part": "stage",
+  "file": "src/stage/ModelCapabilityPanel.ts",
+  "find": "  const right = handWords(report.right), left = handWords(report.left);\n",
+  "replace": "  const right = handWords(report.left), left = handWords(report.right);\n",
+  "what": "体检页「能做手势」把左右手说反：说的不是能力报告里那只手（Codex T-1159、T-1162）",
+  "tests": [
+   "tests/arm-check-up-words.test.ts"
+  ]
+ },
+ {
+  "id": "C598-drag-straddle-centre",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "  if (on.length <= 1) return centre.scaleFactor;",
+  "replace": "  return centre.scaleFactor;",
+  "what": "拖动（DeepSeek c598 第 5 条）：窗口跨两块屏时拿中心那块屏的缩放当它的 DPI，Windows 真的 2→3 重缩放被当成别人改的，她留在缩小的尺寸",
+  "tests": [
+   "tests/pet-window-drag-c598.test.ts"
+  ]
+ },
+ {
+  "id": "C598-drag-stale-word",
+  "part": "stage",
+  "file": "electron/stage/pet-window-drag.ts",
+  "find": "  return on.some(display => sameScale(display.scaleFactor, announced)) ? announced : undefined;",
+  "replace": "  return announced;",
+  "what": "拖动：跨屏时用 Windows 上一次说的 DPI，即使它已经不是她所在任何一块屏的缩放",
+  "tests": [
+   "tests/pet-window-drag-c598.test.ts"
+  ]
+ },
+ {
+  "id": "c600-6-choice-change-not-told",
+  "part": "stage",
+  "file": "electron/stage/model-capability-host.ts",
+  "find": "try { this.ports.changed?.(); }",
+  "replace": "try { /* not told */ }",
+  "what": "模型体检的记录变了（用户改了手势开关）却不通知边说边演重读卡，她的下一轮还用旧卡",
+  "tests": [
+   "tests/i024-capability-host.test.ts"
+  ]
+ },
+ {
+  "id": "eye-reach-scales-limits",
+  "part": "stage",
+  "file": "src/stage/eye-head.ts",
+  "find": "return { ...p, eyeSoft: scale(p.eyeSoft), eyeHard: scale(p.eyeHard), eyeOnlyDeg: p.eyeOnlyDeg * k, recenterFromDeg: p.recenterFromDeg * k };",
+  "replace": "return p;",
+  "what": "眼睛够得着的范围小，眼头协调就按小范围安排，头多转一点，不让眼睛超过它的余地",
+  "tests": [
+   "tests/gaze-real-head.test.ts"
+  ]
+ },
+ {
+  "id": "vrm-reach-head-plan",
+  "part": "stage",
+  "file": "src/stage/eye-head.ts",
+  "find": "const hold = this.params.holdReach, look",
+  "replace": "const hold = null as HoldReach | null, look",
+  "what": "VRM 的视线范围表让眼睛只转一小部分时，头替眼睛转够；不读它，头照旧只转一部分，她看偏 5～13°",
+  "tests": [
+   "tests/vrm-eye-reach.test.ts"
+  ]
+ },
+ {
+  "id": "vrm-reach-head-takes-lag",
+  "part": "stage",
+  "file": "src/stage/eye-head.ts",
+  "find": "return { yaw: delayed.yaw + wYaw * k * yaw, pitch: delayed.pitch + wPitch * k * pitch };",
+  "replace": "return { yaw: delayed.yaw, pitch: delayed.pitch };",
+  "what": "眼睛补不了的待机晃动（和还没到的姿势）由头接过去；不接，小窗里看着一边时眼睛跟着待机偏开",
+  "tests": [
+   "tests/vrm-eye-reach.test.ts"
+  ]
+ },
+ {
+  "id": "vrm-reach-lag-bounded",
+  "part": "stage",
+  "file": "src/stage/eye-head.ts",
+  "find": "const k = size > 1e-12 ? Math.min(1, eyeLimitsAlong(p, yaw, pitch).soft / size) : 1;",
+  "replace": "const k = 1;",
+  "what": "眼睛转不够的 VRM，头只接眼睛本来能抵的那份待机晃动（眼睛的软上限）；不设上限，全屏里待机把头转开 39° 时头整个抵掉，她的待机没了",
+  "tests": [
+   "tests/vrm-eye-reach.test.ts",
+   "tests/unbound-full-head-stacking.test.ts"
+  ]
+ },
+ {
+  "id": "I302-defaults-not-identical",
+  "part": "stage",
+  "file": "shared/behaviors/motion-style/style.ts",
+  "find": "    own[id] = values[id] - 50;",
+  "replace": "    own[id] = values[id] - 48;",
+  "what": "她的动法：倾向 50 不再等于系数 1（全 50 的角色和现在不一样了）",
+  "tests": [
+   "tests/motion-style.test.ts",
+   "tests/motion-style-frames.test.ts"
+  ]
+ },
+ {
+  "id": "I302-delta-raw-slider",
+  "part": "stage",
+  "file": "shared/behaviors/motion-style/style.ts",
+  "find": "    delta[id] = values[id] - base[id];",
+  "replace": "    delta[id] = values[id] - 50;",
+  "what": "她的动法：已接的层用拖过的值本身，而不是\"拖过的值减去卡上推出的值\"（没拖过的角色也会变）",
+  "tests": [
+   "tests/motion-style.test.ts",
+   "tests/motion-style-frames.test.ts"
+  ]
+ },
+ {
+  "id": "I302-own-ignores-switch",
+  "part": "stage",
+  "file": "shared/behaviors/motion-style/style.ts",
+  "find": "  return motionStyleOn() && style ? style.shown : NEUTRAL_FACTORS;",
+  "replace": "  return style ? style.shown : NEUTRAL_FACTORS;",
+  "what": "她的动法：新补的三层不看开关（开关关着也跟着倾向走）",
+  "tests": [
+   "tests/motion-style.test.ts",
+   "tests/motion-style-frames.test.ts"
+  ]
+ },
+ {
+  "id": "I302-factor-escapes-range",
+  "part": "stage",
+  "file": "shared/behaviors/motion-style/style.ts",
+  "find": "  return f === 1 ? 1 : clamp(f, low, high);",
+  "replace": "  return f;",
+  "what": "她的动法：几项倾向叠在一起后系数跑出 0.8～1.2",
+  "tests": [
+   "tests/motion-style.test.ts",
+   "tests/motion-style-frames.test.ts"
+  ]
+ },
+ {
+  "id": "I302-stored-any-character",
+  "part": "stage",
+  "file": "shared/behaviors/motion-style/style.ts",
+  "find": "  return view && view.stored && view.values && characterId && view.characterId === characterId ? view.values : null;",
+  "replace": "  return view && view.stored && view.values ? view.values : null;",
+  "what": "她的动法：别的角色拖过的倾向也拿来用（换了角色，动法还是上一个的）",
+  "tests": [
+   "tests/motion-style.test.ts"
+  ]
+ },
+ {
+  "id": "I302-stage-joins-own",
+  "part": "stage",
+  "file": "shared/behaviors/motion-style/join.ts",
+  "find": "  return { style, view: joinedMoodView(hostView, style.join) };",
+  "replace": "  return { style, view: joinedMoodView(hostView, style.own) };",
+  "what": "她的动法：舞台给已接的层的是倾向本身，而不是拖过的那段差（没拖过的活泼角色也会变）",
+  "tests": [
+   "tests/motion-style.test.ts"
+  ]
+ },
+ {
+  "id": "I302-join-default-on",
+  "part": "stage",
+  "file": "shared/behaviors/motion-style/knobs.ts",
+  "find": "  join: false,",
+  "replace": "  join: true,",
+  "what": "她的动法：已接的层默认就跟着拖过的倾向走（主人存过和卡上不同倾向的角色，今天的动作马上变小、变慢、变少）",
+  "tests": [
+   "tests/motion-style.test.ts",
+   "tests/motion-style-frames.test.ts"
+  ]
+ },
+ {
+  "id": "I302-join-ignores-switch",
+  "part": "stage",
+  "file": "shared/behaviors/motion-style/style.ts",
+  "find": "    join: dragged && joinOn(knobs) ? factorsOf(delta, knobs) : NEUTRAL_FACTORS,",
+  "replace": "    join: dragged ? factorsOf(delta, knobs) : NEUTRAL_FACTORS,",
+  "what": "她的动法：join 开关关着也照样把拖过的差交给已接的层",
+  "tests": [
+   "tests/motion-style.test.ts",
+   "tests/motion-style-frames.test.ts"
+  ]
+ },
+ {
+  "id": "I298-dot-without-call",
+  "part": "stage",
+  "file": "src/stage/window-controls/fold-all.ts",
+  "find": "return folded && inCall;",
+  "replace": "return folded;",
+  "what": "收起按钮后，没有通话也留着小点（11-28 定的“全收，不留点”被破坏）",
+  "tests": [
+   "tests/i298-call-dot.test.ts"
+  ]
+ },
+ {
+  "id": "I298-dot-never-in-call",
+  "part": "stage",
+  "file": "src/stage/window-controls/fold-all.ts",
+  "find": "return folded && inCall;",
+  "replace": "return false;",
+  "what": "通话开着时收起按钮，什么都不留，看不出麦克风开着",
+  "tests": [
+   "tests/i298-call-dot.test.ts"
+  ]
+ },
+ {
+  "id": "I298-dot-unplugged",
+  "part": "stage",
+  "file": "src/wiring/window-controls-wiring.ts",
+  "find": "callOpen = anyCallOpen; fold?.setInCall(callOpen); }",
+  "replace": "callOpen = anyCallOpen; }",
+  "what": "通话状态没有传给收起逻辑，小点永远不出现",
+  "tests": [
+   "tests/i298-call-dot.test.ts"
+  ]
+ },
+ {
+  "id": "I298-dot-click-does-nothing",
+  "part": "stage",
+  "file": "src/wiring/window-controls-wiring.ts",
+  "find": "byId('ub-call-dot').onclick = () => fold?.unfold(); // I-298",
+  "replace": "byId('ub-call-dot').onclick = () => undefined; // I-298",
+  "what": "点那个小点拿不回按钮",
+  "tests": [
+   "tests/i298-call-dot.test.ts"
+  ]
+ },
+ {
+  "id": "T956-stage-ignores-setting",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage.ts",
+  "find": "setReactionStudyEnabled(settings.smileEyesOnReturn === true ? true : null);",
+  "replace": "setReactionStudyEnabled(null);",
+  "what": "小窗舞台不理会「她回头看你时，笑眼先松一点」这个设置，打开也没有效果",
+  "tests": [
+   "tests/t956-smile-eyes-setting.test.ts"
+  ]
+ },
+ {
+  "id": "I292-stage-ignores-setting",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage.ts",
+  "find": "setStanceOn(settings.easyStand !== false);",
+  "replace": "setStanceOn(true);",
+  "what": "用户关掉「她站着时松一点」，小窗里的她照旧那样站",
+  "tests": [
+   "tests/i292-easy-stand-setting.test.ts"
+  ]
+ },
+ {
+  "id": "c601-4-lag-ramp-per-side",
+  "part": "stage",
+  "file": "src/stage/eye-head.ts",
+  "find": "const wYaw = lagTaken(yaw >= 0 ? hold.left : hold.right), wPitch = lagTaken(pitch >= 0 ? hold.down : hold.up);",
+  "replace": "const wYaw = lagTaken(Math.min(hold.left, hold.right, hold.up, hold.down)), wPitch = wYaw;",
+  "what": "眼睛只是往下转不够的 VRM，头不去抵左右的待机晃动：每个方向只看自己那一侧眼睛够不够（DeepSeek c601 #4，修前横向看时头多转 5.4°）",
+  "tests": [
+   "tests/c601-reach-asymmetry-lag.test.ts"
+  ]
+ },
+ {
+  "id": "arm-wave-preview-note",
+  "part": "stage",
+  "file": "src/stage/ModelCapabilityPanel.ts",
+  "find": "return waveBoth(report) ? detail : detail + uiText(WAVE_PREVIEW_NOTE);",
+  "replace": "return detail;",
+  "what": "角色页：聊天里挥不了手的手，页面说明\"试一下\"播的是另一种简单挥手，不自相矛盾（Codex T-1719）",
+  "tests": [
+   "tests/arm-wave-wording.test.ts"
+  ]
+ },
+ {
+  "id": "wave-preview-skipped-not-showing",
+  "part": "stage",
+  "file": "src/stage/capability-preview.ts",
+  "find": "return !!entry && !entry.skipped;",
+  "replace": "return !!entry;",
+  "what": "被跳过的试挥手不再算\"正在显示\"，空闲后手动再按会新起一次；不自动补播（Codex T-1744）",
+  "tests": [
+   "tests/retry-skipped-wave.test.ts"
+  ]
+ },
+ {
+  "id": "preview-sent-note-wording",
+  "part": "stage",
+  "file": "src/stage/ModelCapabilityPanel.ts",
+  "find": "（连续点可能只试一次，她忙时也可能跳过）",
+  "replace": "（她犯困或忙着别的时会跳过）",
+  "what": "「已发给她，让她试一下」后的括号说真话：连续点可能只试一次，她忙时也可能跳过（Codex T-1741）",
+  "tests": [
+   "tests/preview-feedback.test.ts"
+  ]
+ },
+ {
+  "part": "stage",
+  "id": "arm-left-wave-note",
+  "file": "src/stage/ModelCapabilityPanel.ts",
+  "find": "waves(report.right) && !waves(report.left) ? uiText(LEFT_WAVE_NOTE) : ''",
+  "replace": "''",
+  "what": "右手三样都行、左手不能挥手时，能做手势那一行补一句左手的限制（Codex T-1758）",
+  "tests": [
+   "tests/arm-left-wave-note.test.ts"
+  ]
+ },
+ {
+  "id": "base-mixer-finger-in-hand",
+  "part": "stage",
+  "file": "src/stage/motion-layers.ts",
+  "find": "if (!this.fingerMisses.size) return [track];",
+  "replace": "return [track];",
+  "what": "底层动作的手指轨按名字绑到第一根同名骨，胸下辅助骨跟着转（Codex T-1800）",
+  "tests": [
+   "tests/finger-ownership-clips.test.ts"
+  ]
+ },
+ {
+  "id": "profile-finger-in-hand",
+  "part": "stage",
+  "file": "shared/stage/profile-bones.ts",
+  "find": "if (wrist === undefined || !descends(index, wrist)) { elsewhere.add(key); return; }",
+  "replace": "",
+  "what": "人形手指表把胸下同名辅助骨也算进这根手指，整根手指被当成重名漏掉（Codex T-1797）",
+  "tests": [
+   "tests/finger-ownership-clips.test.ts"
+  ]
+ },
+ {
+  "id": "gesture-try-says-what-is-missing",
+  "part": "stage",
+  "file": "src/stage/ModelCapabilityPanel.ts",
+  "find": "this.notice = id === 'gesture' ? gestureTryNotice(entry) :",
+  "replace": "this.notice = false ? gestureTryNotice(entry) :",
+  "what": "缺一侧手臂骨时点「能做手势」的试一下只说「这个模型做不了」，不说缺哪一侧的什么（Codex T-1777、T-1782）",
+  "tests": [
+   "tests/gesture-try-notice.test.ts"
+  ]
+ },
+ {
+  "id": "profile-wrist-structural",
+  "part": "stage",
+  "file": "shared/stage/profile-bones.ts",
+  "find": "    const index = wrist ? wrist.index : matches[0].index;",
+  "replace": "    const index = matches[0].index;",
+  "what": "体检又按别名排名选手腕：和播放器认的不是同一只手（Codex T-1870、T-1873）",
+  "tests": [
+   "tests/finger-ownership-wrist.test.ts"
+  ]
+ },
+ {
+  "id": "profile-no-wrist-no-finger",
+  "part": "stage",
+  "file": "shared/stage/profile-bones.ts",
+  "find": "    if (wrist === undefined || !descends(index, wrist)) { elsewhere.add(key); return; }",
+  "replace": "    if (wrist !== undefined && !descends(index, wrist)) { elsewhere.add(key); return; }",
+  "what": "没有手腕的一侧，体检仍把胸下的同名辅助骨链当成手指，重定向和日常姿势去转它（DeepSeek c609 4.3）",
+  "tests": [
+   "tests/finger-ownership-c609.test.ts"
+  ]
+ },
+ {
+  "id": "profile-unclear-wrist-listed",
+  "part": "stage",
+  "file": "shared/stage/profile-bones.ts",
+  "find": " || unclearWrist(key));",
+  "replace": ");",
+  "what": "两根骨都像右手腕时，体检不记下它，能力卡和动作检查说\"缺右手腕\"而不是\"有重名骨骼\"",
+  "tests": [
+   "tests/finger-ownership-unclear-wrist-said.test.ts",
+   "tests/i024-capability-ui.test.ts"
+  ]
+ },
+ {
+  "id": "profile-bone-state-duplicate-first",
+  "part": "stage",
+  "file": "shared/stage/model-profile.ts",
+  "find": "  if ((profile.bones.duplicates ?? []).includes(slot)) return 'duplicate';",
+  "replace": "",
+  "what": "没映射的重名手腕被当成\"没有\"，映射了的重名骨被当成\"能用\"",
+  "tests": [
+   "tests/finger-ownership-unclear-wrist-said.test.ts",
+   "tests/i024-capability-ui.test.ts"
+  ]
+ },
+ {
+  "id": "profile-cache-unmapped-duplicate-wrist-only",
+  "part": "stage",
+  "file": "shared/stage/model-profile.ts",
+  "find": "      || ((key === 'wristLeft' || key === 'wristRight') && !(bones.missing as unknown[]).includes(key))))",
+  "replace": "      || (!(bones.missing as unknown[]).includes(key))))",
+  "what": "存下的体检里，没映射的\"重名\"不是手腕也照收：骨头表被改坏也不重新体检",
+  "tests": [
+   "tests/finger-ownership-unclear-wrist-said.test.ts"
+  ]
+ },
+ {
+  "id": "profile-cache-unclear-wrist-not-missing",
+  "part": "stage",
+  "file": "shared/stage/model-profile.ts",
+  "find": "      || ((key === 'wristLeft' || key === 'wristRight') && !(bones.missing as unknown[]).includes(key))))",
+  "replace": "      || ((key === 'wristLeft' || key === 'wristRight'))))",
+  "what": "存下的体检里，同一只手腕既\"重名\"又\"缺\"也照收",
+  "tests": [
+   "tests/finger-ownership-unclear-wrist-said.test.ts"
+  ]
+ },
+ {
+  "id": "profile-off-chain-left-out",
+  "part": "stage",
+  "file": "shared/stage/profile-bones.ts",
+  "find": "    if (!part || part.tip || offChain(index)) return;",
+  "replace": "    if (!part || part.tip) return;",
+  "what": "体检把手腕上离链的同名骨当成手指的第二节：整根拇指记成重名不映射，或真中节缺时把辅助骨映射成中节（Codex T-1910）",
+  "tests": [
+   "tests/finger-ownership-off-chain.test.ts"
+  ]
+ },
+ {
+  "id": "gesture-one-arm-enough",
+  "part": "stage",
+  "file": "shared/stage/model-capability.ts",
+  "find": "const sideOut = needs.eitherArm ? ",
+  "replace": "const sideOut = false ? ",
+  "what": "一侧手腕认不准或缺一侧手臂骨时，「能做手势」又要两只手臂都齐全：卡片拒绝试一下，舞台真会用另一只手播的也不让播（Codex T-1916）",
+  "tests": [
+   "tests/finger-ownership-card-sides.test.ts"
+  ]
+ },
+ {
+  "id": "gesture-side-said",
+  "part": "stage",
+  "file": "src/stage/ModelCapabilityPanel.ts",
+  "find": ": entry.sideOut ? sideOutWords(entry.sideOut) :",
+  "replace": ": entry.sideOut && false ? sideOutWords(entry.sideOut) :",
+  "what": "一侧手臂认不准时卡片只写「有 · 名字认出」，不说是哪一侧、另一只手照常（Codex T-1916）",
+  "tests": [
+   "tests/finger-ownership-card-sides.test.ts"
+  ]
+ },
+ {
+  "id": "haiku-asked-for-side-out",
+  "part": "stage",
+  "file": "shared/stage/model-capability-check.ts",
+  "find": "    if (card[id].detected && !card[id].sideOut) continue;",
+  "replace": "    if (card[id].detected) continue;",
+  "what": "一只手臂能用后，就不再请 haiku 找另一侧没认出的手臂骨（改名的骨从此认不出来）",
+  "tests": [
+   "tests/finger-ownership-card-sides.test.ts"
+  ]
+ },
+ {
+  "id": "cached-wrist-structural",
+  "part": "stage",
+  "file": "shared/stage/model-profile.ts",
+  "find": "    if (!cachedWristsFit(bones.map as Record<string, unknown>, model)) return null;\n",
+  "replace": "",
+  "what": "存下的体检把右手腕记成胸下同名辅助骨也照收，辅助骨被当手腕转（DeepSeek c610 §3）",
+  "tests": [
+   "tests/finger-ownership-c610-wrists.test.ts"
+  ]
+ },
+ {
+  "id": "stage-profile-passes-parents",
+  "part": "stage",
+  "file": "src/stage/model-profile.ts",
+  "find": ", parents: input.bones.map(bone => bone.parent) };",
+  "replace": " };",
+  "what": "舞台读存档时不带骨骼父子关系，手腕检查形同虚设（DeepSeek c610 §3）",
+  "tests": [
+   "tests/finger-ownership-c610-wrists.test.ts"
+  ]
+ },
+ {
+  "id": "cache-names-alone-refused",
+  "part": "stage",
+  "file": "shared/stage/model-profile.ts",
+  "find": "  if (!Array.isArray(parents) || parents.length !== model.bones.length) return false;\n",
+  "replace": "  if (!Array.isArray(parents) || parents.length !== model.bones.length) return true;\n",
+  "what": "手指第四轮：不带父骨的读者只按名字就收下存档（错腕的第 11 版存档照收；Codex T-1946）",
+  "tests": [
+   "tests/finger-ownership-cache-parents.test.ts"
+  ]
+ },
+ {
+  "id": "profile-version-12",
+  "part": "stage",
+  "file": "shared/stage/model-profile.ts",
+  "find": "export const MODEL_PROFILE_VERSION = 12;",
+  "replace": "export const MODEL_PROFILE_VERSION = 11;",
+  "what": "体检版本没升：第 11 版存下的档案照用（手腕挪到胸下后照收旧手腕的那批也不会因为版本重算）",
+  "tests": [
+   "tests/skeleton-step1.test.ts",
+   "tests/skeleton-step2.test.ts"
+  ]
+ },
+ {
+  "id": "cached-wrist-none-checked",
+  "part": "stage",
+  "file": "shared/stage/model-profile.ts",
+  "find": "if ((typeof at === 'number' ? at : null) !== fresh.index) return false;",
+  "replace": "if (fresh.index !== null ? at !== fresh.index : fresh.unclear && at !== null) return false;",
+  "what": "手指第四轮：手臂链上已经没有手腕的那一侧，旧存档里记的手腕照收（手腕挪到胸下、名字和数目不变；DeepSeek c611 §4）",
+  "tests": [
+   "tests/finger-ownership-cache-parents.test.ts"
+  ]
+ },
+ {
+  "id": "TW-drag-as-words",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "noteVisionUserActivity('touch'); // your hand",
+  "replace": "noteVisionUserActivity('input'); // your hand",
+  "what": "拖一下小窗就算你在打字，十几秒里她不回应你碰她",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "SH1-dead-page-counts-as-seen",
+  "part": "stage",
+  "file": "electron/stage/see-her.ts",
+  "find": "return facts.pageUp && facts.visible",
+  "replace": "return facts.visible",
+  "what": "画面断了还算看得见，按一下反而把她藏起来",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "SH2-minimized-counts-as-seen",
+  "part": "stage",
+  "file": "electron/stage/see-her.ts",
+  "find": "&& !facts.minimized &&",
+  "replace": "&&",
+  "what": "最小化了还算看得见",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "SH3-recover-on-control-screen-always",
+  "part": "stage",
+  "file": "electron/stage/see-her.ts",
+  "find": "control && control.visible && !control.minimized && control.focused ? control.display()",
+  "replace": "control ? control.display()",
+  "what": "恢复到控制窗口所在的屏幕，不管你在看哪块",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "SH4-show-leaves-dead-page",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "void bringSmallPage().then(updateTray);",
+  "replace": "",
+  "what": "「显示桌宠」不把断了的画面叫回来",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "SH5-recover-leaves-dead-page",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "const brought = await bringSmallPage(), reopened = away || brought;",
+  "replace": "const brought = false, reopened = away || brought;",
+  "what": "一键恢复桌宠不把断了的画面叫回来",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "SH5-recover-forgets-the-press",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "reopened = away || brought;",
+  "replace": "reopened = brought;",
+  "what": "点恢复时她不见了，办完之前自己回来，就说成本来好好的",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "SH6-recover-says-nothing",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "recovered: recoverySteps({ ...before, reopened }, target) }",
+  "replace": "recovered: [] }",
+  "what": "一键恢复桌宠不说做了什么",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "SH7-page-row-holds-words",
+  "part": "stage",
+  "file": "shared/stage/journal-entries.ts",
+  "find": "      if (!has(PAGE_WINDOWS, v.window) || !has(PAGE_LIFE_EVENTS, v.event)",
+  "replace": "      if (!has(PAGE_LIFE_EVENTS, v.event)",
+  "what": "画面断开的那一行可以写进别的字",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "SH8-show-leaves-her-on-the-full-screen",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "  if (unbound && unbound.state !== 'normal') unbound.exit(); // also with",
+  "replace": "  // also with",
+  "what": "她在全屏里（或全屏画面卡死）时，按「显示桌宠」没有用",
+  "tests": [
+   "tests/page-comes-back.test.ts",
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "SH9-page-silent-while-loading-a-model",
+  "part": "stage",
+  "file": "src/stage/stage-work.ts",
+  "find": "const loading = this.starting || this.loads > 0;",
+  "replace": "const loading = this.starting;",
+  "what": "换模型时画面不说自己在忙，会被当成卡死",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "AC2-page-death-stops-reading",
+  "part": "stage",
+  "file": "electron/wiring/stage-cleanup-wiring.ts",
+  "find": "stopSystemAudio(); }",
+  "replace": "stopSystemAudio(); cancelCompletedReply('window'); }",
+  "what": "她的小窗口页面断了，控制台正在念的回复跟着被停掉",
+  "tests": [
+   "tests/after-a-crash.test.ts"
+  ]
+ },
+ {
+  "id": "AC3-tray-word-not-moved",
+  "part": "stage",
+  "file": "electron/stage/see-her.ts",
+  "find": "if (always === 'always' || now !== last) { last = now; changed(); }",
+  "replace": "if (always === 'always' || last === null) { last = now; changed(); }",
+  "what": "她移到屏幕外以后，托盘那一项还写着「隐藏桌宠」",
+  "tests": [
+   "tests/after-a-crash.test.ts"
+  ]
+ },
+ {
+  "id": "AC6-tray-show-not-known",
+  "part": "stage",
+  "file": "electron/stage/see-her.ts",
+  "find": "{ last = now; changed(); }",
+  "replace": "{ if (always !== 'always') last = now; changed(); }",
+  "what": "藏过再显示以后她落到屏幕外，托盘又写回「隐藏桌宠」",
+  "tests": [
+   "tests/after-a-crash.test.ts"
+  ]
+ },
+ {
+  "id": "hand-missing-why-shown",
+  "part": "stage",
+  "file": "src/stage/ModelCapabilityPanel.ts",
+  "find": "const why = handMissingWords(this.arms);",
+  "replace": "const why: string[] = [];",
+  "what": "缺指根等原因不写到能做手势那一行",
+  "tests": [
+   "tests/hand-missing-words.test.ts"
+  ]
+ },
+ {
+  "id": "body-pose-unsaved-sign",
+  "part": "stage",
+  "file": "src/stage/PersonalizeBodyControls.ts",
+  "find": "this.sign?.update(changed.length>0,",
+  "replace": "this.sign?.update(false,",
+  "what": "身体姿态页有没保存的修改也不提示",
+  "tests": [
+   "tests/body-unsaved-sign.test.ts"
+  ]
+ },
+ {
+  "id": "body-pose-blocked-save-says-missing",
+  "part": "stage",
+  "file": "src/stage/PersonalizeBodyControls.ts",
+  "find": "blocked:()=>this.saveMissing()});",
+  "replace": "blocked:()=>null});",
+  "what": "身体姿态页叫人点一个按不了的保存按钮",
+  "tests": [
+   "tests/body-unsaved-sign.test.ts"
+  ]
+ },
+ {
+  "id": "unbound-first-char-painted",
+  "part": "stage",
+  "file": "electron/unbound/read-aloud.ts",
+  "find": "    this.observe('painted', report.text);\n",
+  "replace": "",
+  "what": "全屏里的回复又没有“什么时候显示出来”的记录",
+  "tests": [
+   "tests/unbound-read-aloud.test.ts"
+  ]
+ },
+ {
+  "id": "unbound-first-char-covered",
+  "part": "stage",
+  "file": "electron/unbound/read-aloud.ts",
+  "find": "    if (this.canShow()) this.observe('rendered', bubble.text);",
+  "replace": "    this.observe('rendered', bubble.text);",
+  "what": "全屏窗口被盖住时，气泡也记成已经显示",
+  "tests": [
+   "tests/unbound-read-aloud.test.ts"
+  ]
+ },
+ {
+  "id": "COV-1-seen",
+  "part": "stage",
+  "file": "electron/stage/see-her.ts",
+  "find": "&& !facts.covered ",
+  "replace": "",
+  "what": "整个被别的窗口盖住还算看得见，按一下把她藏起来",
+  "tests": [
+   "tests/tray-covered.test.ts"
+  ]
+ },
+ {
+  "id": "COV-2-on-top",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "covered: pageHidden && !needs",
+  "replace": "covered: pageHidden || !needs",
+  "what": "始终置顶开着时行为也变了",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "COV-3-again",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "  pageHidden = false;\n",
+  "replace": "",
+  "what": "叫不出来时下一下还是叫，她永远藏不掉",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "COV-4-change",
+  "part": "stage",
+  "file": "src/stage/page-hidden.ts",
+  "find": "doc.addEventListener('visibilitychange', say);",
+  "replace": "",
+  "what": "页面只在开头说一次有没有被盖住",
+  "tests": [
+   "tests/tray-covered.test.ts"
+  ]
+ },
+ {
+  "id": "COV-5-wiring",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "covered: pageHidden &&",
+  "replace": "covered: false &&",
+  "what": "页面说被盖住了，按键和托盘不理",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "COV-6-sender",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": ".id) { pageHidden",
+  "replace": ".id || true) { pageHidden",
+  "what": "别的窗口也能说她被盖住了",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "COV-7-word",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "pageHidden = hidden === true; reword?.('always');",
+  "replace": "pageHidden = hidden === true;",
+  "what": "页面说被盖住了，托盘上的字还是「隐藏桌宠」",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "COV-8-awake",
+  "part": "stage",
+  "file": "electron/stage/bring-forward.ts",
+  "find": "if (state.asleep) { win.setEnabled(false); win.setEnabled(true); }",
+  "replace": "",
+  "what": "叫到前面后她的页面还当自己被盖着：定住不动，再被盖住也不说",
+  "tests": [
+   "tests/tray-covered.test.ts"
+  ]
+ },
+ {
+  "id": "COV-11-front",
+  "part": "stage",
+  "file": "electron/stage/bring-forward.ts",
+  "find": "  win.setAlwaysOnTop(true, LEVEL);\n  win.setAlwaysOnTop(false, LEVEL);\n}",
+  "replace": "  win.moveTop();\n}",
+  "what": "叫她出来时，她还留在你正在用的那个窗口下面",
+  "tests": [
+   "tests/tray-covered.test.ts"
+  ]
+ },
+ {
+  "id": "COV-12-asleep",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "asleep: !!smallWindowFacts(companion).covered",
+  "replace": "asleep: false",
+  "what": "接线没说她的页面当自己被盖着，叫出来是定住的",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "COV-9-kept",
+  "part": "stage",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "  pageHidden = false;\n  reword?.('always');\n",
+  "replace": "  pageHidden = false;\n",
+  "what": "叫她出来以后屏幕被拔掉，托盘上的字不改",
+  "tests": [
+   "tests/stage-gates.test.ts"
+  ]
+ },
+ {
+  "id": "COV-10-preload",
+  "part": "stage",
+  "file": "electron/safety/preload.ts",
+  "find": "invoke(\"notePageHidden\", hidden === true)",
+  "replace": "invoke(\"notePageHidden\", false)",
+  "what": "页面的话在半路变成「没被盖住」，整个修法不起作用",
+  "tests": [
+   "tests/tray-covered.test.ts"
+  ]
+ },
+ {
+  "id": "first-frame-shown-before-motions",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage.ts",
+  "find": "this.body === body && this.posedBody === body) this.reveal();",
+  "replace": "this.body === body) this.reveal();",
+  "what": "动作还在载入时存了一次设置，她就以没摆姿势的原样（张着手臂）淡入",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "load-framing-not-taken-before-first-frame",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "this.presence === 0 && this.loadFraming.take(this.view, this.modelUrl)",
+  "replace": "false",
+  "what": "「载入」换模型时她先按上一个模型的镜头淡入，控制窗口的取景晚到，露面后突然放大一次",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "load-framing-taken-ahead-is-saved",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-view.ts",
+  "find": "if (keep) this.save();",
+  "replace": "this.save();",
+  "what": "小窗把自己先取的景也存下来：控制窗口载入时改过大小，小窗按旧宽高比算的镜头后到，盖掉控制窗口保存的",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "C815-reveal-misses-small-body",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "this.presence === 0 && this.view.outOfFrame()",
+  "replace": "false",
+  "what": "角色页载入小模型时，沿用之前的半身取景，整个人留在屏幕下方",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "C815-reveal-auto-disabled",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-view.ts",
+  "find": "if (!this.options.frameUnframed || !this.framingConfig) return false;",
+  "replace": "if (!this.framingConfig) return false;",
+  "what": "没有自动取景的窗口也强行改掉取景",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "C815-reveal-retakes-manual-camera",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "this.presence === 0 && this.view.outOfFrame()",
+  "replace": "this.view.outOfFrame()",
+  "what": "已经显示后也把用户移开的取景强制拉回",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "load-framing-undone-by-old-settings",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-load-framing.ts",
+  "find": "return !!this.ahead;",
+  "replace": "return false;",
+  "what": "她先取好了景，别的设置一保存（镜头还是选文件前那个）就又退回去，露面前后跳一下",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "load-framing-not-saved-when-preview-framed-nothing",
+  "part": "stage",
+  "file": "src/stage/load-framing.ts",
+  "find": "if (!framed && pick === picks) post",
+  "replace": "if (false) post",
+  "what": "控制窗口载入时被关掉或最小化：它没取景也不存，她看到的取景和存下的镜头对不上",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "c619-late-motions-shown-arms-out",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-model.ts",
+  "find": "}, SHOW_ANYWAY_MS);",
+  "replace": "}, 3_000);",
+  "what": "动作载得慢时，三秒一到她就张着手臂淡入",
+  "tests": [
+   "tests/window-stage-load-order.test.ts"
+  ]
+ },
+ {
+  "id": "c619-overtaken-pass-reveals-old-model",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage.ts",
+  "find": "loadedAs === this.modelGeneration && ",
+  "replace": "",
+  "what": "换模型途中，上一遍设置的动作载完又把旧模型淡回来",
+  "tests": [
+   "tests/window-stage-load-order.test.ts"
+  ]
+ },
+ {
+  "id": "c619-failed-load-never-retried",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-model.ts",
+  "find": "else if (!this.body?.figure.mesh.parent) { this.clearModel(); this.modelUrl = ''; this.options.onStatus?.(uiText('尚未载入模型'), 'empty'); }",
+  "replace": "",
+  "what": "模型载入失败一次后，同一个模型再也不重试，她一直不出现",
+  "tests": [
+   "tests/window-stage-load-order.test.ts"
+  ]
+ },
+ {
+  "id": "c619-settings-pass-refits-visible-camera",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "if (firstShow) this.frameIfUnframed();",
+  "replace": "this.frameIfUnframed();",
+  "what": "她已经在屏幕上时，存别的设置让镜头突然重新取景",
+  "tests": [
+   "tests/window-stage-load-order.test.ts"
+  ]
+ },
+ {
+  "id": "I306-stance-raw",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-liveliness.ts",
+  "find": "values: herMannerNow(view), style: this.style,",
+  "replace": "values: view?.snapshot?.values ?? null, style: this.style,",
+  "what": "站姿只拿到五个激素：困、无聊、想你看不出来",
+  "tests": [
+   "tests/i306-mood-body.test.ts"
+  ]
+ },
+ {
+  "id": "I306-springs-raw",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-performance.ts",
+  "find": "moodMotion(herMannerNow(input.view))",
+  "replace": "moodMotion(input.view?.snapshot?.values as never)",
+  "what": "身体弹簧拿不到睡眠压力：困了动作不变慢",
+  "tests": [
+   "tests/i306-mood-body.test.ts"
+  ]
+ },
+ {
+  "id": "I306-small-things-recentred",
+  "part": "stage",
+  "file": "shared/mood/manner.ts",
+  "find": "  return { D: of(v.D), O: of(v.O), E: of(v.E), N: of(v.N), C: of(v.C), A: now.A, B: now.B, M: now.M };",
+  "replace": "  return now;",
+  "what": "小窗里她自己的小事改按角色基线读：基线高的角色平时也不再更外放（不要统一）",
+  "tests": [
+   "tests/i306-mood-body.test.ts"
+  ]
+ },
+ {
+  "id": "I306-tap-mood",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-inputs.ts",
+  "find": "this.lively.style.values, herMoodNow(this.moodView));",
+  "replace": "this.lively.style.values);",
+  "what": "点她一下怎么动不看此刻心情",
+  "tests": [
+   "tests/i306-mood-body.test.ts"
+  ]
+ },
+ {
+  "id": "I306-taste-mood",
+  "part": "stage",
+  "file": "electron/mood/reactions/wiring.ts",
+  "find": "sleepy: current.sleepy, mood: herMoodNow(view) },",
+  "replace": "sleepy: current.sleepy },",
+  "what": "尝出味道的脸不看此刻心情",
+  "tests": [
+   "tests/i306-mood-body.test.ts"
+  ]
+ },
+ {
+  "id": "I306-stroke-eyes",
+  "part": "stage",
+  "file": "src/mood/mood-feedback.ts",
+  "find": "eyeTarget += weight * Math.max(named, felt) * face * touching;",
+  "replace": "eyeTarget += weight * named * face * touching;",
+  "what": "被摸时眯不眯眼只看心情名字",
+  "tests": [
+   "tests/i306-mood-body.test.ts"
+  ]
+ },
+ {
+  "id": "I306-stroke-eyes-switch",
+  "part": "stage",
+  "file": "src/mood/mood-feedback.ts",
+  "find": " * smoothstep(number(state.lift ?? 0, 0, 100) / FELT_LIFT) : 0;",
+  "replace": " : 0;",
+  "what": "比平时高百分之一点，被摸时眼皮就一下子眯下来",
+  "tests": [
+   "tests/i306-mood-body.test.ts"
+  ]
+ },
+ {
+  "id": "I306-bored-leg-changes",
+  "part": "stage",
+  "file": "shared/behaviors/stance/knobs.ts",
+  "find": "boredRestless: 0, tenseRestless",
+  "replace": "boredRestless: 0.5, tenseRestless",
+  "what": "无聊时换腿勤一半，出了用户点头的 26～52 秒",
+  "tests": [
+   "tests/i306-confirmed-stays.test.ts"
+  ]
+ },
+ {
+  "id": "c625-hair-pinch-constant",
+  "part": "stage",
+  "file": "src/wiring/mood-wiring.ts",
+  "find": "import { hairPinchTrialOn } from '../stage';",
+  "replace": "import { HAIR_PINCH_TRIAL, hairPinchTrialOn } from '../stage';\nexport const shippedHair = !HAIR_PINCH_TRIAL;",
+  "what": "有人单独读早开名单里的出厂常量（小窗里捏头发就是这样接不上的）",
+  "tests": [
+   "tests/early-features-guard.test.ts"
+  ]
+ },
+ {
+  "id": "DRAW-1-always",
+  "part": "stage",
+  "file": "electron/stage/keep-drawing.ts",
+  "find": "        win.webContents.setBackgroundThrottling(!next); drawn = next;",
+  "replace": "        drawn = next;",
+  "what": "别的程序一层透明窗口盖上来，她和气泡就定住，字已经到了也看不见",
+  "tests": [
+   "tests/keep-drawing.test.ts"
+  ]
+ },
+ {
+  "id": "DRAW-2-hidden",
+  "part": "stage",
+  "file": "electron/stage/keep-drawing.ts",
+  "find": "facts.onTop && facts.visible && !facts.minimized",
+  "replace": "facts.onTop && !facts.minimized",
+  "what": "她藏起来、气泡收起来以后还一直在画，白费电",
+  "tests": [
+   "tests/keep-drawing.test.ts"
+  ]
+ },
+ {
+  "id": "DRAW-3-locked",
+  "part": "stage",
+  "file": "electron/stage/keep-drawing.ts",
+  "find": "!facts.locked && !facts.asleep",
+  "replace": "!facts.asleep",
+  "what": "锁屏以后还一直在画，白费电",
+  "tests": [
+   "tests/keep-drawing.test.ts"
+  ]
+ },
+ {
+  "id": "DRAW-4-topmost",
+  "part": "stage",
+  "file": "electron/stage/keep-drawing.ts",
+  "find": "return facts.onTop && ",
+  "replace": "return ",
+  "what": "「始终置顶」关着、她被别的窗口整个盖住时，页面不再说自己被盖住，托盘按一下变成把她藏掉",
+  "tests": [
+   "tests/keep-drawing.test.ts"
+  ]
+ },
+ {
+  "id": "DRAW-6-said",
+  "part": "stage",
+  "file": "electron/stage/keep-drawing.ts",
+  "find": "      win.on('always-on-top-changed', refresh);",
+  "replace": "      ",
+  "what": "对她说「取消置顶」以后，她被普通窗口整个盖住时页面不再说自己被盖住，托盘按一下变成把她藏掉；说「保持置顶」以后，透明窗口盖上来她又会定住",
+  "tests": [
+   "tests/keep-drawing.test.ts"
+  ]
+ },
+ {
+  "id": "DRAW-5-bubble",
+  "part": "stage",
+  "file": "electron/brain/reply-window.ts",
+  "find": "    this.windowListener?.(win);\n",
+  "replace": "",
+  "what": "只有她的窗口一直画，气泡还会定在三个点上",
+  "tests": [
+   "tests/reply-waiting-window.test.ts"
+  ]
+ },
+ {
+  "id": "VS-H1",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/spring-rig.ts",
+  "find": "added.push(...hairColliders(segment[0].bone, joints, fileColliders));",
+  "replace": "added.push(...[]);",
+  "what": "VRM 的长头发只剩文件自己的碰撞体，仰头时扎进后背和大衣",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "VS-H2",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "addScaledVector(DOWN, falls) : manner",
+  "replace": "addScaledVector(aim, falls) : manner",
+  "what": "她趴着、歪着睡时头发照头的方向直直伸出去，不往下垂",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "VS-H3",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "const lifted = liftOnto(",
+  "replace": "const lifted = false && liftOnto(",
+  "what": "趴在小桌子上时头发穿到桌面下面",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "VS-H4",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-colliders.ts",
+  "find": "if (place.head) return !own.some(collider => collider.bone === place.collider.bone);",
+  "replace": "if (place.head) return true;",
+  "what": "模型自己给头放了碰撞球，又被叠上一个更大的",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "VS-H5",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-rest.ts",
+  "find": "export const TIP_FROM = 30 * Math.PI / 180;",
+  "replace": "export const TIP_FROM = -30 * Math.PI / 180;",
+  "what": "她好好站着时头发的样子也被改了（不歪头也往下坠）",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "VS-H6",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-colliders.ts",
+  "find": "if (places.has(node)) return node;",
+  "replace": "if (node === owner) return places.has(node) ? node : null;",
+  "what": "长在上胸骨（VRoid 的 upperChest）上的后背又量不到了",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "VS-H7",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/spring-rig.ts",
+  "find": "falls: fromHead && restsHanging(joints, unit)",
+  "replace": "falls: fromHead",
+  "what": "头一歪，猫耳和呆毛也跟着往下耷拉",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "VS-H8",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-colliders.ts",
+  "find": "radius = Math.min(deep, wide);",
+  "replace": "radius = deep;",
+  "what": "胸厚大于肩宽的模型，后背挡板成了往两侧鼓出去的大球（站着头发会抖）",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "hair-lock-own-root",
+  "part": "stage",
+  "file": "src/stage/hair-lock.ts",
+  "find": " * ease(this.fromRoot[p] / (.5 * held));",
+  "replace": ";",
+  "what": "捏头发：每一缕自己的发根不再按住，刚从那里长出来的头发跟着上面那缕一起被拔起来",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-lock-root-comes-off",
+  "part": "stage",
+  "file": "src/stage/hair-lock.ts",
+  "find": "taut(s / held)",
+  "replace": "1",
+  "what": "捏头发：从发根到手都整个跟着走，头皮上的头发被拉起来",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-lock-one-strand-only",
+  "part": "stage",
+  "file": "src/stage/hair-lock.ts",
+  "find": "ease(1 - (beside - CORE) / (REACH - CORE))",
+  "replace": "(beside < CORE ? 1 : 0)",
+  "what": "捏头发：只有正按着的那一缕动，旁边几缕不跟",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-lock-rider-torn",
+  "part": "stage",
+  "file": "src/stage/hair-lock.ts",
+  "find": "grip[p] = grip[most[piece]]; tip[p] = tip[most[piece]];",
+  "replace": "grip[p] *= 1;",
+  "what": "捏头发：头发上的发夹、花不跟着头发走，留在原地",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-lock-shared-point-material",
+  "part": "stage",
+  "file": "src/stage/hair-lock.ts",
+  "find": "for (const [material, p] of laid) if (this.on[p] >= 0)",
+  "replace": "for (const [material, p] of laid) if (this.on[p] >= 0 && from[p] === material)",
+  "what": "捏头发：两种材质共用的点只登记了一种，花瓣的边留在原地",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-pull-through-face",
+  "part": "stage",
+  "file": "src/stage/hair-pull-shader.ts",
+  "find": "if (!whole && far < keep * skullAt(skull, now)) {",
+  "replace": "if (false) {",
+  "what": "捏头发：拉过脸时没有让开，头发穿进额头和脸",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-pull-flips-through-cheek",
+  "part": "stage",
+  "file": "src/stage/hair-pull-shader.ts",
+  "find": "Math.max(one + two, 1e-9)) ** ROUND",
+  "replace": "Math.max(one + two, 1e-9)) * 0",
+  "what": "捏头发：松手荡过原位时，藏在脸颊和下颌后面的头发又翻到脸前面，耳边到下巴闪一道锯齿线",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-pull-other-lock-decides",
+  "part": "stage",
+  "file": "src/stage/hair-pull-shader.ts",
+  "find": "(cross.x * one + cross.y * two) / Math.max(one + two, 1e-9)",
+  "replace": "Math.max(one > 0 ? cross.x : 0, two > 0 ? cross.y : 0)",
+  "what": "捏头发：一缕还在脸边荡，又拉另一缕，两缕都带到一点的那些头发整片翻到脸前面，又是一道锯齿线",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-pull-never-across",
+  "part": "stage",
+  "file": "src/stage/hair-pull-shader.ts",
+  "find": "const ACROSS = [.32, .68] as const;",
+  "replace": "const ACROSS = [9, 10] as const;",
+  "what": "捏头发：把脸边的头发一直往脸上拉，它也只贴在脸边，不跟着手从脸前面过",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-pull-flat-skull",
+  "part": "stage",
+  "file": "src/stage/head-shape.ts",
+  "find": "return out.map(r => r || 1);",
+  "replace": "return out.map(() => 1);",
+  "what": "捏头发：让开时把脸当成一个椭球，额头比椭球高的模型还是会穿",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-pull-clip-under",
+  "part": "stage",
+  "file": "src/stage/hair-pull-shader.ts",
+  "find": "near += over.getComponent(i / 2);",
+  "replace": "near += 0;",
+  "what": "捏头发：发夹和花不浮在头发上面，旁边的头发拉过来会盖住它",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-pull-rest-leaves",
+  "part": "stage",
+  "file": "src/stage/hair-pinch.ts",
+  "find": "if (this.pulls.length) b.draw.draw({ moves: this.moves, over: this.over, eye: this.eye, head: this.ball.copy(this.world).scale(b.frame.half) }); else b.draw.rest();",
+  "replace": "b.draw.draw({ moves: this.moves, over: this.over, eye: this.eye, head: this.ball.copy(this.world).scale(b.frame.half) });",
+  "what": "捏头发：弹回去以后没有清掉那一缕，头发上留着残形",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-pull-drop-leaves",
+  "part": "stage",
+  "file": "src/stage/hair-pinch.ts",
+  "find": "drop(): void { this.pulls = []; this.body?.draw.rest(); }",
+  "replace": "drop(): void { this.pulls = []; }",
+  "what": "捏头发：她不在屏幕上或换模型时，拉着的头发没有马上放平",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-pull-stage-stays",
+  "part": "stage",
+  "file": "src/stage/hair-pull-shader.ts",
+  "find": "for (const [material, stage] of this.patched) removeMaterialStage(material, stage);",
+  "replace": "",
+  "what": "捏头发：换模型后头发材质上还挂着上一次的着色阶段",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-catch-jumps",
+  "part": "stage",
+  "file": "src/stage/hair-pinch.ts",
+  "find": "mine.lag = { x: want.x - atX, y: want.y - atY };",
+  "replace": "mine.lag = { x: 0, y: 0 };",
+  "what": "捏头发：弹到一半再捏住时，头发一下跳到手下面",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-hold-soft-edge",
+  "part": "stage",
+  "file": "src/stage/hair-pinch.ts",
+  "find": "h => { hit = h; }, true, SURE, b.frame.islands)",
+  "replace": "h => { hit = h; }, true, undefined, b.frame.islands)",
+  "what": "捏头发：发丝半透明的边又按挡脸的严标准，看得见的头发捏不到",
+  "tests": [
+   "tests/hair-pinch.test.ts",
+   "tests/hair-pinch-rgb.test.ts"
+  ]
+ },
+ {
+  "id": "hair-press-own-hook",
+  "part": "stage",
+  "file": "src/stage/cheek-occlusion.ts",
+  "find": "ownCompileHook(mat) !== Material.prototype.onBeforeCompile",
+  "replace": "mat.onBeforeCompile !== Material.prototype.onBeforeCompile",
+  "what": "头发挂上捏头发的着色阶段后，被当成看不准的材质，不再挡住脸颊",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-pull-mesh-unshared",
+  "part": "stage",
+  "file": "src/stage/hair-pull-shader.ts",
+  "find": "if (!lock || !([] as Material[]).concat(mesh.material).some(one => this.patched.has(one))) return;",
+  "replace": "if (!shares) return;",
+  "what": "捏头发：头发分成几块网格的模型，第二缕够不到的那几块（发夹、后发）整块跟着飞",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-third-press-refused",
+  "part": "stage",
+  "file": "src/stage/hair-pinch.ts",
+  "find": "if (!lock) return null;",
+  "replace": "if (!lock || this.pulls.length >= HAIR_SLOTS) return null;",
+  "what": "捏头发：接连捏第三处时当成没捏到，变成拉她整个人",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-lock-measures-all",
+  "part": "stage",
+  "file": "src/stage/hair-lock.ts",
+  "find": "const near = hair.filter(",
+  "replace": "const near = hair; hair.filter(",
+  "what": "捏头发：每个小饰品都和全部头发量一遍，细节多的模型一按就卡住十几秒",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "hair-never-slips",
+  "part": "stage",
+  "file": "src/stage/hair-pinch.ts",
+  "find": " || this.carried(p).distanceTo(p.from) > SLIPS * this.headWidth",
+  "replace": "",
+  "what": "捏头发：她躺下睡了、走开了，捏着的手势还悬在原处",
+  "tests": [
+   "tests/hair-pinch.test.ts"
+  ]
+ },
+ {
+  "id": "pale-ambient-not-through-texture",
+  "part": "stage",
+  "file": "src/unbound/model-load.ts",
+  "find": "    ambientThroughTexture(mesh.material, words.onTop);",
+  "replace": "    void ambientThroughTexture;",
+  "what": "读入的 MMD 模型环境色又直接叠在画面上（黑衣服发灰，整个人像蒙了雾）",
+  "tests": [
+   "tests/pale-mmd-ambient.test.ts"
+  ]
+ },
+ {
+  "id": "pale-ambient-missing-picture",
+  "part": "stage",
+  "file": "src/stage/lost-pictures.ts",
+  "find": "if (material.emissiveMap === material.map) material.emissiveMap = null;",
+  "replace": "",
+  "what": "贴图没到的材质也拿空图去乘环境色",
+  "tests": [
+   "tests/pale-mmd-ambient.test.ts"
+  ]
+ },
+ {
+  "id": "own-ambient-value-dropped",
+  "part": "stage",
+  "file": "shared/cards/bundled-characters.json",
+  "find": "\"ambientOnTop\": 1,",
+  "replace": "\"ambientOnTop\": 0,",
+  "what": "Mumi 已确认的灰蒙蒙样子被改掉（模型自己的值没了）",
+  "tests": [
+   "tests/model-own-ambient.test.ts"
+  ]
+ },
+ {
+  "id": "own-ambient-value-not-read",
+  "part": "stage",
+  "file": "src/unbound/model-load.ts",
+  "find": "words.onTop = ambientOnTopOfModel(buffer);",
+  "replace": "",
+  "what": "载入时不读模型自己的值：有自己样子的模型也按默认改了",
+  "tests": [
+   "tests/model-own-ambient.test.ts"
+  ]
+ },
+ {
+  "id": "own-ambient-stage-light-changed",
+  "part": "stage",
+  "file": "src/stage/model-loading.ts",
+  "find": "new AmbientLight(0xffffff, 1.1)",
+  "replace": "new AmbientLight(0xffffff, 1.4)",
+  "what": "舞台灯光改了，已确认的样子跟着变",
+  "tests": [
+   "tests/model-own-ambient.test.ts"
+  ]
+ },
+ {
+  "id": "RL1-off-asks",
+  "part": "stage",
+  "file": "electron/stage/real-looking.ts",
+  "find": "if (!window || !this.on()) return null;",
+  "replace": "if (!window) return null;",
+  "what": "看是真的看：关着也读位置",
+  "tests": [
+   "tests/real-looking.test.ts"
+  ]
+ },
+ {
+  "id": "RL2-cursor-unasked",
+  "part": "stage",
+  "file": "electron/stage/real-looking.ts",
+  "find": "pointer: follows ? toUnits(p.cursor(), window) : null",
+  "replace": "pointer: toUnits(p.cursor(), window)",
+  "what": "看是真的看：「看鼠标」关着也读鼠标",
+  "tests": [
+   "tests/real-looking.test.ts"
+  ]
+ },
+ {
+  "id": "RL3-any-window",
+  "part": "stage",
+  "file": "electron/stage/real-looking.ts",
+  "find": "her && sender === her.page ?",
+  "replace": "her ?",
+  "what": "看是真的看：别的窗口也能问到位置",
+  "tests": [
+   "tests/real-looking.test.ts"
+  ]
+ },
+ {
+  "id": "RL4-off-hears",
+  "part": "stage",
+  "file": "electron/stage/real-looking.ts",
+  "find": "heard(text: unknown): void { if (!this.on()) return;",
+  "replace": "heard(text: unknown): void {",
+  "what": "看是真的看：关着也听你说的地方",
+  "tests": [
+   "tests/real-looking.test.ts"
+  ]
+ },
+ {
+  "id": "RL5-extra-field",
+  "part": "stage",
+  "file": "shared/behaviors/real-looking/sights.ts",
+  "find": "Object.keys(item).length !== 4 || ",
+  "replace": "",
+  "what": "看是真的看：位置里夹带别的字段（标题）也收",
+  "tests": [
+   "tests/real-looking.test.ts"
+  ]
+ },
+ {
+  "id": "RL6-said-kept",
+  "part": "stage",
+  "file": "electron/stage/real-looking.ts",
+  "find": "if (this.said && now - this.said.at > k.said.keepS * 1000) this.said = null;",
+  "replace": "",
+  "what": "看是真的看：你说的地方一直留着",
+  "tests": [
+   "tests/real-looking.test.ts"
+  ]
+ },
+ {
+  "id": "swap-old-not-kept",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-model.ts",
+  "find": "const held = !!url && !!this.body && (this.presence > 0 || this.holding > 0);",
+  "replace": "const held = false;",
+  "what": "换角色时旧的那位先淡出，桌面空一两秒才出现下一个",
+  "tests": [
+   "tests/window-stage-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "swap-left-old-let-go",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-model.ts",
+  "find": "(this.presence > 0 || this.holding > 0);",
+  "replace": "this.presence > 0;",
+  "what": "慢的那位等过 12 秒、又选了一个载不出来的，现在这位被收走，屏幕空着",
+  "tests": [
+   "tests/window-stage-swap-fails.test.ts"
+  ]
+ },
+ {
+  "id": "swap-card-to-old-face",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-model.ts",
+  "find": "      if (this.heldCard) super.setModelCapabilities(this.heldCard);\n",
+  "replace": "",
+  "what": "准备下一个时到的能力卡丢了，换过去以后她的脸用不上",
+  "tests": [
+   "tests/window-stage-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "swap-old-touchable",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage.ts",
+  "find": "!this.hostVisible || this.swapping) return null;",
+  "replace": "!this.hostVisible) return null;",
+  "what": "换人途中还能摸到快走的那一位，算在下一个角色头上",
+  "tests": [
+   "tests/window-stage-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "swap-never-leaves",
+  "part": "stage",
+  "file": "src/unbound/old-stays.ts",
+  "find": "const tooLong = setTimeout(() => { void leave(); }, OLD_STAYS_AT_MOST_MS);",
+  "replace": "const tooLong = 0;",
+  "what": "下一个一直准备不好时，旧的那位永远留在台上",
+  "tests": [
+   "tests/window-stage-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "swap-fade-skipped",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "Math.min(ms, 50) : ms",
+  "replace": "ms : ms",
+  "what": "换过去时上传贴图的那一长帧把淡入跳掉，她猛地出现",
+  "tests": [
+   "tests/window-stage-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "swap-leaving-not-brought-back",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-model.ts",
+  "find": "if (held && !this.presenceTarget) this.fade(1);",
+  "replace": "",
+  "what": "连换两次时旧的已经在淡出，下一个没备好她就没了，桌面空着",
+  "tests": [
+   "tests/window-stage-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "swap-frames-outgoing",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "this.disposed || this.swapping) return null;",
+  "replace": "this.disposed) return null;",
+  "what": "换人途中按全身/半身，按快走的那一位的身形存了镜头",
+  "tests": [
+   "tests/window-stage-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "swap-late-card-lost",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "this.heldCard = card; if (!this.swapping)",
+  "replace": "if (this.swapping) this.heldCard = card; if (!this.swapping)",
+  "what": "旧的刚放掉时到的能力卡被清掉，下一位没有卡",
+  "tests": [
+   "tests/window-stage-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "swap-fade-out-pops",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "(this.presenceTarget > this.presence ? Math.min(ms, 50) : ms) * this.presenceRate",
+  "replace": "Math.min(ms, 50) * this.presenceRate",
+  "what": "电脑忙时旧的那位淡到一半突然消失",
+  "tests": [
+   "tests/window-stage-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "C630-minimized-goes-to-tray",
+  "part": "stage",
+  "file": "electron/stage/pet-window-settings.ts",
+  "find": " || (!wanted && minimizedAway(win))",
+  "replace": "",
+  "what": "先最小化再收起来，窗口还留在任务栏，照样算她在场",
+  "tests": [
+   "tests/c630-minimized-then-tray.test.ts"
+  ]
+ },
+ {
+  "id": "C630-tray-is-not-a-minimize",
+  "part": "stage",
+  "file": "shared/foundation/step-away.ts",
+  "find": "win.isMinimized() && !inTray.has(win); }",
+  "replace": "win.isMinimized(); }",
+  "what": "收进托盘的窗口被当成只是最小化：她还在念，看屏幕的上下文也留着",
+  "tests": [
+   "tests/c630-minimized-then-tray.test.ts"
+  ]
+ },
+ {
+  "id": "C630-tray-is-not-read-on",
+  "part": "stage",
+  "file": "electron/wiring/voice-wiring.ts",
+  "find": "minimizedAway(owner))) return true;",
+  "replace": "owner.isMinimized())) return true;",
+  "what": "从最小化收进托盘以后，还给她放行念话",
+  "tests": [
+   "tests/speech-playback-admission.test.ts"
+  ]
+ },
+ {
+  "id": "sleep-skirt-lie",
+  "part": "stage",
+  "file": "src/stage/sleep-postures.ts",
+  "find": "spec = skirt ? skirtLie(curled) : curled;",
+  "replace": "spec = curled;",
+  "what": "穿裙子睡在枕头上又蜷起腿来：镜头看进裙底",
+  "tests": [
+   "tests/sleep-skirt.test.ts"
+  ]
+ },
+ {
+  "id": "sleep-skirt-kneel",
+  "part": "stage",
+  "file": "src/stage/sleep-postures.ts",
+  "find": "!rig.skirt ? SIT_SPEC : input.kind === 'desk' ? KNEEL_AT_DESK_SPEC : KNEEL_SPEC",
+  "replace": "SIT_SPEC",
+  "what": "穿裙子躺下的路上又跪坐着朝向镜头",
+  "tests": [
+   "tests/sleep-skirt.test.ts"
+  ]
+ },
+ {
+  "id": "sleep-skirt-read",
+  "part": "stage",
+  "file": "src/stage/sleep-hem.ts",
+  "find": "return length >= SKIRT.from && length < SKIRT.long; }",
+  "replace": "return length < 0; }",
+  "what": "认不出她穿着裙子",
+  "tests": [
+   "tests/sleep-skirt.test.ts"
+  ]
+ },
+ {
+  "id": "sleep-desk-away",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "deskAway: deskAway(p, !!this.plan?.candidate.style) }",
+  "replace": "deskAway: 0 }",
+  "what": "她坐下时桌子已经在原处：腿和裙子穿过桌面",
+  "tests": [
+   "tests/sleep-skirt.test.ts"
+  ]
+ },
+ {
+  "id": "c632-window-touch-while-changing",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "!document.hidden && !this.swapping; }",
+  "replace": "!document.hidden; }",
+  "what": "小窗换模型时，旧的那位还能被拉、被点，算到下一位的心情和记录上",
+  "tests": [
+   "tests/window-stage-swap-fails.test.ts"
+  ]
+ },
+ {
+  "id": "c632-window-pull-not-asked",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage.ts",
+  "find": "shown: () => this.takesTouch(),",
+  "replace": "shown: () => this.hostVisible,",
+  "what": "小窗拉和点不看\"现在能不能碰\"，换模型时照样接",
+  "tests": [
+   "tests/window-stage-swap-fails.test.ts"
+  ]
+ },
+ {
+  "id": "c632-window-hair-while-changing",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-inputs.ts",
+  "find": "if (!this.hairPinch || !this.takesTouch()) return null;",
+  "replace": "if (!this.hairPinch) return null;",
+  "what": "小窗换模型时，旧的那位的头发还能被捏起来",
+  "tests": [
+   "tests/window-stage-swap-fails.test.ts"
+  ]
+ },
+ {
+  "id": "c632-leaving-not-closed",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-model.ts",
+  "find": "finally { if (generation === this.modelGeneration) this.leaveModel(false); }",
+  "replace": "finally { /* */ }",
+  "what": "换模型失败后\"离开\"的状态一直开着，她说话时手不再跟着动",
+  "tests": [
+   "tests/window-stage-swap-fails.test.ts"
+  ]
+ },
+ {
+  "id": "c632-overtaken-closes-leaving",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-model.ts",
+  "find": "finally { if (generation === this.modelGeneration) this.leaveModel(false); }",
+  "replace": "finally { this.leaveModel(false); }",
+  "what": "被第三个选择盖过的那次载入提前关掉\"离开\"，旧的那位又开始演下一位的话",
+  "tests": [
+   "tests/window-stage-swap-fails.test.ts"
+  ]
+ },
+ {
+  "id": "c632-window-not-shown-again",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-model.ts",
+  "find": "this.lidFollow.stays(); this.fade(1);",
+  "replace": "this.lidFollow.stays();",
+  "what": "等了 12 秒已经淡出，下一个又载不出来，桌面上没有人",
+  "tests": [
+   "tests/window-stage-swap-fails.test.ts"
+  ]
+ },
+ {
+  "id": "c632-frames-stand-in",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": " && this.modelUrl === this.settings?.model?.url });",
+  "replace": " });",
+  "what": "选的模型载不出来时，取景按留下来的那位量",
+  "tests": [
+   "tests/window-stage-swap-fails.test.ts"
+  ]
+ },
+ {
+  "id": "c632-failure-fades-her",
+  "part": "stage",
+  "file": "src/unbound/old-stays.ts",
+  "find": "try { const next = await prepare(); await leave(); return next; }\n  finally { clearTimeout(tooLong); }",
+  "replace": "try { return await prepare(); }\n  finally { clearTimeout(tooLong); await leave(); }",
+  "what": "下一个载不出来时旧的也走了，用户面前一个人也没有（小窗、全屏）",
+  "tests": [
+   "tests/unbound-swap-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "c632-half-made-window-model-leaks",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-handover.ts",
+  "find": "catch (error) { model.body.dispose(); throw error; }",
+  "replace": "catch (error) { throw error; }",
+  "what": "小窗备到一半失败的模型没人收，显存一直占着",
+  "tests": [
+   "tests/unbound-swap-keeps-her.test.ts"
+  ]
+ },
+ {
+  "id": "RM1224-mac-cover-clears-her-words",
+  "part": "stage",
+  "file": "shared/foundation/step-away.ts",
+  "find": "inTray.has(win) || !(mac || win.isMinimized())",
+  "replace": "true",
+  "what": "Mac 上最小化或被别的窗口盖住，气泡里的话就没了",
+  "tests": [
+   "tests/c630-minimized-then-tray.test.ts"
+  ]
+ },
+ {
+  "id": "RM1224-mac-tray-keeps-her-words",
+  "part": "stage",
+  "file": "shared/foundation/step-away.ts",
+  "find": "inTray.has(win) || !(mac || win.isMinimized())",
+  "replace": "!(mac || win.isMinimized())",
+  "what": "Mac 上收进托盘，气泡里的话还留着",
+  "tests": [
+   "tests/c630-minimized-then-tray.test.ts"
+  ]
+ },
+ {
+  "id": "RM1224-mac-out-of-the-dock",
+  "part": "stage",
+  "file": "electron/stage/pet-window-settings.ts",
+  "find": "if (win.isMinimized()) win.restore?.();",
+  "replace": "",
+  "what": "Mac 上最小化后收进托盘，再点显示她出不来",
+  "tests": [
+   "tests/c630-minimized-then-tray.test.ts"
+  ]
+ },
+ {
+  "id": "WIN14-feature-off-not-asked",
+  "part": "stage",
+  "file": "electron/stage/real-looking.ts",
+  "find": "  heard(text: unknown): void { if (!this.on()) return;",
+  "replace": "  heard(text: unknown): void {",
+  "what": "她看窗口：「她真的看过去」关着也去问窗口在哪",
+  "tests": [
+   "tests/window-places-look.test.ts"
+  ]
+ },
+ {
+  "id": "WIN15-dropped-with-reading",
+  "part": "stage",
+  "file": "electron/stage/real-looking.ts",
+  "find": "if (!windows) { this.dropWindows(); return; }",
+  "replace": "if (!windows) return;",
+  "what": "她看窗口：读不到了还记着刚才那扇窗",
+  "tests": [
+   "tests/window-places-look.test.ts"
+  ]
+ },
+ {
+  "id": "WIN16-unclear-is-none",
+  "part": "stage",
+  "file": "shared/behaviors/real-looking/windows.ts",
+  "find": "return seen.length === 2 ? seen.find(w => w !== first)!.id : null;\n  const across",
+  "replace": "return seen.find(w => w !== first)?.id ?? null;\n  const across",
+  "what": "她看窗口：分不清是哪一扇时随便猜一扇",
+  "tests": [
+   "tests/window-places-look.test.ts"
+  ]
+ },
+ {
+  "id": "WIN17-covered-not-looked-at",
+  "part": "stage",
+  "file": "shared/behaviors/real-looking/windows.ts",
+  "find": "screens.some(s => inside(x, y, s)) && !above.some(w => inside(x, y, w.rect))",
+  "replace": "screens.some(s => inside(x, y, s))",
+  "what": "她看窗口：看向被别的窗口挡住的地方",
+  "tests": [
+   "tests/window-places-look.test.ts"
+  ]
+ },
+ {
+  "id": "WIN18-full-screen-left-alone",
+  "part": "stage",
+  "file": "electron/stage/real-looking.ts",
+  "find": "&& !fillsScreen(it.rect, screens) ?",
+  "replace": "?",
+  "what": "她看窗口：你全屏看片玩游戏时她也扭头去看",
+  "tests": [
+   "tests/window-places-look.test.ts"
+  ]
+ },
+ {
+  "id": "WIN23-switch-traced",
+  "part": "stage",
+  "file": "shared/behaviors/real-looking/look.ts",
+  "find": "if ((turn.kind === 'said' || turn.kind === 'opened') && !turn",
+  "replace": "if ((turn.kind === 'said' || turn.kind === 'opened' || turn.kind === 'switched') && !turn",
+  "what": "她看窗口：你几点切了窗口被记进心情和体验记录",
+  "tests": [
+   "tests/window-places-review.test.ts"
+  ]
+ },
+ {
+  "id": "WIN24-named-traced",
+  "part": "stage",
+  "file": "shared/behaviors/real-looking/look.ts",
+  "find": " && !turn.id.startsWith(THEIRS)) this.events",
+  "replace": ") this.events",
+  "what": "她看窗口：你说到的那扇窗在不在，从体验记录看得出来",
+  "tests": [
+   "tests/window-places-review.test.ts"
+  ]
+ },
+ {
+  "id": "WIN25-hidden-keeps-place",
+  "part": "stage",
+  "file": "src/unbound/her/real-looking.ts",
+  "find": "this.chooser.forget(); this.out = { kind: null, at: null };",
+  "replace": "",
+  "what": "她看窗口：她藏起来以后，窗口的位置还留在页面里",
+  "tests": [
+   "tests/window-places-review.test.ts"
+  ]
+ },
+ {
+  "id": "WIN26-full-screen-keeps-place",
+  "part": "stage",
+  "file": "src/unbound/her/out-face.ts",
+  "find": "this.gaze.forget(); this.real.forget();",
+  "replace": "this.gaze.forget();",
+  "what": "她看窗口：全屏里她藏起来以后，窗口的位置还留在页面里",
+  "tests": [
+   "tests/real-looking-full.test.ts"
+  ]
+ },
+ {
+  "id": "WIN27-unclear-traced",
+  "part": "stage",
+  "file": "electron/stage/real-looking.ts",
+  "find": "const quiet = windowSaid(text) !== null && !!this.ports.otherWindows?.();",
+  "replace": "const quiet = false;",
+  "what": "她看窗口：你说的那边有没有窗口，从体验记录看得出来",
+  "tests": [
+   "tests/window-places-review.test.ts"
+  ]
+ },
+ {
+  "id": "WIN34-other-start-other-windows",
+  "part": "stage",
+  "file": "electron/stage/real-looking.ts",
+  "find": "if (windows && windows.run !== this.run)",
+  "replace": "if (windows && this.run === undefined)",
+  "what": "她看窗口：小程序刚重启、号码换了人，她照旧号码看向另一扇窗",
+  "tests": [
+   "tests/window-places-review.test.ts"
+  ]
+ },
+ {
+  "id": "WIN29-caught-traced",
+  "part": "stage",
+  "file": "shared/behaviors/real-looking/look.ts",
+  "find": "this.theirs = turn.kind === 'switched'; }",
+  "replace": "}",
+  "what": "窗口位置：她瞄你切过去的窗口时被你抓到，又写回心情（带着时间进体验记录）",
+  "tests": [
+   "tests/window-places-review.test.ts"
+  ]
+ },
+ {
+  "id": "C638-15-tuning",
+  "part": "stage",
+  "file": "electron/stage/physics-tuning-store.ts",
+  "find": "    await this.aside.keep();\n",
+  "replace": "",
+  "what": "物理调参的坏文件被直接盖掉",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+  "id": "C638-15-tuning-rows",
+  "part": "stage",
+  "file": "electron/stage/physics-tuning-store.ts",
+  "find": "        if (losesFields(raw, this.stored(this.models))) this.aside.owe();\n",
+  "replace": "",
+  "what": "物理调参里读不懂的一行不留底就丢掉",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+  "id": "C638-16-deform",
+  "part": "stage",
+  "file": "electron/stage/deform-settings-store.ts",
+  "find": "      await this.aside.keep();\n",
+  "replace": "",
+  "what": "软层设置的坏文件被直接盖掉",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+  "id": "C638-16-physics",
+  "part": "stage",
+  "file": "electron/stage/model-physics-settings.ts",
+  "find": "      await this.aside.keep();\n",
+  "replace": "",
+  "what": "物理开关的坏文件被直接盖掉",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+  "id": "C638-16-emoji",
+  "part": "stage",
+  "file": "electron/stage/single-emoji-settings.ts",
+  "find": "      await this.aside.keep();\n",
+  "replace": "",
+  "what": "单个表情设置的坏文件被直接盖掉",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+  "id": "C638-4-tuning-old-bytes",
+  "part": "stage",
+  "file": "electron/wiring/physics-lab-wiring.ts",
+  "find": "cached && cached.url === url ?",
+  "replace": "cached ?",
+  "what": "给旧文件调的物理用在换进来的新文件上",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C640-2-regions-stay",
+  "part": "stage",
+  "file": "src/stage/jelly/soft-body.ts",
+  "find": "copy(mesh.bindMatrix).invert()",
+  "replace": "copy(mesh.bindMatrixInverse)",
+  "what": "碰了才软：全屏里按下去，软的不是手指底下那一块",
+  "tests": [
+   "tests/jelly-touch.test.ts"
+  ]
+ },
+ {
+  "id": "C640-3-no-time-steps",
+  "part": "stage",
+  "file": "src/stage/eye-head.ts",
+  "find": "if (n > 1 && last.t === this.time",
+  "replace": "if (n < 0 && last.t === this.time",
+  "what": "眼睛带头：没有时间过去的帧，看的历史只加不减",
+  "tests": [
+   "tests/eye-head.test.ts"
+  ]
+ },
+ {
+  "id": "C640-6-softness-eyes",
+  "part": "stage",
+  "file": "shared/stage/deform-settings.ts",
+  "find": "eyes.amount * soft * t.eyes.amountScale",
+  "replace": "eyes.amount * t.eyes.amountScale",
+  "what": "柔软度的总旋钮漏掉眼睛",
+  "tests": [
+   "tests/deform-spring.test.ts"
+  ]
+ },
+ {
+  "id": "C640-7-brows-share",
+  "part": "stage",
+  "file": "src/stage/channel-compositors.ts",
+  "find": "out.sad = s * share;",
+  "replace": "out.sad = s * share * s / (s + a || 1);",
+  "what": "委屈和生气同时在：弱的那一份被折扣两次",
+  "tests": [
+   "tests/continuous-expression.test.ts"
+  ]
+ },
+ {
+  "id": "C640-13-hidden-cuts",
+  "part": "stage",
+  "file": "src/stage/body-motion-controller.ts",
+  "find": "this.cancel(gates.visible === false); this.reason",
+  "replace": "this.cancel(); this.reason",
+  "what": "看不见时撤回的动作还排着交还，回来时又动一下",
+  "tests": [
+   "tests/body-motion-stage.test.ts"
+  ]
+ },
+ {
+  "id": "C640-nameless-part",
+  "part": "stage",
+  "file": "shared/stage/model-profile.ts",
+  "find": "name(entry.name) && Number.isInteger(entry.index) && list",
+  "replace": "list",
+  "what": "坏掉的模型体检存档里没有名字的一行被当成对得上",
+  "tests": [
+   "tests/finger-ownership-c610-wrists.test.ts"
+  ]
+ },
+ {
+  "id": "C640-throwing-read",
+  "part": "stage",
+  "file": "src/stage/model-capability-sync.ts",
+  "find": "const read = this.options.api.getModelCapabilities();",
+  "replace": "setTimeout(() => { void Promise.reject(new Error('late')); }, ms); const read = this.options.api.getModelCapabilities();",
+  "what": "读体检的那次调用当场出错，留下一个没人管的定时器",
+  "tests": [
+   "tests/i024-capability-ui.test.ts"
+  ]
+ },
+ {
+  "id": "C641-6-switches-only",
+  "part": "stage",
+  "file": "electron/stage/model-physics-settings.ts",
+  "find": "const fallbackSettings = switchesOf(normalizeModelPhysicsSettings(fallback));",
+  "replace": "const fallbackSettings = normalizeModelPhysicsSettings(fallback);",
+  "what": "没有物理开关文件时，从旧设置里把软层、调参、碰了才软也带进来，再写进这个文件（DeepSeek c641 第 7 项）",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+  "id": "C641-6-others-fields-lost",
+  "part": "stage",
+  "file": "electron/stage/model-physics-settings.ts",
+  "find": "settings: fieldsOf(switchesOf(normalizeModelPhysicsSettings(undefined))) } as const;",
+  "replace": "settings: fieldsOf(normalizeModelPhysicsSettings(undefined), { tuning: true, deform: true, touchSoft: true }) } as const;",
+  "what": "物理开关文件里别处的栏，下次保存时没留底就没了（DeepSeek c641 第 6 项）",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+  "id": "c635-new-body-not-falling",
+  "part": "stage",
+  "file": "src/stage/drift-off.ts",
+  "find": "was === null || was === 'awake'",
+  "replace": "was === 'awake'",
+  "what": "她正睡过去时换了模型，新的身上没有睡过去这一段",
+  "tests": [
+   "tests/review-c635-body.test.ts"
+  ]
+ },
+ {
+  "id": "c635-hand-lids-shut",
+  "part": "stage",
+  "file": "src/stage/drift-off.ts",
+  "find": "if (facts.touched && facts.phase === 'micro-awake') this.underHand();",
+  "replace": "",
+  "what": "手还放着时她的眼照样合死",
+  "tests": [
+   "tests/review-c635-body.test.ts"
+  ]
+ },
+ {
+  "id": "c635-hand-closing-goes-on",
+  "part": "stage",
+  "file": "src/stage/drift-off.ts",
+  "find": "if (closing) { this.stage = 'gone';",
+  "replace": "if (false) { this.stage = 'gone';",
+  "what": "她正闭眼时摸她，闭眼照样走完",
+  "tests": [
+   "tests/review-c635-body.test.ts"
+  ]
+ },
+ {
+  "id": "c635-new-body-lids-open",
+  "part": "stage",
+  "file": "src/stage/drift-off.ts",
+  "find": "if (!this.laid && this.own.x > 0)",
+  "replace": "if (false)",
+  "what": "换了身体，她的眼先睁圆再重新合",
+  "tests": [
+   "tests/review-c635-body.test.ts"
+  ]
+ },
+ {
+  "id": "c640-sleeping-as-she-is",
+  "part": "stage",
+  "file": "src/stage/drift-off.ts",
+  "find": "if (was === null) { this.her = this.temper(); this.stage",
+  "replace": "if (was === null) { this.stage",
+  "what": "打开时她已经睡着：呼吸不是她此刻的，是谁都一样的那一份",
+  "tests": [
+   "tests/sleep-midway.test.ts"
+  ]
+ },
+ {
+  "id": "c640-no-rig-action",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "if (this.action || !this.rig) return;",
+  "replace": "if (this.action) return;",
+  "what": "摆不了睡姿的身体：困时的小动作开了头就不结束，再也不打哈欠，一直按最快画",
+  "tests": [
+   "tests/sleep-midway.test.ts"
+  ]
+ },
+ {
+  "id": "c640-parents-first",
+  "part": "stage",
+  "file": "src/stage/sleep-postures.ts",
+  "find": "for (const i of parentsFirst(rig)) {",
+  "replace": "for (const i of rig.bones.keys()) {",
+  "what": "骨头先写孩子再写父亲的模型：睡姿算错，她悬在半空",
+  "tests": [
+   "tests/sleep-midway.test.ts"
+  ]
+ },
+ {
+  "id": "c640-another-on-the-same-body",
+  "part": "stage",
+  "file": "src/stage/drift-off.ts",
+  "find": "if (this.who) this.another(); ",
+  "replace": "",
+  "what": "睡着时换成同一个模型的另一个角色：呼吸还是上一位的",
+  "tests": [
+   "tests/sleep-midway.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-STAGE-BODY",
+  "part": "stage",
+  "file": "src/stage/body-motion-controller.ts",
+  "find": "this.lastNow = value; this.idleLastAt = -Infinity; }",
+  "replace": "}",
+  "what": "钟拨回以后舞台上的身体小动作停到钟追上来为止",
+  "tests": [
+   "tests/body-motion-stage.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-LIFE-moved-twice",
+  "part": "stage",
+  "file": "electron/stage/her-life/host.ts",
+  "find": "'testSince', 'tickedAt');",
+  "replace": "'testSince');",
+  "what": "电脑的钟拨回一小时，她在做的事往回挪了两小时",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "PG648-lab-clear-open",
+  "part": "stage",
+  "file": "electron/wiring/physics-lab-wiring.ts",
+  "find": "clear: async shown => {\n        labAllowed(!!needs.companion?.mood.isDeveloperMode());",
+  "replace": "clear: async shown => {",
+  "what": "关掉开发者模式后，开着的调参台还能删掉用户的调参",
+  "tests": [
+   "tests/audit-c648-pages.test.ts"
+  ]
+ },
+ {
+  "id": "C815-lab-stale-panel",
+  "part": "stage",
+  "file": "electron/wiring/physics-lab-wiring.ts",
+  "find": "if (current.url !== shown) throw new Error('模型已切换，请重新读取。');",
+  "replace": "void shown;",
+  "what": "调参台仍显示上一个模型时，保存或恢复会改到刚换上的模型",
+  "tests": [
+   "tests/audit-c648-pages.test.ts"
+  ]
+ },
+ {
+  "id": "TAIL-6-only-own-box-counts",
+  "part": "stage",
+  "file": "src/wiring/window-controls-wiring.ts",
+  "find": "if (!chat.readoutControl) bottom?.sent();",
+  "replace": "if (!chat.readoutControl) return;",
+  "what": "从控制窗口发过消息，小窗底栏还一直压着脚",
+  "tests": [
+   "tests/i259-first-message-anywhere.test.ts"
+  ]
+ },
+ {
+  "id": "KV-hand-set-evicted",
+  "part": "stage",
+  "file": "electron/stage/model-capability-store.ts",
+  "find": "key !== written && !handSet(record)",
+  "replace": "key !== written",
+  "what": "记录多了以后把手调过开关的模型也挤掉",
+  "tests": [
+   "tests/model-settings-kept.test.ts"
+  ]
+ },
+ {
+  "id": "KV-hand-set-no-ceiling",
+  "part": "stage",
+  "file": "electron/stage/model-capability-store.ts",
+  "find": ">= MAX_HAND_SET_CAPABILITY_RECORDS)\n        throw",
+  "replace": ">= Infinity)\n        throw",
+  "what": "手调过的记录没有上限（文件会一直涨）",
+  "tests": [
+   "tests/model-settings-kept.test.ts"
+  ]
+ },
+ {
+  "id": "KV-physics-no-ceiling",
+  "part": "stage",
+  "file": "electron/stage/physics-tuning-store.ts",
+  "find": "if (next.size > Math.max(MAX_TUNED_MODELS, this.models.size) || ",
+  "replace": "if (",
+  "what": "物理调参过了上限不说、照样写",
+  "tests": [
+   "tests/model-settings-kept.test.ts"
+  ]
+ },
+ {
+  "id": "SHADOW-window-deaf",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage.ts",
+  "find": "setGroundShadowOn(settings.groundShadow === true);",
+  "replace": "setGroundShadowOn(true);",
+  "what": "小窗不看设置，影子一直开着",
+  "tests": [
+   "tests/ground-shadow-setting.test.ts"
+  ]
+ },
+ {
+  "id": "RM1226-card-before-she-stands",
+  "part": "stage",
+  "file": "electron/stage/model-trial.ts",
+  "find": "if (on) {",
+  "replace": "if (true) {",
+  "what": "没站上舞台的模型也换卡、留在设置里",
+  "tests": [
+   "tests/model-trial.test.ts"
+  ]
+ },
+ {
+  "id": "RM1226-picture-folder-told",
+  "part": "stage",
+  "file": "shared/foundation/model-shown.ts",
+  "find": "let name = value.split(/[?#]/)[0].split(/[\\\\/]/).pop() ?? '';",
+  "replace": "return value; let name = '';",
+  "what": "缺的贴图连文件夹一起说出去",
+  "tests": [
+   "tests/model-trial.test.ts"
+  ]
+ },
+ {
+  "id": "RM1226-preview-speaks-for-her",
+  "part": "stage",
+  "file": "electron/wiring/page-life-wiring.ts",
+  "find": "if (shown && contents.small?.webContents.id === sender)",
+  "replace": "if (shown)",
+  "what": "控制窗口的预览替她的窗口说载好了",
+  "tests": [
+   "tests/model-picked-wired.test.ts"
+  ]
+ },
+ {
+  "id": "RM1226-switched-character-said-changed",
+  "part": "stage",
+  "file": "electron/stage/model-trial.ts",
+  "find": "=== false && trial.forCharacter !== undefined",
+  "replace": "=== false && false",
+  "what": "载入途中换了角色，仍说她的模型换好了",
+  "tests": [
+   "tests/model-trial.test.ts"
+  ]
+ },
+ {
+  "id": "C815-picture-reuse-missing",
+  "part": "stage",
+  "file": "electron/stage/model-trial.ts",
+  "find": "return last?.missing && last.asked === last.on ? last.on : undefined;",
+  "replace": "return undefined;",
+  "what": "补好图片重新选模型时还拿上一次的缺图结果",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C815-picture-retry-clean",
+  "part": "stage",
+  "file": "electron/stage/model-trial.ts",
+  "find": "last?.missing && last.asked === last.on",
+  "replace": "last && last.asked === last.on",
+  "what": "图齐全的模型重选也被迫等待重载",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C815-picture-wrong-file",
+  "part": "stage",
+  "file": "electron/stage/model-trial.ts",
+  "find": "last?.missing && last.asked === last.on",
+  "replace": "last?.missing",
+  "what": "别的模型未能载入时，把仍在台上的模型当成缺图",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C815-picture-retry-folder",
+  "part": "stage",
+  "file": "electron/foundation/assets.ts",
+  "find": "known && address(known.token) === retryUrl",
+  "replace": "known && retryUrl !== undefined",
+  "what": "重试一个模型缺图时让同目录另一个模型也换地址",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "JV-1-empty-skeleton",
+  "part": "stage",
+  "file": "src/stage/jelly/soft-body.ts",
+  "find": "  if (!loaded) return meshBody(mesh);",
+  "replace": "  if (loaded || !loaded) return meshBody(mesh);",
+  "what": "碰了才软：VRM 又挂回标准骨架的空网格上，碰了什么也不动",
+  "tests": [
+   "tests/jelly-vrm.test.ts"
+  ]
+ },
+ {
+  "id": "JV-2-never-posed",
+  "part": "stage",
+  "file": "src/stage/jelly/stage-jelly.ts",
+  "find": "if (this.mesh && drawnApart(this.mesh)) this.frameSoft(this.mesh, dt);",
+  "replace": "",
+  "what": "碰了才软：VRM 摆好姿势以后没人叫果冻，碰了不动",
+  "tests": [
+   "tests/jelly-vrm.test.ts"
+  ]
+ },
+ {
+  "id": "JV-3-bust-twice",
+  "part": "stage",
+  "file": "src/stage/jelly/soft-body.ts",
+  "find": "      return swinging > SWINGING * all;",
+  "replace": "      return false;",
+  "what": "VRM 的胸已经有自己的弹簧，果冻又去动一遍",
+  "tests": [
+   "tests/jelly-vrm.test.ts"
+  ]
+ },
+ {
+  "id": "JV-4-two-steps-a-frame",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "this.jelly?.posed(this.owed); this.owed = 0;",
+  "replace": "this.jelly?.posed(this.delta);",
+  "what": "同一帧里 VRM 摆了两次姿势，果冻就走两步（弹得比该有的快）",
+  "tests": [
+   "tests/jelly-vrm.test.ts"
+  ]
+ },
+ {
+  "id": "JV-5-hair-recompiled",
+  "part": "stage",
+  "file": "src/stage/jelly/soft-drawn.ts",
+  "find": "on.ensure(draws ? list.filter((_, i) => draws[i]) : list);",
+  "replace": "on.ensure(list);",
+  "what": "碰一下大腿，VRM 上没有软点的材质也换了程序",
+  "tests": [
+   "tests/jelly-vrm.test.ts"
+  ]
+ },
+ {
+  "id": "JV-6-not-warmed",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "for (const { mesh, patch } of touched) add('jelly', mesh, patch);",
+  "replace": "for (const { patch } of touched.slice(0, 1)) add('jelly', this.mesh, patch);",
+  "what": "VRM 的果冻程序没有提前编译，第一次碰会卡一下",
+  "tests": [
+   "tests/jelly-vrm.test.ts"
+  ]
+ },
+ {
+  "id": "JV-7-parts-average",
+  "part": "stage",
+  "file": "src/stage/jelly/soft-shader.ts",
+  "find": "(shJellySum > 1.0 ? shJellyMove / shJellySum : shJellyMove)",
+  "replace": "(shJellyMove)",
+  "what": "VRM 上一个点同时属于几个区域时位移相加，可以超过上限",
+  "tests": [
+   "tests/deform-hook.test.ts"
+  ]
+ },
+ {
+  "id": "JV-8-world-as-mesh",
+  "part": "stage",
+  "file": "src/stage/jelly/soft-shader.ts",
+  "find": "transformed += inverse(mat3(modelMatrix)) * (shJellySum",
+  "replace": "transformed += (shJellySum",
+  "what": "VRM 的位移当成网格自己的单位加（米和舞台单位差 12.5 倍，陷出一个大坑）",
+  "tests": [
+   "tests/deform-hook.test.ts"
+  ]
+ },
+ {
+  "id": "I302-card-ignored",
+  "part": "stage",
+  "file": "shared/behaviors/motion-style/style.ts",
+  "find": "    shown: shownOf(mine, input.card, knobs),",
+  "replace": "    shown: mine,",
+  "what": "她的动法：角色卡上的数不起作用（三位自带角色又几乎一样）",
+  "tests": [
+   "tests/motion-style-card.test.ts"
+  ]
+ },
+ {
+  "id": "I302-idle-ignores-switch",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-performance.ts",
+  "find": "  if (!motionStyleOn()) return null;",
+  "replace": "  ",
+  "what": "她的动法：开关关着，待机动作也按角色和心情放大缩小",
+  "tests": [
+   "tests/motion-style-card.test.ts"
+  ]
+ },
+ {
+  "id": "I302-idle-arms-uncapped",
+  "part": "stage",
+  "file": "src/unbound/motion/idle-character.ts",
+  "find": "    const arms = Math.min(s, IDLE_STYLE.armsMost);",
+  "replace": "    const arms = s;",
+  "what": "她的动法：手臂跟着放得和头一样大（手会碰进身子）",
+  "tests": [
+   "tests/motion-style-card.test.ts"
+  ]
+ },
+ {
+  "id": "I302-shown-unbounded",
+  "part": "stage",
+  "file": "shared/behaviors/motion-style/style.ts",
+  "find": "out[axis] = clamp(own[axis] * cardFactor(axis, traits, knobs), low, high); }",
+  "replace": "out[axis] = own[axis] * cardFactor(axis, traits, knobs); }",
+  "what": "她的动法：卡和倾向合起来没有上下限（太快像抽，太慢像卡住）",
+  "tests": [
+   "tests/motion-style-card.test.ts"
+  ]
+ },
+ {
+  "id": "PARTS-off-still-reads",
+  "part": "stage",
+  "file": "src/unbound/figure-soft.ts",
+  "find": "applyPartPicks(this.mesh, partPicksOn(), settings.tuning?.parts)",
+  "replace": "applyPartPicks(this.mesh, true, settings.tuning?.parts)",
+  "what": "试用开关关着，仍照指过的部位读模型",
+  "tests": [
+   "tests/part-picks.test.ts"
+  ]
+ },
+ {
+  "id": "PARTS-picks-onto-another-model",
+  "part": "stage",
+  "file": "shared/stage/physics-tuning.ts",
+  "find": "if (current.url !== shown) return false;",
+  "replace": "",
+  "what": "调参台开着时换了模型，上一个模型指过的部位写到这一个上",
+  "tests": [
+   "tests/part-picks.test.ts"
+  ]
+ },
+ {
+  "id": "PARTS-picks-not-saved",
+  "part": "stage",
+  "file": "shared/stage/physics-tuning.ts",
+  "find": "if (parts) out.parts = parts;",
+  "replace": "",
+  "what": "指过的部位读回来就丢了",
+  "tests": [
+   "tests/part-picks.test.ts"
+  ]
+ },
+ {
+  "id": "JELLY-one-step",
+  "part": "stage",
+  "file": "electron/stage/physics-tuning-store.ts",
+  "find": "    return this.serialize(async () => {\n      const stored = this.models.get(key), value = next(stored ? structuredClone(stored) : null);",
+  "replace": "    const early = this.models.get(key), seen = early ? structuredClone(early) : null;\n    return this.serialize(async () => {\n      const stored = early, value = next(seen);",
+  "what": "两层果冻开关同时写，后写的盖掉先写的",
+  "tests": [
+   "tests/early-features.test.ts"
+  ]
+ },
+ {
+  "id": "whole-room",
+  "part": "stage",
+  "file": "src/stage/deform/attribute-room.ts",
+  "find": "if (needs <= most) return changed;",
+  "replace": "return changed;",
+  "what": "几层合起来超过显卡的顶点属性格数也照装，那一块整块不画（12-28 真应用里光头）",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-card-limit",
+  "part": "stage",
+  "file": "src/stage/deform/attribute-room.ts",
+  "find": "?.maxAttributes ?? LEAST_ATTRIBUTES",
+  "replace": "?.maxAttributes && LEAST_ATTRIBUTES || LEAST_ATTRIBUTES",
+  "what": "格数写死，不听显卡自己报的",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-step-back",
+  "part": "stage",
+  "file": "src/stage/deform/draw-whole.ts",
+  "find": "if (keepPlain(material)) { refreshStages(material); return true; }",
+  "replace": "",
+  "what": "显卡不收时不退掉我们加的层，那一块消失",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-same-frame",
+  "part": "stage",
+  "file": "src/stage/deform/draw-whole.ts",
+  "find": "if (stepBack(material)) { again = true;",
+  "replace": "if (stepBack(material)) {",
+  "what": "退掉以后不在同一帧重画，她缺一帧",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-plain-key",
+  "part": "stage",
+  "file": "src/stage/deform/material-hook.ts",
+  "find": "isPlain(material) ? function (this: Material) { return `${key.call(this)}:without-layers`; } : key;",
+  "replace": "key;",
+  "what": "退掉以后又拿回那段被显卡拒绝的程序",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-copy-back",
+  "part": "stage",
+  "file": "src/stage/deform/draw-whole.ts",
+  "find": "if (original === material || bare.has(material)) return false;",
+  "replace": "return false;",
+  "what": "红晕、眼泪换上的那份编不过时，不退回模型自己的",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "vrm0-place-order",
+  "part": "stage",
+  "file": "shared/stage/vrm/vrm0-mtoon.ts",
+  "find": "let [offsetX, offsetY, scaleX, scaleY] = vec4(value, [0, 0, 1, 1]);",
+  "replace": "let [scaleX, scaleY, offsetX, offsetY] = vec4(value, [1, 1, 0, 0]);",
+  "tests": [
+   "tests/vrm0-texture-place.test.ts"
+  ],
+  "what": "the place of a 0.x picture is read scale first: every uploaded 0.x model is one flat colour a part"
+ },
+ {
+  "id": "vrm0-place-v",
+  "part": "stage",
+  "file": "shared/stage/vrm/vrm0-mtoon.ts",
+  "find": "offset: [offsetX, 1 - scaleY - offsetY]",
+  "replace": "offset: [offsetX, offsetY]",
+  "tests": [
+   "tests/vrm0-texture-place.test.ts"
+  ],
+  "what": "a moved 0.x picture is moved up where the file moves it down"
+ },
+ {
+  "id": "vrm0-place-nothing",
+  "part": "stage",
+  "file": "shared/stage/vrm/vrm0-mtoon.ts",
+  "find": "if (scaleX === 0 && scaleY === 0)",
+  "replace": "if (false)",
+  "tests": [
+   "tests/vrm0-texture-place.test.ts"
+  ],
+  "what": "a scale of nothing is taken at its word: one flat colour"
+ },
+ {
+  "id": "vrm0-same-name",
+  "part": "stage",
+  "file": "shared/stage/vrm/vrm0-mtoon.ts",
+  "find": "return obj(materials[at])?.name === name ? at : materials.findIndex(",
+  "replace": "return materials.findIndex(",
+  "tests": [
+   "tests/vrm0-texture-place.test.ts"
+  ],
+  "what": "of two materials with one name the second keeps the colours of nobody"
+ },
+ {
+  "id": "vrm-tangents",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "setAsideMtoonTangents(json as Record<string, unknown>) > 0",
+  "replace": "false",
+  "what": "带切线的 VRM，MToon 那几块编不过，不画",
+  "tests": [
+   "tests/vrm-native-load.test.ts"
+  ]
+ },
+ {
+  "id": "whole-shared-program",
+  "part": "stage",
+  "file": "src/stage/deform/draw-whole.ts",
+  "find": "for (const material of materialsOf(scene)) {",
+  "replace": "for (const material of [...materialsOf(scene)].slice(0, 1)) {",
+  "what": "几块共用一个被拒的着色器时只救回第一块，其余一直缺",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-later-part",
+  "part": "stage",
+  "file": "src/stage/deform/draw-whole.ts",
+  "find": "if (!refused.size || !mend(scene)) break;",
+  "replace": "if (!untold.size || !mend(scene)) break;",
+  "what": "后来才用上被拒着色器的那块不会被救回来",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-own-hook",
+  "part": "stage",
+  "file": "src/stage/deform/material-hook.ts",
+  "find": "Object.assign(chain, { hook, key, ownHook: true, ownKey: true });",
+  "replace": "material.onBeforeCompile = hook; material.customProgramCacheKey = key;",
+  "what": "退回以后，果冻一来一去又把被拒的红晕钩子装回去",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-values-jelly",
+  "part": "stage",
+  "file": "src/stage/jelly/soft-shader.ts",
+  "find": "if (state.live) giveUniforms(this, uniforms);",
+  "replace": "",
+  "what": "普通 glTF 材质回到用过的着色器时，果冻的数没了",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-values-soft",
+  "part": "stage",
+  "file": "src/stage/deform/deform-shader.ts",
+  "find": "if (state.live) giveUniforms(this, uniforms);",
+  "replace": "",
+  "what": "普通 glTF 材质上果冻来过又走，软层停住不动",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-idle-uv",
+  "part": "stage",
+  "file": "src/stage/deform/attribute-room.ts",
+  "find": "return 3 + (p.skinning",
+  "replace": "return 2 + (p.skinning",
+  "what": "声明了没用的那套 UV 不算进去：显卡照算，会被拒",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "mtoon-aside",
+  "part": "stage",
+  "file": "shared/stage/vrm/mtoon-tangents.ts",
+  "find": "attributes[SET_ASIDE.toUpperCase()] = attributes.TANGENT; ",
+  "replace": "",
+  "what": "只差切线的两块变成同一份几何，表面和描边画两遍",
+  "tests": [
+   "tests/vrm-native-load.test.ts"
+  ]
+ },
+ {
+  "id": "mtoon-aside-off",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "if (tangents) gltf.scene.traverse(",
+  "replace": "if (false) gltf.scene.traverse(",
+  "what": "挪开的切线留在几何上，白占显存",
+  "tests": [
+   "tests/vrm-native-load.test.ts"
+  ]
+ },
+ {
+  "id": "mtoon-version",
+  "part": "stage",
+  "file": "shared/stage/vrm/mtoon-tangents.ts",
+  "find": "!TAKEN.includes(mtoon?.specVersion as string)",
+  "replace": "!mtoon",
+  "what": "插件不认的 MToon 版本也被拿走切线，光照方向变了",
+  "tests": [
+   "tests/vrm-native-load.test.ts"
+  ]
+ },
+ {
+  "id": "whole-values-hair",
+  "part": "stage",
+  "file": "src/stage/hair-pull-shader.ts",
+  "find": "if (self.live) giveUniforms(this, self.uniforms); ",
+  "replace": "",
+  "what": "普通 glTF 材质的头发回到用过的着色器时，拉头发的数没了",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "vrm-one-eye-custom-blink",
+  "part": "stage",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "slot === 'blink' && ONE_SIDE.test",
+  "replace": "slot === 'mouthPucker' && ONE_SIDE.test",
+  "what": "名字写着左眼或右眼的自定义表情被当成双眼眨",
+  "tests": [
+   "tests/c480-vrm-custom-expression-edges.test.ts"
+  ]
+ },
+ {
+  "id": "body-fit-not-saved",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-load-framing.ts",
+  "find": "view.frame('full', fov, undefined, false);",
+  "replace": "view.frame('full', fov);",
+  "what": "自动拉回全身时把用户自己存的取景盖掉，换回大模型只看得到脚",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "body-fit-held",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "this.bodyFit.holds(camera, url) || ",
+  "replace": "",
+  "what": "存别的设置时又把她推出画面",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "body-fit-user-camera",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-load-framing.ts",
+  "find": "!sameFramingCamera(normalizeCamera(camera), this.fitted.from)",
+  "replace": "false",
+  "what": "自动拉回全身以后，用户自己调的取景不算数",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "body-fit-next-body",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-load-framing.ts",
+  "find": "this.fitted.url !== url || ",
+  "replace": "",
+  "what": "换回大模型时还用小模型的取景",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "body-fit-command",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "camera: this.bodyFit.saved(view.camera)",
+  "replace": "camera: view.camera",
+  "what": "自动拉回全身以后，在聊天里说看全身、看特写被拒",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "body-fit-asked",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-stage-env.ts",
+  "find": "    this.bodyFit.forget();\n",
+  "replace": "",
+  "what": "用户点名要的全身没有存成用户的取景",
+  "tests": [
+   "tests/window-stage-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "vrm0-queue-in-order",
+  "part": "stage",
+  "file": "shared/stage/vrm/vrm0-mtoon.ts",
+  "find": "[...group].sort((a, b) => a - b)",
+  "replace": "[...group]",
+  "tests": [
+   "tests/vrm0-order-outline.test.ts"
+  ],
+  "what": "A 0.x model: her see-through parts are drawn in the order the file happens to list them, not in the order of its queue numbers."
+ },
+ {
+  "id": "vrm0-queue-plain-range",
+  "part": "stage",
+  "file": "shared/stage/vrm/vrm0-mtoon.ts",
+  "find": "Math.max(-9, at - order.length + 1)",
+  "replace": "at",
+  "tests": [
+   "tests/vrm0-order-outline.test.ts"
+  ],
+  "what": "A 0.x model: the plain see-through parts get steps above 0, among those another group uses."
+ },
+ {
+  "id": "vrm0-queue-two-groups",
+  "part": "stage",
+  "file": "shared/stage/vrm/vrm0-mtoon.ts",
+  "find": "mode === 3 ? deep : null",
+  "replace": "mode === 3 ? plain : null",
+  "tests": [
+   "tests/vrm0-order-outline.test.ts"
+  ],
+  "what": "A 0.x model: parts that also write depth are counted together with the plain ones and get steps below 0."
+ },
+ {
+  "id": "vrm0-outline-width",
+  "part": "stage",
+  "file": "shared/stage/vrm/vrm0-mtoon.ts",
+  "find": "num(floats._OutlineWidth, 0) * 0.01;",
+  "replace": "num(floats._OutlineWidth, 0) * 0.005;",
+  "tests": [
+   "tests/vrm0-order-outline.test.ts"
+  ],
+  "what": "A 0.x model: her outline is half as thick as the file says."
+ },
+ {
+  "id": "vrm0-outline-same-name",
+  "part": "stage",
+  "file": "shared/stage/vrm/vrm-read.ts",
+  "find": "vrm0MaterialIndex(glb.json.materials ?? [], at, properties.name)",
+  "replace": "(glb.json.materials ?? []).findIndex(material => material.name === properties.name)",
+  "tests": [
+   "tests/vrm0-order-outline.test.ts"
+  ],
+  "what": "A 0.x model: of two parts with one name the second takes the outline of the first away."
+ },
+ {
+  "id": "unnamed-hair-named",
+  "part": "stage",
+  "file": "src/stage/hair-islands.ts",
+  "find": " || meshes.some(m => list(m).some(isHairMaterial))",
+  "replace": "",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "Named hair disables all secondary recognition."
+ },
+ {
+  "id": "unnamed-hair-joint",
+  "part": "stage",
+  "file": "src/stage/hair-islands.ts",
+  "find": "b.parent === head && ",
+  "replace": "",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "An unrelated joint has no authority to move a piece of face."
+ },
+ {
+  "id": "unnamed-hair-label",
+  "part": "stage",
+  "file": "src/stage/hair-islands.ts",
+  "find": "lock.test(b.name) && !accessory.test(b.name)",
+  "replace": "true",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "A clip joint must not grant a handle."
+ },
+ {
+  "id": "unnamed-hair-edge",
+  "part": "stage",
+  "file": "src/stage/hair-islands.ts",
+  "find": "veto.has(joint) || ",
+  "replace": "",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "Never move a clump with a shared boundary."
+ },
+ {
+  "id": "unnamed-hair-island",
+  "part": "stage",
+  "file": "src/stage/hair-islands.ts",
+  "find": "if (!onePiece(mesh, part.faces, vertex)) continue;",
+  "replace": "",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "Another object carried by the same joint must not come along."
+ },
+ {
+  "id": "unnamed-hair-position",
+  "part": "stage",
+  "file": "src/stage/hair-islands.ts",
+  "find": "floor > -.25 && extent < 1.35 && y > 0 && (Math.abs(x) > .4 || y > .34) &&",
+  "replace": "true &&",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "Reject low or central clumps."
+ },
+ {
+  "id": "unnamed-hair-catch",
+  "part": "stage",
+  "file": "src/stage/hair-pinch.ts",
+  "find": "const caught = b.frame.islands ? undefined : this.pulls.find(",
+  "replace": "const caught = this.pulls.find(",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "After release a nearby face press cannot catch the unnamed clump by radius alone."
+ },
+ {
+  "id": "unnamed-hair-mask",
+  "part": "stage",
+  "file": "src/stage/cheek-occlusion.ts",
+  "find": "if (hits && hits.has(j) !== hair) continue;",
+  "replace": "",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "Only the proven triangles may be held."
+ },
+ {
+  "id": "unnamed-hair-cross",
+  "part": "stage",
+  "file": "src/stage/hair-islands.ts",
+  "find": "if (scan.owner.get(bone) !== mesh) continue;",
+  "replace": "",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "A hair joint shared with another drawable does not identify either piece."
+ },
+ {
+  "id": "unnamed-hair-mesh",
+  "part": "stage",
+  "file": "src/stage/hair-islands.ts",
+  "find": "accessory.test(mesh.name) || ",
+  "replace": "",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "An accessory mesh is not a hair handle."
+ },
+ {
+  "id": "unnamed-hair-instance",
+  "part": "stage",
+  "file": "src/stage/hair-islands.ts",
+  "find": "if (meshes.some(other => other !== mesh && other.geometry === mesh.geometry)) continue;",
+  "replace": "",
+  "tests": [
+   "tests/hair-unlabelled.test.ts"
+  ],
+  "what": "A shared geometry has only one draw attribute, even with separate rigs."
+ },
+ {
+  "id": "bed-poses-clear",
+  "part": "stage",
+  "file": "src/stage/sleep-styles.ts",
+  "find": "          if (into > 0) { push",
+  "replace": "          if (into > 1e9) { push",
+  "what": "每晚一种的睡姿里，手臂不穿进自己身体",
+  "tests": [
+   "tests/going-to-bed-poses.test.ts"
+  ]
+ },
+ {
+  "id": "bed-poses-skirt",
+  "part": "stage",
+  "file": "src/stage/sleep-postures.ts",
+  "find": "style.skirt ? layOver(spec, style.skirt) : skirtLie(spec);",
+  "replace": "spec;",
+  "what": "每晚一种的睡姿里，穿裙子的大腿不抬起来朝着你",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-poses-above-the-edge",
+  "part": "stage",
+  "file": "src/stage/sleep-framing.ts",
+  "find": "ahead.clone().multiplyScalar(Math.min(most, back))",
+  "replace": "new Vector3()",
+  "what": "全屏里躺下时手、小腿和枕头不被屏幕底边切掉",
+  "tests": [
+   "tests/going-to-bed-poses.test.ts"
+  ]
+ },
+ {
+  "id": "bed-poses-hand-lies",
+  "part": "stage",
+  "file": "src/stage/sleep-hands.ts",
+  "find": "reach[`wrist${arm.name}`] = dir(H.clone());",
+  "replace": "reach[`wrist${arm.name}`] = dir(H.clone().setY(2));",
+  "what": "侧睡时手平搁着，手腕不折起来",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "bed-poses-feet-on-screen",
+  "part": "stage",
+  "file": "src/stage/sleep-framing.ts",
+  "find": "bodyWeight = line ? NIGHT.whole : knobs.bodyWeight",
+  "replace": "bodyWeight = knobs.bodyWeight",
+  "what": "全屏里靠边站着躺下时，脚不伸出屏幕",
+  "tests": [
+   "tests/going-to-bed-poses.test.ts"
+  ]
+ },
+ {
+  "id": "bed-legs-rest",
+  "part": "stage",
+  "file": "src/stage/sleep-postures.ts",
+  "find": "spec = restLegs(rig, spec, l.fk, l.point);",
+  "replace": "",
+  "what": "躺下时小腿落在地上或另一条腿上，不悬在半空",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-legs-hip-gives",
+  "part": "stage",
+  "file": "src/stage/sleep-legs.ts",
+  "find": "under = floor - Math.max(0, knee - (S.y - floor)) / 2, thick = (t: number) => S.y - under + (knee - S.y + under) * t;",
+  "replace": "under = floor, thick = (_: number) => leg.thigh;",
+  "what": "侧躺时压在下面的那条腿不被自己的大腿撬起来",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "sleepy-head-comes-up",
+  "part": "stage",
+  "file": "src/stage/sleepy-body.ts",
+  "find": "this.head.to(way.left * (0.75 + 0.5 * r), 0.5 + 0.25 * r);",
+  "replace": "this.head.to(0.9, 0.5 + 0.25 * r);",
+  "what": "困着走路时头沉下去又抬起来，不一直垂着",
+  "tests": [
+   "tests/going-to-bed-sleepy.test.ts"
+  ]
+ },
+ {
+  "id": "sleepy-hands-apart",
+  "part": "stage",
+  "file": "src/stage/sleepy-body.ts",
+  "find": "if (!(arms > 1e-4)) return;",
+  "replace": "return;",
+  "what": "困着走路时两手垂着，不叠在身前",
+  "tests": [
+   "tests/going-to-bed-sleepy.test.ts"
+  ]
+ },
+ {
+  "id": "bed-choice-a-pose-a-frame",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "if (!this.choice && bodyOk && dt > 0 && input.night?.length &&",
+  "replace": "if (false && input.night &&",
+  "what": "第一次挑睡姿分到几帧里算，不卡一下",
+  "tests": [
+   "tests/going-to-bed-sleepy.test.ts"
+  ]
+ },
+ {
+  "id": "hair-hangs-lying-physics-off",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "hairSurfaces(this.surfaceOwner).length > 0",
+  "replace": "false",
+  "what": "头发物理关着时，趴着睡长发也垂下来，不横着往后伸",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "bed-down-staged",
+  "part": "stage",
+  "file": "src/stage/sleep-plan.ts",
+  "find": ": wayDown(rig, fin, wp, candidate.style, candidate.line)",
+  "replace": ": null",
+  "what": "每晚一种的睡姿：一段一段躺下去，不像木板那样倒下",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-down-hand-stands",
+  "part": "stage",
+  "file": "src/stage/sleep-body-limbs.ts",
+  "find": "standOn(rig, hand, leans, touch);",
+  "replace": "standOn(rig, hand, 0, touch);",
+  "what": "躺下去时撑地的那只手站在原处，不跟着身子滑",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-down-same-way-round",
+  "part": "stage",
+  "file": "src/stage/sleep-way-down.ts",
+  "find": "was && was.dot(q) < 0 ?",
+  "replace": "was && false ?",
+  "what": "躺下去的几个姿势之间，手臂总往同一边转，不翻过来",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-seated-not-frozen",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "port.onTop?.(this.p.x * weight);",
+  "replace": "",
+  "what": "坐着打盹时身子也在动，不定住",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-floor-shadow",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "light *= 1 - 0.8 * Math.exp(",
+  "replace": "light *= 1 - 0 * Math.exp(",
+  "what": "她睡的地上有影子，碰着地的地方最深",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-cloth-only",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "if (mine < 0.5) { for (let k = 0; k < 4; k++) if (ofFoot[",
+  "replace": "if (mine < -1) { for (let k = 0; k < 4; k++) if (ofFoot[",
+  "what": "沉到腿上的只是裙摆和衣摆，不带上半身",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-cloth-off",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "for (const [material, stage] of this.stages) removeMaterialStage(material, stage);",
+  "replace": "",
+  "what": "关掉以后模型的材质和顶点原样还回去",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hair-hangs",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "this.hair.frame(dt, remember);",
+  "replace": "",
+  "what": "没开头发物理的模型趴着睡，头发顺着头往下垂，不横着飘",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-ground-switch",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-sleep.ts",
+  "find": "if (!Ground || !rig || (!night && !this.ground)) return out;",
+  "replace": "if (!Ground || !rig) return out;",
+  "what": "开关关着（主程序没给今晚的睡姿）时，没有影子，也不碰她的衣服",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-knee-first",
+  "part": "stage",
+  "file": "src/stage/sleep-way-down.ts",
+  "find": "sameSide([half.local, waypoint.local,",
+  "replace": "sameSide([waypoint.local, waypoint.local,",
+  "what": "跪下去先落一条膝盖，不是直直地沉下去",
+  "tests": [
+   "tests/going-to-bed-steps.test.ts"
+  ]
+ },
+ {
+  "id": "bed-skin-under-cloth",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "if (!isCloth(v)) materials[m][v] = worn(v) === 'boot' ? BOOT : -1; else if",
+  "replace": "if (true) materials[m][v] = -1; else if",
+  "what": "坐着、躺着时裙子底下的皮肤不从布里钻出来",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lids-shut-lying",
+  "part": "stage",
+  "file": "src/stage/sleepy-body.ts",
+  "find": "(Math.max(own, 0.98) - own) * this.laid",
+  "replace": "(Math.max(own, 0.98) - own) * 0",
+  "what": "躺下以后眼睛闭着",
+  "tests": [
+   "tests/going-to-bed-steps.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hair-bowed",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-rest.ts",
+  "find": "bowed ? BOWED_FROM : TIP_FROM",
+  "replace": "bowed ? TIP_FROM : TIP_FROM",
+  "what": "坐着低头打盹时长发往下落",
+  "tests": [
+   "tests/going-to-bed-steps.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hand-before-weight",
+  "part": "stage",
+  "file": "src/stage/sleep-way-down.ts",
+  "find": "[`arm${down}`]: inBody(q, bears[0]), [`elbow${down}`]: inBody(q, bears[1])",
+  "replace": "[`arm${down}`]: inBody(q, free[0]), [`elbow${down}`]: inBody(q, free[1])",
+  "what": "躺下去时手肘先撑在地上，肩膀才落下",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "bed-smile-gone",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-drift.ts",
+  "find": "expr[slot] = expr[slot]! * (1 - slack);",
+  "replace": "expr[slot] = expr[slot]!;",
+  "what": "困得走不动时嘴角不笑、眼睛不瞪大",
+  "tests": [
+   "tests/going-to-bed-face.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lids-heavy",
+  "part": "stage",
+  "file": "src/stage/sleepy-body.ts",
+  "find": "const CATCHES = 0.08;",
+  "replace": "const CATCHES = 0.6;",
+  "what": "点头惊醒时眼皮也不睁大",
+  "tests": [
+   "tests/going-to-bed-face.test.ts"
+  ]
+ },
+ {
+  "id": "bed-soft-fingers",
+  "part": "stage",
+  "file": "src/stage/sleep-hands.ts",
+  "find": "bone.quaternion.slerp(to, Math.min(1, share) * (1 +",
+  "replace": "bone.quaternion.slerp(to, 0 * (1 +",
+  "what": "睡着时手指自然半蜷",
+  "tests": [
+   "tests/going-to-bed-face.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hands-apart",
+  "part": "stage",
+  "file": "src/stage/sleep-hands.ts",
+  "find": "/ h * 80",
+  "replace": "/ h * 0",
+  "what": "侧睡时手和前臂绕开身体、绕开另一只手，不穿进去",
+  "tests": [
+   "tests/going-to-bed-poses.test.ts"
+  ]
+ },
+ {
+  "id": "bed-carried-floor",
+  "part": "stage",
+  "file": "src/stage/sleep-carried.ts",
+  "find": "Math.sqrt(1 - drop * drop)).setY(-drop)",
+  "replace": "1).setY(0)",
+  "what": "背上的东西躺到地上，不悬在半空",
+  "tests": [
+   "tests/going-to-bed-body.test.ts"
+  ]
+ },
+ {
+  "id": "bed-carried-swings",
+  "part": "stage",
+  "file": "src/stage/sleep-carried.ts",
+  "find": " || path.some(i => swings.has(nodes[i].bone))",
+  "replace": "",
+  "what": "自己会晃的（披风、物理）不当成背着的东西去摆",
+  "tests": [
+   "tests/going-to-bed-body.test.ts"
+  ]
+ },
+ {
+  "id": "bed-carried-wired",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "if (way) layCarried(",
+  "replace": "if (false as boolean) layCarried(",
+  "what": "躺下时背着的东西真的跟着放下",
+  "tests": [
+   "tests/going-to-bed-body.test.ts"
+  ]
+ },
+ {
+  "id": "bed-kneels-on-knees",
+  "part": "stage",
+  "file": "src/stage/sleep-cloth.ts",
+  "find": "out = measureLegs(rig);",
+  "replace": "out = new Map();",
+  "what": "跪在自己的膝盖上，不悬在地面上方",
+  "tests": [
+   "tests/going-to-bed-body.test.ts"
+  ]
+ },
+ {
+  "id": "bed-foot-on-floor",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "feetOnFloor(this.rig, way.progress, remember);",
+  "replace": ";",
+  "what": "单膝跪时踩着的那只脚不插进地里",
+  "tests": [
+   "tests/going-to-bed-body.test.ts"
+  ]
+ },
+ {
+  "id": "bed-foot-goes-round",
+  "part": "stage",
+  "file": "src/stage/sleep-feet.ts",
+  "find": "const wide = round * out",
+  "replace": "const wide = 0 * round * out",
+  "what": "跪下和起来时脚从外侧慢慢转过去，不在一两帧里翻面",
+  "tests": [
+   "tests/going-to-bed-foot-turn.test.ts"
+  ]
+ },
+ {
+  "id": "bed-foot-heel-up",
+  "part": "stage",
+  "file": "src/stage/sleep-feet.ts",
+  "find": "HEEL = 0.9,",
+  "replace": "HEEL = 0,",
+  "what": "脚从脚尖上翻过去时脚跟抬起来，脚不横着躺，像崴了",
+  "tests": [
+   "tests/going-to-bed-foot-turn.test.ts"
+  ]
+ },
+ {
+  "id": "bed-foot-no-kick",
+  "part": "stage",
+  "file": "src/stage/sleep-feet.ts",
+  "find": "HEEL_TOP = 0.034;",
+  "replace": "HEEL_TOP = 0.08;",
+  "what": "脚跟抬起来有个限度，后脚不往上踢",
+  "tests": [
+   "tests/going-to-bed-foot-turn.test.ts"
+  ]
+ },
+ {
+  "id": "bed-foot-goes-outside",
+  "part": "stage",
+  "file": "src/stage/sleep-feet.ts",
+  "find": "new Vector3(side === 'Left' ? 1 : -1, 0, 0)",
+  "replace": "new Vector3(side === 'Left' ? -1 : 1, 0, 0)",
+  "what": "脚尖从外侧绕，不往另一只脚上撞",
+  "tests": [
+   "tests/going-to-bed-foot-turn.test.ts"
+  ]
+ },
+ {
+  "id": "bed-foot-takes-hold",
+  "part": "stage",
+  "file": "src/stage/sleep-feet.ts",
+  "find": "holds = eased(progress / HOLDS)",
+  "replace": "holds = progress > 0.02 ? 1 : 0",
+  "what": "刚开始往下跪和刚站直时，脚不突然转一下",
+  "tests": [
+   "tests/going-to-bed-foot-turn.test.ts"
+  ]
+ },
+ {
+  "id": "bed-foot-round-over",
+  "part": "stage",
+  "file": "src/stage/sleep-feet.ts",
+  "find": "round = ROUND * (1 - eased((progress - ROUND_OVER[0]) / (ROUND_OVER[1] - ROUND_OVER[0])))",
+  "replace": "round = ROUND",
+  "what": "跪稳以后和躺下去时，脚和以前一样，不外摆",
+  "tests": [
+   "tests/going-to-bed-foot-turn.test.ts"
+  ]
+ },
+ {
+  "id": "bed-heel-keeps-toes",
+  "part": "stage",
+  "file": "src/stage/sleep-feet.ts",
+  "find": "to = A.clone().add(toes).sub(",
+  "replace": "to = A.clone().add(toes.clone().multiplyScalar(0.5)).sub(",
+  "what": "一条腿松下来时脚尖留在原地，不在地上滑",
+  "tests": [
+   "tests/going-to-bed-body.test.ts"
+  ]
+ },
+ {
+  "id": "bed-elbow-floor-round",
+  "part": "stage",
+  "file": "src/stage/sleep-hands.ts",
+  "find": "return y - round(y) + round(-y);",
+  "replace": "return Math.min(1, Math.max(-1, x));",
+  "what": "手臂又短又胖的身材侧睡时，手腕不折过头",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "bed-up-slowly",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "moveSeconds('rise', h) / 2 * by.rise",
+  "replace": "moveSeconds('rise', h) / 2",
+  "what": "起来也一段一段慢慢来，不是一下子站起来",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "bed-kneel-foot-down",
+  "part": "stage",
+  "file": "src/stage/sleep-body-limbs.ts",
+  "find": "if (p < 1.1) footStaysDown(",
+  "replace": "if (p < 0) footStaysDown(",
+  "what": "开始跪下时后脚贴着地退，不往上踢",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "bed-no-turning-over",
+  "part": "stage",
+  "file": "src/stage/sleep-body-limbs.ts",
+  "find": "curl: 0, turn: 0, hug: 0",
+  "replace": "curl: 0, turn: 9, hug: 0",
+  "what": "侧睡和趴桌子时一晚上不翻身",
+  "tests": [
+   "tests/going-to-bed-asleep.test.ts"
+  ]
+ },
+ {
+  "id": "bed-own-waking-slower",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "(this.waking && !this.woken ? by.riseOwn : 1)",
+  "replace": "1",
+  "what": "自己醒来起身比被叫醒慢",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "bed-seat-starts",
+  "part": "stage",
+  "file": "src/stage/sleepy-body.ts",
+  "find": "[0.95, 0.36, 0.06], [0.36, 0.5, 0.06], [0.95, 1.1, 9]];",
+  "replace": "[0.95, 0.36, 9]];",
+  "what": "跪坐着打盹时头一点一点掉下去，再惊一下抬起来",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-pillow-gone-with-her",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "this.props?.dispose(); this.props = null;",
+  "replace": "this.props = null;",
+  "what": "换角色、回小窗时枕头和小桌一起收走，不留在画面里",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "bed-upper-hand-on-floor",
+  "part": "stage",
+  "file": "src/stage/sleep-hands.ts",
+  "find": "if (upper && pick[1]) write(upper, pick[1]);",
+  "replace": "",
+  "what": "侧睡时上面那只手搁在身前地上，不悬着",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lower-hand-by-face",
+  "part": "stage",
+  "file": "src/stage/sleep-hands.ts",
+  "find": "if (lower && pick[0]) write(lower, pick[0]);",
+  "replace": "",
+  "what": "侧睡时下面那只手在脸旁边的枕头上",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "vroid-shared-vertices",
+  "part": "stage",
+  "file": "src/unbound/measured-arm-head.ts",
+  "find": "      if (used && !used[i]) continue;",
+  "replace": "",
+  "what": "很多块头发共用一份顶点的 VRM 也能进来，不会卡死",
+  "tests": [
+   "tests/vroid-shared-vertices.test.ts"
+  ]
+ },
+ {
+  "id": "bed-cape-falls",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "if (mine < 0.75) continue;",
+  "replace": "continue;",
+  "what": "侧躺时搭在胳膊外面的斗篷落到身上，不竖在半空",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-knee-past-hem",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "p.y += GROUND.knee * this.rig.height;",
+  "replace": "",
+  "what": "跪着、侧坐时弯着的膝盖不从裙子里穿出来",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-cloth-round-knee",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "hem.setY(v, under[m].has(v) ? -1.5 : -1);",
+  "replace": ";",
+  "what": "裙子绕着腿，不陷进腿里",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-long-hair-lies",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "this.thin = chain.rig.fromHead ? this.lying.share : 0;",
+  "replace": "this.thin = 0;",
+  "what": "侧躺时长头发贴着身子和地，不悬在身上十厘米",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lapel-is-no-cape",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "if (d[v] && far[d[v] > 0 ? 0 : 1] < GROUND.reaches) d[v] = 0;",
+  "replace": "if (d[v] > 9) d[v] = 0;",
+  "what": "只有真的搭到胳膊上的斗篷跟着胳膊走，翻领和外套侧面不跟",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-cape-off-after",
+  "part": "stage",
+  "file": "src/stage/sleep-cloth-map.ts",
+  "find": "mesh.geometry.deleteAttribute(AT);",
+  "replace": "",
+  "what": "睡完以后不在模型上留东西",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "bed-comfort-flat",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "weight, towardPose(this.p.x), !!this.plan?.candidate.style);",
+  "replace": "weight, towardPose(this.p.x));",
+  "what": "躺下以后挪一挪时脚不陷进地里、不悬在地上",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hand-beside-pillow",
+  "part": "stage",
+  "file": "src/stage/sleep-way-down.ts",
+  "find": "k < 24 && (into(0)",
+  "replace": "k < 0 && (into(0)",
+  "what": "撑地的手放在枕头旁边，不穿过枕头",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "bed-asleep-stays-put",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "if (stages) atRest(rig, center.position, c * weight);",
+  "replace": "",
+  "what": "睡着以后整个人不在地上左右滑",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hem-on-feet",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "joinFeet(part.mesh.geometry, part.rest, foot, joined);",
+  "replace": "",
+  "what": "裤脚、裙摆绑在脚上的那一圈跟着一起落下来，不撑成帐篷",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-boots-stay",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "off[v] > GROUND.wide",
+  "replace": "hem[v] > 0.5",
+  "what": "靴子不当成布压扁",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hair-sheet-flat",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "if (sheet) layFlat(solved, dir, sheet.sides[j], scratch.out, this.thin * falls, manner ? 0 : joint.laid * this.thin, joint.turned);",
+  "replace": "",
+  "what": "整片后发平铺在地上，不立着",
+  "tests": [
+   "tests/vrm-hair-through.test.ts"
+  ]
+ },
+ {
+  "id": "bed-cape-walks",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "shOver * max(shLie.y, shLie.w)",
+  "replace": "shOver * shLie.y",
+  "what": "困着往后走时袖子不从斗篷里穿出来",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+  "id": "bed-desk-hands",
+  "part": "stage",
+  "file": "src/stage/sleep-body-limbs.ts",
+  "find": "if (down.desk && own > 0) handsOnDesk(rig, down.desk, p, own, touch);",
+  "replace": "",
+  "what": "趴下和起身时手撑在桌上，不悬空举着",
+  "tests": [
+   "tests/going-to-bed-desk.test.ts"
+  ]
+ },
+ {
+  "id": "bed-desk-staged",
+  "part": "stage",
+  "file": "src/stage/sleep-plan.ts",
+  "find": "fin.kind === 'desk' ? wayToDesk(",
+  "replace": "fin.kind === 'desk' ? null && wayToDesk(",
+  "what": "去小桌子边先落一条膝盖，手撑上桌子再趴下",
+  "tests": [
+   "tests/going-to-bed-desk.test.ts"
+  ]
+ },
+ {
+  "id": "bed-desk-room-for-knee",
+  "part": "stage",
+  "file": "src/stage/sleep-postures.ts",
+  "find": "input.style ? 1.44 :",
+  "replace": "input.style ? 1.05 :",
+  "what": "跪下和起身时膝盖和手不穿过小桌子",
+  "tests": [
+   "tests/going-to-bed-desk.test.ts"
+  ]
+ },
+ {
+  "id": "bed-sits-before-standing",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "GOING_TO_BED_KNOBS.down.elbowRests, GOING_TO_BED_KNOBS.down.sitsUp)",
+  "replace": "GOING_TO_BED_KNOBS.down.elbowRests, 0.9)",
+  "what": "叫醒后先坐着缓一下再站起来，不一下弹起来",
+  "tests": [
+   "tests/going-to-bed-desk.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lap-reach",
+  "part": "stage",
+  "file": "src/stage/sleep-hand-on-lap.ts",
+  "find": "can = goal < W.y ?",
+  "replace": "can = goal < -Infinity ?",
+  "what": "手臂够不到腿上的身材，空着的手不被硬拉直再弹回",
+  "tests": [
+   "tests/going-to-bed-poses.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lap-on-cloth",
+  "part": "stage",
+  "file": "src/stage/sleep-body-limbs.ts",
+  "find": "if (!hand || !cloth) return [];",
+  "replace": "if (hand || !cloth) return [];",
+  "what": "躺下和起身时空着的手搁在裙子、大衣上，不陷进去",
+  "tests": [
+   "tests/going-to-bed-lap.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lap-over-knee",
+  "part": "stage",
+  "file": "src/stage/sleep-body-limbs.ts",
+  "find": "overKnee(rig, hand.side, cloth, p, u, weight, touch);",
+  "replace": "",
+  "what": "空着的手从膝盖上方越过去，不从裙子里穿过",
+  "tests": [
+   "tests/going-to-bed-lap.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lap-over-last",
+  "part": "stage",
+  "file": "src/stage/sleep-body-limbs.ts",
+  "find": "this.over = { side: hand.side, cloth, share };",
+  "replace": "this.over = null;",
+  "what": "写完以后再看一眼：手的哪一处低于布面就抬起来",
+  "tests": [
+   "tests/going-to-bed-lap.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lap-eases",
+  "part": "stage",
+  "file": "src/stage/sleep-hand-ease.ts",
+  "find": "const EASE = 0.07;",
+  "replace": "const EASE = 0.0001;",
+  "what": "手贴上布和松开都有过渡，手指不弹",
+  "tests": [
+   "tests/going-to-bed-lap.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lap-shader-pin",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "GROUND.sag",
+  "replace": "0.5 * GROUND.sag",
+  "what": "着色器铺布的算式改了，另一份也要改",
+  "tests": [
+   "tests/going-to-bed-lap.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lap-sum",
+  "part": "stage",
+  "file": "src/stage/sleep-cloth-top.ts",
+  "find": "GROUND.hug * x * share / all",
+  "replace": "0 * x * share / all",
+  "what": "手搁的布面和画出来的布是同一个算式",
+  "tests": [
+   "tests/going-to-bed-lap.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lap-gone",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "this.top.dispose(); ",
+  "replace": "",
+  "what": "布不再铺了，手也不再按它放",
+  "tests": [
+   "tests/going-to-bed-lap.test.ts"
+  ]
+ },
+ {
+  "id": "bed-lap-fingers",
+  "part": "stage",
+  "file": "src/stage/sleep-hand-rest.ts",
+  "find": "y = Math.min(y, p.y - under(p));",
+  "replace": "y = Math.min(y, p.y - top);",
+  "what": "每根手指落在自己底下的布上",
+  "tests": [
+   "tests/going-to-bed-lap.test.ts"
+  ]
+ },
+ {
+  "id": "bed-elbow-first",
+  "part": "stage",
+  "file": "src/stage/sleep-way-down.ts",
+  "find": "lies && p > DOWN.elbow + rests ? DOWN.elbow : 1",
+  "replace": "1",
+  "what": "侧睡起身先撑到手肘上歇一下，不一下子撑起来",
+  "tests": [
+   "tests/going-to-bed-rests.test.ts"
+  ]
+ },
+ {
+  "id": "bed-arms-stay-on-desk",
+  "part": "stage",
+  "file": "src/stage/sleep-desk-way.ts",
+  "find": "const w = weight * onDesk(p);",
+  "replace": "const w = weight * onDesk(p) * (p > 1.99 ? 0 : 1);",
+  "what": "趴着睡时手臂留在桌上，不跟着呼吸陷进桌面",
+  "tests": [
+   "tests/going-to-bed-rests.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hand-lies-on-floor",
+  "part": "stage",
+  "file": "src/stage/sleep-hand-rest.ts",
+  "find": "w *= share; if (!(w > 1e-4)) continue;",
+  "replace": "w *= 0; if (!(w > 1e-4)) continue;",
+  "what": "撑地的手掌贴着地，不悬空也不陷进去",
+  "tests": [
+   "tests/going-to-bed-rests.test.ts"
+  ]
+ },
+ {
+  "id": "bed-forearms-side-by-side",
+  "part": "stage",
+  "file": "src/stage/sleep-styles.ts",
+  "find": "if (room.table && l?.moved && r?.moved) beside(l, r);",
+  "replace": "",
+  "what": "趴桌时两条小臂并排，不叠穿",
+  "tests": [
+   "tests/going-to-bed-poses.test.ts"
+  ]
+ },
+ {
+  "id": "bed-vrm-sleeve-as-drawn",
+  "part": "stage",
+  "file": "src/stage/sleep-cloth.ts",
+  "find": "if (lie) p.sub(lie.from)",
+  "replace": "if (false) p.sub(lie!.from)",
+  "what": "VRM 的袖子按画出来的厚度算，小臂不悬在桌面上",
+  "tests": [
+   "tests/going-to-bed-rests.test.ts"
+  ]
+ },
+ {
+  "id": "bed-coat-below-knee",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "both[v * 4 + 3] = -s * s * (3 - 2 * s); }",
+  "replace": "both[v * 4 + 3] = 0; }",
+  "what": "长大衣膝盖以下的布跟着小腿躺平，不像一堵墙立着",
+  "tests": [
+   "tests/going-to-bed-legs.test.ts"
+  ]
+ },
+ {
+  "id": "bed-underside-shade",
+  "part": "stage",
+  "file": "src/stage/sleep-shade.ts",
+  "find": "return 1 - share * UNDERSIDE.dark",
+  "replace": "return 1 - 0 * share * UNDERSIDE.dark",
+  "what": "躺着时贴地那一面暗一点，有厚度",
+  "tests": [
+   "tests/going-to-bed-rests.test.ts"
+  ]
+ },
+ {
+  "id": "bed-undershirt",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "const inner = undershirts.has(c.of);",
+  "replace": "const inner = undershirts.has(-1);",
+  "what": "坐着时裙子里的衬衣下摆不露在外面",
+  "tests": [
+   "tests/going-to-bed-desk.test.ts"
+  ]
+ },
+ {
+  "id": "bed-palms-down",
+  "part": "stage",
+  "file": "src/stage/sleep-hands.ts",
+  "find": "const PALM = { share: 0.85,",
+  "replace": "const PALM = { share: 0,",
+  "what": "睡着时手心朝下搁着，不竖着手掌翘着拇指",
+  "tests": [
+   "tests/going-to-bed-lying.test.ts"
+  ]
+ },
+ {
+  "id": "bed-no-slot",
+  "part": "stage",
+  "file": "src/stage/sleep-cloth-map.ts",
+  "find": "shared ? `attribute float ${AT};\\n` : ''",
+  "replace": "`attribute float ${AT};\\n`",
+  "what": "睡觉的铺地给每块都占一个顶点属性，头发离满只剩一格",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "bed-cloth-place",
+  "part": "stage",
+  "file": "src/stage/sleep-cloth-map.ts",
+  "find": "this.from.push(points); points += hem.count;",
+  "replace": "this.from.push(0); points += hem.count;",
+  "what": "几块网格各自的数放串了，布按别的点的数落下",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "whole-values-cloth",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "if (self.live) giveUniforms(this, values); ",
+  "replace": "",
+  "what": "普通 glTF 材质上果冻来过又走，她睡着时衣服不再贴地",
+  "tests": [
+   "tests/draw-whole.test.ts"
+  ]
+ },
+ {
+  "id": "bed-desk-in-window",
+  "part": "stage",
+  "file": "src/stage/sleep-framing.ts",
+  "find": "Math.max(0, thingsOut(placed, view) + NIGHT.things) * NIGHT.whole",
+  "replace": "0",
+  "what": "小窗里趴桌子睡，桌角被窗口边切掉",
+  "tests": [
+   "tests/going-to-bed-window.test.ts"
+  ]
+ },
+ {
+  "id": "bed-window-resized",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "if (stillFits && same && changed && (this.p.x < 0.02 || input.night) &&",
+  "replace": "if (false && stillFits && same &&",
+  "what": "醒着时改了窗口大小，下次睡还在旧窗口的位置，桌子出了边",
+  "tests": [
+   "tests/going-to-bed-window.test.ts"
+  ]
+ },
+ {
+  "id": "bed-ready-ahead",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "else if (rig && input.view && bodyOk && input.night?.length && dt > 0) this.ready.step(",
+  "replace": "else if (false as boolean && rig && input.view && bodyOk && input.night?.length && dt > 0) this.ready.step(",
+  "what": "站着没事时不提前备好睡姿，说睡那一下又挤在一起",
+  "tests": [
+   "tests/sleep-ready.test.ts"
+  ]
+ },
+ {
+  "id": "bed-ready-pieces",
+  "part": "stage",
+  "file": "src/stage/sleep-ready.ts",
+  "find": "export const PIECES_GOING = 5;",
+  "replace": "export const PIECES_GOING = 5000;",
+  "what": "刚载入就睡时，所有睡姿又在一帧里算完，停一下",
+  "tests": [
+   "tests/sleep-ready.test.ts"
+  ]
+ },
+ {
+  "id": "bed-warm",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-sleep.ts",
+  "find": "this.warmer ??= new SleepWarmer(ground.needs.drawn, ground.needs.materials);",
+  "replace": "",
+  "what": "影子、枕头和桌子的着色器不提前编译，第一次出现时停一下",
+  "tests": [
+   "tests/sleep-ready.test.ts"
+  ]
+ },
+ {
+  "id": "bed-moves-together",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "if (this.p.x < 0.02 || !this.plan || !this.shift",
+  "replace": "if (this.p.x < 9 || !this.plan || !this.shift",
+  "what": "睡着时改窗口大小，桌子和她不是一起挪过去",
+  "tests": [
+   "tests/going-to-bed-window.test.ts"
+  ]
+ },
+ {
+  "id": "bed-moves-settled",
+  "part": "stage",
+  "file": "src/stage/sleep-body.ts",
+  "find": "this.still < SETTLES_S) return;",
+  "replace": "this.still < 0) return;",
+  "what": "窗口还在拖着大小，她就跟着一下一下地挪",
+  "tests": [
+   "tests/going-to-bed-window.test.ts"
+  ]
+ },
+ {
+  "id": "blush-asked-again",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-blush.ts",
+  "find": "if (as === this.built && this.painted === allowed) return allowed;",
+  "replace": "",
+  "what": "一说睡觉她脸上的红晕被原样重做一遍，着色器再编译一次，停一下",
+  "tests": [
+   "tests/sleep-ready.test.ts"
+  ]
+ },
+ {
+  "id": "bed-layers-ahead",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "    this.cloth?.ensure();",
+  "replace": "    if (eased > 0) this.cloth?.ensure();",
+  "what": "A shared geometry has only one draw attribute, even with separate rigs.",
+  "tests": [
+   "tests/sleep-ready.test.ts"
+  ]
+ },
+ {
+  "part": "stage",
+  "id": "I314-vroid-names",
+  "file": "src/stage/model-adapter/vrm.ts",
+  "find": "/(?:^|[._])(Fcl_[A-Z]+_\\w+)$/.exec(name)?.[1] ?? name",
+  "replace": "name",
+  "what": "VRM 0.x 的 VRoid 脸认不出，生气和惊讶时闭着眼",
+  "tests": [
+   "tests/negative-looks-any-model.test.ts"
+  ]
+ },
+ {
+  "id": "bed-big-head-on-the-desk",
+  "part": "stage",
+  "file": "src/stage/sleep-postures.ts",
+  "find": "gap: Math.min(placed.headLow - (deskTop + arm * HEAD_DOWN - sink), skullLow(rig, fk.pos[rig.slot.head], fk.rot[rig.slot.head]) - (deskTop + arm * CHEEK_IN))",
+  "replace": "gap: placed.headLow - (deskTop + arm * HEAD_DOWN - sink)",
+  "what": "大头的模型趴在桌上睡，桌板不穿过她的脸",
+  "tests": [
+   "tests/going-to-bed-big-head.test.ts"
+  ]
+ },
+ {
+  "id": "bed-big-head-no-desk",
+  "part": "stage",
+  "file": "src/stage/sleep-framing.ts",
+  "find": "best.fit.margin >= need && !best.placed.sunk;",
+  "replace": "best.fit.margin >= need;",
+  "what": "头大到怎么趴都会进桌子的，开始之前就改成侧睡",
+  "tests": [
+   "tests/going-to-bed-big-head.test.ts"
+  ]
+ },
+ {
+  "id": "bed-big-head-on-the-way",
+  "part": "stage",
+  "file": "src/stage/sleep-body-limbs.ts",
+  "find": "if (down.desk && p > 1 && own > 0) headOverDesk(",
+  "replace": "if (down.desk && p > 9 && own > 0) headOverDesk(",
+  "what": "大头的模型往桌上趴、从桌上起来的路上，头也不进桌子",
+  "tests": [
+   "tests/going-to-bed-big-head.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hands-off-skirt-hanging",
+  "part": "stage",
+  "file": "src/stage/sleepy-body.ts",
+  "find": "if (this.way) this.hangs.write(",
+  "replace": "if (!this.way) this.hangs.write(",
+  "what": "困了往后退时，垂下的手不插进大裙子里",
+  "tests": [
+   "tests/going-to-bed-skirt-hands.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hands-off-skirt-kneeling",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "this.skirt.write(dt, this.rig, skirtOf(this.rig)",
+  "replace": "this.skirt.write(dt, this.rig, 0 * skirtOf(this.rig)",
+  "what": "她跪下去的路上，手不插进大裙子里",
+  "tests": [
+   "tests/going-to-bed-skirt-hands.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hands-off-skirt-legs",
+  "part": "stage",
+  "file": "src/stage/sleepy-arms.ts",
+  "find": "l = it.on[i * 2], r = it.on[i * 2 + 1],",
+  "replace": "l = 0, r = 0,",
+  "what": "裙子跟着腿走时，手也不插进去",
+  "tests": [
+   "tests/going-to-bed-skirt-hands.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hands-off-skirt-only-wide",
+  "part": "stage",
+  "file": "src/stage/sleepy-arms.ts",
+  "find": "wide: { from: -0.018, all: -0.006 }",
+  "replace": "wide: { from: -0.09, all: -0.08 }",
+  "what": "没有大裙子的模型，走路时手的样子一点不变",
+  "tests": [
+   "tests/going-to-bed-skirt-hands.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hands-off-skirt-called-back",
+  "part": "stage",
+  "file": "src/stage/sleepy-body.ts",
+  "find": "|| this.arms.x * this.on.x > 0.02 ? 1 : 0;",
+  "replace": "? 1 : 0;",
+  "what": "半路被叫住，手收回来时也不穿过裙子",
+  "tests": [
+   "tests/going-to-bed-skirt-hands.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hands-off-skirt-steady",
+  "part": "stage",
+  "file": "src/stage/sleepy-arms.ts",
+  "find": "if (!round) held(side).along(way);",
+  "replace": "",
+  "what": "手搭在大裙子外面走路时不一步一甩",
+  "tests": [
+   "tests/going-to-bed-skirt-hands.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hands-on-laid-skirt",
+  "part": "stage",
+  "file": "src/stage/sleepy-arms.ts",
+  "find": "|| !(given.lie.y > 0)) return 0;",
+  "replace": "|| !(given.lie.y > 9)) return 0;",
+  "what": "跪坐好以后手搁在放下来的裙子上，不架在半空",
+  "tests": [
+   "tests/going-to-bed-skirt-hands.test.ts"
+  ]
+ },
+ {
+  "id": "bed-legs-before-lining",
+  "part": "stage",
+  "file": "src/stage/sleep-ground-numbers.ts",
+  "find": "upright: 0,",
+  "replace": "upright: 1,",
+  "what": "困了往后走时，大裙子的里衬不盖到她腿前面来",
+  "tests": [
+   "tests/going-to-bed-skirt-hands.test.ts"
+  ]
+ },
+ {
+  "id": "bed-legs-before-far-side",
+  "part": "stage",
+  "file": "src/stage/sleep-ground-numbers.ts",
+  "find": "near: 0.03,",
+  "replace": "near: 0.3,",
+  "what": "大裙子里的腿不往后画到后裙片后面去（红裙跪着、躺着时大腿一块块碎）",
+  "tests": [
+   "tests/going-to-bed-wide-skirt-laid.test.ts"
+  ]
+ },
+ {
+  "id": "bed-under-skirt-laid",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "if (inner && wide > 0.5) under[c.m].add(c.v); if (inner && wide <= 0.5)",
+  "replace": "if (inner)",
+  "what": "大裙子里面的衬裙和外裙一起铺到腿上，不露到外面",
+  "tests": [
+   "tests/going-to-bed-wide-skirt-laid.test.ts"
+  ]
+ },
+ {
+  "id": "bed-under-skirt-as-far",
+  "part": "stage",
+  "file": "src/stage/sleep-under-layer.ts",
+  "find": "Math.max(0, sum / all - x)",
+  "replace": "0 * Math.max(0, sum / all - x)",
+  "what": "衬裙贴下去的程度跟上外裙，不从外裙里露出来",
+  "tests": [
+   "tests/going-to-bed-wide-skirt-laid.test.ts"
+  ]
+ },
+ {
+  "id": "bed-wide-skirt-only",
+  "part": "stage",
+  "file": "src/stage/sleepy-arms.ts",
+  "find": "thigh: { from: 0.08, to: 0.12, wide: 2.3, all: 2.9 },",
+  "replace": "thigh: { from: 0.08, to: 0.12, wide: 0.3, all: 0.9 },",
+  "what": "自带模型的裙子不算大裙，画法照旧",
+  "tests": [
+   "tests/going-to-bed-wide-skirt-laid.test.ts"
+  ]
+ },
+ {
+  "id": "bed-hands-off-skirt-reach",
+  "part": "stage",
+  "file": "src/stage/sleepy-arms.ts",
+  "find": "most - outward(most - far, slack) - far",
+  "replace": "0",
+  "what": "手伸到够不着的地方再回来，不一帧一顿",
+  "tests": [
+   "tests/going-to-bed-skirt-hands.test.ts"
+  ]
+ },
+ {
+  "id": "lost-picture-taken-off",
+  "part": "stage",
+  "file": "src/stage/lost-pictures.ts",
+  "find": "if (!lost.length) return;",
+  "replace": "return;",
+  "tests": [
+   "tests/lost-pictures.test.ts"
+  ],
+  "what": "A part whose picture file is not there is drawn, not left fully transparent."
+ },
+ {
+  "id": "lost-picture-ambient",
+  "part": "stage",
+  "file": "src/stage/lost-pictures.ts",
+  "find": "material.emissive.multiplyScalar(1 / AMBIENT_WITH_PICTURE);",
+  "replace": "",
+  "tests": [
+   "tests/lost-pictures.test.ts"
+  ],
+  "what": "It is as light as a part that never named a picture."
+ },
+ {
+  "id": "lost-picture-tga",
+  "part": "stage",
+  "file": "src/stage/lost-pictures.ts",
+  "find": "return !!image && image.data !== null;",
+  "replace": "return !!image;",
+  "tests": [
+   "tests/lost-pictures.test.ts"
+  ],
+  "what": "A TGA that failed keeps an empty image object and still counts as not there."
+ },
+ {
+  "id": "mmd-springs-own-physics",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/mmd-springs.ts",
+  "find": "return bringsNoPhysics(mesh) ? MmdSprings.build(mesh, () => true) : null;",
+  "replace": "return MmdSprings.build(mesh, () => true);",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "自带动态刚体的模型又被加上一层猜的弹簧"
+ },
+ {
+  "id": "mmd-springs-shipped-off",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/mmd-springs.ts",
+  "find": "if (!mmdSpringsOn()) return null;",
+  "replace": "",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "功能没开也照样猜"
+ },
+ {
+  "id": "mmd-springs-hard",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/names.ts",
+  "find": "if (HARD.test(text) || IK.test(text)) return 'hard';",
+  "replace": "",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "发饰、耳朵、帽子也跟着摆"
+ },
+ {
+  "id": "mmd-springs-wraps",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/find-chains.ts",
+  "find": "|| wraps(line[from]))) {",
+  "replace": ")) {",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "一根骨头带着整顶假发时像钟一样歪"
+ },
+ {
+  "id": "mmd-springs-place",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/find-chains.ts",
+  "find": "if (!anchor[i] || !FROM[kind].includes(anchor[i]!)) {",
+  "replace": "if (!anchor[i]) {",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "长在不该长的地方的链也被认下"
+ },
+ {
+  "id": "mmd-springs-granted",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/find-chains.ts",
+  "find": "if (holdsBody[i] || bone.granted || stopped.has(p))",
+  "replace": "if (holdsBody[i] || stopped.has(p))",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "已经被别的骨头带着转的骨头又摆一次"
+ },
+ {
+  "id": "mmd-springs-restore",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/mmd-springs.ts",
+  "find": "if (layer.written && layer.joint.bone.quaternion.equals(layer.shown))",
+  "replace": "if (layer.written)",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "拿掉弹簧时把别的层写在发束上的也拿掉"
+ },
+ {
+  "id": "mmd-springs-rest-there",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/mmd-springs.ts",
+  "find": "base.copy(now); joint.restLocal.copy(from);",
+  "replace": "base.copy(now);",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "发束被别的层挪了位置，却不停在那里"
+ },
+ {
+  "id": "mmd-springs-bind-pose",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/mmd-springs.ts",
+  "find": "bone.position.copy(position); bone.quaternion.copy(quaternion); bone.scale.copy(scale);",
+  "replace": "bone.position.copy(position); bone.scale.copy(scale);",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "读完模型把她留在绑定姿势"
+ },
+ {
+  "id": "mmd-springs-owned",
+  "part": "stage",
+  "file": "src/stage/deform/parts/source.ts",
+  "find": "for (const bone of guessedBones(mesh)) physics.add(bone);",
+  "replace": "",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "软软的那层把同一缕又摆一遍"
+ },
+ {
+  "id": "mmd-springs-owned-off",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/mmd-springs.ts",
+  "find": "setGuessedBones(this.mesh, on ? this.carriedBones : null);",
+  "replace": "setGuessedBones(this.mesh, this.carriedBones);",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "头发物理关掉后谁都不再摆她的头发"
+ },
+ {
+  "id": "mmd-springs-bent",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "if (manner) within(joint.tail, head, aim, MOST_BENT, length);",
+  "replace": "",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "被使劲晃时一节对折过去"
+ },
+ {
+  "id": "mmd-springs-one-material",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/read-mesh.ts",
+  "find": "const mine = swings ? all.filter(v => !swinging.has(owner(v)) && (shown.get(owner(v)) ?? 0) < SHOWN) : all;",
+  "replace": "const mine = all;",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "只有一种材质的模型量不出头和腿，头发裙子没有可碰的身体"
+ },
+ {
+  "id": "mmd-springs-hang",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "if (j > 0) aim.multiplyScalar(1 - manner.hang)",
+  "replace": "if (false) aim.multiplyScalar(1 - manner.hang)",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "坐下时裙摆搭过大腿后还直挺挺伸在前面，不垂下来"
+ },
+ {
+  "id": "mmd-springs-glide",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "(lifted ? LIFT_SPIN : SLIP_SPIN)",
+  "replace": "(lifted ? 1e3 : SLIP_SPIN)",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "趴着醒来时发梢从桌沿下一帧跳到桌上"
+ },
+ {
+  "id": "mmd-springs-card-off",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-physics.ts",
+  "find": "on: s.hair.enabled && s.hair.strength > 0",
+  "replace": "on: true",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "头发物理关着，体检卡却说头发在摆"
+ },
+ {
+  "id": "mmd-springs-card-strength",
+  "part": "stage",
+  "file": "src/unbound/window-mode/window-physics.ts",
+  "find": "on: s.hair.enabled && s.hair.strength > 0",
+  "replace": "on: s.hair.enabled",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "强度是 0，体检卡却说头发在摆"
+ },
+ {
+  "id": "mmd-springs-chest-bow",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/spring-rig.ts",
+  "find": "part: SpringPart = chain.manner ? 'hair'",
+  "replace": "part: SpringPart = false ? 'hair'",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "胸口的领结归到胸部那一档，从来不动"
+ },
+ {
+  "id": "mmd-springs-back-no-flick",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "if (dropMotion) chain.speed.set(0, 0, 0);",
+  "replace": "",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "被带着走时藏起或卡住，回来头发多甩一下"
+ },
+ {
+  "id": "mmd-springs-tremble",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "if (!manner) this.cushion(joint, alpha, h, dt, scale, false);",
+  "replace": "this.cushion(joint, alpha, h, dt, scale, !!manner);",
+  "tests": [
+   "tests/mmd-springs-rest.test.ts",
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "停着时压在身上的头发每帧抖一下"
+ },
+ {
+  "id": "mmd-springs-steps",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "h = even ? each : dt / count",
+  "replace": "h = dt / count",
+  "tests": [
+   "tests/mmd-springs-rest.test.ts",
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "帧时间稍有快慢，停着的头发就跟着抖"
+ },
+ {
+  "id": "mmd-springs-bend-over",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "if (manner && chain.rig.fromHead && this.surfaces.length) bendOver(",
+  "replace": "if (false) bendOver(",
+  "tests": [
+   "tests/mmd-springs-rest.test.ts"
+  ],
+  "what": "趴着睡时呼吸一下发梢就猛折一下"
+ },
+ {
+  "id": "mmd-springs-fold",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "if (manner && j > 0) within(joint.tail, head, rest, MOST_FOLD, length);",
+  "replace": "",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "碰到肩膀的发梢对折到贴着自己"
+ },
+ {
+  "id": "mmd-springs-twice-hung",
+  "part": "stage",
+  "file": "src/stage/sleep-hair.ts",
+  "find": "if (hangsItself(this.mesh).size) return;",
+  "replace": "",
+  "tests": [
+   "tests/mmd-springs-night.test.ts"
+  ],
+  "what": "躺下时头发被两层一起摆，一帧甩五十几度"
+ },
+ {
+  "id": "mmd-springs-slip",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "(lifted ? LIFT_SPIN : SLIP_SPIN)",
+  "replace": "(lifted ? LIFT_SPIN : 1e3)",
+  "tests": [
+   "tests/mmd-springs-night.test.ts"
+  ],
+  "what": "趴桌时夹在头和手臂间的鬓发一帧弹到另一边"
+ },
+ {
+  "id": "mmd-springs-round-edge",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "const ROUND_M = 0.03;",
+  "replace": "const ROUND_M = 0;",
+  "tests": [
+   "tests/mmd-springs-night.test.ts"
+  ],
+  "what": "发尖搭在枕头边上，睡着时一直抖"
+ },
+ {
+  "id": "mmd-springs-cloth-laid",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "on * (1 - clothLaid(this.surfaceOwner))",
+  "replace": "on",
+  "tests": [
+   "tests/mmd-springs-night.test.ts"
+  ],
+  "what": "躺下时裙摆穿进地板，还从膝盖一边一帧翻到另一边"
+ },
+ {
+  "id": "mmd-springs-cloth-let-go",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "if (this.cloth) layClothOf(this.rig.mesh, down);",
+  "replace": "if (this.cloth && down > 0) layClothOf(this.rig.mesh, down);",
+  "tests": [
+   "tests/mmd-springs-night.test.ts"
+  ],
+  "what": "起身以后裙摆再也不动"
+ },
+ {
+  "id": "mmd-springs-cape-not-carried",
+  "part": "stage",
+  "file": "src/stage/sleep-carried.ts",
+  "find": "if (links.some(link => springs.has(link.bone))) continue;",
+  "replace": "",
+  "tests": [
+   "tests/mmd-springs-night.test.ts"
+  ],
+  "what": "斗篷被当成背着的东西，和弹簧抢"
+ },
+ {
+  "id": "mmd-springs-carried-from-there",
+  "part": "stage",
+  "file": "src/stage/sleep-carried.ts",
+  "find": "link.bone.quaternion.slerp(stood, posed);",
+  "replace": "{}",
+  "tests": [
+   "tests/mmd-springs-night.test.ts"
+  ],
+  "what": "去睡时斗篷一帧跳三十几度"
+ },
+ {
+  "id": "mmd-springs-off-fades",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "least + (strength - least) * this.blend[part]",
+  "replace": "least",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "关掉头发物理的那一刻头发猛地一顿"
+ },
+ {
+  "id": "sleepers-hair-only-hair",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/mmd-springs.ts",
+  "find": "chain => chain.kind === 'hair', false",
+  "replace": "() => true, false",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "睡着时连自带物理模型的裙子、斗篷也被弹簧带着动"
+ },
+ {
+  "id": "sleepers-hair-quiet",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/mmd-springs.ts",
+  "find": "if (whole) setHangsItself(mesh, this.carriedBones);",
+  "replace": "setHangsItself(mesh, this.carriedBones);",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "自带物理的模型被当成开了弹簧，头发不再垂下"
+ },
+ {
+  "id": "sleepers-hair-lets-go",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "return this.shown > 0.002 || this.hair.hangs;",
+  "replace": "return this.shown > 0.002;",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "起身时头发还没回去就被一下放开"
+ },
+ {
+  "id": "sleepers-hair-leaves",
+  "part": "stage",
+  "file": "src/stage/sleep-ground.ts",
+  "find": "this.hair.dispose(); layClothOf",
+  "replace": "layClothOf",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "换模型、收窗口时头发一直留着歪"
+ },
+ {
+  "id": "sleepers-hair-loose",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "least = manner ? GUESSED_LYING_SWING : LYING_SWING;",
+  "replace": "least = LYING_SWING;",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "躺下时一缕头发被头带着猛地翻过去"
+ },
+ {
+  "id": "sleepers-hair-heavy",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/mmd-springs.ts",
+  "find": "whole ? FEEL[chain.kind] : ASLEEP",
+  "replace": "FEEL[chain.kind]",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "她低头时头发像鞭子一样甩"
+ },
+ {
+  "id": "sprig-holds-itself",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/spring-rig.ts",
+  "find": " && !chain.manner?.sprig",
+  "replace": "",
+  "tests": [
+   "tests/mmd-springs-night.test.ts",
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "躺下时头顶翘着的一撮来回倒"
+ },
+ {
+  "id": "sprig-still",
+  "part": "stage",
+  "file": "src/stage/mmd-spring/mmd-springs.ts",
+  "find": "still: Math.max(SPRIG_STILL, asked.still)",
+  "replace": "still: asked.still",
+  "tests": [
+   "tests/mmd-springs-night.test.ts",
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "翘着的一撮被手臂碰一下就弹出去"
+ },
+ {
+  "id": "sleepers-hair-slump",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "tipped * Math.max(slump > 0 && !manner ? slump * standsOver(chain.growth!, chain.parentNow, chain.headNow, scale, head, joint.tail) : slump, fallShare(along))",
+  "replace": "tipped * fallShare(along)",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "趴在桌上时后脑的短发鼓起一块，发尖翘在后颈上"
+ },
+ {
+  "id": "sleepers-hair-slump-root",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "tipped * Math.max(slump > 0 && !manner ? slump * standsOver(chain.growth!, chain.parentNow, chain.headNow, scale, head, joint.tail) : slump, fallShare(along))",
+  "replace": "tipped * Math.max(j > 0 ? slump : 0, fallShare(along))",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "只有发尾往下落，发根那一节照样撑着，后脑还鼓一块"
+ },
+ {
+  "id": "sleepers-hair-ear",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-rest.ts",
+  "find": "SKULL_ROOM_M = 0.006",
+  "replace": "SKULL_ROOM_M = -0.05",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "耳朵从落下来的头发里戳出来，像破了个洞"
+ },
+ {
+  "id": "sleepers-hair-ear-own",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-rest.ts",
+  "find": "if (on) swung.add(mesh);",
+  "replace": "if (on) swung.delete(mesh);",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "头发物理开着时耳朵从落下来的头发里戳出来"
+ },
+ {
+  "id": "sleepers-hair-fringe",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-rest.ts",
+  "find": "SLUMP * growth.behind *",
+  "replace": "SLUMP *",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "刘海也往下垮，盖到脸和发卡上"
+ },
+ {
+  "id": "sleepers-hair-top-only",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-rest.ts",
+  "find": "(scratch.copy(growth.out).applyQuaternion(parent).y - TOP_FROM)",
+  "replace": "(1 - TOP_FROM)",
+  "tests": [
+   "tests/sleepers-hair.test.ts"
+  ],
+  "what": "没在头顶那一侧的头发也往下垮"
+ },
+ {
+  "id": "guessed-steps-smooth",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "joint.solvedLocal, Math.min(1, on))",
+  "replace": "joint.solvedLocal, 1)",
+  "tests": [
+   "tests/mmd-springs.test.ts"
+  ],
+  "what": "头发摆起来一顿一顿，不跟着画面均匀走"
+ },
+ {
+  "id": "vrm-long-hair-solver",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "const down = !manner && this.thin > 0;",
+  "replace": "const down = false;",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "长发睡着时整晚在甩：一帧转 90 度，发尾一秒走两米"
+ },
+ {
+  "id": "vrm-long-hair-upright",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/vrm-springs.ts",
+  "find": "const down = !manner && this.thin > 0;",
+  "replace": "const down = !manner;",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "站着走路时，文件自带的头发也换了算法，和以前不一样"
+ },
+ {
+  "id": "vrm-long-hair-solid",
+  "part": "stage",
+  "file": "src/stage/sleep-props.ts",
+  "find": "solid: object === this.pillow",
+  "replace": "solid: false",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "枕头只剩一个面，挂在边上的头发荡进去又被扔回枕面，整晚来回"
+ },
+ {
+  "id": "vrm-long-hair-drape",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-lies.ts",
+  "find": "const past = across > edge;",
+  "replace": "const past = false;",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "搭在枕头边上的头发要么平躺要么一下子掉下去，没有中间"
+ },
+ {
+  "id": "vrm-long-hair-let-in",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-lies.ts",
+  "find": "if (given >= 1) continue;",
+  "replace": "if (within > 0) continue;",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "呼吸把发根带进带出枕面，那一缕每次都跳"
+ },
+ {
+  "id": "vrm-long-hair-corner",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-lies.ts",
+  "find": "if (surface.solid && round(surface, radius))",
+  "replace": "if (false)",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "枕头的角从一缕头发中间穿过去"
+ },
+ {
+  "id": "vrm-long-hair-rest",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-lies.ts",
+  "find": "freely = 1 - (1 - loose * loose * loose) * (1 - pressed) * step.share",
+  "replace": "freely = 1",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "睡着时呼吸带着头发一点点挪，挪过边就滑下去"
+ },
+ {
+  "id": "vrm-long-hair-slow",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-lies.ts",
+  "find": "  if (far > limit) { tail.copy(near)",
+  "replace": "  if (false) { tail.copy(near)",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "躺下、起身时头发从枕头或手臂里一帧弹出来"
+ },
+ {
+  "id": "vrm-long-hair-twist",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-flat.ts",
+  "find": "  if (by !== angle) turned.premultiply",
+  "replace": "  if (false) turned.premultiply",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "整片头发一帧翻个面"
+ },
+ {
+  "id": "vrm-long-hair-face",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-flat.ts",
+  "find": "    angle += (over - angle) * laid;",
+  "replace": "",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "整片头发立在枕头上，一半埋进去"
+ },
+ {
+  "id": "vrm-long-hair-tent",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-rest.ts",
+  "find": "LONG_GIVES = 0.55",
+  "replace": "LONG_GIVES = 0",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "趴桌时长发在后颈支起一个尖，五厘米高"
+ },
+ {
+  "id": "vrm-long-hair-skull",
+  "part": "stage",
+  "file": "src/stage/vrm-spring/hair-rest.ts",
+  "find": "return soft((Math.min(tail.distanceTo(middle)",
+  "replace": "return 1; return soft((Math.min(tail.distanceTo(middle)",
+  "tests": [
+   "tests/vrm-long-hair.test.ts"
+  ],
+  "what": "贴着头侧的头发垂进脑袋里，头皮露出来"
+ },
+ {
+  "id": "switch-resize-fallback",
+  "part": "stage",
+  "file": "src/stage/textures.ts",
+  "find": ".then(canvas => canvas ? hand(canvas) : here())",
+  "replace": ".then(canvas => { if (canvas) hand(canvas); })",
+  "what": "后台线程缩不成时，那张贴图就不见了",
+  "tests": [
+   "tests/texture-resize.test.ts"
+  ]
+ },
+ {
+  "id": "switch-resize-colour-chunks",
+  "part": "stage",
+  "file": "src/stage/texture-resize.ts",
+  "find": "if (!PLAIN_CHUNKS.has(name) || ",
+  "replace": "if (",
+  "what": "带色彩配置或色度的 PNG 也走后台线程，颜色和原来不一样",
+  "tests": [
+   "tests/texture-resize.test.ts"
+  ]
+ },
+ {
+  "id": "switch-resize-silent-worker",
+  "part": "stage",
+  "file": "src/stage/texture-resize.ts",
+  "find": "const timer = setTimeout(() => end(null, false), this.withinMs);",
+  "replace": "const timer = setTimeout(() => {}, 0);",
+  "what": "后台线程不回话时一直干等，贴图缺着",
+  "tests": [
+   "tests/texture-resize.test.ts"
+  ]
+ },
+ {
+  "id": "switch-resize-waits",
+  "part": "stage",
+  "file": "src/stage/textures.ts",
+  "find": "this.manager.itemStart(pending);",
+  "replace": "",
+  "what": "贴图还没缩好就当模型齐了",
+  "tests": [
+   "tests/texture-resize.test.ts"
+  ]
+ },
+  {
+    "id": "ST-strip-rests",
+    "part": "stage",
+    "file": "src/stage/window-controls/senses-strip.ts",
+    "find": "const ids = CONTROLS.filter(entry => entry.sensing).map(entry => entry.id);",
+    "replace": "const ids = CONTROLS.map(entry => entry.id);",
+    "what": "感知条也看着自己写的「更多」按钮：开着麦克风时小窗停不下来，卡死",
+    "tests": [
+      "tests/i259-window-sense-strip.test.ts"
+    ]
+  },
+  {
+    "id": "ST-dialogue-alone-shows",
+    "part": "stage",
+    "file": "src/stage/window-controls/senses-strip.ts",
+    "find": " || button?.getAttribute('data-live') === 'true'",
+    "replace": "",
+    "what": "只开着听台词，小窗上没有任何标记说声音在采",
+    "tests": [
+      "tests/i259-window-sense-strip.test.ts"
+    ]
+  },
+  {
+    "id": "SS1230-model-read-once",
+    "part": "stage",
+    "file": "src/unbound/window-mode/load-again.ts",
+    "find": "Object.freeze([1_000, 3_000])",
+    "replace": "Object.freeze([])",
+    "what": "页面回来后头两秒读不到模型文件，小窗一直空着",
+    "tests": [
+      "tests/load-again.test.ts"
+    ]
+  },
+  {
+    "id": "SS1230-old-model-read-again",
+    "part": "stage",
+    "file": "src/unbound/window-mode/load-again.ts",
+    "find": "      if (!current()) return null;\n      again();",
+    "replace": "      again();",
+    "what": "等着再试的时候换了角色或模型，旧的那个还会再去读一遍",
+    "tests": [
+      "tests/load-again.test.ts"
+    ]
+  },
+  {
+    "id": "SS1230-broken-file-waits",
+    "part": "stage",
+    "file": "src/unbound/window-mode/load-again.ts",
+    "find": "if (wait === null || !couldNotRead(error)) throw error;",
+    "replace": "if (wait === null) throw error;",
+    "what": "坏掉的模型文件读得到却不能用，还要再等 4 秒才说",
+    "tests": [
+      "tests/load-again.test.ts"
+    ]
+  }
 ]

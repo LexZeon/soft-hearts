@@ -75,7 +75,7 @@ test('the decision prompt carries principles 1 and 6: true to the character, car
   assert.match(prompt, /在乎体现在此刻的陪伴里，而不是指点用户的人生/);
   assert.match(prompt, /用户受了委屈，你先站在用户这边、陪着用户/);
   assert.match(prompt, /是回应用户，不是教育用户/);
-  assert.match(prompt, /只有从已有资料里看出伤害自己这类真正危险的信号时，才温柔地提到现实中的帮助/);
+  assert.match(prompt, /只有从已有资料里看出伤害自己这类真正危险的信号时，才温柔地提到现实中的帮助；已经提过就不再提/);
   assert.doesNotMatch(prompt, /严重的困扰|专业帮助|联系身边/, 'the older, broader wording is gone');
   assert.match(INNER_LOOP_SYSTEM_PROMPT, /只输出/);
 });

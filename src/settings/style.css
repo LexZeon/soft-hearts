@@ -83,6 +83,11 @@ textarea {
   width: 100%;
   line-height: 1.8;
 }
+/* A tick or a radio beside a long sentence keeps its size (the box it shares with them has min-width 0, so it shrank to a sliver). */
+input[type="checkbox"],
+input[type="radio"] {
+  flex-shrink: 0;
+}
 input::placeholder,
 textarea::placeholder {
   color: var(--sh-muted);
@@ -98,7 +103,7 @@ textarea:focus {
   border-color: var(--sh-accent);
 }
 small {
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 设置页在 readable.css 里放大 */
   color: var(--muted);
 }
 h1,
@@ -182,7 +187,7 @@ p {
 }
 .brand small {
   display: block;
-  font-size: 7px;
+  font-size: 7px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   letter-spacing: 1.15px;
   margin-top: 0;
   white-space: nowrap;
@@ -213,7 +218,7 @@ p {
   height: 22px;
 }
 .sidebar-label {
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   letter-spacing: 1px;
   color: var(--sh-muted);
   margin: 46px 12px 15px;
@@ -262,11 +267,11 @@ p {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   color: var(--sh-muted);
 }
 .sidebar-bottom > small {
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   white-space: nowrap;
   color: var(--sh-muted);
 }
@@ -277,7 +282,7 @@ p {
   padding-top: 15px;
   margin-top: 12px;
   color: var(--sh-muted);
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   letter-spacing: 1px;
 }
 .version b {
@@ -300,7 +305,7 @@ p {
   flex-shrink: 0;
 }
 .eyebrow {
-  font-size: 8px;
+  font-size: 8px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   letter-spacing: 2.1px;
   color: var(--sh-muted);
   display: block;
@@ -313,7 +318,7 @@ p {
 }
 .privacy-pill,
 .connection-pill {
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   display: flex;
   gap: 6px;
   align-items: center;
@@ -361,7 +366,7 @@ p {
   justify-content: space-between;
   align-items: center;
   z-index: 2;
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   color: var(--sh-muted);
   pointer-events: none;
 }
@@ -372,7 +377,7 @@ p {
 }
 .preview-heading > span {
   font-family: Consolas, monospace;
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   color: var(--sh-muted);
   letter-spacing: 0.5px;
 }
@@ -408,7 +413,7 @@ p {
   color: var(--sh-text);
 }
 .preview-empty p {
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   line-height: 2;
   margin-top: 11px;
   color: var(--sh-muted);
@@ -416,7 +421,7 @@ p {
 .preview-empty button {
   margin-top: 28px;
   pointer-events: auto;
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
 }
 .empty-orbit {
   position: relative;
@@ -470,7 +475,7 @@ p {
 .preview-bottom span {
   display: block;
   color: var(--sh-muted);
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   max-width: 230px;
   overflow: hidden;
   white-space: nowrap;
@@ -483,7 +488,7 @@ p {
   gap: 5px;
 }
 .view-actions button {
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   padding: 7px;
   background: var(--sh-tint);
   border-color: var(--sh-line);
@@ -523,7 +528,7 @@ p {
   padding: 0 14px;
   text-align: center;
   color: var(--sh-muted);
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   letter-spacing: 0.3px;
 }
 .content-card {
@@ -554,12 +559,12 @@ p {
   flex-shrink: 0;
 }
 .panel-heading p {
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 设置页在 readable.css 里放大 */
   margin-top: 6px;
   color: var(--sh-muted);
 }
 .panel-heading button {
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 设置页在 readable.css 里放大 */
   padding: 6px 9px;
 }
 .panel-heading button svg {
@@ -606,7 +611,7 @@ p {
   letter-spacing: 2px;
 }
 .welcome p {
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 聊天页 */
   line-height: 2.1;
   color: var(--sh-muted);
   margin-top: 12px;
@@ -615,17 +620,18 @@ p {
 .welcome .welcome-note {
   max-width: 300px;
   margin-top: 22px;
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 聊天页 */
   line-height: 1.7;
   color: var(--sh-muted);
 }
 .suggestions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 25px;
 }
 .suggestions button {
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 聊天页 */
   background: var(--sh-tint);
   color: var(--sh-muted);
   border-color: var(--sh-line);
@@ -635,7 +641,7 @@ p {
   margin: 15px 0 25px;
 }
 .message-label {
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 聊天页 */
   letter-spacing: 0.5px;
   color: var(--sh-accent);
   margin-bottom: 6px;
@@ -656,6 +662,10 @@ p {
 .message.user {
   margin-left: 35px;
 }
+/* 她的回复还没显示完：点一下看全（手型光标，不加字） */
+.message-unshown .message-body {
+  cursor: pointer;
+}
 .message.user .message-body {
   padding: 12px 16px;
   background: var(--sh-raise);
@@ -668,16 +678,42 @@ p {
 .message-error {
   color: var(--sh-danger);
 }
+/* a failed turn with nothing said by her: the app speaking, not her */
+.message-app .message-label {
+  color: var(--sh-muted);
+}
+.message-app .message-body {
+  padding: 8px 12px;
+  border: 1px dashed var(--sh-line);
+  border-radius: var(--sh-radius-s);
+  font-size: 11px; /* small-ok: 聊天页 */
+}
 /* 边说边演: a reply she answered with only an expression: one small grey line */
 .message-performed .message-body {
   color: var(--muted);
-  font-size: 0.86em;
+  font-size: 0.86em; /* small-ok: 聊天页 */
   background: none;
 }
 /* 2026-11-23: where her voice was cut short: a thin line with small grey words, never part of her words */
+/* 2026-12-25: the talk before a restart, shown as past: a little quieter, between its date and a closing line */
+.message.message-earlier {
+  opacity: 0.72;
+}
+.message-earlier-note,
+.message-earlier-end {
+  color: var(--sh-muted);
+  font-size: 10px; /* small-ok: 聊天页 */
+  text-align: center;
+  margin: 14px 0 6px;
+}
+.message-earlier-end {
+  border-bottom: 1px solid var(--sh-line);
+  padding-bottom: 10px;
+  margin-bottom: 18px;
+}
 .message-cut {
   color: var(--muted);
-  font-size: 0.78em;
+  font-size: 0.78em; /* small-ok: 聊天页 */
   margin: 4px 0;
   padding-top: 3px;
   border-top: 1px solid var(--sh-line);
@@ -686,8 +722,26 @@ p {
 /* I-195: she left herself an alarm: one small grey line under her reply (never what she wrote) */
 .message-note {
   color: var(--muted);
-  font-size: 0.8em;
+  font-size: 0.8em; /* small-ok: 聊天页 */
   margin-top: 4px;
+}
+.message-ear-note > span {
+  display: block;
+  white-space: pre-line;
+}
+.message-note__undo {
+  display: block;
+  margin-top: 2px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sh-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.message-note__undo:disabled {
+  color: var(--muted);
+  cursor: default;
 }
 .composer-wrap {
   padding: 0 19px 16px;
@@ -699,7 +753,10 @@ p {
   background: var(--sh-field);
   overflow: hidden;
 }
-.composer-wrap form:focus-within {
+/* The row lights only while the text box itself has the focus (Codex T-1614, T-1616): the dial, attach and send buttons keep their own
+   outline (button:focus-visible above), so a lit row now means typing goes into the text box. Kept to that one sign: no tint or edge bar on the box (minimal-lines taste). The accent here is the interface accent,
+   never the teal that is kept for senses and privacy. */
+.composer-wrap form:has(> textarea:focus) {
   border-color: var(--sh-accent);
 }
 .composer-wrap textarea {
@@ -727,12 +784,12 @@ p {
 }
 .voice-action-slot:empty { display: none; }
 /* I-091 像打语音电话一样和她聊天: the call button, its "在听" line, and the tiny mark on her window while the microphone listens. */
-.voice-action-slot .voice-call-button { min-height: 26px; padding: 3px 10px; border-radius: var(--sh-radius-m); font-size: 11px; }
+.voice-action-slot .voice-call-button { min-height: 26px; padding: 3px 10px; border-radius: var(--sh-radius-m); font-size: 11px; } /* small-ok: 聊天页 */
 .voice-action-slot .voice-call-button.is-on { background: var(--sh-danger); color: var(--sh-on-danger); }
-.voice-action-slot .voice-call-mark { color: var(--sh-sense); font-size: 11px; align-self: center; }
-.voice-action-slot .voice-call-devices { flex-basis: 100%; font-size: 11px; line-height: 1.5; color: var(--sh-text); }
+.voice-action-slot .voice-call-mark { color: var(--sh-sense); font-size: 11px; align-self: center; margin-left: 6px; } /* small-ok: 聊天页 */
+.voice-action-slot .voice-call-devices { flex-basis: 100%; font-size: 11px; line-height: 1.5; color: var(--sh-text); } /* small-ok: 聊天页 */
 .voice-action-slot .voice-call-devices p { margin: 3px 0 0; }
-.voice-action-slot .voice-call-devices button { min-height: 22px; padding: 1px 8px; border-radius: var(--sh-radius-m); font-size: 11px; }
+.voice-action-slot .voice-call-devices button { min-height: 22px; padding: 1px 8px; border-radius: var(--sh-radius-m); font-size: 11px; } /* small-ok: 聊天页 */
 .voice-call-dot { position: fixed; top: 8px; left: 8px; z-index: 40; width: 9px; height: 9px; border-radius: 50%; background: var(--sh-sense); box-shadow: 0 0 0 2px var(--sh-overlay); pointer-events: none; }
 .voice-call-dot[hidden] { display: none; }
 .voice-action-slot .voice-talk-actions { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
@@ -741,7 +798,7 @@ p {
   min-height: 30px;
   padding: 5px 9px;
   border-radius: var(--sh-radius-s);
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 聊天页 */
   line-height: 1.4;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -750,7 +807,7 @@ p {
 .composer-wrap .voice-talk-actions button { background: var(--sh-raise); border-color: var(--sh-line); color: var(--sh-text); }
 .composer-wrap .voice-talk-actions button:hover:not(:disabled) { background: var(--sh-hover-solid); border-color: var(--sh-line-strong); }
 .tool {
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 聊天页 */
   padding: 5px 6px;
   background: none;
   border: none;
@@ -773,7 +830,7 @@ p {
   margin: 8px 2px 0;
   display: flex;
   justify-content: space-between;
-  font-size: 8px;
+  font-size: 8px; /* small-ok: 聊天页 */
   color: var(--sh-muted);
   gap: 8px;
 }
@@ -790,7 +847,7 @@ p {
   border-radius: var(--sh-radius-s);
   padding: 5px;
   margin: 0 0 8px;
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 聊天页 */
 }
 .attachment img {
   width: 42px;
@@ -824,7 +881,7 @@ p {
   gap: 10px;
 }
 .settings-section h3 small {
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 设置页在 readable.css 里放大 */
   font-weight: 400;
   color: var(--sh-muted);
 }
@@ -839,14 +896,14 @@ p {
   min-width: 0;
 }
 .asset-row strong {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   display: block;
   color: var(--sh-muted);
 }
 .asset-row small {
   display: block;
-  font-size: 9px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -854,7 +911,7 @@ p {
   margin-top: 3px;
 }
 .asset-row button {
-  font-size: 10px;
+  font-size: 12px;
   padding: 6px 9px;
 }
 .asset-row svg {
@@ -862,7 +919,7 @@ p {
   height: 13px;
 }
 .hint {
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 设置页在 readable.css 里放大 */
   line-height: 1.9;
   color: var(--sh-muted);
   margin: 8px 0;
@@ -878,15 +935,15 @@ p {
   justify-content: space-between;
   gap: 10px;
   color: var(--sh-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 .number-field input {
   width: 80px;
   padding: 6px 8px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .advanced-settings > summary {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--sh-muted);
   cursor: pointer;
   margin: 12px 0 0;
@@ -900,13 +957,13 @@ p {
   cursor: pointer;
 }
 .toggle-row strong {
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 设置页在 readable.css 里放大 */
   font-weight: 400;
   color: var(--sh-text);
 }
 .toggle-row small {
   display: block;
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 设置页在 readable.css 里放大 */
   color: var(--sh-muted);
   margin-top: 4px;
 }
@@ -955,7 +1012,7 @@ p {
   display: flex;
   justify-content: space-between;
   color: var(--sh-muted);
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 设置页在 readable.css 里放大 */
 }
 .range-field output {
   color: var(--sh-accent);
@@ -977,20 +1034,20 @@ p {
   justify-content: space-between;
   align-items: center;
   color: var(--sh-muted);
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 设置页在 readable.css 里放大 */
   margin-bottom: 7px;
 }
 .field input,
 .field select {
   width: 100%;
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 设置页在 readable.css 里放大 */
 }
 .field textarea {
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 设置页在 readable.css 里放大 */
   line-height: 1.9;
 }
 .field small {
-  font-size: 9px;
+  font-size: 9px; /* small-ok: 设置页在 readable.css 里放大 */
   color: var(--sh-muted);
 }
 .field.horizontal {
@@ -1014,7 +1071,7 @@ p {
   min-width: 0;
 }
 .input-action button {
-  font-size: 10px;
+  font-size: 12px;
   padding: 7px 10px;
 }
 .input-action button svg {
@@ -1023,12 +1080,13 @@ p {
 }
 .action-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-top: 14px;
 }
 .action-line button {
-  font-size: 11px;
+  font-size: 12px;
 }
 .agent-output {
   margin: 0 25px;
@@ -1040,7 +1098,7 @@ p {
   padding: 15px;
   overflow: auto;
   font-family: Consolas, "Microsoft YaHei UI", monospace;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.8;
   color: var(--sh-text);
   white-space: pre-wrap;
@@ -1061,11 +1119,11 @@ p {
   margin-top: 3px;
 }
 .privacy-card strong {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 .privacy-card p {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.9;
   margin-top: 7px;
   color: var(--sh-text);
@@ -1087,11 +1145,11 @@ p {
   font-weight: 400;
 }
 .about span {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--sh-muted);
 }
 .about small {
-  font-size: 8px;
+  font-size: 12px;
 }
 .about .stance-note {
   max-width: 340px;
@@ -1102,7 +1160,7 @@ p {
 .about .about-letter {
   max-width: 340px;
   margin-top: 4px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--sh-muted);
 }
 .about .about-letter summary {
@@ -1118,13 +1176,13 @@ p {
 }
 .about .about-letter-body p {
   margin: 0 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.8;
   color: var(--sh-muted);
   text-align: left;
 }
 .about .about-letter-body .about-letter-note {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--sh-muted);
 }
 .about .about-letter-body .about-letter-signature {
@@ -1143,7 +1201,7 @@ p {
   align-items: center;
   padding: 13px 31px;
   height: 43px;
-  font-size: 8px;
+  font-size: 8px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   color: var(--sh-muted);
   flex-shrink: 0;
 }
@@ -1166,7 +1224,7 @@ p {
   border: 1px solid var(--sh-accent-line);
   border-radius: var(--sh-radius-s);
   padding: 11px 19px;
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 小窗、提示条和选屏幕的弹窗 */
   z-index: 50;
   opacity: 0;
   pointer-events: none;
@@ -1182,6 +1240,8 @@ p {
   transform: translate(-50%, 0);
 }
 .toast.link.show { pointer-events: auto; cursor: pointer; text-decoration: underline dotted; }
+.toast .toast-link { all: unset; cursor: inherit; text-decoration: inherit; }
+.toast .toast-link:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 .toast.error {
   color: var(--sh-danger);
   background: var(--sh-danger-soft);
@@ -1217,7 +1277,7 @@ dialog p {
   padding: 8px;
   background: var(--sh-field);
   white-space: normal;
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 小窗、提示条和选屏幕的弹窗 */
 }
 .screen-source img {
   width: 100%;
@@ -1303,7 +1363,7 @@ dialog p {
   border-radius: var(--sh-radius-s);
   background: var(--sh-overlay);
   text-align: center;
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 小窗、提示条和选屏幕的弹窗 */
   color: var(--sh-text);
   pointer-events: none;
   opacity: 0;
@@ -1312,7 +1372,7 @@ dialog p {
   opacity: 0.8;
 }
 .pet-mode .toast {
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 小窗、提示条和选屏幕的弹窗 */
   width: 85%;
   max-width: none;
   bottom: 20px;
@@ -1339,7 +1399,7 @@ dialog p {
     gap: 7px;
   }
   .brand small {
-    font-size: 6px;
+    font-size: 6px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   }
   .topbar {
     padding: 20px 22px;
@@ -1370,7 +1430,7 @@ dialog p {
     margin-right: 20px;
   }
   .sidebar-bottom > small {
-    font-size: 8px;
+    font-size: 8px; /* small-ok: 侧边栏、顶栏、预览区和底栏 */
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1428,7 +1488,7 @@ body.pet-mode {
 }
 .motion-pack-heading small,
 .motion-pack-count {
-  font-size: 10px;
+  font-size: 12px;
 }
 .motion-pack-count {
   color: var(--sh-muted);
@@ -1437,19 +1497,19 @@ body.pet-mode {
 .motion-pack-search,
 .motion-pack-select {
   width: 100%;
-  font-size: 11px;
+  font-size: 12px;
   padding: 8px 9px;
 }
 .motion-pack-select-label {
   display: grid;
   gap: 6px;
   margin-top: 10px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--sh-muted);
 }
 .motion-pack-description {
   margin: 8px 0;
-  font-size: 10px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .motion-pack-tags {
@@ -1463,7 +1523,7 @@ body.pet-mode {
   padding: 1px 6px;
   color: var(--sh-muted);
   background: var(--sh-raise);
-  font-size: 9px;
+  font-size: 12px;
 }
 .motion-pack-actions {
   display: flex;
@@ -1472,7 +1532,7 @@ body.pet-mode {
   margin-top: 12px;
 }
 .motion-pack-actions button {
-  font-size: 11px;
+  font-size: 12px;
   padding: 7px 10px;
 }
 .motion-pack-progress {
@@ -1488,7 +1548,7 @@ body.pet-mode {
   min-height: 17px;
   margin-top: 6px;
   color: var(--sh-muted);
-  font-size: 10px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .motion-pack-status.motion-pack-error {
@@ -1499,7 +1559,7 @@ body.pet-mode {
   padding-top: 9px;
   border-top: 1px solid var(--line);
   color: var(--sh-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 .motion-pack-license summary {
   cursor: pointer;
@@ -1517,13 +1577,13 @@ body.pet-mode {
 .motion-pack-revision {
   display: block;
   margin-top: 6px;
-  font-size: 9px;
+  font-size: 12px;
   overflow-wrap: anywhere;
   user-select: text;
 }
 .motion-pack-copy {
   margin-top: 10px;
-  font-size: 10px;
+  font-size: 12px;
   padding: 5px 8px;
 }
 .motion-library-directory {
@@ -1543,5 +1603,28 @@ body.pet-mode {
 /* The unsaved sign (src/foundation/unsaved-sign.ts) at the changed rows, a line that points at the save button, the button lit. */
 .unsaved-sign { margin: 6px 0; padding: 8px 11px; border-left: 3px solid var(--sh-warn); border-radius: var(--sh-radius-s); background: var(--sh-warn-soft); color: var(--sh-text); font-size: 12px; line-height: 1.6; }
 .unsaved-sign[hidden] { display: none !important; }
-.unsaved-badge { display: inline-block; justify-self: start; width: fit-content; margin-right: 6px; padding: 0 7px; border-radius: var(--sh-radius-pill); background: var(--sh-warn); color: var(--sh-on-warn); font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: middle; }
+/* 2026-12-22: the take-off and take-back buttons sit on their own line under the bound-voice note (src/foundation/bound-voice-note.ts). */
+.bound-voice-note button { display: block; margin-top: 6px; }
+.unsaved-badge { display: inline-block; justify-self: start; width: fit-content; margin-right: 6px; padding: 0 7px; border-radius: var(--sh-radius-pill); background: var(--sh-warn); color: var(--sh-on-warn); font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: middle; } /* small-ok: 侧边栏、顶栏、预览区和底栏 */
 button.unsaved-save, button.unsaved-save:not(:disabled) { outline: 2px solid var(--sh-warn); outline-offset: 2px; box-shadow: none; }
+
+/* A focus ring is drawn outside its control: the scroll that Tab makes leaves room for it at the edge of a panel. */
+input, select, textarea, button, summary { scroll-margin-block: 10px; }
+/* Windows high contrast (forced colours) keeps no background and no shadow, so a drawn switch is one white box on or off and a field's
+   focus is only a border colour. The native tick box says on and off by itself; focus gets a ring. */
+@media (forced-colors: active) {
+  input[type="checkbox"], .toggle-row input[type="checkbox"] { appearance: auto; width: 16px; min-width: 16px; height: 16px; border-radius: 0; }
+  .toggle-row input[type="checkbox"]::before { content: none; }
+  :is(input, textarea, select, button, summary, [tabindex]):focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  /* the two chat boxes draw no frame of their own: the ring goes round the row the text box sits in */
+  .composer-wrap form:has(> textarea:focus), .pet-chat form:focus-within { outline: 2px solid Highlight; outline-offset: 1px; } /* no-pet-ok: the existing class of the companion window */
+}
+.preview-bottom #model-name { max-width: 100%; white-space: normal; overflow-wrap: anywhere; max-height: 4.8em; overflow: auto; }
+/* Kept spoken originals (voice-chat-wiring.ts): however many there are, the box stays in reach. */
+.voice-originals { max-height: 33vh; overflow-y: auto; }
+
+/* 实验功能: the small tag beside an experimental switch, and the two blocks of the list. */
+.experimental-tag { display: inline-block; margin-inline-start: .5em; padding: 0 .45em; border: 1px solid currentColor; border-radius: 4px; font-size: 12px; font-weight: 400; line-height: 1.5; opacity: .68; white-space: nowrap; vertical-align: baseline; }
+.experimental-block { margin-block-start: 1.4em; }
+.experimental-block + .experimental-block { border-block-start: 1px solid var(--sh-line); padding-block-start: .4em; }
+.experimental-unsettled { display: block; margin-block-start: .25em; padding-inline-start: .6em; border-inline-start: 2px solid var(--sh-line-strong); }

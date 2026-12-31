@@ -9,7 +9,7 @@
  *     （prompt.ts）；没有记号的段，笔记的提示词一个字不变。本机把时间词换算成"到时间"（due.ts），不是时间的词不记。
  *  3. 记下的小清单存在这个角色自己的小文件 `upcoming-<范围编号>.json` 里（和画像文件同一个目录，但不是画像文件的一部分，所以上一版软件读画像、日记不受影响；
  *     空的时候不写、变空就删），用户画像面板「她记得的事」看得见、删得掉。
- *  4. 手动关掉"允许记录"：所有角色的清单和所有记号立刻硬删除（不进回收站）。删掉聊天记忆或它的笔记：来自那一段的事跟着删。
+ *  4. 手动关掉"允许记录"：清单和记号都留着，谁也不读；用户自己点「把已经记下的也删掉」才硬删所有角色的（不进回收站）。删掉聊天记忆或它的笔记：来自那一段的事跟着删。
  *     清单不进角色卡导出，不发到任何新的地方。
  *
  * 谁实现它：UpcomingBook 的真实现是 electron/memory/upcoming/book.ts（存在上面那个小文件里，electron/memory/upcoming/store.ts）；假实现是 fake.ts（内存里），
@@ -59,6 +59,8 @@ export interface UpcomingShown {
   readonly said: string;
   readonly dueAt: number;
   readonly state: UpcomingState;
+  /** 记下的时间（`due()` 带上，给她看"哪天说的"；面板那一列不用）。 */
+  readonly createdAt?: number;
 }
 
 /**
@@ -82,8 +84,8 @@ export interface UpcomingBook {
   settle(): Promise<number>;
   /** 开发者命令用：把最早那件还等着的事挪到"现在已经到时间"。返回有没有。 */
   makeDue(): Promise<boolean>;
-  /** 第 2、3 步：现在到时间了、还没问也没过期的事，最早的在前（只读，不改状态）。 */
-  due(): readonly UpcomingShown[];
-  /** 第 2、3 步：这些等着的事问过了／用户自己说了。只改还在"等着"的；返回改了几件。 */
-  mark(ids: readonly string[], to: 'asked' | 'user-said'): Promise<number>;
+  /** 第 2、3 步：现在到时间了、还没问也没过期的事，最早的在前（只读，不改状态）。`of`：这一轮是跟台上另一位说的，她自己的范围编号；不写就是现在显示的角色。 */
+  due(of?: string): readonly UpcomingShown[];
+  /** 第 2、3 步：这些等着的事问过了／用户自己说了。只改还在"等着"的；返回改了几件。`of` 同上。 */
+  mark(ids: readonly string[], to: 'asked' | 'user-said', of?: string): Promise<number>;
 }

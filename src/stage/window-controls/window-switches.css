@@ -1,0 +1,64 @@
+/* no-pet-ok-file: names the existing element ids and class names of the small window, which keep their old names.
+   The small window's immediate settings only. Keep the native inputs (including
+   their labels, keyboard handling and disabled state). Diary deletion is a
+   one-time confirmation. The sense panels use the privacy colour. */
+@media (forced-colors: none) {
+  body.pet-mode #diary-clear-counts { margin: 0; }
+  body.pet-mode #user-profile-panel .user-profile-toggle {
+    --panel-track: var(--sh-accent);
+    --panel-thumb: var(--sh-on-accent);
+  }
+  body.pet-mode :is(#pet-camera-panel .camera-sharing-toggle,
+                    .pet-sharing-options .screen-sharing-options-toggle,
+                    #ambient-audio-controls .ambient-audio-panel label,
+                    #user-profile-panel .user-profile-toggle):has(> input[type="checkbox"]:not(#diary-clear-counts)) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 28px;
+    overflow-wrap: anywhere;
+    & > span { min-width: 0; }
+    & > input[type="checkbox"] {
+      order: 1;
+      margin: 0 0 0 auto;
+    }
+  }
+
+  body.pet-mode :is(#pet-camera-panel .camera-sharing-toggle,
+                    .pet-sharing-options .screen-sharing-options-toggle,
+                    #ambient-audio-controls .ambient-audio-panel,
+                    #user-profile-panel .user-profile-toggle) input[type="checkbox"]:not(#diary-clear-counts) {
+    appearance: none;
+    position: relative;
+    box-sizing: border-box;
+    flex: 0 0 31px;
+    width: 31px;
+    min-width: 31px;
+    height: 17px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--sh-radius-pill);
+    background: var(--sh-line-strong);
+    vertical-align: middle;
+    cursor: pointer;
+
+    &::before {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--sh-surface);
+    }
+    &:checked { background: var(--panel-track, var(--sh-sense)); }
+    &:checked::before { transform: translateX(14px); background: var(--panel-thumb, var(--sh-on-sense)); }
+    &:focus-visible { outline: 2px solid var(--sh-text); outline-offset: 2px; }
+    &:disabled { opacity: .55; cursor: default; }
+    @media (prefers-reduced-motion: no-preference) {
+      transition: background-color .2s;
+      &::before { transition: transform .2s, background-color .2s; }
+    }
+  }
+}

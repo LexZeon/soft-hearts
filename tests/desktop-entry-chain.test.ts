@@ -9,7 +9,7 @@ test('the product desktop integration branch has one fixed action and does not l
   const tree = ts.createSourceFile('desktop-entry.ts', text, ts.ScriptTarget.Latest, true);
   const imports = tree.statements.filter(ts.isImportDeclaration).map(row => row.moduleSpecifier.getText(tree));
   assert.deepEqual(imports, ["'electron'", "'node:fs'", "'node:path'", "'original-fs'", "'./desktop-channel'", "'./desktop-shortcut'",
-    "'./graceful-quit'", "'../scripts/lib/app-identity.mjs'"]);
+    "'./graceful-quit'", "'../scripts/lib/app-identity.mjs'", "'../scripts/lib/test-home.mjs'"]);
   // 正常退出开关 first: it only asks the instance on its profile to quit and exits; no runtime, no window, no ready wait.
   const quit = tree.statements.find(ts.isIfStatement)!; assert.ok(quit);
   assert.equal(quit.expression.getText(tree), 'app.commandLine.hasSwitch(QUIT_SWITCH)');

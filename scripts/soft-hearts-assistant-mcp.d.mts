@@ -2,6 +2,8 @@ export const ASSISTANT_PIPE_PREFIX: string;
 export interface AssistantMcpTool { name: string; title?: string; description: string; inputSchema: { type: 'object' } & Record<string, unknown>; annotations?: Record<string, unknown> }
 export function readAssistantCredentials(env?: Record<string, string | undefined>, platform?: NodeJS.Platform): { endpoint: string; token: string } | null;
 export function validTools(value: unknown): AssistantMcpTool[];
+/** The tool_use id Claude Code put in a tools/call request's _meta, when it is a plain id (DeepSeek c597 item 1). */
+export function toolUseIdOf(params: unknown): string | undefined;
 export class AssistantConnection {
   constructor(options?: {
     credentials: { endpoint: string; token: string } | null;

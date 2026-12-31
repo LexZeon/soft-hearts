@@ -46,10 +46,14 @@ test('the fixed system prompt, the per-turn persona and the opening, follow-up a
     // Not A/B-measured for the first token (docs/claude/2026-11-15-i137-sense-cards.md).
     // 2026-11-19 renamed the slow_warm_up switch in the settings catalog on purpose. Before it: c3e76d5f…db78.
     // 2026-11-25 rules removal (docs/claude/2026-11-25-rules-removed.md) re-pinned on purpose. Before it: 33b557da…2f002.
-    system: '97b11592f678fbee94afb5a6a56337d26d0569b46cd9e054c17160193b1d7904',
-    turn: '08fcc2175dc78ce0f8cf8cab4d6839ba432cc43012b239f21309438d4a5f53eb',
-    opening: '07380935f706b96c7eb4ee0ccff6c01e607e2f096459c0f41b66949d27a73bc9',
-    followUp: '5be9e7f6b30d5e10e4a22154cfa23833b077c1f884af7f6055bede5475d015aa',
+    // I-300 (handbook/ideas.md) re-pinned turn, opening and followUp on purpose: conversationReplyInstruction no longer says "普通叙述尽量每段一句", it says the length is hers. Before it: turn 08fcc217…, opening 07380935…, followUp 5be9e7f6….
+    // I-303 (2026-12-20) added four sentences to the companion rules on purpose; before it: 97b11592…7904. The per-turn hashes did not move.
+    // I-303 wording round 2 (2026-12-20) rewrote those four sentences on purpose; before it: 9ea72110…5180. The per-turn hashes did not move.
+    // 2026-12-26 (docs/claude/2026-12-26-help-card-once.md): rule 3 says help mentioned once is not mentioned again, on purpose; before it: 3b433827…3a83. The per-turn hashes did not move.
+    system: 'b6f4aaa9a592c7c141e7ab7a529c27c32fe827646d76cef6e59d2833db8f8e4c',
+    turn: 'cc5eb777cdc0827d6d326bb6bf97434460e059f0f41960cda4d7281d61dba056',
+    opening: '1fd153dd26f8b09bd14023dd23077581e9dad502bf4942bd2ef48d7ba2e64ee0',
+    followUp: 'dbb7fe773e7d5999dd3184083b1e756b4a69aa64c67d13e962366fc8aec0e1ee',
     perMessage: 'c2f881a687165e2b3a59a588d6e2f0c232e3a81c3a5e4e4e572f9900d0058a2c',
   });
 });

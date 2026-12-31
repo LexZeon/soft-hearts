@@ -79,6 +79,8 @@ export interface TurnEndPorts {
   audio(): Float32Array | null;
   /** The model said the turn is complete: end it now (the window cuts the utterance as if the silence had run out). */
   endNow(): void;
+  /** I-257: hears the same chunks, and that the sentence was cut (src/voice/voice-call/early-think.ts); null: off. */
+  early?(): { chunk(voiced: boolean, inTurn: boolean, ms: number): void; cut(): void } | null;
 }
 
 type Verdict = 'none' | 'incomplete' | 'unknown';
@@ -93,7 +95,10 @@ export class TurnEndJudge {
   /** Per call: the last few "not yet" decisions, true when the wait ran to the cap (the user did not resume): the guard's evidence. */
   private recent: boolean[] = [];
   private off: 'guard' | null = null;
-  constructor(private readonly stream: Pick<CallTurnStream, 'ready' | 'ask'>, private readonly knobs: VoiceCallKnobs['turn'], private readonly ports: TurnEndPorts) {}
+  constructor(private readonly stream: Pick<CallTurnStream, 'ready' | 'ask'>, private knobs: VoiceCallKnobs['turn'], private readonly ports: TurnEndPorts) {}
+
+  /** The call's knobs changed while it is on (her pace, src/voice/voice-call/call-duck.ts callKnobsFor): read from the next chunk on. */
+  use(knobs: VoiceCallKnobs['turn']): void { this.knobs = knobs; }
 
   /** Set once the guard switched the model off for the rest of this call (the plain silence rule); the journal says so. */
   get offReason(): 'guard' | null { return this.off; }
@@ -113,6 +118,7 @@ export class TurnEndJudge {
    * same later, so there is no second look).
    */
   chunk(voiced: boolean, inTurn: boolean, ms: number): void {
+    this.ports.early?.()?.chunk(voiced, inTurn, ms);
     if (this.off) return;
     if (voiced && this.verdict === 'incomplete') this.note(false); // she waited and you did resume: the model was right
     if (voiced || !inTurn || !this.stream.ready) { if (this.quietMs || this.asked || this.verdict !== 'none') this.reset(); return; }
@@ -142,6 +148,7 @@ export class TurnEndJudge {
   takeBy(): TurnEndBy {
     const by: TurnEndBy = this.by ?? (this.verdict === 'incomplete' ? 'smart-waited' : 'silence');
     if (by === 'smart-waited') this.note(true); // she waited to the cap and you had not resumed: the wait was wasted
+    this.ports.early?.()?.cut();
     this.reset();
     return by;
   }
@@ -152,4 +159,10 @@ export function toTurnAudio(samples: Float32Array, sampleRate: number): Float32A
   if (!samples.length || !(sampleRate > 0)) return null;
   const out = new StreamResampler().push(samples, sampleRate);
   return out.length ? out : null;
+}
+
+/** The user's current turn at 16 kHz for the model: its newest seconds, the quiet at its end trimmed to `tailMs` (src/senses/voice-pcm.ts VoiceSegmenter). */
+export function turnAudioSoFar(segmenter: { tail(sampleRate: number, seconds: number, keepQuietMs: number): Float32Array | null }, sampleRate: number, tailMs: number): Float32Array | null {
+  const raw = segmenter.tail(sampleRate, TURN_AUDIO_SECONDS, tailMs);
+  return raw ? toTurnAudio(raw, sampleRate) : null;
 }

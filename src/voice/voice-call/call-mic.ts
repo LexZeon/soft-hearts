@@ -4,11 +4,11 @@
  *  - chooses the call's microphone from the user's own priority list (an empty list or no entry plugged in: the system default, as always),
  *  - at a call start shows the once-a-day "戴上耳机" line on speakers, the phone-quality note for a headset-only desktop, and, for a device
  *    set it has not seen answered, ONE suggestion card (换 / 不换 / 以后再说) from the keyword verdict or, when an `ask` port is given, Claude's.
- * Nothing changes without the user's click: 换 rewrites the list, 不换 is remembered for that set, 以后再说 and no answer change nothing.
+ * Nothing changes without the user's click: 换 puts the microphones in that order (and only them: the card asks about the microphone; 2026-12-21), 不换 and 以后再说 are remembered for that set, no answer changes nothing.
  * The pure rules are shared/voice/call-devices.ts. The microphone itself stays the call's microphone (MicrophoneInput deviceId constraint).
  */
 import {
-  CALL_DEVICE_TEXT, acceptVerdict, devicesForJudgement, deviceSetKey, keywordVerdict, localDay, pickByPriority, playbackKind, readCallDevices, speakersHintDue, suggestionFor,
+  CALL_DEVICE_TEXT, suggestionLine, acceptVerdict, devicesForJudgement, deviceSetKey, keywordVerdict, localDay, outputFor, pickByPriority, playbackKind, readCallDevices, speakersHintDue, suggestionFor,
   type CallDeviceReading, type CallDeviceVerdict, type DeviceInfo, type Suggestion,
 } from '../../../shared/voice/call-devices';
 
@@ -48,7 +48,7 @@ export class CallMicAdvisor {
 
   get prefs(): CallDevicePrefs { return this.fresh().prefs; }
 
-  /** For MicrophoneInput: which device the call's microphone uses. Before the page has been given the microphone the names are blank: labelsKnown false. */
+  /** For MicrophoneInput: which device the call's microphone uses. Before the page has been given the microphone its microphones have no names: labelsKnown false. */
   async choice(): Promise<{ deviceId: string | null; labelsKnown: boolean }> {
     try {
       const devices = await this.ports.read();
@@ -59,15 +59,29 @@ export class CallMicAdvisor {
     } catch { return { deviceId: null, labelsKnown: true }; }
   }
 
-  /** A device was plugged or unplugged: record the new set (no card now; it comes with the next call). */
+  /** Device changes so far: of two lists asked for, the older one can come last, and it says nothing any more (review c629). */
+  private changes = 0;
+
+  /** A device was plugged or unplugged: record the new set (no card now; it comes with the next call). null as well when another change came meanwhile. */
   async devicesChanged(): Promise<CallDeviceReading | null> {
+    const change = ++this.changes;
     try {
-      const devices = await this.ports.read(); this.fresh();
+      const devices = await this.ports.read();
+      if (change !== this.changes) return null;
+      this.fresh();
       const reading = readCallDevices(devices);
       if (!reading.labelsKnown) return null;
       this.record(devices);
       return { ...reading, output: playbackKind(devices, this.state.prefs.outputOrder) }; // T-260: the output her voice plays on now
     } catch { return null; /* nothing to record */ }
+  }
+
+  /** The devices plugged in now: asked again when a change came meanwhile, or the older list, answered last, would overwrite what the change said. */
+  private async readCurrent(): Promise<DeviceInfo[]> {
+    for (let tries = 0; ; tries++) {
+      const change = this.changes, devices = await this.ports.read();
+      if (change === this.changes || tries >= 2) return devices;
+    }
   }
 
   /**
@@ -76,8 +90,8 @@ export class CallMicAdvisor {
    */
   async callStarted(): Promise<CallDeviceReading | null> {
     try {
-      let devices = await this.ports.read();
-      if (!readCallDevices(devices).labelsKnown && this.ports.wait) { await this.ports.wait(1500); devices = await this.ports.read(); }
+      let devices = await this.readCurrent();
+      if (!readCallDevices(devices).labelsKnown && this.ports.wait) { await this.ports.wait(1500); devices = await this.readCurrent(); }
       const reading = readCallDevices(devices);
       if (!reading.labelsKnown) return null;
       this.fresh(); this.shown = null;
@@ -94,13 +108,16 @@ export class CallMicAdvisor {
       if (this.ports.ask && !this.state.asked.includes(key) && !this.state.declined.includes(key)) {
         this.state.asked.push(key); this.state.asked = this.state.asked.slice(-MAX_SETS * 2); this.save();
         const judged = devicesForJudgement(devices);
-        void Promise.resolve().then(() => this.ports.ask!(judged)).then(answer => {
+        void Promise.resolve().then(() => this.ports.ask!(judged)).then(async answer => {
           const accepted = acceptVerdict(answer, devices);
           if (!accepted) return; // failure or nonsense: the keyword verdict already stands
           this.fresh();
           this.state.verdicts[key] = accepted; this.state.verdicts = Object.fromEntries(Object.entries(this.state.verdicts).slice(-MAX_SETS)); this.save();
+          // Seconds have passed: a device plugged in or out meanwhile makes this a card about devices that are not here. The reading is kept for that set.
+          if (deviceSetKey(await this.ports.read()) !== key) return;
+          this.fresh();
           this.offer(key, accepted, reading); // replaces the keyword card unless the user already answered it
-        }, () => { /* the keyword verdict stands */ });
+        }).catch(() => { /* the keyword verdict stands */ });
       }
       return { ...reading, output: playbackKind(devices, this.state.prefs.outputOrder) }; // T-260: the device her voice plays on, not only the system default
     } catch { return null; /* a call is never blocked by its devices */ }
@@ -111,19 +128,23 @@ export class CallMicAdvisor {
     try {
       const devices = await this.ports.read();
       this.fresh();
-      const reading = readCallDevices(devices), key = this.record(devices);
+      const reading = readCallDevices(devices);
+      if (!reading.labelsKnown) return null;
+      const key = this.record(devices);
       return suggestionFor(key, this.state.verdicts[key] ?? keywordVerdict(devices), reading, this.state.prefs.inputOrder);
     } catch { return null; }
   }
 
   /** The user's answer to a suggestion. Only 换 changes the list. */
-  answer(suggestion: Suggestion, value: CardAnswer): void {
+  answer(suggestion: Pick<Suggestion, 'key' | 'inputOrder'> & Partial<Suggestion>, value: CardAnswer): void {
     this.fresh();
     if (value === 'yes') {
-      this.state.prefs.inputOrder = suggestion.inputOrder.slice(0, 24); this.state.prefs.outputOrder = suggestion.outputOrder.slice(0, 24);
+      // A device that is not here today keeps its place after them. The 「听」 list is never touched: the card did not ask about it, and a list of what was
+      // plugged in that day kept her voice off headphones connected later.
+      this.state.prefs.inputOrder = [...suggestion.inputOrder, ...this.state.prefs.inputOrder.filter(name => !suggestion.inputOrder.includes(name))].slice(0, 24);
       this.state.declined = this.state.declined.filter(k => k !== suggestion.key); this.save();
       this.ports.said?.('好，下一通电话起照这个顺序用麦克风。');
-    } else if (value === 'no') {
+    } else { // 不换 and 以后再说 alike: not asked again by itself for these devices (the settings page still offers it)
       if (!this.state.declined.includes(suggestion.key)) this.state.declined.push(suggestion.key);
       this.state.declined = this.state.declined.slice(-MAX_SETS * 2); this.save();
     }
@@ -133,7 +154,12 @@ export class CallMicAdvisor {
   async deviceNames(): Promise<{ inputs: string[]; outputs: string[] }> {
     try { return devicesForJudgement(await this.ports.read()); } catch { return { inputs: [], outputs: [] }; }
   }
-  setOrders(inputOrder: string[], outputOrder: string[]): void { this.fresh(); this.state.prefs.inputOrder = names(inputOrder); this.state.prefs.outputOrder = names(outputOrder); this.save(); }
+  /** The settings page. A 「听」 list changed here is the user's own (`outputBy`): it wins until they change it. */
+  setOrders(inputOrder: string[], outputOrder: string[]): void {
+    const prefs = this.fresh().prefs, next = names(outputOrder);
+    if (JSON.stringify(next) !== JSON.stringify(prefs.outputOrder)) { if (next.length) prefs.outputBy = 'you'; else delete prefs.outputBy; }
+    prefs.inputOrder = names(inputOrder); prefs.outputOrder = next; this.save();
+  }
   setHintOff(off: boolean): void { this.fresh().prefs.hintOff = off; this.save(); }
 
   private offer(key: string, verdict: CallDeviceVerdict, reading: CallDeviceReading): void {
@@ -144,7 +170,7 @@ export class CallMicAdvisor {
     if (this.shown?.key === key && (this.shown.answered || this.shown.order === order)) return;
     const shown: { key: string; order: string; answered: boolean } = { key, order, answered: false };
     this.shown = shown;
-    this.ports.bar.card(suggestion.text, value => { shown.answered = true; this.answer(suggestion, value); this.ports.bar.clear(); });
+    this.ports.bar.card(suggestionLine(suggestion), value => { shown.answered = true; this.answer(suggestion, value); this.ports.bar.clear(); });
   }
   private record(devices: readonly DeviceInfo[]): string {
     const key = deviceSetKey(devices);
@@ -169,14 +195,20 @@ export class CallMicAdvisor {
 export function callOutputOrder(storage: CallDeviceStorage = localCallDeviceStorage()): string[] { return storage.load().prefs.outputOrder; }
 /**
  * I-177 batch 2: the output device her cloud voice plays on now: the highest plugged-in entry of the 「听」 list, or null = the system
- * default (an empty list costs nothing: no device list is read). A device that disappeared is simply not found: back to the default.
+ * default (an empty list costs nothing outside a call: no device list is read). A device that disappeared is simply not found: back to the default.
+ * `inCall`: this window's call has the microphone open (shared/voice/call-devices.ts outputFor).
  */
-export async function chooseCallOutput(read: () => Promise<DeviceInfo[]> = readPageDevices, storage: CallDeviceStorage = localCallDeviceStorage()): Promise<string | null> {
-  const order = callOutputOrder(storage);
-  return order.length ? pickByPriority(order, await read(), 'audiooutput') : null;
+export async function chooseCallOutput(read: () => Promise<DeviceInfo[]> = readPageDevices, storage: CallDeviceStorage = localCallDeviceStorage(), inCall = false): Promise<string | null> {
+  const prefs = storage.load().prefs;
+  return prefs.outputOrder.length || inCall ? outputFor(prefs.outputOrder, await read(), inCall ? prefs : null) : null;
+}
+/** The output her voice is on now is still plugged in ('' = the system default: there is any). A list the page may not read (no ids) says nothing: yes. */
+export async function callOutputPresent(id: string, read: () => Promise<DeviceInfo[]> = readPageDevices): Promise<boolean> {
+  const outputs = (await read()).filter(d => d.kind === 'audiooutput');
+  return !outputs.some(d => d.deviceId) || (id === '' ? outputs.length > 0 : outputs.some(d => d.deviceId === id));
 }
 
-/** The page's own device list (names are blank until the page was once given a microphone). */
+/** The page's own device list. The outputs have their names from the start, the microphones only once the page was given one (shared/voice/call-devices.ts namesKnown). */
 export async function readPageDevices(): Promise<DeviceInfo[]> {
   const list = await navigator.mediaDevices.enumerateDevices();
   return list.filter(d => d.kind === 'audioinput' || d.kind === 'audiooutput').map(d => ({ kind: d.kind as DeviceInfo['kind'], deviceId: d.deviceId, groupId: d.groupId, label: d.label }));

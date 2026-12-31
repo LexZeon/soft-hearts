@@ -62,3 +62,13 @@ test('fieldOf tells text fields, empty fields and the rest apart', () => {
   assert.equal(fieldOf({ tagName: 'INPUT', type: 'text', value: '' }).kind, 'empty');
   assert.equal(fieldOf({ tagName: 'DIV', isContentEditable: true, textContent: 'x' }).kind, 'text');
 });
+
+test('a key handled late counts from when it moved; a time that cannot be is not believed', () => {
+  let now = 20_000; const began: number[] = [], calls: string[] = [];
+  const talk = new PushToTalk({ media: () => ({ canHoldToTalk: true, holdToTalk: at => { began.push(at); }, releaseToTalk: (send = true) => { calls.push(send ? 'send' : 'tap'); } }), now: () => now, type() {} });
+  talk.down(T({ timeStamp: 19_000 })); talk.up(T({ timeStamp: 19_100 })); // both handled after a busy second: still a tap
+  talk.down(T({ timeStamp: 19_300 })); talk.up(T({ timeStamp: 19_900 }));
+  for (const timeStamp of [0, NaN, 25_000, 1000]) { talk.down(T({ timeStamp })); now += 10; talk.up(T({ timeStamp })); now -= 10; }
+  assert.deepEqual(began, [19_000, 19_300, 20_000, 20_000, 20_000, 20_000]);
+  assert.deepEqual(calls.slice(0, 2), ['tap', 'send']);
+});

@@ -19,7 +19,7 @@
 import { ACTION_END_KNOBS, type ActionEndKnobs } from './knobs';
 
 /** What she can be doing. kiss / hug / look: the close family (I-184, I-185, I-192: the peek is its look). */
-export const ACTION_KINDS = ['kiss', 'hug', 'look', 'walk', 'life', 'beat', 'opening', 'act'] as const;
+export const ACTION_KINDS = ['kiss', 'hug', 'forehead', 'look', 'walk', 'life', 'beat', 'opening', 'act'] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 /** Everything that might end one (the host's interaction names, shared/unbound/life/arbiter.ts LifeInteraction, are a subset). */
 export const END_CAUSES = ['pointer', 'wheel', 'tug', 'pull', 'click', 'typing', 'keys', 'call', 'play', 'waiting', 'reply', 'reading'] as const;
@@ -31,7 +31,7 @@ export type UserEndCause = (typeof USER_END_CAUSES)[number];
 const CLOSE: readonly EndCause[] = Object.freeze(['pull', 'play']);
 /** Per kind, the causes that end it. Anything not listed never does. */
 export const ACTION_ENDS: Readonly<Record<ActionKind, readonly EndCause[]>> = Object.freeze({
-  kiss: CLOSE, hug: CLOSE, look: CLOSE,
+  kiss: CLOSE, hug: CLOSE, forehead: CLOSE, look: CLOSE,
   /** I-193 a walk she chose: as before (her reply, her reading, a call and you typing never stop it). */
   walk: Object.freeze(['pull', 'click', 'play'] as EndCause[]),
   /** Her own small things: as before, minus typing (you typing to her no longer stops her; sending it does: 'waiting'). */

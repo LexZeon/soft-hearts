@@ -30,6 +30,8 @@ export interface Performance {
   yieldPlace?(): void;
   /** I-192 follow-up: what the host should know of what played (whether her arms can move here), sent with each report. */
   readonly extra?: Pick<PeekReport, 'arms'>;
+  /** I-297: her floor's metres mean another screen now: `carry` gives a kept point of it on the new one. */
+  changeFloor?(carry: (point: { x: number; z: number }) => { x: number; z: number }): void;
   /** I-203: a frame her reply reached (a kiss or a hug from her reply only: close-moment.ts). */
   frame?(word: 'let-go' | 'pause', seconds: number): void;
 }
@@ -57,6 +59,8 @@ export class Director {
   get phase(): PeekPhase | null { return this.performance?.phase ?? null; }
   /** I-203: how far the running performance asks the viewer's eye (the camera) to dip (m, ≥ 0; the kiss only). The floor framing eases it. */
   get cameraDipM(): number { const dip = (this.performance as { cameraDipM?: number } | null)?.cameraDipM; return typeof dip === 'number' && dip > 0 ? dip : 0; }
+  /** The soft layer's press (close-press.ts): how much closer than usual the running kiss or hug has her face now (m, ≥ 0; 0: none). */
+  get softPressM(): number { const m = (this.performance as { pressM?: number } | null)?.pressM; return typeof m === 'number' && m > 0 ? m : 0; }
   get cancelled(): PeekCancelReason | null { return this.performance?.cancelled ?? null; }
 
   /** The host's commands (already parsed and bounded by the caller). */
@@ -93,6 +97,21 @@ export class Director {
     if (!p) return;
     p.yieldPlace?.();
     this.cancel(reason);
+  }
+
+  /** I-297: what plays goes on, on another screen (floor-crossing.ts). */
+  changeFloor(carry: (point: { x: number; z: number }) => { x: number; z: number }): void { this.performance?.changeFloor?.(carry); }
+
+  /** C-522: there is no return animation on someone else's body. Finish the old host id once. */
+  endForCharacter(): void {
+    const p = this.performance;
+    this.lastId = null;
+    if (!p) return;
+    this.performance = null;
+    this.lastPhase = null;
+    this.resting = false; // the next idle frame returns her targets to rest
+    this.generator.reset();
+    try { this.report({ id: p.id, phase: 'done', cancelled: p.cancelled ?? 'input', ...(p.extra ?? {}) }); } catch { /* the host may be gone */ }
   }
 
   cancel(reason: PeekCancelReason): void {

@@ -16,6 +16,7 @@ import { openTaskPermissionEndpoint, type TaskPermissionEndpoint } from './permi
 import { classifyPermission, type PermissionRequest, type PolicyFs } from './policy';
 import { killProcessTree, taskArguments, TaskStreamReader, type ShimLaunch } from './process';
 import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
+import { previewNote } from '../../../shared/foundation/task-preview-notes';
 
 export const TASK_OFF = `桌宠任务还没有打开。请在「${SLOT_AGENTS.tasks.name} 任务」里打开“允许桌宠通过 ${SLOT_AGENTS.tasks.program} 帮你做事”。`;
 export const TASK_NO_FOLDER = `还没有选择文件夹。请先选择一个文件夹，${SLOT_AGENTS.tasks.name} 只能在这个文件夹里操作。`;
@@ -59,7 +60,7 @@ interface Run {
   closed: boolean; cancelled: boolean; exited: boolean; stderr: string; timer?: NodeJS.Timeout; textOpen: boolean;
   done: Promise<void>; settle(): void;
 }
-interface Pending { approval: CodexTaskApproval; runId: string; input: Record<string, unknown>; resolve(decision: Decision): void; timer?: NodeJS.Timeout }
+interface Pending { approval: CodexTaskApproval; runId: string; input: Record<string, unknown>; stillSame?: () => boolean; resolve(decision: Decision): void; timer?: NodeJS.Timeout }
 
 const deny = (message: string, interrupt = false): Decision => ({ behavior: 'deny', message, ...(interrupt ? { interrupt: true as const } : {}) });
 const object = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -170,6 +171,11 @@ export class ClaudeTaskService {
       if (!run || run.id !== pending.runId || !this.admitted(run)) {
         this.resolve(pending, deny('任务已经结束。', true));
         throw new Error('这个审批请求已经失效。');
+      }
+      // What goes away was read when the card was drawn: a file written since then is not the one the user was shown.
+      if (pending.stillSame && !pending.stillSame()) {
+        this.resolve(pending, deny('这个文件在等用户批准的时候被改过了。请重新读一遍，再改。'));
+        throw new Error(previewNote('changedOnDisk'));
       }
       this.resolve(pending, { behavior: 'allow', updatedInput: pending.input });
     }
@@ -348,7 +354,7 @@ export class ClaudeTaskService {
     if (outcome.kind === 'deny') return deny(outcome.message);
     const approval: CodexTaskApproval = { ...outcome.approval, taskId: run.taskId, approvalId: randomUUID(), decisions: ['accept', 'decline', 'cancel'] };
     return new Promise<Decision>(resolve => {
-      this.queue.push({ approval, runId: run.id, input: request.input, resolve });
+      this.queue.push({ approval, runId: run.id, input: request.input, stillSame: outcome.stillSame, resolve });
       this.pump();
     });
   }

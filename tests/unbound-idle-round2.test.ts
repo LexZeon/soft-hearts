@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Bone, Euler, Quaternion, Vector3, type SkinnedMesh } from 'three';
 import { LimbResidual } from '../src/unbound/limb-residual';
+import { JoinedHands } from '../src/unbound/joined-hands';
 import { IDLE_DIM, IDLE_MIRROR_SIGN, idleTargets, mirrorFrame, type IdleSource } from '../src/unbound/motion/idle-channels';
 import { IdleEvents, eventRatePerMinute, type IdleEventLibrary } from '../src/unbound/motion/idle-events';
 import { IdleModel, ModelIdle, type IdleModelWeights } from '../src/unbound/motion/idle-model';
@@ -125,12 +126,14 @@ for (const fps of [60, 30]) {
     const seen: { start: Vector3 | null; end: Vector3 | null } = { start: null, end: null };
     const swing: PoseTargets = { ...REST_TARGETS, hips: { pitch: 0, yaw: 0.06, roll: 0.03 },
       armRot: { left: { upper: { pitch: -0.35, yaw: 0, roll: 0 }, elbow: { pitch: -0.2, yaw: 0, roll: 0 } }, right: { upper: ZERO_ROT, elbow: ZERO_ROT } } };
+    // Her stand clasps her hands, and hands that are together do not swing one by one (tests/hand-in-hem.test.ts): this is the arm on its own.
+    const joined = JoinedHands.of; JoinedHands.of = () => null;
     const { frames } = await runGene(fps, 4, (t, figure) => {
       const bones = figure.mesh.skeleton.bones, at = (name: string, v: Vector3) => figure.mesh.worldToLocal(bones.find(b => b.name === name)!.getWorldPosition(v));
       if (t > 0.9 && t < 1.0 && !seen.start) { seen.start = at('左手首', hand).sub(at('左腕', shoulder)).clone(); }
       if (t >= 1) figure.setPoseTargets(swing);
       if (t > 3.9 && !seen.end) seen.end = at('左手首', hand).sub(at('左腕', shoulder)).clone();
-    });
+    }).finally(() => { JoinedHands.of = joined; });
     const { start, end } = seen;
     assert.ok(start && end);
     // Her model frame: +Z forward (the figure's own arm swing uses the same axes).

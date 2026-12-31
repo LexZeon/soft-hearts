@@ -1,7 +1,13 @@
 // Preview metrics of a peek (Codex T-246a metrics.md M2 / M5): command -> first visible motion, the hold's dwell, frame times in the
 // close-up. Split out of main.ts 2026-11-18, no behaviour change.
-import { Quaternion, type Bone } from 'three';
+import { Quaternion, type Bone, type SkinnedMesh } from 'three';
 import type { PeekPhase } from '../../shared/unbound/director';
+import { lensSoftnessPx } from './camera';
+import { axisOffset, type LensView, type V3 } from './motion/lens-align';
+
+/** Her head and eyes: what the first visible motion is read from. */
+// ui-zh-ok: bone names of the model file
+export const peekBonesOf = (mesh: SkinnedMesh | undefined): Bone[] => ['頭', '左目', '右目'].map(name => mesh?.skeleton.bones.find(bone => bone.name === name)).filter((bone): bone is Bone => !!bone);
 
 export class PeekMetrics {
   startedAt = 0;
@@ -21,6 +27,13 @@ export class PeekMetrics {
     this.startQuaternions.length = 0;
     for (const bone of bones) this.startQuaternions.push(bone.getWorldQuaternion(new Quaternion()));
     this.startMorphs = [...morphs];
+  }
+
+  /** Lens to her nearer eye (the visible one, on its surface), sorted by how near the axis it is; answers how soft the lens is there (CSS px). */
+  lens(lens: LensView | null, eyes: { left?: V3 | null; right?: V3 | null } | null | undefined, active: boolean, softness: number): number {
+    const seen = [eyes?.left, eyes?.right].filter((p): p is V3 => !!p), offsets = lens ? seen.map(eye => axisOffset(lens, eye)).sort((a, b) => a.off - b.off) : [];
+    this.eyeDistanceM = offsets[0]?.along ?? null; this.eyeOffM = offsets[0]?.off ?? null;
+    return Math.round(lensSoftnessPx(active ? this.eyeDistanceM : null, softness) * 20) / 20;
   }
 
   /**

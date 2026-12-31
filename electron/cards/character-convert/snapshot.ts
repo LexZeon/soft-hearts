@@ -9,6 +9,7 @@ import { CONVERSION_LIMITS, CONVERSION_PERSONA_EXCERPT_CHARS, conversionNames, t
 import type { MemoryNote } from '../../../shared/memory';
 import type { NoteSegmentInfo } from '../../../shared/memory';
 import type { RelationshipData } from '../../../shared/memory';
+import { allSaidWhileOn, type RecordedOnly, type Said } from '../../memory';
 import type { TtsStyleBinding } from '../../../shared/foundation/tts-config';
 import { characterProviderScopes } from '../character-forget';
 import type { UserDiaryEntry } from '../../memory';
@@ -34,9 +35,13 @@ export interface ConversionSourcePorts {
     noteScope(scope: { characterId: string; providerScope: string }): string;
     noteSegments(now: number): readonly NoteSegmentInfo[];
     providerScopesOf?(characterId: string): string[];
+    /** One stretch of chat, only to see whether any of it was said while 「允许记录」 was off. */
+    conversationMessages(scope: { characterId: string; providerScope: string }, start: number, end: number, recordId?: string): readonly Said[];
   };
+  /** When 「允许记录」 was off; null while there is no profile store to say. */
+  recorded(): Promise<RecordedOnly | null>;
   /** The reading voice: the provider in use and this character's own voice settings (one per model she was read with). */
-  voice(characterId: string): { provider: 'system' | 'bailian' | 'fish'; bindings: TtsStyleBinding[] };
+  voice(characterId: string): { provider: 'instrument' | 'system' | 'bailian' | 'fish'; bindings: TtsStyleBinding[] };
   now(): number;
 }
 
@@ -55,7 +60,8 @@ export interface SourceSnapshot {
   card: CharacterCard & { modelPath?: string };
   relationship: RelationshipData;
   /** Her notes, newest first, at most CONVERSION_LIMITS.notes; `at` is the segment's own time. */
-  notes: (MemoryNote & { scope: string })[];
+  /** `offRecord`: something in its stretch of chat was said while 「允许记录」 was off (MemoryMessage.offRecord). */
+  notes: (MemoryNote & { scope: string; offRecord?: true })[];
   notesTotal: number;
   profile: SourceProfile | null;
   voice: ReturnType<ConversionSourcePorts['voice']>;
@@ -95,13 +101,13 @@ export async function readSourceReviews(profileDirectory: string, characterId: s
 
 /**
  * Fix 8 (Codex T-240 F07): the user's shared 「允许记录」 choice (user-profiles/recording.json, read only; UserProfileStore writes it):
- * true / false when chosen, null when never chosen (then each card's own marker decides).
+ * true / false when chosen, false when it cannot be read (as UserProfileStore), null when never chosen (then each card's own marker decides).
  */
 export async function readRecordingChoice(profileDirectory: string): Promise<boolean | null> {
   try {
     const raw = await readJson(path.join(profileDirectory, PROFILE_FOLDER_NAME, 'recording.json')) as { version?: unknown; on?: unknown };
-    return raw && raw.version === 1 && typeof raw.on === 'boolean' ? raw.on : null;
-  } catch { return null; }
+    return raw && raw.version === 1 && typeof raw.on === 'boolean' ? raw.on : false;
+  } catch (error) { return (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? null : false; }
 }
 
 /** The text her notes, diary and profile carry (for finding the forms of address that only live there). */
@@ -141,7 +147,10 @@ export async function readSourceSnapshot(characterId: string, ports: ConversionS
   const providerScopes = characterProviderScopes(characterId, ports.providerScopes(), id => ports.memory.providerScopesOf?.(id) ?? []);
   const scopeKeys = new Set(providerScopes.map(providerScope => ports.memory.noteScope({ characterId, providerScope })));
   const all = await readSourceNotes(ports.profileDirectory, scopeKeys, ports.memory.noteSegments(ports.now()));
-  const notes = all.slice(0, CONVERSION_LIMITS.notes);
+  // The look-backs' own judgement (recording-gaps.ts). With nobody to say when it was off, every stretch counts as having been said then.
+  const recorded = await ports.recorded(), scopeOfKey = new Map(providerScopes.map(providerScope => [ports.memory.noteScope({ characterId, providerScope }), providerScope]));
+  const notes: SourceSnapshot['notes'] = all.slice(0, CONVERSION_LIMITS.notes).map(note => recorded && allSaidWhileOn(recorded,
+    ports.memory.conversationMessages({ characterId, providerScope: scopeOfKey.get(note.scope)! }, 0, Number.MAX_SAFE_INTEGER, note.recordId)) ? note : { ...note, offRecord: true });
   // Her profile and diary: the current connection's file, else the one changed last (a model the user typed earlier).
   const current = ports.currentProviderScope();
   let profile: SourceProfile | null = null, best = -1;

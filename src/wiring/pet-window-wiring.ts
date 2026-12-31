@@ -2,7 +2,7 @@
 // Moved out of src/main.ts as it was (overhaul step 5: docs/claude/2026-11-16-src-main-split.md); src/main.ts calls the steps in order.
 // Nothing here runs on import (tests/renderer-golden.test.mjs).
 import { uiText } from '../foundation/ui-language';
-import { PetFramingController } from '../stage';
+import { PetFramingController, followLoadFraming } from '../stage';
 import { PetUI, renderPet } from '../stage/PetUI'; // direct, not via ./stage: PetUI imports the brain, voice and senses pages, which import the stage page (docs/claude/2026-11-16-overhaul-parts-4.md)
 import { laterPopup, requestCameraEdit } from '../stage';
 import { installPetPointerPassthrough } from '../stage';
@@ -12,8 +12,8 @@ import { $, app, isPet, notify } from './shell-wiring';
 import { requestAlwaysOnTop, settings } from './settings-wiring';
 import { cameraEditing, stage, syncBehaviorGate } from './stage-wiring';
 import { moodCompanion } from './mood-wiring';
-import { ambientAudioController } from './voice-chat-wiring';
-import { hostVisible, sendChat, stopChat } from './chat-wiring';
+import { ambientAudioController, sendBox } from './voice-chat-wiring';
+import { hostVisible, stopChat } from './chat-wiring';
 import { explainRuntimeReply, screenSharingOptions, toggleRuntime, toggleWatchTogether } from './senses-wiring';
 import { userProfilePanel } from './memory-wiring';
 import { mountWindowControls } from './window-controls-wiring'; // I-259
@@ -30,7 +30,7 @@ export function mountPetWindow(): void {
       toggleAlwaysOnTop: () => void requestAlwaysOnTop(!settings.pet.alwaysOnTop),
       onInteractionBlockChange: () => { moodCompanion?.reset('window-operation'); syncBehaviorGate(); },
       feature: feature => toggleRuntime(feature), watchTogether: () => void toggleWatchTogether(),
-      camera: patch => window.desktop.setRuntimeState(patch), explainRuntime: reply => explainRuntimeReply(reply), // I-036: 发图片 / 姿势识别
+      camera: patch => { screenSharingOptions?.expect(patch.cameraImages === true || patch.cameraLocal === true); return window.desktop.setRuntimeState(patch); }, explainRuntime: reply => explainRuntimeReply(reply), // I-036: 发图片 / 姿势识别
       systemAudio: () => ambientAudioController?.toggleExpanded(),
       closeSystemAudioPanel: () => { if(ambientAudioController?.isExpanded)ambientAudioController.toggleExpanded(); },
       toggleUserProfile: () => userProfilePanel?.toggle(), closeUserProfile: () => userProfilePanel?.close(),
@@ -38,7 +38,7 @@ export function mountPetWindow(): void {
         'screen-sharing-options': laterPopup(() => screenSharingOptions, options => options.isOpen, options => options.close()),
         'mood-companion': laterPopup(() => moodCompanion, mood => mood.panelOpen, mood => mood.closePanel()),
       },
-      send: () => void sendChat(), stop: () => void stopChat(), error: message => notify(message, true),
+      send: () => void sendBox(), stop: () => void stopChat(), error: message => notify(message, true),
     });
     mountWindowControls(petUI); // I-259 // no-pet-ok: the existing variable name
 }
@@ -64,5 +64,6 @@ export function wirePetPointerAndFraming(): void {
     });
     window.desktop.onPetFramingRequest(request => { void petFramingController!.receive(request).catch(() => notify(uiText('这次取景结果尚未确认。'), true)); });
     petFramingController.report();
+    followLoadFraming(note => stage.expectFraming(note)); // 「载入」 in the control window
   }
 }

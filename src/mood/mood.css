@@ -87,6 +87,35 @@
 .mood-observer-host:has(> .mood-controls-observer:not([hidden])) > .chat-panel { min-height: auto; }
 .mood-observer-host:has(> .mood-controls-observer:not([hidden])) .messages { contain: size; min-height: clamp(120px, calc(50vh - 240px), 240px); }
 .mood-companion.mood-controls-observer:not([hidden]) { min-height: 96px; }
+/*
+ * With the list of sections beside the page (.strip-side, the card is a row) the observer is not a third column: it left the page about
+ * 5px wide (2026-12-22). It stands above the page, on the page's side of the list, and scrolls inside its share.
+ */
+.content-card.mood-observer-host.strip-side:has(> .mood-controls-observer:not([hidden])) { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(120px, 2fr) minmax(0, 3fr); }
+.content-card.mood-observer-host.strip-side:has(> .mood-controls-observer:not([hidden])):has(> .chat-panel.active) { grid-template-rows: minmax(120px, 2fr) minmax(min-content, 3fr); }
+.content-card.mood-observer-host.strip-side > .panel-sections { grid-column: 1; grid-row: 1 / -1; min-height: 0; }
+.content-card.mood-observer-host.strip-side > .mood-controls-observer:not([hidden]) { grid-column: 2; grid-row: 1; min-height: 0; max-height: none; overflow: auto; }
+.content-card.mood-observer-host.strip-side > .mood-controls-observer > .mood-companion-body { flex: none; overflow: visible; }
+/* The page keeps its own room there, so the chat list may get shorter than in the column layout: the input box stays whole. */
+.content-card.mood-observer-host.strip-side:has(> .mood-controls-observer:not([hidden])) .messages { min-height: clamp(56px, calc(50vh - 260px), 240px); }
+.content-card.mood-observer-host.strip-side:has(> .mood-controls-observer:not([hidden])) > .tab-panel { grid-column: 2; grid-row: 2; }
+/* With the sections in a row above the page (the assistant page) they take their share of the column too: the list may go down to 120px. */
+.content-card.mood-observer-host:has(> .mood-controls-observer:not([hidden])):has(> .panel-sections:not([hidden])):not(.strip-side) > .chat-panel .messages { min-height: 120px; }
+/*
+ * A short window in developer mode (the smallest window's page is 620px high): observer, sections, page heading, list and input box did not
+ * fit the card together, so the input box of the assistant page was cut off and the chat list showed half a line. The headings give up
+ * their subtitle and padding and the observer goes down to a strip that scrolls; the list keeps 120px. No control moves.
+ */
+@media (max-height: 760px) {
+  .content-card.mood-observer-host:has(> .mood-controls-observer:not([hidden])) > .mood-companion.mood-controls-observer { min-height: 64px; margin: 4px 12px; }
+  .content-card.mood-observer-host:has(> .mood-controls-observer:not([hidden])):not(.strip-side) > .panel-sections { padding-block: 4px; }
+  .content-card.mood-observer-host:has(> .mood-controls-observer:not([hidden])) > .chat-panel .panel-heading { padding-block: 8px; }
+  .content-card.mood-observer-host:has(> .mood-controls-observer:not([hidden])) > .chat-panel .panel-heading p { display: none; }
+  /* The chip above already says 「Claude 助手」: without the second copy of the name the English pickers stay on one line. */
+  .content-card.mood-observer-host:has(> .mood-controls-observer:not([hidden])):not(.strip-side) > .panel-sections:not([hidden]) ~ .chat-panel .assistant-heading > div:first-child { display: none; }
+  .content-card.mood-observer-host:has(> .mood-controls-observer:not([hidden])) > .chat-panel .messages { min-height: 120px; }
+  .content-card.mood-observer-host.strip-side:has(> .mood-controls-observer:not([hidden])):has(> .chat-panel.active) { grid-template-rows: minmax(72px, 2fr) minmax(min-content, 3fr); }
+}
 .mood-local-feedback { display: block; font: 10px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif; color: var(--sh-text); white-space: nowrap; }
 .mood-storage-error { display: block; background: var(--sh-danger-soft); color: var(--sh-danger); padding: 4px 6px; font-size: 11px; overflow-wrap: anywhere; }
 .mood-storage-error[hidden] { display: none !important; }
@@ -110,3 +139,4 @@
 .memory-messages article { border: 1px solid var(--sh-line); background: var(--sh-field); border-radius: var(--sh-radius-s); padding: 10px; }
 .memory-original { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .memory-panel #memory-parameters { display: block; width: 100%; margin: 8px 0; font: 12px/1.5 Consolas, monospace; }
+#listen-together-panel .memory-messages article { min-width: 0; overflow-wrap: anywhere; }

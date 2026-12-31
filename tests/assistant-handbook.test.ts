@@ -14,7 +14,7 @@ import { handbookDocsReader, type HandbookDocs } from '../electron/safety/assist
 import { USER_MANUALS, handbookDocFor, handbookDocSpec, queryTerms, readDocPage, splitDoc } from '../shared/safety/handbook-docs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const context = { signal: new AbortController().signal, check: () => {}, offerUndo: () => {} };
+const context = { signal: new AbortController().signal, check: () => {}, offerUndo: () => {}, unchanged: () => {}, partly: () => {} };
 const handbook = (docs: HandbookDocs = handbookDocsReader(root)) => {
   const tool = createAppTools({} as AgentAppBridge, { docs }).find(item => item.name === 'read_handbook')!;
   return async (args: unknown) => tool.run(await (tool.prepare?.(tool.validate(args)) ?? tool.validate(args)), context) as Promise<any>;
@@ -23,7 +23,7 @@ const handbook = (docs: HandbookDocs = handbookDocsReader(root)) => {
 test('the manuals are the pages on the user-manuals list: development pages, records and replaced process pages stay out', async () => {
   const docs = handbookDocsReader(root);
   const ids = (await docs.list()).map(doc => doc.id);
-  for (const id of ['character-card-guide', 'character-cards', 'knobs', 'voice-design-guide', 'touching-her', 'data-map', 'release-notes/v0.1.0', 'release-notes/v0.2.0', 'release-notes/v0.2.1', 'release-notes/v0.2.2'])
+  for (const id of ['character-card-guide', 'character-cards', 'knobs', 'voice-design-guide', 'touching-her', 'data-map', 'release-notes/v0.1.0', 'release-notes/v0.2.0', 'release-notes/v0.2.1', 'release-notes/v0.2.2', 'release-notes/v0.3.0'])
     assert.ok(ids.includes(id), id);
   assert.equal(ids.length, USER_MANUALS.size, 'every page on the list is there, and nothing else');
   for (const id of ['requested-work', 'chat-handoff', 'public-claude', 'crying-implementation', 'mood/implementation-log', 'architecture', 'brainstorm-context',

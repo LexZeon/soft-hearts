@@ -12,8 +12,9 @@ import type { ClaudeTask } from '../brain';
 import { slowWarmUpOf } from '../../shared/foundation/character-card';
 import {
   CHARACTER_TEXT_LIMITS, effectiveCharacterMood, validateUnderstandingNotes,
-  type CharacterCard, type CharacterCardState, type CharacterDraft, type CharacterTextField,
+  type CharacterCard, type CharacterCardState, type CharacterTextField,
 } from '../../shared/cards/character-cards';
+import type { CharacterCardChange } from '../../shared/cards/card-fields';
 import {
   MAX_UNDERSTANDING_ANSWER, MAX_UNDERSTANDING_REPLY, UNDERSTANDING_MAX_ROUNDS, UNDERSTANDING_SYSTEM_PROMPT, UNDERSTANDING_TRIGGERS,
   applyMoodPlan, parseUnderstandingFinal, parseUnderstandingTurn, resolveMoodPlan, understandingPrompt, validateUnderstandingSaveChoices,
@@ -48,8 +49,8 @@ export interface CharacterUnderstandingDeps {
   stream: UnderstandingStream;
   /** The control window's copy of the discussion (null: none). */
   publish(view: UnderstandingView | null): void;
-  /** Saves the draft into the same card (same id, a backup first; the app's in-place update) and returns the state. */
-  save(id: string, draft: CharacterDraft, expected: string): Promise<CharacterCardState>;
+  /** Makes the change on the same card (same id, a backup first; the app's in-place update) and returns the state. */
+  save(id: string, change: CharacterCardChange, expected: string): Promise<CharacterCardState>;
   nonce?(): string;
   sessionId?(): string;
 }
@@ -162,14 +163,13 @@ export class CharacterUnderstandingHost {
       if (this.deps.fingerprint(id) !== session.fingerprint) throw new Error(`这张卡在讨论期间改过了，理解说明没有存。可以重新和 ${ASSISTANT_NAME} 聊一次。`);
       const plan = session.final.view.mood;
       const parameters = choices.applyMood && plan.items.length ? applyMoodPlan(session.current, plan.items, new Set(choices.extended)) : null;
-      const warm = choices.slowWarmUp ?? card.slowWarmUp; // not chosen: stays as it was (a card that never named it stays without the field, which reads as on)
-      const draft: CharacterDraft = {
-        ...Object.fromEntries(FIELDS.map(key => [key, card[key]])) as Pick<CharacterDraft, CharacterTextField>,
-        ...(parameters ? { mood: { version: 1 as const, parameters } } : card.mood ? { mood: card.mood } : {}),
-        ...(warm !== undefined ? { slowWarmUp: warm } : {}), // an off the user chose here is saved as false
-        ...(notes ? { understandingNotes: notes } : {}),
+      // Only what this talk decided (card-change.ts): her voice, language, sleep habit and everything else on the card stay. '' clears the notes.
+      const change: CharacterCardChange = {
+        understandingNotes: notes,
+        ...(parameters ? { mood: { version: 1 as const, parameters } } : {}),
+        ...(choices.slowWarmUp !== null ? { slowWarmUp: choices.slowWarmUp } : {}), // an off the user chose here is saved as false
       };
-      const state = await this.deps.save(id, draft, session.fingerprint);
+      const state = await this.deps.save(id, change, session.fingerprint);
       if (this.session === session) {
         session.phase = 'saved'; session.savedNotes = notes;
         session.fingerprint = this.deps.fingerprint(id);

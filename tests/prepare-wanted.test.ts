@@ -19,7 +19,7 @@ const u = (content: string): ChatMessage => ({ role: 'user', content });
 const a = (content: string): ChatMessage => ({ role: 'assistant', content });
 const pad = (index: number) => `第${index}句，` + '今天过得怎么样'.repeat(12);
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-async function until(check: () => boolean | Promise<boolean>, ms = 8000): Promise<void> {
+async function until(check: () => boolean | Promise<boolean>, ms = 60_000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await check())) { if (Date.now() > end) throw new Error('timed out waiting'); await wait(20); }
 }
@@ -54,7 +54,7 @@ async function run(holdFrom: number) {
     launches++;
     return ClaudeChatProcess.start(options);
   };
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [f.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [f.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, now: clock.now, timers, startProcess,
     longChat: { ...LONG_CHAT_KNOBS, enabled: true, sessionMaxChars: 4_000, restartPrepareAt: 0.5 }, openingWindow: () => [...archive] });
   const say = async (text: string) => {
@@ -78,14 +78,14 @@ for (const [label, holdFrom, launchedAfter] of [['the blank replacement', 2, 1],
         await h.say(pad(index));
         if (h.armed() === before) continue;
         for (let round = 0; round < 5; round++) { const seen = h.armed(); h.clock.advance(PREWARM_DELAY_MS); if (h.armed() === seen) break; }
-        await until(() => h.starts() >= holdFrom || h.armed() > before + 4, 10_000).catch(() => {}); // returns as soon as it holds; the long limit only matters under load (the full suite failed here once at 1.5 s)
+        await until(() => h.starts() >= holdFrom || h.armed() > before + 4, 60_000).catch(() => {}); // returns as soon as it holds; the long limit only matters under load (the full suite failed here once at 1.5 s)
       }
       h.chat.dispose(); // she is done with this preparation: the chat is closed for good
       h.open();
       await until(() => h.asked.length >= 1);
       // No waiting for the fakes' own log lines: the chat was disposed above, so a launched fake may be killed before it ever writes
       // one (the full suite on 383a0e200 timed out waiting for it). Launches are counted where they happen (launches()).
-      await wait(200);
+      await wait(200); // pause-ok: nothing more is asked or launched
       assert.deepEqual(h.asked, [false], 'asked once, right before the launch: not wanted');
       assert.equal(h.launches(), launchedAfter, 'no process was launched after the drop');
       assert.ok((await h.f.spawns()).length <= launchedAfter, 'no fake process started beyond the launches counted');

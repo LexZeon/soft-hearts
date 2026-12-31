@@ -10,6 +10,7 @@ import { scanStopReadoutRequest } from '../shared/voice/stop-readout-request';
 import { CompanionCommandHost, validCompanionAction } from '../electron/settings/companion-command-host';
 import { classifyCompanionCommand, formatCompanionCommandReceipt } from '../electron/settings/companion-command-intent';
 import { createCommandDialogueTurn } from '../electron/settings/companion-command-dialogue';
+import { admitCommandTurn } from '../electron/settings/command-turn';
 import { outgoingChatMessages } from '../src/brain/reply-history';
 import { WIRING_PRELUDE, wiringFunction, wiringSource } from './helpers/wiring-source';
 import { rendererSource as readRendererSource } from './helpers/renderer-source'; // overhaul step 5: src/main.ts and src/wiring/*.ts
@@ -30,7 +31,7 @@ function fixture(value=0.5){
   let id=0, now=1000, context='card-model-window-provider', visible=true, destroyed=false, queue=Promise.resolve();
   const original=structuredClone(DEFAULT_SETTINGS);original.pet.breath=value;
   const writes:any[]=[], events:any[]=[], views:any[]=[];
-  const store={current:structuredClone(original),persist:async(next:typeof original)=>{writes.push(structuredClone(next));store.current=structuredClone(next);return next;}};
+  const store={current:structuredClone(original),update:async(change:(value:typeof original)=>typeof original)=>store.persist(change(store.current)),persist:async(next:typeof original)=>{writes.push(structuredClone(next));store.current=structuredClone(next);return next;}};
   const pet={isDestroyed:()=>destroyed,isVisible:()=>false,isMinimized:()=>true,webContents:{id:11}};
   const controls={isVisible:()=>visible,isMinimized:()=>false,webContents:{id:22}};
   const ctx:any=vm.createContext({store,pet,windows:()=>[controls,pet],Number,structuredClone,
@@ -122,5 +123,5 @@ test('actual renderer and host local-control hints route literal breathing witho
   ctx.request=requests[0];ctx.turnFrames={asked:()=>requests[0].attachments};assert.equal(evaluate(hint.initializer!.getText(wiring),ctx),true);
   const constructor=find(wiring,n=>ts.isNewExpression(n)&&n.expression.getText(wiring)==='CompanionCommandHost');
   assert.match(constructor.getText(wiring),/breathTarget: companionBreathTarget, commitBreath: commitCompanionBreath/);
-  const admission=find(wiring,n=>ts.isCallExpression(n)&&n.expression.getText(wiring)==='companionCommands!.admit');assert.match(admission.getText(wiring),/currentBreath: store.current.pet.breath/);
+  let admitted:any;admitCommandTurn({context:()=>'c',settings:()=>({pet:{alwaysOnTop:false,visible:true,followMouse:true,breath:35},voice:{volume:1}}),admit:input=>{admitted=input;return null;}},{requestId:'r',sender:1,window:'controls',text:'x'});assert.equal(admitted.currentBreath,35); // the admission is electron/settings/command-turn.ts
 });

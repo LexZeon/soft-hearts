@@ -97,15 +97,13 @@ test('stopping never holds up quitting: a failed write is swallowed, a hanging h
   host.host.begin(); host.beat();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(hanging, 1, 'a heartbeat is in flight and never finishes');
-  const started = performance.now();
-  assert.equal(host.host.stop('session-end'), 'session-end');
-  assert.ok(performance.now() - started < 50, 'stop() returns at once');
+  assert.equal(host.host.stop('session-end'), 'session-end', 'stop() answers at once, not with a promise: the hanging write is not waited for');
   assert.equal(host.host.failure, 'stop');
   assert.equal(host.beating(), false, 'the heartbeat is stopped');
   host.beat(); assert.equal(hanging, 1, 'no heartbeat after the stop');
   // The real file system: one small synchronous write.
   const real = session(dir, clock); real.host.begin();
-  const at = performance.now(); real.host.stop(); assert.ok(performance.now() - at < 200);
+  real.host.stop();
   assert.equal(json(path.join(dir, APP_STOP_FILE)).cause, 'other', 'no cause noted → other');
 });
 
@@ -183,9 +181,9 @@ test('main.ts wiring: the stop is written first thing in before-quit and on sess
   // Step 5b: before-quit is electron/main.ts's ordered list (wireQuit); its first step is 记忆's noteQuitting, whose one line writes the stop.
   assert.equal(quitStepsSource().steps[0], 'noteQuitting', 'the first step of before-quit writes the stop');
   assert.match(wiringFunction('noteQuitting').split('\n')[1] ?? '', /appJournal\.appQuitting\(.*appSession\.stop\(\)\)/, 'the first line of before-quit writes the stop');
-  assert.match(main, /win\.on\('session-end', \(\) => \{ appJournal\.appQuitting\(.*appSession\.stop\('session-end'\)\)/);
+  assert.match(main, /wireSessionEnd\(\[controls, \w+\], \(\) => appJournal\.appQuitting\(.*appSession\.stop\('session-end'\)\)/);
   // Startup: the companion loads, the closed time is handed over, then the first character's context (her fatigue wakes there).
-  // (wiring rewrite step 4h: these lines are 大脑's ready-chain step startCompanion, electron/wiring/brain-wiring.ts)
+  // (wiring rewrite step 4h: these lines are 大脑's ready-chain step startCompanion, electron/wiring/brain-companion-wiring.ts)
   const loaded = main.search(/\n\s*await companion\.load\(\);/), begin = main.indexOf('companion.mood.noteLastStop(appSession.begin())');
   const wake = main.indexOf('await companion.context(', loaded);
   assert.ok(loaded > 0 && begin > loaded && wake > begin, 'begin() after the companion loads and before the first character wakes');

@@ -118,6 +118,11 @@ test('acceptance: the same idle "动一动" moment 20 times gives several shapes
   // The old rule: one shape (the light sway) and one face (face.convinced), 19 repeats in 20.
 });
 
+test('a pinch on her hair counts as a pinch for her small movements (I-291)', () => {
+  const now = (kind: 'pinch' | 'hair', ago: number) => idleGestureNow({ kind: 'motion', source: 'rule', snapshot: snapshot('happy'), personality: null, contacts: [{ kind, at: 5_000_000 - ago }], fatiguePhase: null, now: 5_000_000 }).moments;
+  assert.deepEqual(now('pinch', 60_000), ['pinch']); assert.deepEqual(now('hair', 60_000), ['pinch']); assert.deepEqual(now('hair', 3_600_000), []);
+});
+
 test('"why" is what is true now: the timing first, then the moment\'s reasons that raised it, then what she did last time', () => {
   // A playful tendency that is really there (a bare companion label over baseline tendencies would be the 1e-10 kind, not counted).
   const s = snapshot('happy', { companion: 'playful', tendencies: { playful: 1, close: 0, comfortable: 0, cautious: 0 } });
@@ -132,7 +137,7 @@ test('"why" is what is true now: the timing first, then the moment\'s reasons th
     for (const reason of ['心情：愉快', '这会儿有点调皮', '性格：爱玩', '不久前被摸过头']) assert.ok(entry.why.includes(reason), `${reason} in ${entry.why.join('；')}`);
   }
   const all = r.why.flatMap(entry => entry.why).join('；');
-  assert.ok(!/伤感|困|闲了很久|捏过脸|吃过点心/.test(all), `nothing that is not true now: ${all}`);
+  assert.ok(!/伤感|困|闲了很久|捏过|吃过点心/.test(all), `nothing that is not true now: ${all}`);
   assert.ok(r.why.some(entry => entry.why.some(line => /^上次是.+，这次降低它$/.test(line))), 'what she did last time is said');
   assert.ok(r.why.every(entry => entry.why.some(line => line.startsWith('表情：'))), 'the face has its reason too');
   assert.ok(r.why.every(entry => /歪头 \d/.test(entry.weights)), 'the weights come along');

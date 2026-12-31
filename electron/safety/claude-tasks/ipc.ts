@@ -1,7 +1,9 @@
 // R20 opt-in switch and the task IPC surface. No Electron import: main.ts passes its own
 // `host()` registrar and the Electron side supplies the native first-run notice.
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { makeFolder, removeWhole } from '../../foundation/at-once';
+import { atomicWriteFile } from '../../foundation/atomic-file';
 import type { CodexApprovalDecision, CodexTaskCapabilities } from '../../../shared/safety/codex-tasks';
 import { TASK_OFF, type ClaudeTaskService } from './service';
 import { editionLacksText } from '../../../shared/foundation/edition.mjs';
@@ -32,12 +34,10 @@ export class ClaudeTaskSwitch {
   /** Resolves once the saved choice is known (immediately if load() was never called). */
   async loaded(): Promise<boolean> { if (this.loading) await this.loading; return this.value; }
   async set(enabled: boolean): Promise<void> {
-    if (!enabled) { this.value = false; await rm(this.file, { force: true }); return; }
+    if (!enabled) { this.value = false; await removeWhole(this.file); return; }
     if (this.lacking !== null) throw new Error(this.lacking);
-    await mkdir(path.dirname(this.file), { recursive: true });
-    const temporary = `${this.file}.tmp`;
-    await writeFile(temporary, JSON.stringify({ version: 1, enabled: true }), { encoding: 'utf8', mode: 0o600 });
-    await rename(temporary, this.file);
+    await makeFolder(path.dirname(this.file));
+    await atomicWriteFile(this.file, JSON.stringify({ version: 1, enabled: true }));
     this.value = true;
   }
 }

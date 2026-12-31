@@ -69,7 +69,7 @@ export function topicLine(kind: TopicKind | null, data: TopicData): string {
     case 'diary': return `${lead}你最近日记里的一件小事（只挑资料里真有的一件）。`;
     case 'time': return data.time ? `${lead}此刻是${data.time}，这个时候你自己的感觉。` : '';
     case 'mood': return `${lead}你此刻自己的心情。`;
-    case 'plan': return data.plan ? `${lead}用户之前说过的一个打算——${data.plan}。` : '';
+    case 'plan': return data.plan ? `${lead}${data.plan}。` : '';
     default: return '';
   }
 }

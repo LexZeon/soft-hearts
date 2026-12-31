@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFORM_BOUNDS, DEFORM_CAP, FEELS, defaultDeformKnobs, defaultDeformTuning, knobsOff, normalizeDeformKnobs, normalizeDeformTuning } from '../shared/stage/deform-tuning';
+import { DEFORM_BOUNDS, DEFORM_CAP, DEFORM_TOOLS, FEELS, defaultDeformKnobs, defaultDeformTuning, knobsOff, normalizeDeformKnobs, normalizeDeformTuning } from '../shared/stage/deform-tuning';
 import { defaultDeformSettings, deformOff, normalizeDeformSettings, resolveDeform } from '../shared/stage/deform-settings';
 import { normalizeModelPhysicsSettings } from '../shared/stage/model-physics';
 import { normalizeModelPhysicsTuning, tuningSignature, isNeutralTuning } from '../shared/stage/physics-tuning';
@@ -166,6 +166,7 @@ test('the settings with a model\'s expert knobs on top: what the layer runs on, 
   }
   const soft = resolveDeform({ ...settings, softness: 1 }), firm = resolveDeform({ ...settings, softness: 0 });
   assert.ok(soft.grab.amount > settings.tools.grab.amount && firm.grab.amount < settings.tools.grab.amount);
+  for (const tool of DEFORM_TOOLS) assert.ok(soft[tool].amount > firm[tool].amount, `${tool}: the one softness reaches every tool (c640 #6: the eyes were left out)`);
   const quick = resolveDeform({ ...settings, tools: { ...settings.tools, grab: { ...settings.tools.grab, rebound: 1 } } });
   assert.ok(quick.grab.release.hz > 5 && resolveDeform(settings).grab.release.hz === 3.6);
   const wild = resolveDeform({ ...settings, softness: 1, tools: { ...settings.tools, grab: { enabled: true, feel: 'real', amount: 5, rebound: 1 } } }, normalizeDeformTuning({ grab: { amountScale: 99, reachScale: 0, hold: { hzScale: 1e9, dampingScale: -5 }, release: { hzScale: 50, dampingScale: NaN } } }));

@@ -303,7 +303,7 @@ export class FaceCheckHost {
     }
     if (cls === 'match' && observation && result?.embedding && shouldAugment(this.faces, observation, result.embedding, this.now(), this.knobs)) {
       this.faces = [...this.faces, { vector: l2normalize(result.embedding), source: 'auto', at: this.now() }];
-      void this.deps.data.save({ enabled: this.on, faces: this.faces }).catch(() => undefined);
+      void this.save();
       this.publish();
     }
     return cls;
@@ -447,11 +447,19 @@ export class FaceCheckHost {
     if (!store) return this.view();
     this.on = on; this.notice = ''; this.gaveUp = false; this.crashes = [];
     if (!on) { this.job?.controller?.abort(); this.enrolling?.controller.abort(); }
-    await this.deps.data.save({ enabled: on, faces: this.faces }).catch(() => undefined);
+    await this.save();
     this.sync();
     if (on && !store.installed && !this.job) void this.download();
     return this.view();
   }
+
+  /** The switch and the faces did not reach the file (held by another program). */
+  private unsaved = false;
+  private save(): Promise<void> {
+    return this.deps.data.save({ enabled: this.on, faces: this.faces }).then(() => { this.unsaved = false; }, () => { this.unsaved = true; });
+  }
+  /** The quit's flush step: the last choice of the switch is written once more, or the next start would read the old one. */
+  async flush(): Promise<void> { if (this.unsaved) await this.save(); }
 
   /** Only ever started by turning the switch on (or the retry button). */
   async download(): Promise<FaceCheckView> {
@@ -508,13 +516,14 @@ export class FaceCheckHost {
             this.enrolling.progress = samples.length / rule.samples; this.publish();
           }
         }
-        if (!controller.signal.aborted) this.showEnrolPreview(frame, result?.box ?? null, enrolHint(observation, this.knobs), samples.length);
+        if (!controller.signal.aborted && this.cameraOn()) this.showEnrolPreview(frame, result?.box ?? null, enrolHint(observation, this.knobs), samples.length);
         if (samples.length < rule.samples) await new Promise(resolve => this.setTimer(() => resolve(undefined), rule.intervalMs));
       }
       if (!controller.signal.aborted && samples.length >= rule.minSamples) {
         const at = this.now();
         const faces = samples.map(vector => ({ vector, source: 'enrol' as const, at }));
         await this.deps.data.save({ enabled: this.on, faces });
+        this.unsaved = false;
         this.faces = faces; this.locked = false;
         this.decision.reset();
         this.notice = 'enrolled';
@@ -536,7 +545,7 @@ export class FaceCheckHost {
   /** 「删除我的脸部数据」: every stored embedding and the saved switch go; the switch is off. The models stay (removeComponent). */
   async deleteData(): Promise<FaceCheckView> {
     this.enrolling?.controller.abort();
-    this.on = false; this.faces = []; this.locked = false;
+    this.on = false; this.faces = []; this.locked = false; this.unsaved = false;
     try { await this.deps.data.deleteAll(); this.notice = 'deleted'; } catch { this.notice = 'failed'; }
     this.sync();
     return this.view();

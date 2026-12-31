@@ -4,7 +4,7 @@
 // `at(across, m)` is the old metres on the reference laptop (8 m = 0.5) and the link converts with the same reference.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GO_SIZE, GO_STAY_WHYS, GO_WORDS, HER_POSITION_KNOBS, PLACE_MOVE_BY, chestUpDepthM, comeNearSize, goDecide, goSpot, goStayWhyOfBlock, metresBetween, placeMovedRow,
+import { GO_SIZE, GO_STAY_WHYS, GO_WORDS, HER_POSITION_KNOBS, PLACE_MOVE_BY, chestUpDepthM, comeNearSize, goDecide, goSpot, goStayWhyOfBlock, goStayWhyOfBody, metresBetween, placeMovedRow,
   type GoWord, type LifeJournalRow } from '../shared/unbound/her-position';
 import { framingBand, framingGeometry, type FramingWorld } from '../shared/unbound/framing/floor';
 import { GO_JOURNAL_WORDS, GO_OUTCOMES, GO_STAY_JOURNAL_WHYS, PLACE_MOVED_BY, PLACE_RANGES, PLACE_SIDES } from '../shared/stage/journal-entries';
@@ -16,6 +16,7 @@ import type { UnboundWorld } from '../shared/unbound/scene';
 import { NEUTRAL_MOOD } from '../shared/unbound/director';
 import type { LifeCommand } from '../shared/unbound/life/types';
 import type { LifeSpot } from '../shared/unbound/life/action';
+import { bodyOf } from './helpers/body-hold';
 
 const K = HER_POSITION_KNOBS;
 const WORLD: FramingWorld = { screen: { widthM: 0.34, heightM: 0.21, source: 'measured', detail: 'test' }, display: { x: 0, y: 0, width: 1920, height: 1200 },
@@ -32,8 +33,9 @@ function world(over: { here?: LifeSpot | null; near?: number | null; random?: nu
   };
   const ports: LifePorts = {
     clock: () => state.now, random: () => over.random ?? 0.5, readings: () => ({ idleSeconds: 120, state: 'pause', pose: null, activity: null, talkedAt: null, sound: null } as Partial<LifeReadings>),
-    asleep: () => state.asleep, inCall: () => state.inCall, waiting: () => state.waiting, typing: () => state.typing, readingAloud: () => state.reading, playing: () => state.playing,
+    asleep: () => state.asleep, inCall: () => state.inCall, waiting: () => state.waiting, typing: () => state.typing, readingAloud: () => state.reading,
     mood: () => ({ ...NEUTRAL_MOOD }), lastInteractionAt: () => null, answered: () => true, every: () => () => {}, journal: row => state.rows.push(row),
+    body: bodyOf({ sleep: () => state.asleep, peek: () => state.peekActive, game: () => state.playing }), // I-279: her body's ledger (her pull below)
   };
   const link: LifeLink = {
     shown: () => state.shown, fullscreen: () => false, out: () => true, send: command => state.sent.push(command), here: () => state.here, toWorld: spot => ({ xM: (spot.across - 0.5) * 3, depthM: depthOf(spot.size) }),
@@ -41,6 +43,7 @@ function world(over: { here?: LifeSpot | null; near?: number | null; random?: nu
     nearSize: () => state.near,
   };
   const host = new LifeHost(ports, link);
+  (ports.body as ReturnType<typeof bodyOf>).probe('pull', () => host.pulledNow);
   const starts = () => state.sent.filter((c): c is Extract<LifeCommand, { type: 'start' }> => c.type === 'start');
   const run = (seconds: number) => { for (let i = 0; i < seconds; i++) { state.now += 1_000; host.tick(); } };
   return { state, host, starts, run };
@@ -239,7 +242,11 @@ test('the rows are built from closed words: place-moved needs a known spot and m
   assert.equal(placeMovedRow('own', null, 1), null);
   assert.equal(placeMovedRow('own', at(0.5, 8), null), null);
   assert.deepEqual(placeMovedRow('go-word', at(0.9, 2), 3.2), { type: 'place-moved', by: 'go-word', side: 'right', range: 'very-near', metres: 3.2 });
-  assert.equal(goStayWhyOfBlock('busy'), 'close-moment'); assert.equal(goStayWhyOfBlock('pulled'), 'pulled');
+  assert.equal(goStayWhyOfBlock('typing'), 'typing'); assert.equal(goStayWhyOfBlock('not-shown'), 'not-shown');
+  // I-279: what holds her body is the table's reason, as closed words; since 2026-12-05 a hand, an offer and a touch have their own (not "a game")
+  assert.equal(goStayWhyOfBody('close'), 'close-moment'); assert.equal(goStayWhyOfBody('peek'), 'close-moment'); assert.equal(goStayWhyOfBody('pulled'), 'pulled');
+  assert.equal(goStayWhyOfBody('asleep'), 'asleep'); assert.equal(goStayWhyOfBody('game'), 'playing');
+  assert.equal(goStayWhyOfBody('hands'), 'hands'); assert.equal(goStayWhyOfBody('give'), 'giving'); assert.equal(goStayWhyOfBody('touched'), 'touched');
 });
 
 // ---- the journal entries (shared/stage/journal-entries.ts) ------------------------------------------------------------------------

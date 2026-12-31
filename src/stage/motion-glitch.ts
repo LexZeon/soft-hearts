@@ -21,6 +21,10 @@ export interface MotionGlitchReport {
 export const PHYSICS_KICK_DEG = 10;
 export const MOTION_GLITCH_REPEAT_MS = 2_000;
 export const MOTION_GLITCH_BURST = 30;
+/** A frame interval this long (ms) is a stall, not a pace: the previous step says nothing about it. */
+export const MOTION_GLITCH_STALL_MS = 250;
+/** A frame this many times longer than the one before it is a stall too (relative: a 249 ms hitch after 16.7 ms frames is not a pace). */
+export const MOTION_GLITCH_STALL_RATIO = 4;
 const DEG = 180 / Math.PI;
 
 /** The rotation `q` turned `k` times as far about the same axis (k = 2: twice the angle), into `out`. */
@@ -75,18 +79,25 @@ export class MotionGlitchWatch {
     }
     // P1 舞台少画 (stage-pace.ts): when the frame interval changes (a slower or faster pace), the same speed is a longer or shorter
     // step; the previous step is scaled to this frame's interval first, so a pace change is not a kick.
+    // A stall (MOTION_GLITCH_STALL_MS or longer: the window hung, the GPU process restarted) has no velocity to carry on: the last
+    // step scaled up to the stall's length predicted a 150° head turn on a pose that never moved (12-14 evening; Codex T-928).
+    // After a stall the frame's own turn is the kick (a real snap stays visible), and the step history starts again.
+    // A frame several times longer than the last one is a stall as well, even under MOTION_GLITCH_STALL_MS: scaling the previous step by
+    // 15 turned an ordinary 1 degree step into a fake 14.9 degree kick on a still pose (c591 item 4). A pace change stays well inside the ratio.
     const ratio = Number.isFinite(frameMs) && Number.isFinite(this.lastFrameMs) && (frameMs as number) > 0 && this.lastFrameMs > 0 ? (frameMs as number) / this.lastFrameMs : 1;
+    const stalled = Number.isFinite(frameMs) && ((frameMs as number) >= MOTION_GLITCH_STALL_MS || ratio >= MOTION_GLITCH_STALL_RATIO);
     this.lastFrameMs = Number.isFinite(frameMs) && (frameMs as number) > 0 ? frameMs as number : NaN;
     for (let i = 0; i < this.bones.length; i++) {
       const shown = this.bones[i].getWorldQuaternion(this.q);
       if (this.known[i] >= 1) {
         this.s.copy(shown).multiply(this.inv.copy(this.previous[i]).invert());
-        if (this.known[i] >= 2) {
-          const expected = Math.abs(ratio - 1) > 0.01 ? scaleRotation(this.step[i], ratio, this.inv) : this.step[i];
+        if (stalled || this.known[i] >= 2) {
+          const expected = stalled ? this.inv.identity() : Math.abs(ratio - 1) > 0.01 ? scaleRotation(this.step[i], ratio, this.inv) : this.step[i];
           const kick = this.s.angleTo(expected) * DEG;
           if (kick >= PHYSICS_KICK_DEG) this.emit({ kind: 'physics', part: 'bone', name: this.bones[i].name, size: kick, activities: activities(), fps, frameMs });
         }
-        this.step[i].copy(this.s);
+        if (stalled) this.step[i].identity();
+        else this.step[i].copy(this.s);
         this.known[i] = 2;
       } else this.known[i] = 1;
       this.previous[i].copy(shown);

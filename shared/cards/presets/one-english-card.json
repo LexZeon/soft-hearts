@@ -14,6 +14,7 @@
     "voice": {
       "provider": "fish",
       "voiceId": "44d485610c1f497c86f3fcdfd52310d7",
+      "instrument": "cello",
       "rate": 0.95,
       "description": "Young adult woman in her twenties with a low, cool voice: steady, refined, precise diction. Unhurried and calm; short sentences that fall at the end. When tender she gets quieter and slower, a little shy."
     },

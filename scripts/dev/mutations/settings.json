@@ -318,7 +318,7 @@
   "id": "G6-store-ignores-file",
   "part": "settings",
   "file": "electron/wiring/channel-gates-store-wiring.ts",
-  "find": "if (raw && typeof raw === 'object' && (raw as { version?: unknown }).version === 1) this.choices = parseChannelGateChoices(raw);",
+  "find": "        this.choices = parseChannelGateChoices(raw);\n",
   "replace": "",
   "what": "重启后读不回用户存下的选择",
   "tests": [
@@ -396,11 +396,77 @@
   "id": "I219-hint-overrides-saved",
   "part": "settings",
   "file": "electron/settings/first-language-hint.ts",
-  "find": "  return fresh ? parseFirstLanguageHint(text) : null;",
-  "replace": "  return parseFirstLanguageHint(text);",
+  "find": "  const language = fresh && text.length <= 64 ? parseFirstLanguageHint(text) : null;",
+  "replace": "  const language = text.length <= 64 ? parseFirstLanguageHint(text) : null;",
   "what": "第一次安装的语言提示盖掉了用户已存的界面语言（或老配置里的选择）",
   "tests": [
    "tests/i219-first-language.test.ts"
+  ]
+ },
+ {
+  "id": "first-asr-auto",
+  "part": "settings",
+  "file": "electron/settings/first-language-hint.ts",
+  "find": "voiceInput: { ...input, language: '' }",
+  "replace": "voiceInput: { ...input, language: 'zh' }",
+  "what": "首次明确选英语却仍用普通话识别",
+  "tests": [
+   "tests/first-english-asr.test.ts"
+  ]
+ },
+ {
+  "id": "first-asr-source",
+  "part": "settings",
+  "file": "electron/settings/first-language-hint.ts",
+  "find": "!choice.chosen || saved?.preference",
+  "replace": "saved?.preference",
+  "what": "把推断出的英语或旧安装提示当作明确选择",
+  "tests": [
+   "tests/first-english-asr.test.ts"
+  ]
+ },
+ {
+  "id": "first-asr-history",
+  "part": "settings",
+  "file": "electron/settings/first-language-hint.ts",
+  "find": "!first?.freshProfile || !choice.chosen",
+  "replace": "!first || !choice.chosen",
+  "what": "导入过资料但缺设置文件也套用新装初值",
+  "tests": [
+   "tests/first-english-asr.test.ts"
+  ]
+ },
+ {
+  "id": "first-asr-old-profile-start",
+  "part": "settings",
+  "file": "electron/settings/first-language-hint.ts",
+  "find": "if (!freshProfile || language !== 'en'",
+  "replace": "if (language !== 'en'",
+  "what": "用过的配置在英文界面启动时，识别语言被改掉",
+  "tests": [
+   "tests/first-day-english-ear.test.ts"
+  ]
+ },
+ {
+  "id": "first-asr-late-file",
+  "part": "settings",
+  "file": "electron/settings/first-language-hint.ts",
+  "find": "if (!(await absent(path.join(profileFolder, 'settings.json')))) return;",
+  "replace": "/* removed late file check */",
+  "what": "界面语言保存期间已有设置到达，仍改识别语言",
+  "tests": [
+   "tests/first-english-asr.test.ts"
+  ]
+ },
+ {
+  "id": "first-asr-ui-write",
+  "part": "settings",
+  "file": "electron/settings/first-language-hint.ts",
+  "find": "saved?.preference !== 'en'",
+  "replace": "choice.language !== 'en'",
+  "what": "语言保存失败仍改了识别语言",
+  "tests": [
+   "tests/first-english-asr.test.ts"
   ]
  },
  {
@@ -429,8 +495,8 @@
   "id": "CT1-hide-show-writes-click-through-off",
   "part": "settings",
   "file": "electron/settings/click-through.ts",
-  "find": ".visible } };",
-  "replace": ".visible, clickThrough: false } };",
+  "find": ", visible } };",
+  "replace": ", visible, clickThrough: false } };",
   "what": "显示或隐藏桌宠（托盘、Ctrl+Alt+P、关窗）又把鼠标穿透写成关",
   "tests": [
    "tests/click-through-keeps-setting.test.ts",
@@ -477,8 +543,8 @@
   "id": "CT5-tray-row-says-settings",
   "part": "settings",
   "file": "electron/settings/click-through.ts",
-  "find": "noteClickThrough(journal, characterId, previous, store.current, 'tray');",
-  "replace": "noteClickThrough(journal, characterId, previous, store.current, 'settings');",
+  "find": "noteClickThrough(journal, characterId, previous, next, 'tray');",
+  "replace": "noteClickThrough(journal, characterId, previous, next, 'settings');",
   "what": "托盘恢复写的记录说成是设置页改的",
   "tests": [
    "tests/click-through-keeps-setting.test.ts"
@@ -488,7 +554,7 @@
   "id": "CT6-settings-save-no-click-through-row",
   "part": "settings",
   "file": "electron/wiring/settings-wiring.ts",
-  "find": "            noteClickThrough(needs.appJournal, needs.journalCharacterId(), before, store.current, 'settings'); // I-223: how click-through changed\n",
+  "find": "            noteClickThrough(needs.appJournal, needs.journalCharacterId(), before, next, 'settings'); // I-223: how click-through changed\n",
   "replace": "",
   "what": "设置页保存改了穿透却不记一行",
   "tests": [
@@ -499,7 +565,7 @@
   "id": "CT7-recover-no-click-through-row",
   "part": "settings",
   "file": "electron/wiring/stage-window-wiring.ts",
-  "find": "noteClickThrough(needs.appJournal, needs.journalCharacterId(), before, store.current, 'recover');",
+  "find": "noteClickThrough(needs.appJournal, needs.journalCharacterId(), settingsBefore, recovered.settings, 'recover');",
   "replace": "",
   "what": "恢复桌宠把穿透改回默认却不记一行",
   "tests": [
@@ -520,8 +586,8 @@
  {
   "id": "I222-persist-keeps-pin",
   "part": "settings",
-  "file": "electron/settings/settings.ts",
-  "find": "    next = keepMemoryPin(next, this.current); // I-222: no save moves her memory (memory-pin.ts)\n",
+  "file": "electron/settings/host-records.ts",
+  "find": "  next = keepMemoryPin(next, current); // I-222: no save moves her memory (memory-pin.ts)\n",
   "replace": "",
   "what": "I-222：恢复默认设置或别的整张写入把记忆钉住的值冲掉，她换到另一份记忆",
   "tests": [
@@ -730,8 +796,8 @@
   "id": "L04-store-save-old-reader",
   "part": "settings",
   "file": "electron/settings/settings.ts",
-  "find": "const next = validateSettingsSave(value, this.current);",
-  "replace": "const next = validateSettings(value, this.current);",
+  "find": "const next = validateSettingsSave(value, current);",
+  "replace": "const next = validateSettings(value, current);",
   "what": "SettingsStore.save 不经保存读法，坏值会清密钥、把设置打回出厂",
   "tests": [
    "tests/l04-save-settings.test.ts"
@@ -741,8 +807,8 @@
   "id": "L04-handler-old-reader",
   "part": "settings",
   "file": "electron/wiring/settings-wiring.ts",
-  "find": "const next = validateSettingsSave(value, store.current);",
-  "replace": "const next = validateSettings(value, store.current);",
+  "find": "next = validateSettingsSave(value, before = current, seen);",
+  "replace": "next = { ...(before = current), ...(value as object) };",
   "what": "保存设置的处理器不经保存读法，坏值会清密钥、把设置打回出厂",
   "tests": [
    "tests/wiring-golden.test.mjs"
@@ -763,8 +829,8 @@
   "id": "L02F-set-aside-not-written",
   "part": "settings",
   "file": "electron/settings/unreadable-settings.ts",
-  "find": "  if (problem.kind === 'set-aside') {\n    try { await store.persist(next); return 'written'; }",
-  "replace": "  if (problem.kind === 'never') {\n    try { await store.persist(next); return 'written'; }",
+  "find": "  if (problem.kind === 'set-aside') {\n    try { await store.update(withHerModel); return 'written'; }",
+  "replace": "  if (problem.kind === 'never') {\n    try { await store.update(withHerModel); return 'written'; }",
   "what": "找回的模型只留在这一次，没写进新的设置文件，下次启动她又不见",
   "tests": [
    "tests/l02f-unreadable-model-back.test.ts"
@@ -785,7 +851,7 @@
   "id": "L02F-kept-not-held",
   "part": "settings",
   "file": "electron/settings/unreadable-settings.ts",
-  "find": "  store.current = next; // kept in place (or the write failed): this run only",
+  "find": "  await store.hold(withHerModel); // kept in place (or the write failed): this run only",
   "replace": "",
   "what": "设置文件原地保留（这次不保存）时，她的模型也没找回，桌面上没有她",
   "tests": [
@@ -919,6 +985,17 @@
   ]
  },
  {
+  "id": "ST-section-opens-on-screen",
+  "part": "settings",
+  "file": "src/settings/panel-view.ts",
+  "find": "owned.find(id => !this.doc.getElementById(id)?.hidden) ?? ",
+  "replace": "",
+  "what": "点「心情与反应」弹「当前配置未显示此项」",
+  "tests": [
+   "tests/home-panel.test.mjs"
+  ]
+ },
+ {
   "id": "ST-I264-strip-list-from",
   "part": "settings",
   "file": "src/settings/panel-view.ts",
@@ -971,6 +1048,1551 @@
   "what": "专心的程度原样交给窗口（不取整，变一点就发一次）",
   "tests": [
    "tests/head-rhythm-setting.test.ts"
+  ]
+ },
+ {
+  "id": "I281S-checkup-section",
+  "part": "settings",
+  "file": "src/settings/panel-registry.ts",
+  "find": "  section('her-checkup', 'her', 35, '这个模型能做什么', 'characters', ['model-capabilities']),",
+  "replace": "",
+  "what": "「这个模型能做什么」体检没有哪一节显示：一次只显示一节时它被藏起来，「闭眼修整」等开关用户看不到（12-06 发现，11-30 起就这样）",
+  "tests": [
+   "tests/capability-coverage.test.ts"
+  ]
+ },
+ {
+  "id": "I281S-unreachable-check",
+  "part": "settings",
+  "file": "tests/fixtures/control-window-harness.ts",
+  "find": "    for (const node of nodes) if (panel.contains(node) && !node.closest('.panel-off')) reached.add(node);",
+  "replace": "    for (const node of nodes) if (panel.contains(node)) reached.add(node);",
+  "what": "检查本身失灵：不看一节打开时哪些被收起来，任何控件都算看得到",
+  "tests": [
+   "tests/capability-coverage.test.ts"
+  ]
+ },
+ {
+  "id": "T659-acting-style-comes-back",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "fishVoiceId: true, fishActingStyle: true, fishMonthlyCapUsd: true },",
+  "replace": "fishVoiceId: true, fishMonthlyCapUsd: true },",
+  "what": "清掉 Drama 3 的表演提示后，存盘时旧值当成\"不认识的字段\"又写回来",
+  "tests": [
+   "tests/keep-unknown-fields.test.ts"
+  ]
+ },
+ {
+  "id": "C517-reset-drops-voice-move-record",
+  "part": "settings",
+  "file": "electron/settings/host-records.ts",
+  "find": "if (!next.instrumentVoiceMigration && current.instrumentVoiceMigration)",
+  "replace": "if (false)",
+  "what": "恢复默认设置把乐器声那次更换的记录抹掉：「换回系统语音」没有了依据，下次启动又换一遍",
+  "tests": [
+   "tests/c517-settings-host-records.test.ts"
+  ]
+ },
+ {
+  "id": "C530-save-pending-projection",
+  "part": "settings",
+  "file": "src/settings/soft-save-queue.ts",
+  "find": "    this.shown = this.waiting.reduce((value, patch) => normalizeDeformSettings(patch, value), this.confirmed);",
+  "replace": "    this.shown = this.confirmed;",
+  "what": "软软的页（T-776）：前一笔回执回来时，后一笔还没回的拉杆不跳回旧值",
+  "tests": [
+   "tests/soft-save-queue.test.ts"
+  ]
+ },
+ {
+  "id": "C530-save-note-waits-last-receipt",
+  "part": "settings",
+  "file": "src/settings/soft-save-queue.ts",
+  "find": "      if (this.waiting.length) { this.someFailed ||= failed; this.told('saving'); return; }",
+  "replace": "      if (false) { return; }",
+  "what": "软软的页（T-776）：还有保存没回执时不报已保存",
+  "tests": [
+   "tests/soft-save-queue.test.ts"
+  ]
+ },
+ {
+  "id": "C530-save-partial-failure",
+  "part": "settings",
+  "file": "src/settings/soft-save-queue.ts",
+  "find": "this.told(earlier || (failed && !restored) ? 'partial'",
+  "replace": "this.told((failed && !restored) ? 'partial'",
+  "what": "软软的页（T-776）：前一笔失败、后一笔成功时提示有设置没能保存",
+  "tests": [
+   "tests/soft-save-queue.test.ts"
+  ]
+ },
+ {
+  "id": "C530-save-pending-count",
+  "part": "settings",
+  "file": "src/settings/soft-save-queue.ts",
+  "find": "      this.waiting.shift(); this.project();",
+  "replace": "      this.waiting.length = 0; this.project();",
+  "what": "软软的页（T-781）：还有一笔没回执时 pending 不归零（页面据此关掉试一下）",
+  "tests": [
+   "tests/soft-save-queue.test.ts"
+  ]
+ },
+ {
+  "id": "C530-trial-off-while-saving",
+  "part": "settings",
+  "file": "src/settings/soft-layer-page.ts",
+  "find": "busy = this.trying !== null || waiting,",
+  "replace": "busy = this.trying !== null,",
+  "what": "软软的页（T-781）：有保存没回执时「试一下」点不了",
+  "tests": [
+   "tests/soft-layer-page.test.ts"
+  ]
+ },
+ {
+  "id": "I298-default-not-never",
+  "part": "settings",
+  "file": "shared/foundation/defaults.ts",
+  "find": "callHangUpMin: 0,",
+  "replace": "callHangUpMin: 2,",
+  "what": "新设置里通话默认不是「永不」，没人说话 2 分钟就挂",
+  "tests": [
+   "tests/i298-call-hang-up.test.ts"
+  ]
+ },
+ {
+  "id": "I298-old-profile-hangs-up",
+  "part": "settings",
+  "file": "electron/settings/validation.ts",
+  "find": "callHangUpMin: callHangUpMinutes(s.callHangUpMin),",
+  "replace": "callHangUpMin: callHangUpMinutes(s.callHangUpMin ?? 2),",
+  "what": "旧配置（没有这一项）读出来是 2 分钟，不是「永不」",
+  "tests": [
+   "tests/i298-call-hang-up.test.ts"
+  ]
+ },
+ {
+  "id": "I298-save-loses-choice",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "callHangUpMin: value => typeof value === \"number\" && callHangUpValues().includes(value),",
+  "replace": "callHangUpMin: () => true,",
+  "what": "一个没带这一项的保存，把用户选好的通话挂断时间冲回「永不」",
+  "tests": [
+   "tests/i298-call-hang-up.test.ts"
+  ]
+ },
+ {
+  "id": "T956-default-on",
+  "part": "settings",
+  "file": "electron/settings/validation.ts",
+  "find": "smileEyesOnReturn: s.smileEyesOnReturn === true,",
+  "replace": "smileEyesOnReturn: s.smileEyesOnReturn !== false,",
+  "what": "旧配置（没有这一项）读成打开，试验中的笑眼反应没经用户同意就开了",
+  "tests": [
+   "tests/t956-smile-eyes-setting.test.ts"
+  ]
+ },
+ {
+  "id": "T956-save-loses-choice",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "smileEyesOnReturn: value => typeof value === \"boolean\",",
+  "replace": "smileEyesOnReturn: () => true,",
+  "what": "一个没带这一项的保存，把用户选好的「笑眼先松一点」冲掉",
+  "tests": [
+   "tests/t956-smile-eyes-setting.test.ts"
+  ]
+ },
+ {
+  "id": "I292-older-profile-off",
+  "part": "settings",
+  "file": "electron/settings/validation.ts",
+  "find": "easyStand: s.easyStand !== false,",
+  "replace": "easyStand: s.easyStand === true,",
+  "what": "旧配置（没有这一项）读成关，用户点头要默认打开的站法没开",
+  "tests": [
+   "tests/i292-easy-stand-setting.test.ts"
+  ]
+ },
+ {
+  "id": "I292-save-loses-choice",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "easyStand: value => typeof value === \"boolean\",",
+  "replace": "easyStand: () => true,",
+  "what": "一个没带这一项的保存，把用户关掉的「她站着时松一点」又打开了",
+  "tests": [
+   "tests/i292-easy-stand-setting.test.ts"
+  ]
+ },
+ {
+  "id": "codex-t1618-reveal-uses-target",
+  "part": "settings",
+  "file": "src/settings/control-reveal.ts",
+  "find": "navigation?.navigate(leaf.page, leaf.target);",
+  "replace": "navigation?.navigate(leaf.page, leaf.id);",
+  "what": "从语音输入提示跳转时，拿叶子编号当目标去找，找不到就落到聊天模型页",
+  "tests": [
+   "tests/control-reveal.test.ts"
+  ]
+ },
+ {
+  "id": "codex-t1614-row-follows-any-focus",
+  "part": "settings",
+  "file": "src/settings/style.css",
+  "find": ".composer-wrap form:has(> textarea:focus) {",
+  "replace": ".composer-wrap form:focus-within {",
+  "what": "聊天输入行的外框又在拨号、附件、发送按钮有焦点时也亮，分不清打字位置",
+  "tests": [
+   "tests/control-input-focus.test.ts"
+  ]
+ },
+ {
+  "id": "C605-debt-not-retried",
+  "part": "settings",
+  "file": "electron/settings/card-voice-follow.ts",
+  "find": "const due = standing === 'owed' || standing === 'held' ? was : undefined;",
+  "replace": "const due = undefined as CardVoiceChoice | undefined;",
+  "what": "角色卡欠着的声音选择，下一次无关的保存不再补写",
+  "tests": [
+   "tests/card-voice-owed.test.ts",
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "C605-debt-not-kept",
+  "part": "settings",
+  "file": "electron/settings/card-voice-follow.ts",
+  "find": "next.cardVoiceChoices = Object.keys(choices).length ? choices : undefined;",
+  "replace": "next.cardVoiceChoices = undefined;",
+  "what": "声音选择没跟设置一起写下，角色卡写失败后就丢了",
+  "tests": [
+   "tests/card-voice-owed.test.ts",
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "C605-debt-overwrites-card-edit",
+  "part": "settings",
+  "file": "shared/voice/card-voice-owed.ts",
+  "find": "sameCharacterVoice(card.voice, owed.cardWas ?? undefined) &&",
+  "replace": "true &&",
+  "what": "欠的声音覆盖用户后来在角色卡自己的声音编辑里选的声音",
+  "tests": [
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "C605-unrelated-save-fails",
+  "part": "settings",
+  "file": "electron/settings/card-voice-follow.ts",
+  "find": "} catch (error) { warn(error); return 'owed'; }",
+  "replace": "} catch (error) { warn(error); throw error; }",
+  "what": "角色卡写失败让整次设置保存失败（应当只欠着）",
+  "tests": [
+   "tests/card-voice-owed.test.ts",
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "C605-editor-save-keeps-debt",
+  "part": "settings",
+  "file": "electron/cards/character-voice-save.ts",
+  "find": "const mark = new Map([[id, settled || Math.max(1, store.publicState().cards.find(card => card.id === id)?.voiceSettled ?? 0)]]);",
+  "replace": "const mark = undefined;",
+  "what": "在角色卡上选了声音（哪怕和卡上一样），之前欠着的设置选择仍会在重启时盖过它（Codex T-1752）",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "C605-label-ignores-debt",
+  "part": "settings",
+  "file": "shared/voice/card-voice-owed.ts",
+  "find": "return card && owed ? { ...card, voice: owed.voice } : card;",
+  "replace": "return card;",
+  "what": "按钮的名字没算上卡还欠着的声音：写Drama 3，实际按下去播乐器声",
+  "tests": [
+   "tests/card-voice-owed.test.ts",
+   "tests/audition-saved-card.test.ts"
+  ]
+ },
+ {
+  "id": "C605-audition-plays-while-owed",
+  "part": "settings",
+  "file": "src/voice/audition-voice.ts",
+  "find": "if (activeCardOwed(state)) throw new Error(translate(CARD_VOICE_OWED_MESSAGE));",
+  "replace": "",
+  "what": "卡还欠着声音时试听照样播，播的是和设置不一致的卡",
+  "tests": [
+   "tests/card-voice-owed.test.ts",
+   "tests/audition-saved-card.test.ts"
+  ]
+ },
+ {
+  "id": "C605-start-ignores-saved-debt",
+  "part": "settings",
+  "file": "electron/settings/card-voice-follow.ts",
+  "find": "for (const [id, choice] of Object.entries(choices ?? {})) await this.pay(choice, cards.find(card => card.id === id), write, warn);",
+  "replace": "",
+  "what": "启动时不补写设置里记着的声音选择",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1749-debt-ignores-settings",
+  "part": "settings",
+  "file": "shared/voice/card-voice-owed.ts",
+  "find": "if (choice.seq <= (card.voiceSettled ?? 0)) return 'settled';",
+  "replace": "",
+  "what": "角色卡已经处理过的选择（她在卡上另选、已补写、已告知）仍被当成欠着的",
+  "tests": [
+   "tests/card-voice-owed.test.ts",
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1749-debt-forgets-settings",
+  "part": "settings",
+  "file": "shared/voice/card-voice-owed.ts",
+  "find": "Math.max(choice?.seq ?? 0, card.voiceSettled ?? 0) + 1",
+  "replace": "(choice?.seq ?? 0) + 1",
+  "what": "设置忘了旧选择后新选择的编号不高于卡上处理过的编号，新选择被当成已处理而丢掉",
+  "tests": [
+   "tests/card-voice-owed.test.ts",
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1749-follower-without-mark",
+  "part": "settings",
+  "file": "electron/settings/card-voice-follow.ts",
+  "find": "due ? { ...card, voice: due.voice } : card",
+  "replace": "card",
+  "what": "欠着 B 时改回卡上现有的声音，不被当成新选择，重启后补写出旧的 B",
+  "tests": [
+   "tests/card-voice-owed.test.ts",
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1749-dropped-unsaid",
+  "part": "settings",
+  "file": "shared/voice/card-voice-owed.ts",
+  "find": "if (choiceStanding(choice, card) !== 'set-aside' || told.has(setAsideKey(card.id, choice!))) return [];",
+  "replace": "return [];",
+  "what": "角色卡被别的途径改过、选择被放下时不告诉用户",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts",
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "T1749-dropped-not-sent",
+  "part": "settings",
+  "file": "electron/settings/card-voice-owed-host.ts",
+  "find": "follow.forWindows(settings().cardVoiceChoices, state.cards) : { voiceOwed: [], voiceSetAside: [] }",
+  "replace": "{ voiceOwed: [], voiceSetAside: [] } : { voiceOwed: [], voiceSetAside: [] }",
+  "what": "发给窗口的角色卡状态不带欠着和放下的声音",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1752-rev-not-recorded",
+  "part": "settings",
+  "file": "shared/voice/card-voice-owed.ts",
+  "find": "cardRev: card.voiceRev ?? 0 })",
+  "replace": "cardRev: 0 })",
+  "what": "声音选择没记下当时角色卡的声音版本，卡改过又改回后分不清（Codex T-1752）",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts",
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "T1752-rev-ignored",
+  "part": "settings",
+  "file": "shared/voice/card-voice-owed.ts",
+  "find": " && (card.voiceRev ?? 0) === (owed.cardRev ?? 0)",
+  "replace": "",
+  "what": "判断欠账是否还成立时不看卡的声音修订号：用户在卡上改过又改回原声音，欠账覆盖他的选择",
+  "tests": [
+   "tests/card-voice-owed.test.ts",
+   "tests/audition-saved-card.test.ts"
+  ]
+ },
+ {
+  "id": "T1752-card-rev-not-bumped",
+  "part": "settings",
+  "file": "electron/cards/voice-revision.ts",
+  "find": "(identicalCharacterVoice(was.voice, card.voice) ? 0 : 1)",
+  "replace": "0",
+  "what": "角色卡写入声音时不加修订号：卡上改过再改回原声音，看不出来",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1752-rev-exported",
+  "part": "settings",
+  "file": "electron/cards/character-cards.ts",
+  "find": "card: { ...fields, ...(voice ? { voice } : {}),",
+  "replace": "card: { ...fields, ...voiceRevField(card), ...(voice ? { voice } : {}),",
+  "what": "卡的声音修订号随角色卡导出（本机的记账不该出门）",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "C606-pay-only-active",
+  "part": "settings",
+  "file": "electron/wiring/cards-ready-wiring.ts",
+  "find": "  await payOwedAtStart(store, characterCards); // c605, T-1773/T-1775: a voice choice a card still owes (settings.json) is written before anything else gives her a voice\n  await settleCharacterVoices(store); // I-162: each card keeps the voice she has now; the global setting becomes the default for new characters",
+  "replace": "  await settleCharacterVoices(store); // I-162: each card keeps the voice she has now; the global setting becomes the default for new characters\n  await payOwedAtStart(store, characterCards); // c605, T-1773/T-1775: a voice choice a card still owes (settings.json) is written before anything else gives her a voice",
+  "what": "启动时先按模型补声音、再补写欠着的选择：没有声音的角色拿到的不是她最后选的（T-1773）",
+  "tests": [
+   "tests/wiring-golden.test.mjs"
+  ]
+ },
+ {
+  "id": "C606-file-update-skips-rev",
+  "part": "settings",
+  "file": "electron/cards/character-cards.ts",
+  "find": "const next = { ...requested, cards: withVoiceRevisions(this.state.cards, requested.cards) };",
+  "replace": "const next = requested;",
+  "what": "存卡时不加声音修订号：卡文件更新、预设跟随等路径改了卡的声音，旧欠账认不出",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1752-choice-rev-ignored",
+  "part": "settings",
+  "file": "shared/voice/card-voice-owed.ts",
+  "find": "(card.voiceRev ?? 0) === choice.cardRev && ",
+  "replace": "",
+  "what": "只比声音不比版本：角色卡被改走又改回后，旧选择被补写（Codex T-1752、c606 2.1）",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts",
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "T1773-held-not-marked",
+  "part": "settings",
+  "file": "electron/settings/card-voice-follow.ts",
+  "find": "standing === 'held' ? { settled: choice.seq } : ",
+  "replace": "",
+  "what": "已经和选择一样的卡也被当成要改声音，只差标记的情况写不对",
+  "tests": [
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "T1775-mark-ignores-only",
+  "part": "settings",
+  "file": "electron/cards/voices-apply.ts",
+  "find": "if (mark !== undefined && mark > (card.voiceSettled ?? 0))",
+  "replace": "if (mark !== undefined)",
+  "what": "标记可以变小：处理过的选择编号倒退，旧选择复活",
+  "tests": [
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "T1775-revisions-lose-mark",
+  "part": "settings",
+  "file": "electron/cards/voice-revision.ts",
+  "find": "const settled = Math.max(counted(was.voiceSettled) ?? 0, counted(card.voiceSettled) ?? 0);",
+  "replace": "const settled = counted(card.voiceSettled) ?? 0;",
+  "what": "重写整张卡时丢了已处理的选择编号，旧选择在重启时复活",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts",
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "T1775-settings-drop-record",
+  "part": "settings",
+  "file": "electron/settings/validation.ts",
+  "find": "...(previous.cardVoiceChoices ? { cardVoiceChoices: structuredClone(previous.cardVoiceChoices) } : {}),",
+  "replace": "",
+  "what": "保存设置时丢了声音选择记录，角色卡写失败的选择就没了",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1775-reset-drops-record",
+  "part": "settings",
+  "file": "electron/settings/host-records.ts",
+  "find": "if (!Object.hasOwn(next, 'cardVoiceChoices') && current.cardVoiceChoices) next = { ...next, cardVoiceChoices: structuredClone(current.cardVoiceChoices) };",
+  "replace": "",
+  "what": "恢复默认设置等整份写入时丢了声音选择记录",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1775-record-not-read",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "if (choices) previous.cardVoiceChoices = choices;",
+  "replace": "",
+  "what": "启动时没读回声音选择记录，角色卡写失败的选择重启后丢了",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1775-card-before-settings",
+  "part": "settings",
+  "file": "electron/settings/save-steps.ts",
+  "find": "after(write: () => Promise<unknown>): void { this.later.push(write); }",
+  "replace": "after(write: () => Promise<unknown>): void { this.pending.push(write()); }",
+  "what": "设置还没写成就先写角色卡：设置写失败时卡已经跑到设置前面",
+  "tests": [
+   "tests/card-voice-owed.test.ts",
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1770-legacy-not-told",
+  "part": "settings",
+  "file": "electron/settings/card-voice-follow.ts",
+  "find": "voiceSetAside: [...setAsideOf(choices, cards, this.told), ...legacy]",
+  "replace": "voiceSetAside: [...setAsideOf(choices, cards, this.told)]",
+  "what": "旧版本留下的欠账被悄悄丢掉，不告诉用户",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts",
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "T1770-legacy-gone-unshown",
+  "part": "settings",
+  "file": "electron/settings/card-voice-follow.ts",
+  "find": "if (found.length && !this.legacy.length) await this.keepLegacy();",
+  "replace": "await this.legacyStore.keep([]);",
+  "what": "旧欠账还没给用户看就删了，控制窗口没开或被藏起时这条提示就丢了（T-1771）",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts",
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "T1771-told-twice",
+  "part": "settings",
+  "file": "electron/settings/card-voice-follow.ts",
+  "find": "      this.told.add(item.key);\n",
+  "replace": "",
+  "what": "同一条放下的提示在这次运行里说第二遍（写下失败时，或旧欠账）",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1771-shown-not-marked",
+  "part": "settings",
+  "file": "electron/settings/card-voice-follow.ts",
+  "find": "await write(item.id, { settled: choice.seq }).catch(error => this.warnStorage(error));",
+  "replace": "",
+  "what": "提示看过后没记在角色卡上，重启后又说一遍",
+  "tests": [
+   "tests/card-voice-choice-cases.test.ts"
+  ]
+ },
+ {
+  "id": "T1771-hidden-window-shows",
+  "part": "settings",
+  "file": "src/cards/card-voice-set-aside.ts",
+  "find": "if (!this.ports.readable()) {",
+  "replace": "if (false) {",
+  "what": "控制窗口藏着时就弹提示并标成已读，用户看不到",
+  "tests": [
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "T1771-ack-without-show",
+  "part": "settings",
+  "file": "src/cards/card-voice-set-aside.ts",
+  "find": "if (!this.ports.show(summary, texts.map(text => text.detail).join('\\n\\n'))) return;",
+  "replace": "this.ports.show(summary, texts.map(text => text.detail).join('\\n\\n'));",
+  "what": "提示区还没准备好也标成已读，提示被吞掉",
+  "tests": [
+   "tests/card-voice-owed.test.ts"
+  ]
+ },
+ {
+  "id": "c608-writes-in-order",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "const run = this.writes.then(job, job);",
+  "replace": "const run = job();",
+  "what": "两次写设置同时在路上，旧的快照最后落下，丢掉没写进角色卡的声音选择",
+  "tests": [
+   "tests/card-voice-host-holds.test.ts"
+  ]
+ },
+ {
+  "id": "c608-only-save-writes-choices",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "if (!options.writesVoiceChoices) next = keepVoiceChoices(next, this.current);",
+  "replace": "",
+  "what": "不是设置保存的写入也能改掉角色卡还欠着的声音选择",
+  "tests": [
+   "tests/card-voice-host-holds.test.ts"
+  ]
+ },
+ {
+  "id": "c608-fill-skips-owed",
+  "part": "settings",
+  "file": "electron/settings/card-voice-owed-host.ts",
+  "find": "filter(([id]) => !owing.has(id))",
+  "replace": "filter(([id]) => true || owing.has(id))",
+  "what": "启动补声音把还欠着用户选择的卡写成了另一个模型的声音",
+  "tests": [
+   "tests/card-voice-host-holds.test.ts"
+  ]
+ },
+ {
+  "id": "c608-legacy-after-pay",
+  "part": "settings",
+  "file": "electron/settings/card-voice-owed-host.ts",
+  "find": "input.cardsNow?.() ?? input.cards",
+  "replace": "input.cards",
+  "what": "启动刚补写完的声音，旧欠账记录仍被当成「不明」提示",
+  "tests": [
+   "tests/card-voice-host-holds.test.ts"
+  ]
+ },
+ {
+   "id": "MIN1-drawer-width",
+   "part": "settings",
+   "file": "src/settings/home.css",
+   "find": "width: min(380px, max(260px, calc(100vw - 664px))); }",
+   "replace": "}",
+   "what": "最小窗口里用户画像抽屉又盖住分区列表",
+   "tests": [
+     "tests/control-window-min-size.test.ts"
+   ]
+ },
+ {
+   "id": "MIN2-full-preview-column",
+   "part": "settings",
+   "file": "src/settings/home.css",
+   "find": ".workspace[data-preview=\"full\"] { grid-template-columns: minmax(258px, 0.45fr) minmax(360px, 1fr); }",
+   "replace": "",
+   "what": "最小窗口里身体相关页面的内容又只剩两百多像素",
+   "tests": [
+     "tests/control-window-min-size.test.ts"
+   ]
+ },
+ {
+   "id": "NT1-remote-prefix-shown",
+   "part": "settings",
+   "file": "src/stage/ImmersiveNotice.ts",
+   "find": "const value=hostSentence(message).slice(0, 4000);",
+   "replace": "const value=String(message).slice(0, 4000);",
+   "what": "操作失败的详情又以一行英文前缀开头（Error invoking remote method…）",
+   "tests": [
+     "tests/immersive-notice.test.ts"
+   ]
+ },
+ {
+  "id": "MIN3-select-gutters",
+  "part": "settings",
+  "file": "src/settings/home.css",
+  "find": ".workspace[data-preview=\"narrow\"] { grid-template-columns: minmax(224px, 0.28fr) minmax(0, 1fr); }",
+  "replace": "",
+  "what": "最小窗口里其他页面的下拉框又只剩两百四十多像素，长选项被切",
+  "tests": [
+   "tests/control-window-min-size.test.ts"
+  ]
+ },
+ {
+  "id": "ENG1-menu-notes-one-by-one",
+  "part": "settings",
+  "file": "src/foundation/source-menu.ts",
+  "find": "model.notes.map(line => uiText(line)).join(' ')",
+  "replace": "uiText(model.notes.join(' '))",
+  "what": "英文界面里摄像头来源菜单的两句说明又是中文",
+  "tests": [
+   "tests/english-left-lines.test.ts"
+  ]
+ },
+ {
+  "id": "ENG2-stage-record-title",
+  "part": "settings",
+  "file": "src/foundation/host-line.ts",
+  "find": "record.stage ? '同框 · ' : ''",
+  "replace": "''",
+  "what": "英文界面里同框记忆的标题又带中文前缀",
+  "tests": [
+   "tests/english-left-lines.test.ts"
+  ]
+ },
+ {
+  "id": "MIN4-posture-buttons-wrap",
+  "part": "settings",
+  "file": "src/settings/home.css",
+  "find": ".pose-advanced .action-line { flex-wrap: wrap; }",
+  "replace": ".pose-advanced .action-line { }",
+  "what": "最小窗口英文界面里「重新检测硬件」按钮又被切掉",
+  "tests": [
+   "tests/control-window-min-size.test.ts"
+  ]
+ },
+ {
+  "id": "FIT1-weight-row-one-line",
+  "part": "settings",
+  "file": "src/settings/control-fit.css",
+  "find": ".content-card .motion-weight-row select { grid-area: 1 / 1 / auto / span 2; }",
+  "replace": "",
+  "what": "正常尺寸的动作库里下拉框又挤在一格、字被切，或一条占三行",
+  "tests": [
+   "tests/control-fit-layout.test.mjs"
+  ]
+ },
+ {
+  "id": "FIT2-recognition-box",
+  "part": "settings",
+  "file": "src/settings/control-fit.css",
+  "find": ".content-card :is(#asr-engine, #voice-first-chunk) { width: auto; min-width: 165px; max-width: 100%; }",
+  "replace": "",
+  "what": "识别引擎那个下拉框又只有 165px，长选项被切",
+  "tests": [
+   "tests/control-fit-layout.test.mjs"
+  ]
+ },
+ {
+  "id": "FIT3-voiceprint-lines",
+  "part": "settings",
+  "file": "src/settings/control-fit.css",
+  "find": ".content-card .voiceprint-panel > small.hint { display: block; margin-top: 4px; }",
+  "replace": "",
+  "what": "「只认你的声音」又和说明挤在一行",
+  "tests": [
+   "tests/control-fit-layout.test.mjs"
+  ]
+ },
+ {
+  "id": "FIT4-developer-page-width",
+  "part": "settings",
+  "file": "src/mood/mood.css",
+  "find": ":has(> .mood-controls-observer:not([hidden])) { display: grid; grid-template-columns: auto minmax(0, 1fr);",
+  "replace": ":has(> .mood-controls-observer:not([hidden])) { grid-template-columns: auto minmax(0, 1fr);",
+  "what": "开发者模式下页面又被心情观察挤成几个像素宽",
+  "tests": [
+   "tests/control-fit-layout.test.mjs"
+  ]
+ },
+ {
+  "id": "FIT5-developer-short-window-headings",
+  "part": "settings",
+  "file": "src/mood/mood.css",
+  "find": "  .content-card.mood-observer-host:has(> .mood-controls-observer:not([hidden])) > .chat-panel .panel-heading p { display: none; }\n",
+  "replace": "",
+  "what": "开发者模式最小窗口里「Claude 助手」页的输入框又被切掉",
+  "tests": [
+   "tests/control-chat-layout.test.mjs"
+  ]
+ },
+ {
+  "id": "FIT6-developer-assistant-list",
+  "part": "settings",
+  "file": "src/mood/mood.css",
+  "find": ":not(.strip-side) > .chat-panel .messages { min-height: 120px; }",
+  "replace": ":not(.strip-side) > .chat-panel .messages { min-height: auto; min-height: clamp(120px, calc(50vh - 240px), 240px); }",
+  "what": "开发者模式默认窗口里助手页的内容超出卡片",
+  "tests": [
+   "tests/control-chat-layout.test.mjs"
+  ]
+ },
+ {
+  "id": "FIT7-developer-short-chat-list",
+  "part": "settings",
+  "file": "src/mood/mood.css",
+  "find": "grid-template-rows: minmax(72px, 2fr)",
+  "replace": "grid-template-rows: minmax(120px, 2fr)",
+  "what": "开发者模式最小窗口的聊天页消息列表放不下",
+  "tests": [
+   "tests/control-chat-layout.test.mjs"
+  ]
+ },
+ {
+  "id": "FIT8-developer-assistant-second-title",
+  "part": "settings",
+  "file": "src/mood/mood.css",
+  "find": ".chat-panel .assistant-heading > div:first-child { display: none; }",
+  "replace": ".chat-panel .assistant-heading > div:first-child { display: block; }",
+  "what": "英文开发者模式最小窗口里助手页的输入框下沿又被切掉",
+  "tests": [
+   "tests/control-chat-layout.test.mjs"
+  ]
+ },
+  {
+    "id": "WW-home-link-one-line",
+    "part": "settings",
+    "file": "src/settings/home.css",
+    "find": "cursor: pointer; min-width: 0; white-space: normal; overflow-wrap: anywhere; }",
+    "replace": "cursor: pointer; }",
+    "what": "首页的入口说明不换行，最小窗口出现横向滚动条",
+    "tests": [
+      "tests/wrong-words.test.ts"
+    ]
+  },
+ {
+  "id": "I304-default-off",
+  "part": "settings",
+  "file": "electron/settings/validation.ts",
+  "find": "waitForAnswer: s.waitForAnswer === true,",
+  "replace": "waitForAnswer: s.waitForAnswer !== false,",
+  "what": "「她会等你回答」：旧配置没有它时自己打开",
+  "tests": [
+   "tests/i304-wait-answer-setting.test.ts"
+  ]
+ },
+ {
+  "id": "I304-save-keeps",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "waitForAnswer: value => typeof value === \"boolean\",",
+  "replace": "waitForAnswer: () => true,",
+  "what": "「她会等你回答」：没带它的保存把已存的选择冲掉",
+  "tests": [
+   "tests/i304-wait-answer-setting.test.ts"
+  ]
+ },
+ {
+  "id": "I257-on-without-asking",
+  "part": "settings",
+  "file": "electron/settings/validation.ts",
+  "find": "callEarlyThink: s.callEarlyThink === true,",
+  "replace": "callEarlyThink: s.callEarlyThink !== false,",
+  "what": "「打电话时先想好」没人开也自己开着（多用额度）",
+  "tests": [
+   "tests/i257-early-setting.test.ts"
+  ]
+ },
+ {
+  "id": "I257-save-forgets",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "callEarlyThink: value => typeof value === \"boolean\",",
+  "replace": "callEarlyThink: () => true,",
+  "what": "别的窗口存一次设置，「打电话时先想好」就被关掉",
+  "tests": [
+   "tests/i257-early-setting.test.ts"
+  ]
+ },
+ {
+  "id": "i307-source-run-opens",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "input.channel === 'development' && ",
+  "replace": "",
+  "what": "早开的新功能：源码运行和测试也当成用户平时用的那一版",
+  "tests": [
+   "tests/early-features.test.ts"
+  ]
+ },
+ {
+  "id": "i307-stable-opens",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "&& development ? 'open-edition'",
+  "replace": "? 'open-edition'",
+  "what": "早开的新功能：不在开发版自己的配置上也打开",
+  "tests": [
+   "tests/early-features.test.ts"
+  ]
+ },
+ {
+  "id": "i307-public-source-opens",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "return 'release';",
+  "replace": "return 'open-edition';",
+  "what": "早开的新功能：公开版的人拿到的是住着的那一版（多花用量的直接开着）",
+  "tests": [
+   "tests/early-features-release.test.ts"
+  ]
+ },
+ {
+  "id": "ST-place-voice-setup",
+  "part": "settings",
+  "file": "src/settings/notice-policy.ts",
+  "find": "请在控制窗口的「声音与感知」查看设置说明",
+  "replace": "请在控制窗口的「连接与声音」查看设置说明",
+  "what": "语音的提示叫人去一个没有的页面",
+  "tests": [
+   "tests/ui-place-names.test.ts"
+  ]
+ },
+ {
+  "id": "ST-place-renamed",
+  "part": "settings",
+  "file": "src/settings/panel-registry.ts",
+  "find": "'朗读与试听', 'providers'",
+  "replace": "'朗读', 'providers'",
+  "what": "面板栏目改了名，提示还叫旧名",
+  "tests": [
+   "tests/ui-place-names.test.ts"
+  ]
+ },
+ {
+  "id": "ST-place-english",
+  "part": "settings",
+  "file": "shared/foundation/ui-copy.unbound.en.ts",
+  "find": "under “Voice and senses” → “Posture and gaze sensing”",
+  "replace": "under “More” → “Posture and gaze sensing”",
+  "what": "提示的英文指向另一页",
+  "tests": [
+   "tests/ui-place-names.test.ts"
+  ]
+ },
+ {
+  "id": "ST-punct-english",
+  "part": "settings",
+  "file": "shared/foundation/ui-copy.punctuation.en.ts",
+  "find": "'{0}：{1}。': '{0}: {1}.'",
+  "replace": "'{0}：{1}。': '{0}：{1}。'",
+  "what": "英文界面拼出中文冒号和句号",
+  "tests": [
+   "tests/english-punctuation.test.ts"
+  ]
+ },
+ {
+  "id": "ST-punct-literal",
+  "part": "settings",
+  "file": "scripts/dev/hardcoded-zh-check.mjs",
+  "find": "if (!CJK.test(value) && !marks) return;",
+  "replace": "if (!CJK.test(value)) return;",
+  "what": "写死中文检查又放过只有标点的字面量",
+  "tests": [
+   "tests/hardcoded-zh-check.test.ts"
+  ]
+ },
+ {
+  "id": "ST-zh-args",
+  "part": "settings",
+  "file": "scripts/dev/hardcoded-zh-check.mjs",
+  "find": " && (!FIRST_ONLY.has(tag(callee)) || cur.arguments[0] === child)",
+  "replace": "",
+  "what": "写死中文检查放过 uiText 后面几个参数里的中文",
+  "tests": [
+   "tests/hardcoded-zh-check.test.ts"
+  ]
+ },
+ {
+  "id": "ST-place-bare",
+  "part": "settings",
+  "file": "electron/senses/sense-cards.ts",
+  "find": "要删在控制窗口的「声音与感知 → 认出是不是你」里删",
+  "replace": "要删在控制窗口的隐私页删",
+  "what": "不带括号的旧页名又写进提示",
+  "tests": [
+   "tests/ui-place-names.test.ts"
+  ]
+ },
+ {
+  "id": "ST-punct-sentence",
+  "part": "settings",
+  "file": "src/settings/theme-setting.ts",
+  "find": "“System default” follows",
+  "replace": "「System default」 follows",
+  "what": "整句英文里又写进中文引号",
+  "tests": [
+   "tests/english-punctuation.test.ts"
+  ]
+ },
+ {
+  "id": "i309-held-row-opens",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "if (this.access === 'open-edition') return HELD_EARLY.has(id);",
+  "replace": "if (this.access === 'open-edition') return false;",
+  "what": "早开的新功能：还在改写的那一项（安静陪着）在用户的开发版里自己就开了",
+  "tests": [
+   "tests/early-features.test.ts"
+  ]
+ },
+ {
+  "id": "C638-5-ciphertext-lost",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "if (!options.forgetsLockedKeys) this.locked.writeInto(data, next);",
+  "replace": "",
+  "what": "系统的加密存储一时用不了时，存任何一个设置就把语音密钥的密文抹掉",
+  "tests": [
+   "tests/voice-keys-locked.test.ts"
+  ]
+ },
+ {
+  "id": "C638-5-refused-not-held",
+  "part": "settings",
+  "file": "electron/settings/locked-keys.ts",
+  "find": "      } catch { /* held below */ }",
+  "replace": "      } catch { continue; }",
+  "what": "加密存储在但解不开时（换了电脑、钥匙串锁着），密文不留",
+  "tests": [
+   "tests/voice-keys-locked.test.ts"
+  ]
+ },
+ {
+  "id": "C638-5-follows-address",
+  "part": "settings",
+  "file": "electron/settings/locked-keys.ts",
+  "find": " && place.service(next) === held.service",
+  "replace": "",
+  "what": "读不出来的密钥跟着服务换到别的地址",
+  "tests": [
+   "tests/voice-keys-locked.test.ts"
+  ]
+ },
+ {
+  "id": "C638-5-old-one-returns",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "    this.locked.written(data);",
+  "replace": "    ;",
+  "what": "换过又清掉的密钥，旧的密文又回来",
+  "tests": [
+   "tests/voice-keys-locked.test.ts"
+  ]
+ },
+ {
+  "id": "C638-5-reset-keeps",
+  "part": "settings",
+  "file": "electron/wiring/settings-wiring.ts",
+  "find": ", { forgetsLockedKeys: true });",
+  "replace": ");",
+  "what": "恢复默认设置后，读不出来的旧密钥还留着",
+  "tests": [
+   "tests/step5-handlers.test.ts"
+  ]
+ },
+ {
+  "id": "C638-7-handler-ignores-seen",
+  "part": "settings",
+  "file": "electron/wiring/settings-wiring.ts",
+  "find": "validateSettingsSave(value, before = current, seen)",
+  "replace": "validateSettingsSave(value, before = current)",
+  "what": "开着的设置页把别处刚改的穿透、跟着鼠标、呼吸、音量改回去",
+  "tests": [
+   "tests/settings-save-changes-only.test.ts"
+  ]
+ },
+ {
+  "id": "C638-7-form-wins",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "isObject(value) && isObject(seen) ? mergeChanges<unknown>(seen, value, publicSettings(current)) : value",
+  "replace": "value",
+  "what": "存设置时整张旧表单盖掉现在的",
+  "tests": [
+   "tests/settings-save-changes-only.test.ts"
+  ]
+ },
+ {
+  "id": "C638-7-latest-not-kept",
+  "part": "settings",
+  "file": "shared/settings/merge-changes.ts",
+  "find": "if (equalValue(seen, draft)) return structuredClone(latest);",
+  "replace": "",
+  "what": "没改过的一栏用了旧值",
+  "tests": [
+   "tests/settings-save-changes-only.test.ts"
+  ]
+ },
+ {
+  "id": "C638-14-appearance",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "  appearance: value => (APPEARANCE_PREFERENCES as readonly unknown[]).includes(value), // c638-14\n",
+  "replace": "",
+  "what": "一次没带「外观」的保存把用户选的外观改回跟随系统",
+  "tests": [
+   "tests/settings-save-changes-only.test.ts"
+  ]
+ },
+ {
+  "id": "C638-14-region",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "  crisisRegion: value => value === \"auto\" || crisisRegionPreference(value) !== \"auto\", // c638-14: a window that wants 自动 sends \"auto\"\n",
+  "replace": "",
+  "what": "一次没带「所在地区」的保存把用户选的地区改回自动",
+  "tests": [
+   "tests/settings-save-changes-only.test.ts"
+  ]
+ },
+ {
+  "id": "C638-6-same-model-drops",
+  "part": "settings",
+  "file": "electron/settings/stage-model.ts",
+  "find": "settings.model?.path === model.path ? { ...settings, model } : ",
+  "replace": "",
+  "what": "重新选同一个模型就清掉给它选的动作",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-motion",
+  "part": "settings",
+  "file": "electron/settings/stage-model.ts",
+  "find": "const old = this.last.get(id);",
+  "replace": "const old = this.last.values().next().value;",
+  "what": "恢复另一角色的动作",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-from",
+  "part": "settings",
+  "file": "electron/settings/stage-model.ts",
+  "find": "old.model?.path !== from ||",
+  "replace": "false ||",
+  "what": "恢复原路径不对应的动作",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-to",
+  "part": "settings",
+  "file": "electron/settings/stage-model.ts",
+  "find": "current.model?.path !== to ||",
+  "replace": "false ||",
+  "what": "在已切到其它模型后恢复动作",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-new",
+  "part": "settings",
+  "file": "electron/settings/stage-model.ts",
+  "find": "current.motion || current.motionLayers) return current;",
+  "replace": "false) return current;",
+  "what": "覆盖已新选的动作",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C638-6-other-model-keeps",
+  "part": "settings",
+  "file": "electron/settings/stage-model.ts",
+  "find": " : { ...settings, model, motion: null, motionLayers: undefined };",
+  "replace": " : { ...settings, model };",
+  "what": "换了模型还留着给旧模型选的动作",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C638-17-language",
+  "part": "settings",
+  "file": "electron/settings/ui-language.ts",
+  "find": "      await this.aside.keep();\n",
+  "replace": "",
+  "what": "界面语言的坏文件被直接盖掉",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+  "id": "C638-17-language-fields",
+  "part": "settings",
+  "file": "electron/settings/ui-language.ts",
+  "find": "this.kept.writeInto({ version: 1, preference })",
+  "replace": "{ version: 1, preference }",
+  "what": "新版本加的栏被旧版本抹掉",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+  "id": "C638-7-window-says-nothing",
+  "part": "settings",
+  "file": "src/wiring/settings-wiring.ts",
+  "find": "motionAssetBaseline(hostSettings), hostSettings);",
+  "replace": "motionAssetBaseline(hostSettings));",
+  "what": "设置页存的时候不说自己是照哪一份改的，整张旧表单又盖掉别处刚改的",
+  "tests": [
+   "tests/settings-save-changes-only.test.ts"
+  ]
+ },
+ {
+  "id": "C638-7-write-in-flight",
+  "part": "settings",
+  "file": "electron/wiring/settings-wiring.ts",
+  "find": "            await store.update(current => { // its turn: a write that was still on its way (a window framed) is in `current`; nothing comes between",
+  "replace": "            const asked = store.current; await store.update(current => { current = asked;",
+  "what": "表单到时还有一笔写盘没落地，照旧的设置合完把那一笔盖掉",
+  "tests": [
+   "tests/settings-save-changes-only.test.ts"
+  ]
+ },
+ {
+  "id": "C638-7-stale-reply",
+  "part": "settings",
+  "file": "electron/wiring/settings-wiring.ts",
+  "find": "return publicSettings(store.current); // as it is when the reply goes",
+  "replace": "return publicSettings(next); // as it is when the reply goes",
+  "what": "保存的回信比窗口已经听到的旧，窗口记错了照哪一份改",
+  "tests": [
+   "tests/settings-save-changes-only.test.ts"
+  ]
+ },
+ {
+  "id": "C638-6-picker-clears",
+  "part": "settings",
+  "file": "src/wiring/settings-wiring.ts",
+  "find": "const accepted = await window.desktop.getSettings(); // the host put it on",
+  "replace": "settings.model = asset; settings.motion = null; const accepted = hostSettings; // the host put it on",
+  "what": "设置页选同一个模型后自己把动作抹掉，下一次保存就真抹了",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C641-5-older-copy",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "return this.enqueue(() => this.persistNow(change(this.value), options));",
+  "replace": "const next = change(this.value); return this.enqueue(() => this.persistNow(next, options));",
+  "what": "改设置时照叫的那一刻的设置算，不照轮到时最新的算：排在前面还没落盘的改动被盖掉（DeepSeek c641 第 5 项）",
+  "tests": [
+   "tests/settings-one-way-to-write.test.ts"
+  ]
+ },
+ {
+  "id": "C641-5-rescue-older-copy",
+  "part": "settings",
+  "file": "electron/settings/click-through.ts",
+  "find": "await store.update(current => next = trayRescue(previous = current));",
+  "replace": "const old = (store as SettingsStore).current; await store.update(() => next = trayRescue(previous = old));",
+  "what": "托盘「恢复鼠标交互」拿按下时的旧设置整份写回（DeepSeek c641 第 5 项）",
+  "tests": [
+   "tests/settings-one-way-to-write.test.ts"
+  ]
+ },
+ {
+  "id": "C641-5-install-back",
+  "part": "settings",
+  "file": "electron/settings/stage-model.ts",
+  "find": "{ motion: was.motion, motionLayers: was.motionLayers }) ? {",
+  "replace": "{ motion: was.motion, motionLayers: was.motionLayers }) || true ? {",
+  "what": "取消一次动作安装时，把用户在这期间另选的动作也换回旧的",
+  "tests": [
+   "tests/settings-one-way-to-write.test.ts"
+  ]
+ },
+ {
+  "id": "C641-5-fallback-picked",
+  "part": "settings",
+  "file": "electron/wiring/chat-model-fallback-wiring.ts",
+  "find": "const next = followClaudeCodeAfterRefusal(current); followed = next !== null; return next ?? current;",
+  "replace": "return { ...current, provider: { ...current.provider, model: 'follow-default' } };",
+  "what": "隐含的 Opus 用不了时，把用户刚选好的聊天模型也换掉",
+  "tests": [
+   "tests/settings-one-way-to-write.test.ts"
+  ]
+ },
+ {
+  "id": "i307-spending-test-profile",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "open === true ? all.filter(id => !ownTapOnly(earlyFeature(id)))",
+  "replace": "open === true ? all",
+  "what": "早开的新功能：测试配置写一句全开，就把多花 Claude 用量的也打开",
+  "tests": [
+   "tests/early-spending-rows.test.ts"
+  ]
+ },
+ {
+  "id": "i307-mark-after-open",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "try { await ledger.markOpened(id, today); if (!left && ledger.active(id) && binding.keep?.() !== false) await binding.open!(); }",
+  "replace": "try { if (!left && ledger.active(id) && binding.keep?.() !== false) await binding.open!(); await ledger.markOpened(id, today); }",
+  "what": "早开的新功能：记不下来也照样打开，用户关掉以后又会自己开",
+  "tests": [
+   "tests/early-spending-rows.test.ts"
+  ]
+ },
+ {
+  "id": "i307-alarms-choice-ignored",
+  "part": "settings",
+  "file": "electron/wiring/early-features-stored-wiring.ts",
+  "find": "keep: () => !alarms.chosen, ",
+  "replace": "",
+  "what": "她的闹钟：用户以前自己关过，早开名单又替用户打开",
+  "tests": [
+   "tests/early-spending-rows.test.ts"
+  ]
+ },
+ {
+  "id": "i307-hair-choice-ignored",
+  "part": "settings",
+  "file": "electron/wiring/early-features-stored-wiring.ts",
+  "find": "!settings.hair.enabled && (switched || settings.hair.strength !== DEFAULT_MODEL_PHYSICS.hair.strength)",
+  "replace": "false",
+  "what": "头发物理：用户调过又关掉的，早开名单又打开",
+  "tests": [
+   "tests/early-spending-rows.test.ts"
+  ]
+ },
+ {
+  "id": "i307-her-day-not-held",
+  "part": "settings",
+  "file": "shared/foundation/early-features.ts",
+  "find": "new Set(['said-words', 'her-day', ",
+  "replace": "new Set(['said-words', ",
+  "what": "她的一天：还没隔离试过，就在用户的开发版里自己开了",
+  "tests": [
+   "tests/early-spending-rows.test.ts"
+  ]
+ },
+ {
+  "id": "i307-waits-not-said",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "waitsFor = on ? waits.get(item.id)?.() ?? null : null;",
+  "replace": "waitsFor = null;",
+  "what": "早开的新功能：缺了前提也说得像已经在用",
+  "tests": [
+   "tests/early-spending-rows.test.ts"
+  ]
+ },
+ {
+  "id": "i307-off-while-opening",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "if (!left && ledger.active(id) && binding.keep?.() !== false) await binding.open!();",
+  "replace": "if (!left && binding.keep?.() !== false) await binding.open!();",
+  "what": "早开的新功能：别的几行还在打开时用户关掉的那一行，又被打开了",
+  "tests": [
+   "tests/early-spending-rows.test.ts"
+  ]
+ },
+ {
+  "id": "i307-alarms-silent-cost",
+  "part": "settings",
+  "file": "electron/wiring/early-features-stored-wiring.ts",
+  "find": "[['her-alarms', 'alarms-silent'],",
+  "replace": "[['her-alarms', 'speaks-herself'],",
+  "what": "她的闹钟：她不能自己开口时面板说「还不起作用」，其实每次聊天照样带着那段、照样多花用量",
+  "tests": [
+   "tests/early-spending-rows.test.ts"
+  ]
+ },
+ {
+  "id": "C641-5-drag-old-size",
+  "part": "settings",
+  "file": "electron/wiring/stage-window-wiring.ts",
+  "find": "await store.update(left);",
+  "replace": "await store.update((early => () => early)(left(store.current)));",
+  "what": "拖完她的窗口，用拖完那一刻的旧大小写回去，把还在路上的新大小盖掉",
+  "tests": [
+   "tests/settings-one-way-to-write.test.ts"
+   ]
+  },
+  {
+  "id": "PP-selflook-unreadable-on",
+  "part": "settings",
+  "file": "electron/settings/unreadable-settings.ts",
+  "find": "selfLook: false };",
+  "replace": "};",
+  "what": "settings.json 读不出来时「她自己看一眼」当成开着",
+  "tests": [
+   "tests/privacy-promises.test.ts"
+  ]
+ },
+ {
+  "id": "PP-selflook-next-start-on",
+  "part": "settings",
+  "file": "electron/settings/settings.ts",
+  "find": "if (await settingsWereSetAside(this.directory)) this.value = unreadableSettingsDefaults();",
+  "replace": "",
+  "what": "坏的 settings.json 收到一边以后，再下次打开「她自己看一眼」又开了",
+  "tests": [
+   "tests/privacy-promises.test.ts"
+  ]
+ },
+ {
+  "id": "PP-selflook-malformed-on",
+  "part": "settings",
+  "file": "electron/settings/validation.ts",
+  "find": "selfLook: s.selfLook === undefined || s.selfLook === true,",
+  "replace": "selfLook: s.selfLook !== false,",
+  "what": "「她自己看一眼」存的不是是或否时当成开着",
+  "tests": [
+   "tests/privacy-promises.test.ts"
+  ]
+ },
+ {
+  "id": "T1225-tick-size",
+  "part": "settings",
+  "file": "src/settings/style.css",
+  "find": "input[type=\"radio\"] {",
+  "replace": "input[type=\"radio-off\"] {",
+  "what": "长句旁边的单选圆点又能被挤扁",
+  "tests": [
+   "tests/trial-page-layout.test.mjs"
+  ]
+ },
+ {
+  "id": "T1225-rows-wrap",
+  "part": "settings",
+  "file": "src/settings/style.css",
+  "find": ".action-line {\n  display: flex;\n  flex-wrap: wrap;",
+  "replace": ".action-line {\n  display: flex;",
+  "what": "一排按钮放不下时不换行",
+  "tests": [
+   "tests/trial-page-layout.test.mjs"
+  ]
+ },
+ {
+  "id": "SHADOW-older-on",
+  "part": "settings",
+  "file": "electron/settings/validation.ts",
+  "find": "groundShadow: s.groundShadow === true,",
+  "replace": "groundShadow: s.groundShadow !== false,",
+  "what": "旧配置（没有这一项）读成开：出厂默认关的「脚下的影子」自己开了",
+  "tests": [
+   "tests/ground-shadow-setting.test.ts"
+  ]
+ },
+ {
+  "id": "SHADOW-save-loses-choice",
+  "part": "settings",
+  "file": "electron/settings/save-form.ts",
+  "find": "groundShadow: value => typeof value === \"boolean\",",
+  "replace": "groundShadow: () => true,",
+  "what": "没带这一项的保存把用户开着的「脚下的影子」关掉",
+  "tests": [
+   "tests/ground-shadow-setting.test.ts"
+  ]
+ },
+ {
+  "id": "SHADOW-early-never-off",
+  "part": "settings",
+  "file": "electron/wiring/early-features-stored-wiring.ts",
+  "find": "({ ...current, groundShadow: on })",
+  "replace": "({ ...current, groundShadow: true })",
+  "what": "「还在试用的功能」里关影子关不掉",
+  "tests": [
+   "tests/ground-shadow-setting.test.ts"
+  ]
+ },
+  {
+    "id": "ST-all-off-is-all",
+    "part": "settings",
+    "file": "src/settings/home-cards.ts",
+    "find": "if (ways.some(way => way.sound)) context.senses.soundOff();",
+    "replace": "",
+    "what": "首页「这些全关」关不掉电脑的声音",
+    "tests": [
+      "tests/home-panel.test.mjs"
+    ]
+  },
+ {
+  "id": "rel-spending-opens",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "!ON_IN_RELEASE.has(id);",
+  "replace": "false;",
+  "what": "公开版里名单外的实验功能（多花用量的在内）默认就开了",
+  "tests": [
+   "tests/early-features-release.test.ts"
+  ]
+ },
+ {
+  "id": "rel-held-list-opens",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "|| input.channel === 'stable') return 'release';",
+  "replace": ") return 'release';",
+  "what": "稳定版里又看不到实验功能那一页",
+  "tests": [
+   "tests/early-features-release.test.ts"
+  ]
+ },
+ {
+  "id": "rel-eighteen-grows",
+  "part": "settings",
+  "file": "shared/foundation/early-features.ts",
+  "find": "'call-listen', 'own-folder']);",
+  "replace": "'call-listen', 'own-folder', 'mood-words']);",
+  "what": "公开版默认开的名单里多出一样没人定过的",
+  "tests": [
+   "tests/early-features-release.test.ts"
+  ]
+ },
+ {
+  "id": "rel-row-without-level",
+  "part": "settings",
+  "file": "shared/foundation/early-levels.ts",
+  "find": "  'smile-eyes': open(",
+  "replace": "  'smile-eyes-gone': open(",
+  "what": "有一行实验功能没有级别",
+  "tests": [
+   "tests/early-features-release.test.ts"
+  ]
+ },
+ {
+  "id": "rel-paid-greeting-unasked",
+  "part": "settings",
+  "file": "electron/wiring/greeting-voice-wiring.ts",
+  "find": "|| earlyOn('paid-short-lines')",
+  "replace": "|| true",
+  "what": "没开那一项，开场白也送去按字数收费的声音",
+  "tests": [
+   "tests/early-features-release.test.ts"
+  ]
+ },
+ {
+  "id": "rel-paid-row-by-others",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "all.filter(id => !ownTapOnly(earlyFeature(id)))",
+  "replace": "all.filter(id => !earlyFeature(id)!.spends)",
+  "what": "花钱的那一项不用用户自己点就开了",
+  "tests": [
+   "tests/early-features.test.ts"
+  ]
+ },
+ {
+  "id": "rel-failed-write-sticks",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": "if (this.changes[id] === change) this.restore(id);",
+  "replace": "",
+  "what": "开关没写进盘，之后别的一次写入把它带着打开了",
+  "tests": [
+   "tests/early-features-release.test.ts"
+  ]
+ },
+ {
+  "id": "rel-first-on-counts-old-chats",
+  "part": "settings",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": " || (this.held(id) && !this.chosen.has(id))) this.since[id] = now;",
+  "replace": ") this.since[id] = now;",
+  "what": "公开版第一次打开，打开前和别的角色聊的也算进去了",
+  "tests": [
+   "tests/early-features-release.test.ts"
   ]
  }
 ]

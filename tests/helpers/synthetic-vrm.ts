@@ -6,7 +6,7 @@
  * Nothing here comes from a real model.
  */
 type V3 = [number, number, number];
-import { FULL_FACE, fullFace } from './synthetic-vrm-face';
+import { CUSTOM_FACE_EXPRESSIONS, FULL_FACE, fullFace, type SmileKind } from './synthetic-vrm-face';
 import { fullBody } from './synthetic-vrm-body';
 
 interface NodeSpec { name: string; parent: number | null; world: V3 }
@@ -21,7 +21,7 @@ export const SKIRT_LEVELS: readonly { y: number; r: number }[] = [{ y: 0.85, r: 
 export const skirtNode = (chain: number, level: number) => `J_Sec_Skirt${chain}_0${level + 1}`;
 
 /** The skeleton in VRM 1.0 world positions (metres): she faces +Z, her left at +X. */
-function skeleton(eyeX = 0.03, skirt = false): NodeSpec[] {
+function skeleton(eyeX = 0.03, skirt = false, fingers = false): NodeSpec[] {
   const nodes: NodeSpec[] = [];
   const add = (name: string, parent: string | null, world: V3) => { nodes.push({ name, parent: parent === null ? null : nodes.findIndex(n => n.name === parent), world }); };
   add('Root', null, [0, 0, 0]);
@@ -44,6 +44,12 @@ function skeleton(eyeX = 0.03, skirt = false): NodeSpec[] {
     add(n('J_Bip_L_Thumb1'), n('J_Bip_L_Hand'), [0.54 * side, 1.29, 0.02]);
     add(n('J_Bip_L_Thumb2'), n('J_Bip_L_Thumb1'), [0.56 * side, 1.29, 0.03]);
     add(n('J_Bip_L_Thumb3'), n('J_Bip_L_Thumb2'), [0.58 * side, 1.29, 0.04]);
+    // The middle and little fingers (option `fingers`): a hand whose palm the engine's arm reach can measure (index, middle and little roots).
+    if (fingers) for (const [name, z] of [['Middle', 0], ['Little', -0.02]] as const) {
+      add(n(`J_Bip_L_${name}1`), n('J_Bip_L_Hand'), [0.57 * side, 1.3, z]);
+      add(n(`J_Bip_L_${name}2`), n(`J_Bip_L_${name}1`), [0.59 * side, 1.3, z]);
+      add(n(`J_Bip_L_${name}3`), n(`J_Bip_L_${name}2`), [0.61 * side, 1.3, z]);
+    }
     add(n('J_Bip_L_UpperLeg'), 'J_Bip_C_Hips', [0.08 * side, 0.85, 0]);
     add(n('J_Bip_L_LowerLeg'), n('J_Bip_L_UpperLeg'), [0.08 * side, 0.45, 0]);
     add(n('J_Bip_L_Foot'), n('J_Bip_L_LowerLeg'), [0.08 * side, 0.08, 0]);
@@ -66,7 +72,8 @@ const HUMANOID: Record<string, string> = {
     const s = side === 'left' ? 'L' : 'R';
     return [['Shoulder', 'Shoulder'], ['UpperArm', 'UpperArm'], ['LowerArm', 'LowerArm'], ['Hand', 'Hand'], ['UpperLeg', 'UpperLeg'], ['LowerLeg', 'LowerLeg'],
       ['Foot', 'Foot'], ['Toes', 'ToeBase'], ['IndexProximal', 'Index1'], ['IndexIntermediate', 'Index2'], ['IndexDistal', 'Index3'],
-      ['ThumbMetacarpal', 'Thumb1'], ['ThumbProximal', 'Thumb2'], ['ThumbDistal', 'Thumb3']].map(([bone, node]) => [`${side}${bone}`, `J_Bip_${s}_${node}`]);
+      ['ThumbMetacarpal', 'Thumb1'], ['ThumbProximal', 'Thumb2'], ['ThumbDistal', 'Thumb3'], ['MiddleProximal', 'Middle1'], ['MiddleIntermediate', 'Middle2'],
+      ['MiddleDistal', 'Middle3'], ['LittleProximal', 'Little1'], ['LittleIntermediate', 'Little2'], ['LittleDistal', 'Little3']].map(([bone, node]) => [`${side}${bone}`, `J_Bip_${s}_${node}`]);
   })),
 };
 
@@ -80,16 +87,37 @@ export const SYNTHETIC_MORPHS = ['Fcl_EYE_Close', 'Fcl_MTH_A', 'Fcl_EYE_Joy'] as
 
 export interface SyntheticVrmOptions {
   version?: '1.0' | '0.x';
-  /** I-164: a VRoid-like full face (synthetic-vrm-face.ts) instead of the few triangles: face skin with an outline, irises, part shapes. 1.0 only. */
+  /** I-164: a VRoid-like full face (synthetic-vrm-face.ts) instead of the few triangles: face skin with an outline, irises, part shapes. (A 0.x gets the same face; the other face options are 1.0 only.) */
   face?: 'full';
   /** With the full face: the upper lid's edge just under the iris's top (the iris fills the socket). */
   irisFill?: boolean;
   /** With the full face: VRoid-like lips (synthetic-vrm-face.ts LIPS_MORPHS: an ih preset and a closed-lip smile part shape). */
   lips?: boolean;
+  /**
+   * With the full face (1.0): a Charakuru-like export's face: part shapes named "EA_brow_sad" … (synthetic-vrm-face.ts CUSTOM_FACE_MORPHS), custom
+   * expressions "brow_sad", "smile_eye" … bound to them, and a whole-face-style preset "sad" (the mouth moves) beside them.
+   */
+  customFace?: boolean;
+  /** With the full face: what the "happy" preset moves on a model that is not VRoid's (synthetic-vrm-face.ts SmileKind). */
+  smile?: SmileKind;
+  /** With a 'whole' smile: what its target is called ('Face_Happy', a name no alias knows, when absent). */
+  smileName?: string;
+  /** With the full face (1.0): what the "happy" preset is made of, target name (its place in the face's own list) → weight; absent: 'Fcl_EYE_Joy' alone. */
+  happyBinds?: Readonly<Record<string, number>>;
+  /** 2026-12-15: middle and little fingers beside the index and thumb (a hand the arm reach can measure its palm on: arm-gesture-capability.test.ts). */
+  fingers?: boolean;
   /** VRM 1.0 lookAt to write (absent: none, the reader's defaults). */
   lookAt?: Record<string, unknown>;
+  /** VRM 0.x firstPerson to write (lookAtTypeName, lookAtHorizontalInner … with xRange / yRange; absent: none, the reader's defaults). */
+  firstPerson?: Record<string, unknown>;
+  /** Humanoid bones to leave unmapped (the node stays, in the skin; only the humanoid entry goes: a model with one eye mapped, Codex T-1449). */
+  unmapped?: readonly string[];
   /** I-164 interaction: a body with volume (synthetic-vrm-body.ts: a tube of vertices along each body bone) instead of one triangle per part. */
   body?: 'full';
+  /** Unit tangents for the MToon varying regression (normals here are along Z). */
+  tangents?: boolean;
+  /** VRoid's samplers: every texture sampled LINEAR / LINEAR (no mipmaps). */
+  linearSamplers?: boolean;
   /** I-152 step 3: a long skirt of spring chains with no colliders (SKIRT_CHAINS, SKIRT_LEVELS). */
   skirt?: boolean;
   /** With the skirt (1.0): the skirt names a collider group with the file's own capsule on her left thigh. */
@@ -103,8 +131,8 @@ export function syntheticVrm(options: SyntheticVrmOptions = {}): Uint8Array {
   const vrm0 = options.version === '0.x';
   // VRM 0.x faces −Z: the same model turned 180° about Y.
   const place = (p: V3): V3 => vrm0 ? [-p[0], p[1], -p[2]] : p;
-  const full = options.face === 'full' && !vrm0 ? fullFace(options.irisFill === true, options.lips === true) : null;
-  const nodes = skeleton(full ? FULL_FACE.eyeBoneX : 0.03, options.skirt === true);
+  const full = options.face === 'full' ? fullFace(options.irisFill === true, options.lips === true, options.customFace === true, options.smile ?? null) : null;
+  const nodes = skeleton(full ? FULL_FACE.eyeBoneX : 0.03, options.skirt === true, options.fingers === true);
   const index = (name: string) => nodes.findIndex(node => node.name === name);
   const bin: number[] = [];
   const views: { byteOffset: number; byteLength: number }[] = [], accessors: Record<string, unknown>[] = [];
@@ -138,6 +166,7 @@ export function syntheticVrm(options: SyntheticVrmOptions = {}): Uint8Array {
     const min = [0, 1, 2].map(k => Math.min(...positions.filter((_, i) => i % 3 === k))), max = [0, 1, 2].map(k => Math.max(...positions.filter((_, i) => i % 3 === k)));
     return {
       POSITION: pushFloats(positions, 'VEC3', vertices.length, { min, max }), NORMAL: pushFloats(normals, 'VEC3', vertices.length),
+      ...(options.tangents ? { TANGENT: pushFloats(vertices.flatMap(() => [1, 0, 0, 1]), 'VEC4', vertices.length) } : {}),
       TEXCOORD_0: pushFloats(uvs, 'VEC2', vertices.length), JOINTS_0: pushShorts(j, 'VEC4', vertices.length), WEIGHTS_0: pushFloats(w, 'VEC4', vertices.length),
     };
   };
@@ -194,7 +223,7 @@ export function syntheticVrm(options: SyntheticVrmOptions = {}): Uint8Array {
   ];
   const meshes = [
     { name: 'Body', primitives: [{ attributes: bodyAttributes, indices: indicesOf(0, body.length), material: 0 }] },
-    full ? { name: 'Face', extras: { targetNames: [...full.names] }, primitives: [
+    full ? { name: 'Face', extras: { targetNames: full.names.map(name => name === 'Fcl_EYE_Joy' && options.smile?.startsWith('whole') ? options.smileName ?? 'Face_Happy' : name) }, primitives: [
       { attributes: faceAttributes, indices: pushShorts(full.skin, 'SCALAR', full.skin.length), material: 1, targets },
       { attributes: faceAttributes, indices: pushShorts(full.iris, 'SCALAR', full.iris.length), material: 2, targets },
     ] } : { name: 'Face', extras: { targetNames: [...SYNTHETIC_MORPHS] }, primitives: [
@@ -208,9 +237,9 @@ export function syntheticVrm(options: SyntheticVrmOptions = {}): Uint8Array {
     extensionsUsed: vrm0 ? ['VRM'] : ['VRMC_vrm', 'VRMC_springBone', 'VRMC_materials_mtoon', 'KHR_texture_transform'],
     scene: 0, scenes: [{ nodes: [0] }], nodes: gltfNodes, meshes, materials,
     skins: [{ joints, inverseBindMatrices: ibmAccessor }], accessors, bufferViews: views.map(view => ({ buffer: 0, ...view })),
-    buffers: [{ byteLength: bin.length }], textures: [{ source: 0 }], images: [{ bufferView: imageView, mimeType: 'image/png', name: 'skin tex' }],
+    buffers: [{ byteLength: bin.length }], textures: [options.linearSamplers ? { source: 0, sampler: 0 } : { source: 0 }], ...(options.linearSamplers ? { samplers: [{ magFilter: 9729, minFilter: 9729 }] } : {}), images: [{ bufferView: imageView, mimeType: 'image/png', name: 'skin tex' }],
   };
-  const humanoidNodes = Object.entries(HUMANOID).map(([bone, name]) => [bone, index(name)] as const);
+  const humanoidNodes = Object.entries(HUMANOID).map(([bone, name]) => [bone, index(name)] as const).filter(([bone, node]) => node >= 0 && !options.unmapped?.includes(bone)); // the fingers only with `fingers`
   const hairJoints = ['J_Sec_Hair1_01', 'J_Sec_Hair2_01', 'J_Sec_Hair3_01'].map(index);
   const skirtChains = options.skirt ? Array.from({ length: SKIRT_CHAINS }, (_, chain) => SKIRT_LEVELS.map((_, level) => index(skirtNode(chain, level)))) : [];
   const { hitRadius, stiffness, gravityPower, dragForce } = SKIRT_SPRING;
@@ -222,11 +251,13 @@ export function syntheticVrm(options: SyntheticVrmOptions = {}): Uint8Array {
         expressions: { preset: {
           blink: { morphTargetBinds: [{ node: faceNode, index: 0, weight: 1 }] },
           aa: { morphTargetBinds: [{ node: faceNode, index: 1, weight: 1 }] },
-          happy: { morphTargetBinds: [{ node: faceNode, index: 2, weight: 1 }] },
+          happy: { morphTargetBinds: Object.entries((full && options.happyBinds) || { Fcl_EYE_Joy: 1 }).map(([name, weight]) => ({ node: faceNode, index: full ? (full.names as string[]).indexOf(name) : 2, weight })) },
           ...(full ? { blinkLeft: { morphTargetBinds: [{ node: faceNode, index: 3, weight: 1 }] }, blinkRight: { morphTargetBinds: [{ node: faceNode, index: 4, weight: 1 }] },
             ou: { morphTargetBinds: [{ node: faceNode, index: 5, weight: 1 }] } } : {}),
-          ...(full && options.lips ? { ih: { morphTargetBinds: [{ node: faceNode, index: full.names.indexOf('Fcl_MTH_I'), weight: 1 }] } } : {}),
-        }, ...(full ? { custom: { cheekPuff: { morphTargetBinds: [{ node: faceNode, index: 8, weight: 1 }] } } } : {}) },
+          ...(full && options.customFace ? { sad: { morphTargetBinds: [{ node: faceNode, index: full.names.indexOf('Fcl_MTH_Down'), weight: 1 }] } } : {}),
+          ...(full && options.lips ? { ih:{ morphTargetBinds: [{ node: faceNode, index: full.names.indexOf('Fcl_MTH_I'), weight: 1 }] } } : {}),
+        }, ...(full ? { custom: { cheekPuff: { morphTargetBinds: [{ node: faceNode, index: 8, weight: 1 }] },
+          ...(options.customFace ? Object.fromEntries(Object.entries(CUSTOM_FACE_EXPRESSIONS).map(([name, target]) => [name, { morphTargetBinds: [{ node: faceNode, index: full.names.indexOf(target), weight: 1 }] }])) : {}) } } : {}) },
         ...(options.lookAt ? { lookAt: options.lookAt } : {}),
       },
       VRMC_springBone: {
@@ -258,6 +289,7 @@ export function syntheticVrm(options: SyntheticVrmOptions = {}): Uint8Array {
           // 0.x offsets are written z-mirrored.
           colliderGroups: [{ node: index('J_Bip_C_Head'), colliders: [{ offset: { x: 0, y: 0.06, z: 0 }, radius: 0.09 }] }],
         },
+        ...(options.firstPerson ? { firstPerson: options.firstPerson } : {}),
         materialProperties: materials.map((material, k) => ({ name: material.name, shader: 'VRM/MToon', floatProperties: { _OutlineWidthMode: k === 0 ? 1 : 0, _OutlineWidth: k === 0 ? 0.2 : 0 }, vectorProperties: { _OutlineColor: [0.1, 0.2, 0.3, 1] } })),
       },
     };

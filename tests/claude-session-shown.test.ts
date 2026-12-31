@@ -21,6 +21,7 @@ import { encodeWav } from '../src/senses/MediaInput';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import { speakableText } from '../shared/voice/speakable-text';
 import { voiceUtteranceMessages, type VoiceConversationEvent } from '../shared/voice/voice-conversation';
+import { until as waitUntil } from './helpers/until';
 
 const PERSONA = '角色名称：小桃\n你是测试角色小桃，说话温柔。';
 
@@ -90,7 +91,7 @@ async function withHarness(run: (h: Harness) => Promise<void>, replies: Record<s
   };
   const service = new CompanionService(path.join(root, 'profile'), () => {});
   const closes: string[] = [];
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [path.join(root, 'fake-claude.cjs')],
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [path.join(root, 'fake-claude.cjs')],
     provider: () => ({ kind: 'claude', model: 'haiku' }), chattedBefore: () => false, interruptGraceMs: 300, log: line => closes.push(line) });
   try {
     await service.load();
@@ -176,6 +177,32 @@ test('a reply that began with HTML line breaks: the next message stays on the sa
   });
 });
 
+// The record that still holds Claude's own output (the host has not said what was shown) is read by the card's language.
+const STORY = 'Nera watched the ferryman count the lanterns one by one. She should reply to the letter before the next ferry left, she thought.';
+
+test('an English card asked in Chinese: the next message stays on the same process', async () => {
+  await withHarness(async h => {
+    h.service.setReplyOpening('fixed');
+    h.service.setLanguageSource(() => 'en');
+    const turnOf = async (id: string, messages: ChatMessage[]) => {
+      let text = '';
+      const turn = await h.service.begin(id, messages.at(-1)!.content, PERSONA, (type, value) => { if (type === 'delta') text += value; });
+      await h.chat.stream({ kind: 'chat', model: 'haiku', workingDirectory: h.root, writable: false, imageDataUrls: [], replyId: id,
+        prompt: buildCodexChatPrompt(turn.persona, messages),
+        session: { key: 'conversation-1', basePersona: PERSONA, persona: turn.persona, messages, cardLanguage: 'en' },
+      }, new AbortController().signal, turn.push);
+      await turn.finish('complete');
+      return text.trim();
+    };
+    const first: ChatMessage = { role: 'user', content: '讲个故事吧 #story' };
+    const shown = await turnOf('en-1', [first]);
+    assert.equal(shown, STORY);
+    await turnOf('en-2', [first, { role: 'assistant', content: shown }, { role: 'user', content: '然后呢' }]);
+    assert.equal(await h.spawns(), 1, h.closes.join('; '));
+    assert.deepEqual(conversationData((await h.prompts())[1]), { history: [], currentUser: '然后呢' });
+  }, { ...REPLIES, '#story': `<sh-open>${STORY}` });
+});
+
 // "UTF-8 read as GBK" garbage (shared/foundation/mojibake.ts, docs/claude/2026-11-03-mojibake-guard.md), garbled the same way as there.
 const garble = (text: string): string => new TextDecoder('gbk').decode(Buffer.from(text, 'utf8'));
 const SAID = '面试没过不是你的问题，是他们没眼光。今天先好好休息，我陪着你。';
@@ -243,9 +270,7 @@ test('voice: legs whose plan was cut regroup to the shown utterance, and the typ
 });
 
 async function until(check: () => boolean): Promise<void> {
-  const end = performance.now() + 5000;
-  while (!check() && performance.now() < end) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.ok(check(), 'timed out waiting');
+  await waitUntil(check);
 }
 
 test('the actual voice host tells the session what each leg showed, only once the leg has finished', async () => {

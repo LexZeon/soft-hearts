@@ -10,6 +10,7 @@ import { UnboundHistory } from '../electron/unbound/history-host';
 import { CLOSE_MOMENT_KNOBS, type CloseHappened } from '../shared/unbound/close-moments';
 import { NEUTRAL_MOOD, type PeekCommand } from '../shared/unbound/director';
 import { NEAR_ARM_MS, parseUnboundPull, pullReportMessage } from '../shared/unbound/pull';
+import { bodyOf } from './helpers/body-hold';
 
 const WARM = { ...NEUTRAL_MOOD, O: 80, E: 66, D: 62, M: 20 };
 const BOLD_VIEW = { snapshot: { primary: 'close' }, parameters: { weights: { playful: 2.4, close: 1.8, comfortable: 1.2, cautious: 0.4 }, intensity: { expression: 85, playful: 85 } } };
@@ -20,13 +21,14 @@ function rig(options: { random?: () => number; speaking?: boolean; playing?: boo
   let random = options.random ?? (() => 0.5);
   const closePorts: CloseMomentPorts = {
     clock: () => now, random: () => random(), day: () => 'today', mood: () => ({ ...WARM }), view: () => (options.view ?? BOLD_VIEW) as never,
-    typing: () => false, playing: () => options.playing === true, moment: kind => { moments.push(kind); return true; }, happened: item => happened.push(item),
+    typing: () => false, moment: kind => { moments.push(kind); return true; }, happened: item => happened.push(item),
   };
   const close = new CloseMomentsHost(closePorts);
   const ports: PeekPorts = {
     clock: () => now, random: () => random(), idleSeconds: () => idle, asleep: () => false, inCall: () => false, userTalking: () => false,
     mood: () => ({ ...WARM }), lastInteractionAt: () => null, answered: () => true, readingAloud: () => options.speaking === true,
     every: (_ms, run) => { timers.push(run); return () => { timers = timers.filter(t => t !== run); }; }, close,
+    body: bodyOf({ game: () => options.playing === true }), // I-279: a game holds her body (the old `playing` port)
   };
   const link: PeekLink = { shown: () => true, fullscreen: () => false, send: c => sent.push(c), changed: () => {} };
   const host = new PeekDirectorHost(ports, link);

@@ -15,6 +15,8 @@ export interface OwnTimeWiring {
   keepsake: KeepsakeHost;
   directory(): string | null;
   characterId(): string | null;
+  /** Her clock (electron/mood/mood-clock.ts). */
+  now(): number;
   language(): 'zh-CN' | 'en';
   personality(): Partial<Record<MoodTendency, number>>;
   talk(): ProactiveTalk | undefined;
@@ -41,7 +43,7 @@ export function ownTimeLiveReason(live: OwnTimeWiring['live']): OwnTimeSkip | nu
 export function createOwnTime(wiring: OwnTimeWiring): OwnTimeHost {
   const host = new OwnTimeHost({
     file: () => { const dir = wiring.directory(); return dir ? path.join(dir, 'her-own-time.json') : null; },
-    characterId: wiring.characterId, language: wiring.language,
+    characterId: wiring.characterId, language: wiring.language, now: wiring.now,
     folderReady: () => wiring.folder.beginKeepsake() !== null,
     why: () => ownTimeLiveReason(wiring.live),
     make: (characterId, guard) => wiring.keepsake.writeOwn(characterId, guard),

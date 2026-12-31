@@ -30,7 +30,7 @@ async function sandbox<T>(body: (dir: string) => Promise<T>): Promise<T> {
 
 async function cli(args: string[], env: Record<string, string> = {}): Promise<{ ok: boolean; out: string }> {
   try {
-    const { stdout, stderr } = await run(process.execPath, [tsx, 'scripts/prompt-eval.ts', '--suite', 'fidelity', '--dry', ...args], { cwd: root, env: { ...process.env, ...env }, timeout: 120_000 });
+    const { stdout, stderr } = await run(process.execPath, [tsx, 'scripts/prompt-eval.ts', '--suite', 'fidelity', '--dry', ...args], { cwd: root, env: { ...process.env, ...env }, timeout: 300_000 });
     return { ok: true, out: stdout + stderr };
   } catch (error) {
     const failure = error as { stdout?: string; stderr?: string };
@@ -122,7 +122,7 @@ test('end to end with the fake Claude: two card files, three situations from the
     assert.deepEqual(record.scenarios, ['betrayed', 'teased', 'sulk', 'caught']);
     assert.equal(record.chatModel, 'opus');
     assert.equal(record.cases.length, 8);
-    assert.ok(record.cases.every((item: { replies: unknown[] }) => item.replies.length === 1));
+    assert.deepEqual(record.cases.filter((item: { replies: unknown[] }) => item.replies.length !== 1).map((item: { card: string; scenario: string; reasons: string[] }) => [item.card, item.scenario, ...item.reasons]), [], 'every case has its one reply (or says why not)');
     const after = await readdir(path.join(root, '.local', 'fidelity')).catch(() => [] as string[]);
     assert.deepEqual(after, before, 'nothing of a private-card run lands in .local/fidelity');
   });

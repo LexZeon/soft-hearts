@@ -17,6 +17,7 @@ import { LookAttachments, SHARE_TICKETS_KEPT } from '../electron/senses/look-att
 import { MediaRuntime } from '../electron/senses/media-runtime';
 import { validateChatRequest } from '../electron/settings/validation';
 import { draftAfterClear, lookHint, turnAttachments } from '../src/senses/look-send';
+import { clearAfterReply } from '../src/brain/clear-after-reply';
 import { perceptionTurnLine, perceptionTurnState } from '../shared/brain/perception-rule';
 import { rendererSource as readRendererSource } from './helpers/renderer-source'; // overhaul step 5: src/main.ts and src/wiring/*.ts
 
@@ -212,12 +213,28 @@ test('src/main.ts：撤权和清视觉上下文的清空留着手动草稿（本
   assert.match(body, /attachments = draftAfterClear\(attachments, keepDraft\);/);
   assert.doesNotMatch(body, /\battachments = \[\];/, 'clearChat 不再无条件清空草稿');
   assert.match(body, /type: 'clear'[^\n]*keepDraft/, '广播带上"留着草稿"');
-  assert.match(rendererSource, /onVisionContextCleared\(value => \{ clearAfterReply\(value, \{ active: \(\) => activeChat \?\? replySpeechQueue\.replyId, clear: \(\) => \{ clearChat\(false, false, true\);/); // I-174 item 9b: a step away's clear waits for her reply (src/brain/clear-after-reply.ts)
+  // What the window does with the host's clear is run, not read (its listener, with stand-ins for what it reaches).
+  let listener = '';
+  const find = (node: ts.Node): void => { if (ts.isCallExpression(node) && node.expression.getText(renderer) === 'window.desktop.onVisionContextCleared') listener = node.arguments[0]!.getText(renderer); ts.forEachChild(node, find); };
+  find(renderer);
+  const code = ts.transpileModule(`const listener = ${listener};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const cleared: unknown[][] = [];
+  const heard = new Function('clearAfterReply', 'activeChat', 'replySpeechQueue', 'clearChat', 'setProvisionalInitiative', `${code}; return listener;`)(
+    clearAfterReply, null, { replyId: null }, (...args: unknown[]) => { cleared.push(args); }, () => {}) as (value: unknown) => void;
+  heard({});
+  assert.deepEqual(cleared, [[false, false, true]], 'cleared in this window only, no greeting, and the manual draft stays');
+  // Her reply still streaming counts too, not only one still being read.
+  const streaming = new Function('clearAfterReply', 'activeChat', 'replySpeechQueue', 'clearChat', 'setProvisionalInitiative', `${code}; return listener;`)(
+    (value: unknown, ports: { active(): string | null }) => { assert.equal(ports.active(), 'streaming'); }, 'streaming', { replyId: null }, () => {}, () => {}) as (value: unknown) => void;
+  streaming({ afterReply: true });
+  const waiting = new Function('clearAfterReply', 'activeChat', 'replySpeechQueue', 'clearChat', 'setProvisionalInitiative', `${code}; return listener;`)(
+    (value: unknown, ports: { active(): string | null }) => { assert.equal(ports.active(), 'reading', 'a reply still being read counts as her reply in progress (I-174)'); }, null, { replyId: 'reading' }, () => {}, () => {}) as (value: unknown) => void;
+  waiting({ afterReply: true });
   // I-221 (2026-11-26): the window no longer clears by itself when sharing goes off (it cut her reply); the host's clear says what to do.
   assert.doesNotMatch(rendererSource, /visionRevoked\) clearChat/);
-  assert.match(rendererSource, /clearChat\(false, message\.greeting, message\.keepDraft === true\);/);
+  assert.match(rendererSource, /clearChat\(false, message\.greeting && same, message\.keepDraft === true\);/);
   // 其他清空（新对话、换角色、换连接、重置、宿主重置聊天）照旧清空草稿：只有这两处带第三个参数。
   const keeping = calls.filter(call => call.arguments.length === 3).map(call => call.getText(renderer));
-  assert.deepEqual(keeping.sort(), ['clearChat(false, false, true)', 'clearChat(false, message.greeting, message.keepDraft === true)'].sort()); // the call sites, in whichever wiring file each lives (src/main.ts split)
+  assert.deepEqual(keeping.sort(), ['clearChat(false, false, true)', 'clearChat(false, message.greeting && same, message.keepDraft === true)'].sort()); // the call sites, in whichever wiring file each lives (src/main.ts split)
   assert.ok(calls.length >= 8, '其余的清空都还在'); // I-222: changing the chat model no longer clears the page (the settings page's own clearChat() went)
 });

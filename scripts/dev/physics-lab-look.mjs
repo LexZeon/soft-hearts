@@ -11,6 +11,7 @@ import os from 'node:os';
 import { closeElectron } from '../lib/electron-cleanup.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withTestHome } from '../lib/test-home.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const output = path.join(root, '.local', 'physics-lab-look', new Date().toISOString().replace(/[:.]/g, '-'));
@@ -22,9 +23,9 @@ const placeholder = path.join(temp, 'claude-placeholder.txt');
 await writeFile(placeholder, '# physics lab look: CLAUDE_PATH placeholder, never a real Claude Code\n');
 const keep = process.argv.includes('--keep');
 const pick = keys => Object.fromEntries(Object.entries(process.env).filter(([key]) => keys.includes(key.toUpperCase())));
-const env = { ...pick(['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS']),
+const env = withTestHome({ ...pick(['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS']),
   LOCALAPPDATA: localAppData, CLAUDE_PATH: placeholder, CLAUDE_CONFIG_DIR: claudeHome, CODEX_PATH: path.join(temp, 'no-codex'), CODEX_HOME: path.join(temp, 'codex-home'),
-  MMD_DESK_USER_DATA: profile, SOFT_HEARTS_TEST_PET_CORNER: 'top-left' };
+  MMD_DESK_USER_DATA: profile, SOFT_HEARTS_TEST_PET_CORNER: 'top-left' }, path.join(temp, 'home'), { localAppData });
 const report = { output, steps: [], errors: [] };
 const note = (step, value) => { report.steps.push({ step, ...(value === undefined ? {} : { value }) }); console.log(step, value === undefined ? '' : JSON.stringify(value)); };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));

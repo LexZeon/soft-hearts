@@ -233,6 +233,49 @@ test('host #9: screen events only while watching together (never read otherwise)
   assert.equal(r.asks.length, 1, 'the same event is not counted again');
 });
 
+test('C816 screen budget survives returning to a local day after spending in the next one', async () => {
+  const r = rig(undefined, local(2026, 10, 22, 10));
+  await ready(r); r.state.watching = true;
+  const hour = 3_600_000;
+  // Change only the injected local clock. Keep elapsed time (and hence the 20-minute cooldown) independent.
+  function move(by: number) { r.state.now += by; r.host.clockMoved(by); }
+  function event(why?: 'cap' | 'cooldown') {
+    const asks = r.asks.length;
+    r.state.screen = { event: 'error', at: r.state.now - 1_000, describedAt: r.state.now - 1_000 };
+    r.host.tick();
+    if (why) {
+      assert.equal(r.asks.length, asks);
+      assert.deepEqual(r.journal.at(-1), { characterId: 'gene', kind: 'screen', outcome: 'skipped', why, screen: 'error' });
+    } else {
+      assert.equal(r.asks.length, asks + 1);
+      assert.equal(r.host.view()?.kind, 'screen');
+      r.host.done(r.cues.at(-1)!, true);
+    }
+  }
+  for (let i = 0; i < 6; i++) { event(); r.state.now += hour; } // 10 through 15
+  move(18 * hour); // 16 here, 10 tomorrow there
+  event();
+  r.state.now += hour; move(-18 * hour); // 17 here
+  event('cap');
+  assert.equal(r.asks.length, 7);
+  move(18 * hour);
+  for (let i = 0; i < 5; i++) { event(); r.state.now += hour; }
+  event('cap');
+  assert.equal(r.asks.length, 12);
+});
+
+test('C816 crossing dates keeps the elapsed screen cooldown', async () => {
+  const r = rig(undefined, local(2026, 10, 22, 16));
+  await ready(r); r.state.watching = true;
+  const seen = () => { r.state.screen = { event: 'error', at: r.state.now - 1_000, describedAt: r.state.now - 1_000 }; r.host.tick(); };
+  seen(); r.host.done('cue1', true);
+  const jump = 18 * 3_600_000;
+  r.state.now += jump + 60_000; r.host.clockMoved(jump);
+  seen();
+  assert.equal(r.asks.length, 1);
+  assert.deepEqual(r.journal.at(-1), { characterId: 'gene', kind: 'screen', outcome: 'skipped', why: 'cooldown', screen: 'error' });
+});
+
 test('host #18: out of full screen in Unbound → one opportunity, with what was seen only while watching together', async () => {
   const r = rig();
   await ready(r);
@@ -262,14 +305,14 @@ test('host #13: a reminder set in chat fires at its time once (promise rules), s
   assert.equal(restarted.asks.length, 0, 'a restart does not bring it back');
   // Cancel: "不用提醒了" cancels the newest waiting one.
   assert.match(restarted.host.chatTurn('明天早上八点提醒我交报告'), /提醒用户「交报告」/u);
-  assert.match(restarted.host.chatTurn('不用提醒了'), /取消了「交报告」/u);
+  assert.match(restarted.host.chatTurn('不用提醒了'), /取消了最近记下的「交报告」/u);
   assert.equal(restarted.ports.reminders!.waiting('gene').length, 0);
   assert.match(restarted.host.chatTurn('不用提醒了'), /没有等着的提醒/u);
   assert.match(restarted.host.chatTurn('提醒我喝水'), /没听出是什么时候/u);
   assert.equal(restarted.host.chatTurn('今天天气不错'), '');
 });
 
-test('host #13: a reminder waits while you are away and tries again when not said; after the tries it is missed', async () => {
+test('host #13: a reminder waits while you are away and tries again when not said; the tries do not write it off', async () => {
   const r = rig();
   await ready(r);
   r.host.chatTurn('十分钟后提醒我关火');
@@ -281,13 +324,14 @@ test('host #13: a reminder waits while you are away and tries again when not sai
   assert.equal(r.asks.length, 1, 'back: now');
   assert.match(r.host.promptLine('gene'), /已经过了约 1\d 分钟/u);
   r.host.done('cue1', false);
-  r.state.now += 4 * 60_000; r.host.tick(); assert.equal(r.asks.length, 1, 'retry waits retryMinutes');
-  r.state.now += 2 * 60_000; r.host.tick(); assert.equal(r.asks.length, 2);
+  r.state.now += 20_000; r.host.tick(); assert.equal(r.asks.length, 1, 'the user\'s own: tried again after theirsRetrySeconds');
+  r.state.now += 10_000; r.host.tick(); assert.equal(r.asks.length, 2);
   r.host.done('cue2', false);
-  r.state.now += 6 * 60_000; r.host.tick(); r.host.done('cue3', false);
-  assert.deepEqual(r.journal.at(-1), { characterId: 'gene', kind: 'reminder', outcome: 'quiet', why: 'not-said' });
-  r.state.now += 6 * 60_000; r.host.tick();
-  assert.equal(r.asks.length, 3, 'missed after three tries');
+  r.state.now += 30_000; r.host.tick(); assert.equal(r.asks.length, 3); r.host.done('cue3', false);
+  r.state.now += 4 * 60_000; r.host.tick(); assert.equal(r.asks.length, 3, 'its tries are used up: from here on after retryMinutes');
+  r.state.now += 2 * 60_000; r.host.tick();
+  assert.equal(r.asks.length, 4, 'still the user\'s: tried again');
+  assert.equal(r.ports.reminders!.waiting('gene').length, 1);
 });
 
 test('host #13: away past lateHours → the reminder is missed once (one journal line), never told late', async () => {
@@ -314,15 +358,7 @@ test('reminder store: never fires twice, unreadable file blocks (fail closed), e
   assert.equal(store.fired(item.id, 2_600), true);
   assert.equal(store.fired(item.id, 2_700), false, 'a second fire is refused');
   assert.equal(store.due('gene', 3_000).item, null);
-  assert.equal(store.forgetCharacter('gene'), 1);
-  // 数据地图: the reminders of the deleted character go, the other's stay (one shared file, read back from disk).
-  const two = new ReminderStore(() => path.join(dir, 'two.json'), undefined, undefined, (() => { let n = 0; return () => `t${++n}`; })());
-  await two.load();
-  two.add('doomed', { dueAt: 9_000, what: '甲', guessed: false }, 1_000); two.add('kept', { dueAt: 9_000, what: '乙', guessed: false }, 1_000);
-  assert.equal(two.forgetCharacter('doomed', 2_000), 1);
-  await two.flush();
-  const back = new ReminderStore(() => path.join(dir, 'two.json')); await back.load();
-  assert.deepEqual([back.waiting('doomed').length, back.waiting('kept').length], [0, 1]);
+  // Deleting a character takes hers out of this file: tests/delete-her.test.ts.
   writeFileSync(path.join(dir, 'bad.json'), '{broken');
   const bad = new ReminderStore(() => path.join(dir, 'bad.json'));
   await bad.load();
@@ -342,7 +378,7 @@ test('host #2 / #3 / #11: first meeting of the day once; back at the seat by cha
   r.state.presence = null; r.host.tick();
   r.state.presence = { presence: 'back', interrupt: 'yes', source: 'input', awayMinutes: 12 } as PresenceView; r.host.tick();
   assert.equal(r.host.view()?.kind, 'back');
-  assert.match(r.host.promptLine('gene'), /离开电脑约 12 分钟/u);
+  assert.match(r.host.promptLine('gene'), /约 12 分钟没碰键盘和鼠标/u);
   r.host.done('cue2', false);
   r.state.presence = null; r.host.tick(); r.state.now += 5 * 60_000;
   r.state.presence = { presence: 'back', interrupt: 'yes', source: 'input', awayMinutes: 12 } as PresenceView; r.host.tick();
@@ -443,4 +479,60 @@ test('prompt: the moment line rides the 【此刻】 slot with its own rule; abs
   assert.equal(buildInnerLoopPrompt({ ...input, moment: '' }), without, 'an empty moment changes nothing');
   const withMoment = buildInnerLoopPrompt({ ...input, moment: '用户离开电脑约 12 分钟，刚回来。' });
   assert.match(withMoment, /应用注意到了一件事/u); assert.match(withMoment, /离开电脑约 12 分钟/u); assert.match(withMoment, /都由你/u);
+});
+
+// ---- I-297 follow-ups (Codex T-1507): which character's minutes, and a greeting that waited ----
+test('host #18: another character does not inherit the last one\'s full-screen minutes', async () => {
+  const r = rig(); await ready(r);
+  let who = 'gene'; r.ports.characterId = () => who;
+  r.state.unbound = { unbound: true, fullscreen: true }; r.host.tick();
+  r.state.now += 10 * 60_000; who = 'cora'; r.host.tick(); // switched while the program stayed in front
+  r.state.unbound = { unbound: true, fullscreen: false }; r.host.tick();
+  assert.equal(r.host.view(), null, 'cora just came: she was not there for those ten minutes');
+});
+
+test('host #18: a greeting that waited (she was being typed to) is dropped when a full-screen program is in front again', async () => {
+  const r = rig(); await ready(r);
+  r.state.unbound = { unbound: true, fullscreen: true }; r.host.tick();
+  r.state.now += 10 * 60_000; r.state.typing = true; r.state.unbound = { unbound: true, fullscreen: false }; r.host.tick();
+  assert.equal(r.host.view()?.kind, 'fullscreen-back'); assert.equal(r.asks.length, 0, 'waiting: typing');
+  r.state.now += 15_000; r.state.typing = false; r.state.unbound = { unbound: true, fullscreen: true }; r.host.tick();
+  assert.equal(r.host.view(), null);
+  assert.deepEqual(r.journal.at(-1), { characterId: 'gene', kind: 'fullscreen-back', outcome: 'skipped', why: 'switch' });
+  assert.equal(r.asks.length, 0, 'the greeting never reached the bubble request');
+});
+
+test('host #13: a real cancel next to a dropped g is heard; with other words in it she asks which and the reminder waits', async () => {
+  const r = rig();
+  await ready(r);
+  r.host.chatTurn('remind me in 45 minutes to stretch');
+  // Heard as a cancel (it was read as one quotation and ignored before); "I'm comin' home" matches no reminder, so none is dropped by guess.
+  assert.match(r.host.chatTurn("'cause I'm on my way, cancel the reminder, I'm comin' home"), /没找到对得上的，所以一条都没有取消。还在等着的提醒：/u);
+  assert.equal(r.ports.reminders!.waiting('gene').length, 1);
+  assert.match(r.host.chatTurn('cancel the reminder'), /取消了/u);
+  assert.equal(r.ports.reminders!.waiting('gene').length, 0);
+});
+
+test('host: the clock set back does not leave "back at the seat" cooling down for the jump: half an hour is still half an hour', async () => {
+  const r = rig(undefined, local(2026, 10, 22, 9, 0));
+  await ready(r);
+  const back = () => { r.state.presence = null; r.host.tick(); r.state.presence = { presence: 'back', interrupt: 'yes', source: 'input', awayMinutes: 12 } as PresenceView; r.host.tick(); };
+  back(); r.host.done('cue1', true); // the first meeting of the day
+  r.state.now += 60 * 60_000; back(); r.host.done('cue2', true);
+  assert.equal(r.host.view(), null);
+  r.state.now -= 2 * 60 * 60_000; r.host.tick();
+  r.state.now += 29 * 60_000; back(); assert.equal(r.host.view(), null, 'not said again right away: she just said it');
+  r.state.now += 2 * 60_000; back();
+  assert.equal(r.host.view()?.kind, 'back', 'and not two hours and a half later');
+});
+
+test('host: a moment that was waiting to be asked is asked again soon after the clock is set back', async () => {
+  const r = rig(undefined, local(2026, 10, 23, 2, 40));
+  await ready(r);
+  r.state.typing = true; r.host.tick();
+  assert.equal(r.asks.length, 0);
+  r.state.typing = false;
+  r.state.now -= 60 * 60_000;
+  for (let i = 0; i < 4; i++) { r.host.tick(); r.state.now += 30_000; }
+  assert.equal(r.asks.length, 1);
 });

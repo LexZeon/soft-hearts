@@ -22,8 +22,11 @@ export interface MoodDesktopAPI {
   getReactions(): Promise<import('../mood').ReactionSwitchView>;
   setReactions(enabled: boolean): Promise<import('../mood').ReactionSwitchView>;
   getReactionDispositions(): Promise<import('../mood').ReactionDispositionsView>;
-  /** Some or all of the six (0–100 integers), or null: back to what the character card gives. */
-  setReactionDispositions(values: Partial<Record<import('../mood').DispositionId, number>> | null): Promise<import('../mood').ReactionDispositionsView>;
+  /**
+   * Some or all of the six (0–100 integers), or null: back to what the character card gives. `characterId`: whose sliders they were
+   * (ReactionDispositionsView); refused when somebody else is on stage by then.
+   */
+  setReactionDispositions(values: Partial<Record<import('../mood').DispositionId, number>> | null, characterId: string): Promise<import('../mood').ReactionDispositionsView>;
   onReactions(callback: (view: import('../mood').ReactionsBroadcast) => void): () => void;
   /** Companion window: one reaction cue for its stage (src/mood/reaction-performers.ts). */
   onReaction(callback: (cue: unknown) => void): () => void;
@@ -32,5 +35,5 @@ export interface MoodDesktopAPI {
   /** I-017: the companion window's music state for the next chat turn's perception line (shared/mood/her-state.ts; only the companion window, only that shape). */
   noteStageState(value: import('../mood').StageStateReport): Promise<boolean>;
   /** I-136 step 5a 拉她: the companion window's pull report (shared/behaviors/pull/session.ts); only the companion window, fixed words and clamped numbers (the host adds the place and time). */
-  petTouch(report: import('../stage').PullReport): Promise<boolean>;
+  petTouch(report: import('../stage').PullReport | import('./touch').CompanionTapReport | import('./touch').CompanionKnocksReport): Promise<boolean>;
 }

@@ -19,7 +19,7 @@ const turn = (patch: Partial<{ text: unknown; listening: boolean; screenSharing:
 function setup(phase: unknown = 'awake', clock = { now: 1_000 }) {
   const reading = new LastReplyReading();
   const state = { phase, id: 'gene' as string | null };
-  const aware = createTurnAwareness({ phase: () => state.phase, characterId: () => state.id, reading, now: () => clock.now });
+  const aware = createTurnAwareness({ mood: () => ({ tiredNow: () => state.phase }), characterId: () => state.id, reading, now: () => clock.now });
   return { aware, reading, state, clock };
 }
 const record = (segmentIndex: number | null, outcome: 'ended' | 'error' | 'cancelled', playback = outcome === 'ended') => ({
@@ -54,7 +54,7 @@ test('6 困意：每一轮都照实说，包括清醒；清醒时明说别说自
 test('7 上一句没读出来：出错或窗口没显示时下一轮说一次；读完、被停、朗读关着都不说；体验记录关着也照样记', () => {
   const sink = { record: () => undefined, accepting: () => false }; // the journal is OFF
   const extras = new JournalExtras({ sink, characterId: () => 'gene', engine: () => 'local', uptimeMs: () => 1, blushStage: () => {} });
-  const aware = createTurnAwareness({ phase: () => 'awake', characterId: () => 'gene', reading: extras.lastReading });
+  const aware = createTurnAwareness({ mood: () => ({ tiredNow: () => 'awake' }), characterId: () => 'gene', reading: extras.lastReading });
   const unread = (line: string) => /上一句没能读出来/u.test(line);
   // Read fine.
   extras.speechRecord(record(0, 'ended')); extras.speechRecord(record(1, 'ended'));
@@ -97,6 +97,7 @@ test('10 问歌/视频而她听不到看不到：照实说并带上真实的开�
   const withAsk = aware.line(turn({ text: ask }));
   assert.ok(withAsk.includes(CANNOT_PERCEIVE_MEDIA_LINE));
   assert.match(CANNOT_PERCEIVE_MEDIA_LINE, /「和她一起听」/u); assert.match(CANNOT_PERCEIVE_MEDIA_LINE, /听不到也看不到/u); assert.match(CANNOT_PERCEIVE_MEDIA_LINE, /不会替用户打开/u);
+  assert.doesNotMatch(CANNOT_PERCEIVE_MEDIA_LINE, /叫你看/u, 'with sharing off, asking her to look shows her nothing');
   clock.now += 60_000;
   assert.ok(!aware.line(turn({ text: '这个视频好看吗' })).includes(CANNOT_PERCEIVE_MEDIA_LINE), 'not twice in a stretch');
   clock.now += MEDIA_EXPLAIN_GAP_MS + 1;
@@ -121,5 +122,7 @@ test('9 陪伴规则里有"气泡显示纯文本，不渲染 Markdown"这条事�
   assert.doesNotMatch(COMPANION_RULES, /不用代码块/u);
   assert.ok(CLAUDE_SESSION_SYSTEM_PROMPT.includes('不会渲染 Markdown'));
   assert.ok(CLAUDE_CHAT_SYSTEM_PROMPT.includes('不会渲染 Markdown'));
-  assert.ok(COMPANION_RULES.length < 900);
+  // I-303 wording round 2 (docs/claude/2026-12-20-i303-venting-side.md): 895 -> 1079 characters; the budget was 900, raised on purpose
+  // to 1100, the same as tests/companion-rules.test.ts. 2026-12-26 (docs/claude/2026-12-26-help-card-once.md): 1110, the budget 1130, there as well.
+  assert.ok(COMPANION_RULES.length < 1130);
 });

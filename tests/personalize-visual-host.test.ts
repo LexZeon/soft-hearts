@@ -1,3 +1,5 @@
+import * as preloadActivity from '../electron/safety/preload-activity';
+import * as preloadSubscribe from '../electron/safety/preload-subscribe';
 import assert from 'node:assert/strict';
 import { MutationQueue } from '../electron/foundation/mutation-queue';
 import { chatModelLabel } from '../shared/brain/claude-model';
@@ -16,6 +18,7 @@ import { VISUAL_GENE_SHA, VISUAL_MASK, VISUAL_PURPOSE, visualChoices,
 import { WIRING_PRELUDE, ipcGuardSource, wiringFunction, wiringNodes, wiringRegistration } from './helpers/wiring-source';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
+import { t } from '../shared/foundation/ui-language';
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
 const PRODUCT = EDITION.product;
 // Wiring rewrite step 4g: the authoring, the Gene receipt and their handlers are 舞台's ('electron/wiring/stage-wiring.ts'); they are read across
@@ -88,6 +91,7 @@ async function make() {
     exiting: false, pending, asrTask: null, foregroundAsr: { foregroundBusy: false }, readingInputSpeech: false,
     voiceHost: { busy: false }, proactiveVision: { pendingId: null }, replySpeechBusy: () => false,
     ambientSpeakingOwners: new Set(), syncFatigueActivity: () => { state.syncs++; },
+    t, // the picker's title in the interface language
     controls, windows: () => [controls, pet], dialog: { showOpenDialog: async (...args: any[]) => { dialogCalls.push(args); return state.dialog; } },
     readSelectedVisualImage: async (file: string, signal: AbortSignal, transform: unknown) => {
       assert.equal(file, state.dialog.filePaths[0]); assert.equal(signal.aborted, false); assert.equal(typeof transform, 'function');
@@ -260,9 +264,10 @@ test('actual constructor never substitutes another provider or probes a connecti
 test('actual preload exposes fixed visual data routes and removes the exact cancellation listener', async () => {
   const raw = await readFile(new URL('../electron/safety/preload.ts', import.meta.url), 'utf8');
   const ast = ts.createSourceFile('preload.ts', raw, ts.ScriptTarget.Latest, true);
-  const subscribe = ast.statements.find((n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === 'subscribe'); assert.ok(subscribe);
+  const subscribe = variable('subscribe', ast);
   const calls: any[][] = [], listeners = new Map<string, (event: unknown, data: unknown) => void>();
-  const api = evaluate<any>(`${variable('invoke', ast)}\n${subscribe.getText(ast)}\n${variable('api', ast)}\nreturn api;`, {
+  const api = evaluate<any>(`${variable('invoke', ast)}\n${subscribe}\n${variable('api', ast)}\nreturn api;`, {
+    createSubscriber: preloadSubscribe.createSubscriber, activityApi: preloadActivity.activityApi, profileApi: preloadActivity.profileApi,
     ipcRenderer: { invoke: (...args: any[]) => { calls.push(args); return Promise.resolve(null); },
       on: (key: string, callback: any) => listeners.set(key, callback),
       removeListener: (key: string, callback: any) => { assert.equal(listeners.get(key), callback); listeners.delete(key); } },

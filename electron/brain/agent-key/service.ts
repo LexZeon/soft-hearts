@@ -13,7 +13,8 @@
 //     many users already have GEMINI_API_KEY or DEEPSEEK_API_KEY set for other tools: read silently, her chat would have moved onto
 //     their paid key (and onto Google's free tier, whose prompts are used to improve its products) without them choosing it.
 // No Electron import: the wiring passes safeStorage and `app.isPackaged` (electron/wiring/settings-wiring.ts, agentKeyFromApp below).
-import { mkdir, readFile } from 'node:fs/promises';
+import { makeFolder } from '../../foundation/at-once';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 
@@ -110,7 +111,7 @@ export class AgentKeyService {
     if (!key) throw new Error('请填写一行 API Key（不带空格）。');
     if (!this.options.secret.isEncryptionAvailable()) throw new Error('这台电脑的系统加密不可用，API Key 没有保存。');
     const data: KeyFile = { version: 1, keyEncrypted: this.options.secret.encryptString(key).toString('base64'), updatedAt: this.stamp() };
-    await mkdir(this.options.directory, { recursive: true });
+    await makeFolder(this.options.directory);
     await this.write(this.file, JSON.stringify(data, null, 2));
     return { stored: true, wanted: true };
   }
@@ -119,7 +120,7 @@ export class AgentKeyService {
   async clear(): Promise<AgentKeyStatus> {
     if (!this.options.wanted) return { stored: false, wanted: false };
     const now = this.stamp();
-    await mkdir(this.options.directory, { recursive: true });
+    await makeFolder(this.options.directory);
     await this.write(this.file, JSON.stringify({ version: 1, updatedAt: now, clearedAt: now } satisfies KeyFile, null, 2));
     return { stored: false, wanted: true };
   }

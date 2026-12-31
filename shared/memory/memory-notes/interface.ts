@@ -22,6 +22,8 @@ export interface MemoryNoteBody {
   readonly title: string;
   /** 发生了什么（已经做了的事也写在这里）。 */
   readonly summary: string;
+  /** 用户现实生活里的人和事（名字要在用户自己的话里出现过）：「你生活里的人和事」只列这些。没有这一项的是旧笔记，照旧列 people 和 things。 */
+  readonly life?: readonly string[];
   /** 提到的人（名字要在原文里出现过，note.ts faithfulNote）。 */
   readonly people: readonly string[];
   /** 提到的事、地方、店、东西。 */
@@ -109,7 +111,7 @@ export interface MemoryNoteTraits {
 
 /** MemoryStore.retrieve 用的回忆挂钩：对用户这一句准备一次，再按记录编号查。实现不能抛错、不能等待。 */
 export interface MemoryRecallHints {
-  prepare(text: string): (recordId: string) => MemoryNoteHint | null;
+  prepare(text: string, characterId?: string): (recordId: string) => MemoryNoteHint | null;
   /** I-089：这条记忆的笔记里和轻重有关的事实（本机读，不调模型）；没有笔记是 null。可选：没有就当没有笔记。 */
   traits?(recordId: string): MemoryNoteTraits | null;
   /** I-089 item 2: later changes the user stated that apply to this (older) memory; empty or null when none. Local, no model. Optional. */

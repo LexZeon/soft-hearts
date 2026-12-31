@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { GameLineRelay, readGameLine, type GameLinePorts, type ReadGameLinePorts } from '../electron/unbound/game-line';
 import { ReplySpeechStyles } from '../electron/mood/speech-emotion';
 import { HeldLines } from '../src/brain/held-lines';
+import { until } from './helpers/until';
 
 const later = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 const OWNER = 7, SCOPE = 'scope-1';
@@ -77,18 +78,18 @@ test('full screen: the voice refuses a line before her page has painted it, so t
   await later(10);
   assert.deepEqual(a.refused, [], 'not handed over while the bubble is not painted');
   assert.deepEqual(a.spoken, []);
-  await later(60);
+  await until(() => a.spoken.length >= 1);
   assert.deepEqual(a.spoken, ['我出石头！']);
   assert.deepEqual(a.refused, []);
 });
 
 test('full screen: a line whose reading style was never begun is refused by the voice (the other quiet refusal), so begin is part of the hand-over', async () => {
   const broken = app({ begin: false });
-  broken.relay.view(view('g1', '我出石头！')); await later(40);
+  broken.relay.view(view('g1', '我出石头！')); await until(() => broken.refused.length >= 1);
   assert.deepEqual(broken.spoken, [], 'without a begun style the voice never plays it');
   assert.deepEqual(broken.refused, ['我出石头！']);
   const ok = app();
-  ok.relay.view(view('g1', '我出石头！')); await later(40);
+  ok.relay.view(view('g1', '我出石头！')); await until(() => ok.spoken.length >= 1);
   assert.deepEqual(ok.spoken, ['我出石头！']);
 });
 
@@ -114,9 +115,9 @@ test('a bubble that never paints or was replaced, a style that cannot be set up,
   assert.equal(await racing, 'bubble-hidden');
   const rows: string[] = [];
   const relay = (read: GameLinePorts['read']) => new GameLineRelay({ chatBusy: () => false, hold: () => true, voiceOn: () => true, read, skipped: () => {}, unread: why => { rows.push(why); } });
-  relay(() => readGameLine({ ...base, begin: () => { throw new Error('no'); } }, 'a', 't')).view(view('a', 't')); await later(10);
-  relay(() => readGameLine({ ...base, proof: () => unpainted }, 'zzz', 'nothing')).view(view('zzz', 'nothing')); await later(10);
-  relay(() => Promise.reject(new Error('boom'))).view(view('y', 'y')); await later(10);
+  relay(() => readGameLine({ ...base, begin: () => { throw new Error('no'); } }, 'a', 't')).view(view('a', 't')); await until(() => rows.length >= 1);
+  relay(() => readGameLine({ ...base, proof: () => unpainted }, 'zzz', 'nothing')).view(view('zzz', 'nothing')); await until(() => rows.length >= 2);
+  relay(() => Promise.reject(new Error('boom'))).view(view('y', 'y')); await until(() => rows.length >= 3);
   assert.deepEqual(rows, ['voice-failed', 'bubble-hidden', 'voice-failed']);
 });
 

@@ -2,18 +2,22 @@
 // both are empty, so the conversation process keeps its default system prompt and the companion asks no judge.
 import { claudeSessionSystemPrompt } from '../claude-session-prompt';
 import { SPEAK_ONLY_STABLE } from './rules';
-import type { SpeakOnlyAsk, SpeakOnlyEmojiPort, SpeakOnlyJudgeOptions } from './judge-host';
+import { HEARS_SETTINGS_TEXT } from '../she-hears/words';
+import type { SpeakOnlyAsk, SpeakOnlyEmojiPort, SpeakOnlyHerDayPort, SpeakOnlyJudgeOptions, SpeakOnlyWaitPort } from './judge-host';
 import { playfulWarmStep } from './playful';
 import { speakOnlyRoute, type SpeakOnlyWarmPort } from './route';
 
-/** PersistentClaudeChat's options: on, the fixed system prompt without the settings catalog (D); off, nothing (its default). */
-export function speakOnlySessionOptions(on: boolean = SPEAK_ONLY_STABLE): { systemPrompt?: string } {
-  return on ? { systemPrompt: claudeSessionSystemPrompt({ settingsCatalog: false }) } : {};
+/**
+ * PersistentClaudeChat's options: on, the fixed system prompt without the settings catalog (D); off, nothing (its default). `hears`
+ * (I-316, off by default): one more paragraph at its end, so she may mark a wish to change something.
+ */
+export function speakOnlySessionOptions(on: boolean = SPEAK_ONLY_STABLE, hears = false): { systemPrompt?: string } {
+  return on ? { systemPrompt: claudeSessionSystemPrompt({ settingsCatalog: false }) + (hears ? '\n' + HEARS_SETTINGS_TEXT : '') } : {};
 }
 
 /** CompanionService.setSpeakOnly's argument: on, the judge with this call; off, null. */
-export function speakOnlyJudgeOptions(ask: SpeakOnlyAsk, on: boolean = SPEAK_ONLY_STABLE, emoji?: SpeakOnlyEmojiPort | null, playful?: SpeakOnlyAsk | null): SpeakOnlyJudgeOptions | null {
-  return on ? { ask, ...(emoji ? { emoji } : {}), ...(emoji && playful ? { playful } : {}) } : null;
+export function speakOnlyJudgeOptions(ask: SpeakOnlyAsk, on: boolean = SPEAK_ONLY_STABLE, emoji?: SpeakOnlyEmojiPort | null, playful?: SpeakOnlyAsk | null, herDay?: SpeakOnlyHerDayPort | null, wait?: SpeakOnlyWaitPort | null): SpeakOnlyJudgeOptions | null {
+  return on ? { ask, ...(emoji ? { emoji } : {}), ...(emoji && playful ? { playful } : {}), ...(herDay ? { herDay } : {}), ...(wait ? { wait } : {}) } : null;
 }
 
 /**
@@ -21,6 +25,7 @@ export function speakOnlyJudgeOptions(ask: SpeakOnlyAsk, on: boolean = SPEAK_ONL
  * (electron/initiative/inner-loop/model.ts quickLineWithClaude). Off: null.
  */
 export function speakOnlyAppJudge(on: boolean, oneShot: (prompt: string, systemPrompt: string, signal: AbortSignal) => Promise<string>,
-  warm: () => SpeakOnlyWarmPort | null, emoji?: SpeakOnlyEmojiPort | null): SpeakOnlyJudgeOptions | null {
-  return speakOnlyJudgeOptions(speakOnlyRoute({ oneShot, warm }), on, emoji, speakOnlyRoute({ oneShot, warm }, playfulWarmStep)); // I-266: the same two ways, its own words
+  warm: () => SpeakOnlyWarmPort | null, emoji?: SpeakOnlyEmojiPort | null, herDay?: SpeakOnlyHerDayPort | null, wait?: SpeakOnlyWaitPort | null): SpeakOnlyJudgeOptions | null {
+  // I-266: the same two ways, its own words; I-287 step 1g: her day's optional field; I-304: her wait's
+  return speakOnlyJudgeOptions(speakOnlyRoute({ oneShot, warm }), on, emoji, speakOnlyRoute({ oneShot, warm }, playfulWarmStep), herDay, wait);
 }

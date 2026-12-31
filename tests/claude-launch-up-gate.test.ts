@@ -25,7 +25,7 @@ import { fake } from './helpers/prewarm-fake-claude';
 
 const options = (): ClaudeLaunchOptions => ({ cwd: process.cwd(), shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-async function until(check: () => boolean, ms = 15_000): Promise<void> {
+async function until(check: () => boolean, ms = 60_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!check()) { if (Date.now() > deadline) throw new Error('timed out waiting'); await wait(20); }
 }
@@ -150,7 +150,7 @@ function task(messages: ChatMessage[]): CompanionClaudeTask {
     session: { key: 'conversation-up', basePersona: persona, persona, messages, data: () => null } };
 }
 function chatFor(script: string, chattedBefore = false) {
-  return new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  return new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => chattedBefore, interruptGraceMs: 300, log: () => {} });
 }
 const messages = [{ role: 'user', content: '早' }, { role: 'assistant', content: '早呀。' }, { role: 'user', content: '在吗' }] as ChatMessage[];
@@ -184,7 +184,7 @@ test('a one-shot call stopped right after it was started (inner loop, mood, reac
   const { launched, writtenBeforeUp } = letGoAfterFirstWrite(t, 1, () => controller.abort());
   try {
     await assert.rejects(streamClaude({ kind: 'chat', model: 'haiku', workingDirectory: '', writable: false, prompt: '在吗' }, controller.signal, () => {},
-      process.execPath, [f.script]));
+      process.execPath, [f.script], { firstResponseTimeoutMs: 180_000 }));
     assert.deepEqual(writtenBeforeUp, [true]);
     await endedAndQuiet(launched[0]);
     assert.deepEqual(await f.inputs(), []);

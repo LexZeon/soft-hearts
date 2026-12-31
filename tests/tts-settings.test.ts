@@ -31,14 +31,14 @@ async function fixture(t: TestContext) {
   return { directory, file: path.join(directory, "settings.json"), store: new SettingsStore(directory, secrets, new AssetRegistry()) };
 }
 
-test("legacy settings keep optional TTS absent and getters can use a neutral system fallback", () => {
+test("legacy settings keep optional TTS absent and getters can use a neutral free fallback (her instrument voice since I-288 batch 2)", () => {
   const previous = structuredClone(DEFAULT_SETTINGS);
   delete previous.tts;
   assert.equal(previous.tts, undefined);
   const normalized = validateSettings(previous);
   assert.equal(normalized.tts, undefined);
   const fallback = validateTtsConfig(normalized.tts ?? DEFAULT_TTS_CONFIG);
-  assert.equal(fallback.provider, "system");
+  assert.equal(fallback.provider, "instrument");
   assert.equal(fallback.apiHost, "");
   assert.equal(fallback.apiKey, "");
   assert.equal(fallback.instruction, "");

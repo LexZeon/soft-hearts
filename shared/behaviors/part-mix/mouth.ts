@@ -48,6 +48,8 @@ export const talkFade = (role: MouthRole | null, talk: number): number => role =
 export const POUT_NAMED = 'mouthFunnel|mouth_funnel|う', POUT_NAMED_SHARE = 0.65;
 /** A kiss or hug's pucker rides on the pout's shapes (close-pose.ts closeFace); this name says so (no model has a shape called it; role: none), and the still pout's fit leaves such a pucker as it was. */
 export const CLOSE_MARK = 'closeFaceMark';
+/** Startled in the middle of her words (I-314): how much of her opening お stays under her lips (no model has a shape called it; role: none), or her mouth is shut again between two sounds. */
+export const STARTLED_MARK = 'startledMark';
 export const poutOf =(named: Readonly<Record<string, number>> | null | undefined): number => clamp01((named?.[POUT_NAMED] ?? 0) / POUT_NAMED_SHARE);
 /** The pout's own part of an opening shape (う): what stays as the base while she speaks; anything else on that shape gives way as before. */
 export const poutPart = (value: number, pout: number): number => Math.min(clamp01(value), clamp01(pout));
@@ -124,6 +126,14 @@ export function talkThroughMouth(base: MouthBase | null | undefined, has: (vowel
     give(LEANS.pucker, p); give(LEANS.smile, s); leaned = p + s;
   }
   vowels.a += 1 - leaned;
+  return withFloor(scale, vowels, openness, knobs);
+}
+
+/**
+ * The floor step of talkThroughMouth, shared with the voice's own vowel mix (src/unbound/voice-mouth/vowel-mix.ts): `vowels` (sum 1, edited
+ * in place) at amplitude `scale` part the lips by scale × Σ share × openness; under flapFloor, shares move back to あ until they do not.
+ */
+export function withFloor(scale: number, vowels: VowelWeights, openness: Readonly<Record<Vowel, number>> | null, knobs: PartMixKnobs = PART_MIX_KNOBS): TalkThroughMouth {
   const opens = openness ?? DEFAULT_OPENNESS;
   let mixed = 0;
   for (const vowel of VOWELS) mixed += vowels[vowel] * (vowel === 'a' ? 1 : Math.max(0, opens[vowel] ?? 1));

@@ -5,6 +5,7 @@
 //  - One end-to-end number per call turn: the user's last speech frame → her first sound.
 // Synthetic audio frames, a fake VAD probability source, fake processes; no microphone, no Claude, no network. One opt-in test
 // loads the real model with the real ONNX Runtime (SOFT_HEARTS_ORT_ENTRY = the component's onnxruntime-node entry).
+import { hearsHerself } from '../src/voice/stand-in/place';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -33,6 +34,7 @@ import { CallVadStream, ChunkLead, StreamResampler, VadSpeechDetector } from '..
 import { MediaInput, encodeWav, type CallInputEvent } from '../src/senses/MediaInput';
 import { onnxWithMetadata, senseVoiceMetadata } from './helpers/onnx-proto';
 import { syntheticSpeech } from './helpers/synthetic-speech';
+import { until } from './helpers/until.js';
 
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 const ROOT = path.resolve('.');
@@ -156,23 +158,23 @@ test('speech process: the VAD loads from checked bytes after the recognizer, ans
   let listener: (event: { data: unknown }) => void = () => {};
   startAsrWorker({ on: (_e, l) => { listener = l; }, postMessage: m => sent.push(m as Record<string, unknown>) }, () => ort, () => {}, () => 0);
   const hash = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex');
-  const until = async (check: () => boolean) => { for (const end = Date.now() + 3000; !check() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 5)); };
+  const answered = (check: () => boolean) => until(check, `an answer of the speech process (${check})`);
   listener({ data: { type: 'init', runtimeEntry: path.join(dir, 'ort'), model: path.join(dir, 'model.onnx'), modelSize: model.length, modelSha256: hash(model),
     tokens: path.join(dir, 'tokens.txt'), tokensSha256: hash(tokens), threads: 2 } });
-  await until(() => sent.some(m => m.type === 'ready'));
+  await answered(() => sent.some(m => m.type === 'ready'));
   const bytes = new Uint8Array([1, 2, 3, 4]);
   listener({ data: { type: 'vad-init', model: bytes.buffer.slice(0), sha256: '0'.repeat(64) } });
-  await until(() => sent.some(m => m.type === 'vad-failed'));
+  await answered(() => sent.some(m => m.type === 'vad-failed'));
   assert.ok(sent.some(m => m.type === 'vad-failed'), 'bytes that do not match their hash are refused');
   listener({ data: { type: 'vad-init', model: bytes.buffer.slice(0), sha256: hash(bytes) } });
-  await until(() => sent.some(m => m.type === 'vad-ready'));
+  await answered(() => sent.some(m => m.type === 'vad-ready'));
   listener({ data: { type: 'recognize', id: 'r1', wav: encodeWav(new Float32Array(16000).fill(0.05)), language: 'zh', tags: true } });
   listener({ data: { type: 'vad', id: 'v1', pcm: new Float32Array(1024).fill(0.1), reset: true } });
-  await until(() => sent.some(m => m.type === 'vad-result'));
+  await answered(() => sent.some(m => m.type === 'vad-result'));
   assert.deepEqual(sent.find(m => m.type === 'vad-result'), { type: 'vad-result', id: 'v1', probs: [0.8, 0.8] }, 'answered while the recognition is still running');
   assert.ok(!sent.some(m => m.type === 'result'));
   releaseRecognition();
-  await until(() => sent.some(m => m.type === 'result'));
+  await answered(() => sent.some(m => m.type === 'result'));
   assert.deepEqual((sent.find(m => m.type === 'result') as { tags: unknown }).tags, { language: 'zh', event: 'laughter', emotion: 'happy' }, 'the tone tags come back when asked');
 });
 
@@ -547,6 +549,15 @@ test('I-189 #2: while your face is turned from the screen (sure), talking while 
   }, { overHerHeld: () => { asked++; return turned; } });
 });
 
+test('her line plays on the output that stands in (2026-12-24): the microphone hears it whole, and that is not the user talking over her; back on the first output, talking over her works', async () => {
+  const audio = { standsIn: true }, loud = (i: number) => chunk(i % 4 < 2 ? 0.02 : 0.15, i);
+  await mic(async m => {
+    m.media.setCall(VOICE_CALL_KNOBS); m.feed(0.0005, 10, 0); await m.settle();
+    const line = async () => { m.media.setSpeaking(true); for (let i = 0; i < 60; i++) m.feed(loud(i), 1, 0.95); await m.settle(); m.media.setSpeaking(false); await m.settle(); return m.events.filter(event => event.type === 'barge-in').length; };
+    assert.equal(await line(), 0); audio.standsIn = false; assert.equal(await line(), 1);
+  }, { overHerHeld: () => hearsHerself(audio, () => false) });
+});
+
 test('call with the VAD while her short "嗯" plays: her own "嗯" is speech to the VAD, so it must still reach the raised gate', async () => {
   await mic(async m => {
     m.media.setCall(VOICE_CALL_KNOBS);
@@ -660,11 +671,11 @@ async function voiceHost() {
   let binding = host.open(77, 'controls'), seq = 0;
   const say = async (text: string, tone: string | null) => {
     asr.push(text); tones.push(tone);
+    const before = personas.length; // counted before she is spoken to: the reply may start at once
     host.pipeline.submit(77, { captureSessionId: binding.captureSessionId, captureSeq: ++seq, wav: encodeWav(new Float32Array(4096).fill(0.1)) });
     host.pipeline.finishSpeaking(77, binding.captureSessionId);
-    const before = personas.length;
-    for (let i = 0; i < 400 && personas.length === before; i++) await new Promise(resolve => setTimeout(resolve, 5));
-    for (let i = 0; i < 400 && pending.size; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    await until(() => personas.length > before, 'her reply to start');
+    await until(() => !pending.size, 'her reply to end');
     await host.drain();
   };
   const reopen = () => { binding = host.open(77, 'controls'); seq = 0; };

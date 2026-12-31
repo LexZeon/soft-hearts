@@ -1,19 +1,27 @@
 /** Fixed settings UI copy; protocol identities, editable instructions and private content stay unchanged. */
+import { ENGLISH_SCREEN_SHARING_UI_COPY } from './ui-copy.screen-sharing.en';
+
 export const ENGLISH_SETTINGS_UI_COPY: Readonly<Record<string, string>> = {
   // I-036: the camera's two switches (src/senses/CameraSharingPanel.ts, the control window's privacy rows in src/settings/layout.ts).
   '两个开关各管各的：可以都开、只开一个，或都不开。': 'The two switches are independent: turn on both, just one, or neither.',
   '发图片': 'Send pictures',
-  '开着时她能看你：平时发消息不附图，她用的是自己看你一眼时记下的一句话（十分钟内）；叫她“看看我”、问她你的样子或点「拍一张给她看」时，发清楚的一张。不用下载，不保存。':
-    'When on, she can see you: ordinary messages carry no picture; she uses the one line she noted when she last looked at you herself (within ten minutes). Ask her to "look at me", ask how you look, or use “Snap one for her” for a clear one. No download, nothing saved.',
+  '开着时她能看你：你和她说话时带一张很小的摄像头图；叫她“看看我”、问她你的样子、她想看清，或点「拍一张给她看」时，发清楚的一张。「她自己看一眼」开着时，她还用那时记下的一句话（十分钟内）。不用下载，不保存。': 'While this is on she can see you: what you say to her carries a very small camera picture; a clear one goes when you say “look at me”, ask her how you look, she wants a closer look, or you press “Snap one for her”. While “She takes a look herself” is on she also uses the line she noted then (within ten minutes). Nothing to download, and camera images are not saved.',
   '姿势识别（本机）': 'Posture sensing (this computer)',
+  // T-956 smile eyes on looking back (src/settings/layout.ts)
+  '她回头看你时，笑眼先松一点': 'When she looks back at you, her smiling eyes ease first',
+  '她笑着看向旁边、你的鼠标回来时，眯着的笑眼先松开一点，头和上身晚一点才跟上':
+    'When she is smiling and looking aside and your pointer comes back, her closed smiling eyes ease open a little first, and her head and chest follow a beat later.',
+  // The shadow under her feet (src/settings/layout.ts)
+  '脚下的影子': 'Shadow under her feet',
+  '她站着、走着时，脚下有一小片柔和的影子。': 'A small soft shadow under her feet while she stands or walks.',
+  // I-292 how she stands (src/settings/layout.ts)
+  '她站着时松一点': 'She stands at ease',
+  '重心放在一条腿上，累了换一边；听你说、想事情、开口时身子也会跟着动。关掉就回到以前的站法':
+    'Her weight rests on one leg and changes over when it tires; she also moves as she listens, thinks and starts to speak. Off: the way she stood before.',
   // I-085 her own look (src/settings/layout.ts)
-  '她自己看一眼': 'She looks for herself',
-  '「发图片」开着时，她想你、好奇、担心或无聊时会自己看你一眼；你们聊天时，她手里没有新鲜的那句看到的话时，你发完一句她也会在后台看一眼（这一句不等它，下一句就能提到）。看到的变成一句话给她当背景（画面不保存，这句话 10 分钟后就忘）。每看一次是一次 haiku，用你的 Claude 用量：不限次数，她想看就看，最多大约每分钟一次（体验记录里能看到这一小时第几次）。她睡着了时不看；你在打字时，她不会自己起意看你；你说“别看”她自己会听，真不想让她看就关「发图片」。她看到你像是累了或在笑，也会记进她对你今天状态的大概感觉（只记“累”“笑”这样的词，只放内存，几小时后忘）。':
-    'With “Send pictures” on, when she misses you, is curious, worried or bored she may take a look at you herself; and while you chat, if she has no fresh line from a look, she takes one look in the background after you send a message (that reply does not wait; her next one can mention it). What she sees becomes one line of background for her (the picture is not saved; the line is forgotten after 10 minutes). Each look is one haiku call from your Claude quota: no limit, she looks when she wants to, at most about once a minute (the journal shows which look of the hour it was). Not while she sleeps; while you type she does not decide to look on her own; she hears a “don’t look” herself, and if you really do not want her to look, turn “Send pictures” off. If she sees you looking tired or smiling, that goes into her rough feeling of how you are today (only words like “tired” or “smiling”, in memory only, forgotten after a few hours).',
-  '识别你在不在、朝向、坐着还是站着、动作幅度、挥手，以及你在画面里的位置、离屏幕大概多远和身体各个点的坐标；只在这台电脑上算，不保存、不上传，画面不离开电脑。打开就算你同意她用这些；第一次要下载本地识别组件。':
-    'Recognises whether you are there, which way you face, sitting or standing, how much you move, waving, and where you are in the picture, roughly how far you are from the screen, and the points of your body; worked out on this computer only, never saved or uploaded, and the picture never leaves it. Turning it on lets her use these. The first time, a local component is downloaded.',
-  '两个都开时，她平时知道识别出的姿势和她自己看你一眼时记下的话；叫她看时才附图。':
-    'With both on, she usually knows the recognised pose and the line she noted when she looked at you herself; a picture goes only when you ask her to look.',
+  '她自己看一眼': 'She may take a look on her own',
+  '「发图片」开着时，她想你、好奇、担心或无聊时会自己看你一眼；你们聊天时，如果你发的那句没带上摄像头图、她手里也没有新鲜的那句看到的话，她也会在后台看一眼（这一句不等它，下一句就能提到）。看到的变成一句话给她当背景（画面不保存，这句话 10 分钟后就忘）。每看一次是一次 haiku，用你的 Claude 用量：不限次数，她想看就看，最多大约每分钟一次（体验记录里能看到这一小时第几次）。她睡着了时不看；你在打字时，她不会自己起意看你；你说“别看”她自己会听，真不想让她看就关「发图片」。她看到你像是累了或在笑，也会记进她对你今天状态的大概感觉（只记“累”“笑”这样的词，只放内存，几小时后忘）。':
+    'With “Send pictures” on, when she misses you, is curious, worried or bored she may take a look at you herself; and while you chat, if she has no fresh line from a look, she takes one look in the background after you send a message that carried no camera picture (that reply does not wait; her next one can mention it). What she sees becomes one line of background for her (the picture is not saved; the line is forgotten after 10 minutes). Each look is one haiku call from your Claude quota: no limit, she looks when she wants to, at most about once a minute (the journal shows which look of the hour it was). Not while she sleeps; while you type she does not decide to look on her own; she hears a “don’t look” herself, and if you really do not want her to look, turn “Send pictures” off. If she sees you looking tired or smiling, that goes into her rough feeling of how you are today (only words like “tired” or “smiling”, in memory only, forgotten after a few hours).',
   '语音输出未完成，请查看问题详情。': 'Speech did not finish. View issue details for help.',
   '连接详情': 'Connection details', '生成通道暂不可用，请查看连接详情。': 'The generation channel is unavailable. View connection details.',
   '当前未连接已验证的 Claude 图片生成通道。': 'No verified Claude image generation channel is connected.',
@@ -46,9 +54,9 @@ export const ENGLISH_SETTINGS_UI_COPY: Readonly<Record<string, string>> = {
   '首个音频包未实测': 'First audio packet not measured', '播放延迟未实测': 'Playback latency not measured',
   '就绪': 'Ready', '正在合成…': 'Synthesizing…', '流式播放中': 'Streaming playback', '试听未完成': 'Preview did not finish',
   '语音输出方案': 'Speech provider',
-  '支持的百炼模型会结合当前角色性格与心情。试听当前角色使用同一条后端风格链；仅试听面板风格可单独比较常态设置。系统语音不支持角色或情绪指令。': 'Supported Bailian models combine the character’s personality and mood. Character preview uses that same style path; panel-only preview lets you compare the base settings. System speech does not support character or emotion instructions.',
+  '支持的百炼模型会结合当前角色性格与心情。「保存并试听」走同一条后端风格链；仅试听面板风格可单独比较常态设置。系统语音不支持角色或情绪指令。': 'Supported Bailian models combine the character’s personality and mood. “Save and play” uses that same style path; panel-only preview lets you compare the base settings. System speech does not support character or emotion instructions.',
   '查看百炼配置': 'Configure Bailian', '先用当前方案': 'Keep current provider',
-  '系统语音 · 原方案': 'System speech', '阿里百炼 · 情感更丰富（需 API Key）': 'Alibaba Bailian · Expressive speech (API key required)',
+  '系统语音 · 原方案': 'System speech', '阿里百炼 · 情感更丰富（需 API Key）': 'Alibaba Bailian · Expressive (API key needed)',
   '输出方案': 'Provider', 'API Host（从同地域控制台复制）': 'API host (copy from the same-region console)',
   '地域（与 Key 和 Host 相同）': 'Region (same as the key and host)', '模型 ID': 'Model ID', '音色 ID': 'Voice ID',
   '只填控制台真实 HTTPS 主机，不填写接口路径': 'Enter the console’s HTTPS host, without an endpoint path',
@@ -61,7 +69,7 @@ export const ENGLISH_SETTINGS_UI_COPY: Readonly<Record<string, string>> = {
   '选择预设情绪会使用对应表达指令；自定义可编辑。语速独立控制。密钥只由本机后端加密保存。': 'Emotion presets use their associated delivery instructions; Custom is editable. Speech rate is independent. Only the local host stores encrypted keys.',
   '试听文字': 'Preview text', '已停止': 'Stopped',
   '百炼试听及朗读会把当前文字发送给配置的百炼服务；系统语音保留可选。首音数据在实际请求后显示，不等同扬声器声学测量。': 'Bailian preview and speech send the current text to your configured Bailian service. System speech remains available. First-audio measurements appear after a real request and do not measure sound at your speakers.',
-  '请先填写一段试听文字。': 'Enter some preview text first.', '试听当前角色': 'Preview current character', '试听系统语音': 'Preview system speech',
+  '请先填写一段试听文字。': 'Enter some preview text first.', '保存并试听 Drama 3': 'Save and play Drama 3', '保存并试听百炼': 'Save and play Bailian', '保存并试听乐器声': 'Save and play instrument voice', '保存并试听系统声音': 'Save and play system voice',
   '语音播放器已关闭。': 'The speech player is closed.', '音频输出未就绪，请点击试听后重试。': 'Audio output is not ready. Click Preview and try again.',
   '音频完成后又收到数据，请重试。': 'More audio arrived after completion. Please try again.',
   '语音 PCM 末尾字节不完整。': 'The final PCM audio bytes are incomplete.', '语音服务没有返回可播放音频。': 'The speech service returned no playable audio.',
@@ -75,12 +83,7 @@ export const ENGLISH_SETTINGS_UI_COPY: Readonly<Record<string, string>> = {
   '请求→首包 {0}（主进程网络 {1}）': 'request→first packet {0} (host network {1})', '请求→首包 {0}': 'request→first packet {0}',
   '首包→排程 {0}': 'packet→scheduled {0}', '排程→出声 {0}': 'scheduled→audible {0}', '报告延迟 {0}/{1}': 'reported latency {0}/{1}',
   '自然 / 自定义': 'Natural / Custom', '温柔': 'Gentle', '轻快': 'Cheerful', '平静': 'Calm', '工作 / 利落': 'Focused', '低落': 'Subdued',
-  '画面共享选项': 'Visual sharing options', '是否自动截图': 'Automatic snapshots', '截图间隔': 'Snapshot interval', '秒': 'seconds',
-  '2–300 秒，仅在本机内存保留最新画面，不保存截图。': '2–300 seconds. Only the latest frame stays in local memory; snapshots are not saved.',
-  '根据画面主动聊天': 'Proactive visual topics',
-  '共享开着时，她平时只知道你大概在做什么（看前台是什么程序，不读窗口标题；认不出的程序，比如浏览器，会拍一张很小的图让小模型认一下，用完就丢）。你叫她看（说“你看看这个”，或点“给她看看屏幕”）时才看清整屏；她想看清时会先问你。不保存截图，关掉共享就全部清空。': 'With sharing on, she only knows roughly what you are doing (from which program is in front, never window titles; for a program that does not tell, such as a browser, one tiny picture goes to the small model and is then dropped). She sees the whole screen clearly only when you ask her to look (say "take a look" or press "Show her the screen"); when she wants a closer look she asks you first. Nothing is saved, and turning sharing off clears it all.',
-  '只在角色想找你聊聊时使用已开启的画面，沿用主动发言间隔。': 'Uses an enabled visual source only during an accepted proactive conversation opportunity, with the existing speech interval.',
-  '请输入 2 到 300 之间的整数秒数。': 'Enter a whole number of seconds from 2 to 300.',
+  ...ENGLISH_SCREEN_SHARING_UI_COPY,
   '保存表情设置': 'Save emoji settings', '在她旁边预览一次': 'Preview once beside her', '正在读取表情设置…': 'Loading emoji settings…',
   '独立表情': 'Single emoji',
   '发得多少': 'How often', '很少': 'Rarely', '偶尔': 'Sometimes', '常常': 'Often', '几乎每句': 'Nearly every line', '只在玩闹的时候发': 'Only when you two are playing around',
@@ -158,10 +161,11 @@ export const ENGLISH_SETTINGS_UI_COPY: Readonly<Record<string, string>> = {
   '用户提供的事实': 'User-stated fact', '表达偏好': 'Preference', '待确认的推断': 'Unconfirmed inference',
   '操作没有完成，请查看详情后重试。': 'The action did not finish. View details and try again.', '已保存。': 'Saved.',
   '用户画像': 'About you', '关闭': 'Close',
-  '查看不会开启记录。当前只从文字聊天中明确的自述记录；引用、角色扮演和含混内容会跳过。语音画像仍在开发。关闭后停止新的归纳与自动引用，已保存内容仍可管理。': 'Viewing this panel does not enable recording. Only clear self-statements from text chat are recorded; quotations, roleplay and ambiguous content are skipped. Voice profiles are still in development. Turning recording off stops new summaries and automatic use; saved entries remain manageable.',
+  '查看不会开启记录。当前只从文字聊天中明确的自述记录；引用、角色扮演和含混内容会跳过。语音画像仍在开发。关掉以后，她不再记，也不再看；记过的都留着。画像、日记和回顾仍可以在这里改、在这里删。': 'Viewing this panel does not enable recording. Only clear self-statements from text chat are recorded; quotations, roleplay and ambiguous content are skipped. Voice profiles are still in development. Once you turn recording off, she notes nothing new and reads none of it; everything noted is kept. The profile, the diary and the look-backs can still be edited and deleted here.',
   '当前画像暂不可用。': 'Your profile is currently unavailable.', '允许记录：已开启': 'Profile recording: on', '允许记录：已关闭': 'Profile recording: off',
-  '这里还没有画像内容。': 'No profile entries yet.', '原条目已删除，未保存修改仍保留': 'Original entry deleted; unsaved edits are kept',
+  '这里还没有画像内容。': 'No profile entries yet.', '画像已经记满了，新的不会再记下来。删掉几条，就能接着记。': 'The profile is full, so nothing new is being remembered. Delete a few entries and it carries on.', '原条目已删除，未保存修改仍保留': 'Original entry deleted; unsaved edits are kept',
   '未保存的画像草稿': 'Unsaved profile draft', '丢弃草稿': 'Discard draft', '核对后使用最新版本': 'Use latest version after review',
+  '画像已更新。请先点「核对后使用最新版本」，再保存。': 'The profile changed. Press “Use latest version after review” first, then save.',
   '画像内容': 'Profile entry', '画像内容分类': 'Profile entry category',
   '待确认：选择事实或偏好并保存，才会明确确认。': 'Unconfirmed: choose Fact or Preference and save to confirm it.',
   '查看来源': 'View source', '保存修改': 'Save changes', '确认删除': 'Confirm delete', '取消': 'Cancel', '删除': 'Delete',
@@ -177,13 +181,13 @@ export const ENGLISH_SETTINGS_UI_COPY: Readonly<Record<string, string>> = {
   '清空全部日记': 'Clear the whole diary', '确认清空全部日记': 'Confirm clearing the diary',
   // I-088 her weekly and monthly look-backs
   '这阵子的回顾': 'Look-backs',
-  '“允许记录”开着时，一周过完她会用自己的口吻写一小段回顾，一个月过完再写一段，新的一周开头偶尔会自然提起一件。你改过的不会被自动改写，删除的那一段不会再写；关掉“允许记录”后已经写的仍在这里，可以改、可以删。':
-    'While profile recording is on, after a week is over she writes a short look-back of it in her own voice, and one of the month once it is over; at the start of a new week she may mention one thing. Ones you edit are never rewritten, and one you delete is never written again. If you turn recording off, the ones already written stay here and can still be edited or deleted.',
+  '“允许记录”开着时，一周过完她会用自己的口吻写一小段回顾，一个月过完再写一段，新的一周开头偶尔会自然提起一件。你改过的不会被自动改写，删除的那一段不会再写；关掉“允许记录”后她不再看，已经写的仍在这里，可以改、可以删。':
+    'While profile recording is on, after a week is over she writes a short look-back of it in her own voice, and one of the month once it is over; at the start of a new week she may mention one thing. Ones you edit are never rewritten, and one you delete is never written again. If you turn recording off, she no longer reads them; the ones already written stay here and can still be edited or deleted.',
   '她还没有写过回顾。': 'She has not written a look-back yet.', '{0} 起的一周': 'Week of {0}', '{0} 年 {1} 月': 'Month {0}-{1}',
   '回顾内容': 'Look-back text', '保存回顾修改': 'Save look-back changes', '确认删除这段回顾': 'Confirm deleting this look-back', '修改回顾': 'Edit look-back', '删除这段回顾': 'Delete this look-back',
   '她记得的事': 'What she remembers',
-  '“允许记录”开着时，你说过的带时间的打算（比如“明天下午面试”），她会记下大概的事和你说的时间词，不存你的原话。现在只是记下来，还不会主动问起。你可以删掉任何一件；关掉“允许记录”会把她记得的事全部删除。':
-    'While profile recording is on, she notes the plans with a time that you mention (like “an interview tomorrow afternoon”): a short form of the thing and the time words you used, never your own sentence. For now she only notes them; she does not ask yet. You can delete any of them; turning recording off deletes everything she remembers.',
+  '“允许记录”开着时，你说过的带时间的打算（比如“明天下午面试”），她会记下大概的事和你说的时间词，不存你的原话；到了时候，她可能会自然地问一句。你可以删掉任何一件。关掉“允许记录”，记过的都留着，她不看也不问，再打开就回来。':
+    'While profile recording is on, she notes the plans with a time that you mention (like “an interview tomorrow afternoon”): a short form of the thing and the time words you used, never your own sentence; when the time comes, she may ask about it. You can delete any of them. If you turn recording off, everything noted is kept, and she neither reads it nor asks; turn it on again and it is back.',
   '她还没有记下什么。': 'She has not noted anything yet.',
   '你说的时间：{0}，大约 {1} 以后可以问起。状态：{2}': 'The time you said: {0}; around {1} she may ask. State: {2}',
   '等着': 'Waiting', '问过了': 'Asked', '你自己说了': 'You said it yourself', '过期了': 'Expired',
@@ -207,24 +211,30 @@ export const ENGLISH_SETTINGS_UI_COPY: Readonly<Record<string, string>> = {
   '请填写 Drama 3（Fish Audio）的 API Key；密钥由本机后端加密保存。': 'Enter your Drama 3 (Fish Audio) API key. The local host encrypts saved keys.',
   '声音编号只能是字母、数字、- 和 _。': 'The voice id may only contain letters, digits, - and _.',
   '从 fish.audio 的「API 密钥」页复制': 'Copy it from the “API Keys” page on fish.audio',
-  '可以不填：不填用 Drama 3 自带的声音': 'Optional: leave empty for Drama 3’s own default voice',
+  '可以不填：不填就不用 Drama 3，先用别的声音读': 'Optional: leave empty and Drama 3 is not used; another voice reads for now',
   '声音编号（这个角色）': 'Voice id (this character)', '表演提示（这个角色）': 'Acting style (this character)',
   '可以不填：不填就只按心情演': 'Optional: leave empty to act by mood only',
   '这个角色怎么演：写一段话，中文、英文、日文都可以，最多 300 字。同一个声音配不同的表演提示，听感差别很大。例如：像萌系动画女主角那样演：可爱、表情丰富、句尾俏皮上扬。每句话的心情（开心、犯困等）会自动接在后面。更多写法见项目里的 docs/voice-design-guide.md。':
     'How this character acts: one passage in Chinese, English or Japanese, up to 300 characters. The same voice with a different acting style sounds very different. For example: act like the cute heroine of an anime, voice-actor style: cute, expressive, a playful lift at the end of sentences. Each sentence’s mood (happy, sleepy and so on) is added after it automatically. More ideas are in docs/voice-design-guide.md in the project.', '每月上限（美元）': 'Monthly limit (US dollars)', '每月上限（美元，0 = 不设上限）': 'Monthly limit (US dollars, 0 = no limit)', '不设': 'none',
   '本月用量还没读到 · 每月上限 {0}': 'This month’s usage is not known yet · Monthly limit {0}',
   '本月约花了 {0}（{1} 字节）· 每月上限 {2}': 'About {0} spent this month ({1} bytes) · Monthly limit {2}',
-  '已到上限，本月先用系统声音': 'Limit reached: the system voice reads for the rest of this month',
-  '到了上限，这个月剩下的时间她会自动换回系统声音朗读，提示你一次，话不会丢。':
-    'When the limit is reached she switches to the system voice for the rest of the month, tells you once, and no words are lost.',
+  '已到上限，本月先用她自己的乐器声': 'Limit reached: her own instrument voice speaks for the rest of this month',
+  '花费记录读写不了，设了上限，先用她自己的乐器声': 'The spending record cannot be read or written and a limit is set: her own instrument voice speaks for now',
+  '花费记录读写不了，这里的数可能不全': 'The spending record cannot be read or written; these numbers may be incomplete',
+  '到了上限，正在念的这条会念完，所以可能比上限多一点；这个月剩下的时间她会自动换成她自己的乐器声，提示你一次，话不会丢。':
+    'When the limit is reached, the reply being read is finished, so it may go a little over the limit; then she uses her own instrument voice for the rest of the month, tells you once, and no words are lost.',
   '打开「API 密钥」页': 'Open the “API Keys” page', '打开「API 账单」页': 'Open the “API Billing” page',
-  '本月 Drama 3 额度用完了，先用系统声音': 'This month’s Drama 3 budget is used up; the system voice reads for now',
+  '本月 Drama 3 额度用完了，先用她自己的乐器声': 'This month’s Drama 3 budget is used up; her own instrument voice speaks for now',
+  '本月的 Drama 3 花费记录读写不了，设了上限，先用她自己的乐器声': 'This month’s Drama 3 spending record cannot be read or written and a limit is set; her own instrument voice speaks for now',
   // L-02 #2: a settings.json that could not be read (electron/settings/unreadable-settings.ts)
   '设置文件读不出来': 'The settings file could not be read',
-  'settings.json 可能在上次断电或强制关机时没写完，这次读不出来。原文件没有删，已改名为 {file} 留在配置文件夹里（{folder}）；这次先用默认设置启动，之后保存会写一份新的设置。\n\n她会照当前的角色卡带着她关联的模型出现（模型文件还在的话）；聊天记忆、日记和角色卡都还在原处。回到默认的是镜头、大小、朗读这些设置；已存的 API Key（语音输入、百炼、Drama 3）要重新填。如果她好像想不起以前的聊天，多半是设置里记忆所在的连接回到了默认；那份旧文件留着，原来的设置可以从里面找回来。':
-    'settings.json was probably left half written by a power cut or a forced shutdown and could not be read this time. It was not deleted: it is kept as {file} in the profile folder ({folder}). This start uses the default settings, and the next save writes new ones.\n\nShe appears with the model her current character card goes with (if that model file is still there); chat memory, diaries and character cards are where they were. What went back to the defaults are settings such as the camera, her size and reading aloud; saved API Keys (voice input, Bailian, Drama 3) need to be entered again. If she seems not to remember earlier chats, the connection her memory is filed under has most likely gone back to the default; the old file is kept, and your settings can be brought back from it.',
-  'settings.json 现在打不开（可能正被别的程序占用）。原文件没有动，在配置文件夹里（{folder}）；这次先用默认设置启动，她照当前的角色卡带着她关联的模型出现，但这次不保存设置，以免覆盖它。关掉占用它的程序后重新启动 soft hearts 就好。':
-    'settings.json cannot be opened right now (another program may be holding it). It was left untouched, in the profile folder ({folder}). This start uses the default settings and she appears with the model her current character card goes with, but nothing is saved this time, so it is not overwritten. Close the program holding it and start soft hearts again.',
+  'settings.json 可能在上次断电或强制关机时没写完，这次读不出来。原文件没有删，已改名为 {file} 留在配置文件夹里（{folder}）；这次先用默认设置启动，之后保存会写一份新的设置。\n\n她会照当前的角色卡带着她关联的模型出现（模型文件还在的话）；聊天记忆、日记和角色卡都还在原处。回到默认的是镜头、大小、朗读这些设置；已存的 API Key（语音输入、百炼、Drama 3）要重新填。「她自己看一眼」先关着，要用再打开。如果她好像想不起以前的聊天，多半是设置里记忆所在的连接回到了默认；那份旧文件留着，原来的设置可以从里面找回来。':
+    'settings.json was probably left half written by a power cut or a forced shutdown and could not be read this time. It was not deleted: it is kept as {file} in the profile folder ({folder}). This start uses the default settings, and the next save writes new ones.\n\nShe appears with the model her current character card goes with (if that model file is still there); chat memory, diaries and character cards are where they were. What went back to the defaults are settings such as the camera, her size and reading aloud; saved API Keys (voice input, Bailian, Drama 3) need to be entered again. "She looks for herself" is off for now; turn it on again if you want it. If she seems not to remember earlier chats, the connection her memory is filed under has most likely gone back to the default; the old file is kept, and your settings can be brought back from it.',
+  'settings.json 现在打不开（可能正被别的程序占用）。原文件没有动，在配置文件夹里（{folder}）；这次先用默认设置启动，她照当前的角色卡带着她关联的模型出现，但这次不保存设置，以免覆盖它。「她自己看一眼」这次先关着。关掉占用它的程序后重新启动 soft hearts 就好。':
+    'settings.json cannot be opened right now (another program may be holding it). It was left untouched, in the profile folder ({folder}). This start uses the default settings and she appears with the model her current character card goes with, but nothing is saved this time, so it is not overwritten. "She looks for herself" stays off this time. Close the program holding it and start soft hearts again.',
   '设置文件现在读不出来，原文件已保留；这次不保存设置，以免覆盖它。请重新启动 soft hearts 后再试。':
     'The settings file cannot be read right now and was kept as it is; nothing is saved this time so it is not overwritten. Please restart soft hearts and try again.',
+  // c638-15: a small settings file of its own that could not be used, nor copied aside (electron/foundation/unreadable-sidecar.ts)
+  '这一项的设置文件现在读不出来，也没能留一份底，原文件没有动；这次的改动没有保存。':
+    'The file with this setting cannot be read right now and could not be copied aside. It was left as it is; this change was not saved.',
 };

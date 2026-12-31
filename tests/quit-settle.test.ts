@@ -7,6 +7,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { UserProfileStore } from '../electron/memory/user-profile';
 import { QUIT_SETTLE_LIMIT_MS, settleWithin } from '../electron/foundation/settle-within';
+import { turns, watched } from './helpers/no-clock';
+
+// What is tested here is that quitting waits for the save, not how fast this machine writes: with a dozen jobs running the real 1.5 s limit ran out (12-21).
+// The limit itself has its own test below.
+const PATIENT = 60_000;
 
 const scope = { characterId: 'character-a', providerScope: 'provider-a' };
 
@@ -27,14 +32,14 @@ test('开关切换后立刻走退出流程：等存盘写完，重启读到新�
     const store = new UserProfileStore(directory);
     await store.activate(scope);
     store.setEnabled(true);
-    assert.equal(await settleWithin(store.settled()), 'settled');
+    assert.equal(await settleWithin(store.settled(), PATIENT), 'settled');
     store.dispose();
     assert.equal(await restartedValue(directory), true, '重启后是新值（开着）');
 
     const again = new UserProfileStore(directory);
     await again.activate(scope);
     again.setEnabled(false);
-    assert.equal(await settleWithin(again.settled()), 'settled');
+    assert.equal(await settleWithin(again.settled(), PATIENT), 'settled');
     again.dispose();
     assert.equal(await restartedValue(directory), false, '关掉也一样');
   });
@@ -57,10 +62,13 @@ test('存盘卡住：退出最多等上限，然后继续；存盘失败也不�
   assert.ok(QUIT_SETTLE_LIMIT_MS <= 2_000, '上限不超过两秒');
 });
 
-test('真实时间下卡住的存盘：退出被拖住不超过上限（容许一点调度误差）', async () => {
-  const started = Date.now();
-  const outcome = await settleWithin(new Promise<void>(() => {}), 200);
-  const took = Date.now() - started;
-  assert.equal(outcome, 'timeout');
-  assert.ok(took >= 150 && took < 1_000, `${took} ms`);
+test('用自带的定时器（假时钟）：卡住的存盘拖住退出正好到上限，不多也不少', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = watched(settleWithin(new Promise<void>(() => {}), 200));
+  await turns();
+  t.mock.timers.tick(199); await turns();
+  assert.equal(pending.done, false);
+  t.mock.timers.tick(1); await turns();
+  assert.equal(pending.done, true);
+  assert.equal(await pending.promise, 'timeout');
 });

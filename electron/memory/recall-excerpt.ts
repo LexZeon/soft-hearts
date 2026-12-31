@@ -4,11 +4,12 @@
  */
 import { memoryRecallMatch, type MemoryMessage } from '../../shared/memory/memory';
 import type { ProactiveOrigin } from '../../shared/foundation/chat';
+import { unreturned } from './user-words';
 
 export function recallExcerpt(record: { tags: string[]; messages: MemoryMessage[]; origin?: ProactiveOrigin; stage?: true }, query: string, budget: number, noteTerms: readonly string[] = []): string {
   // I-021: the words her note matched on also say where in the original to start (only those that appear in it count).
   const tokens = [...record.tags.filter(tag => memoryRecallMatch(query, { title: "", tags: [tag] }).score > 0), ...noteTerms.filter(term => term.trim())];
-  const messages = record.messages.filter(message => message.content).map(message => {
+  const messages = unreturned(record.messages).filter(message => message.content).map(message => {
     const lower = message.content.toLocaleLowerCase();
     const positions = tokens.map(tag => lower.indexOf(tag.toLocaleLowerCase())).filter(index => index >= 0);
     return { message, position: positions.length ? Math.min(...positions) : 0, relevant: positions.length > 0 };
@@ -19,7 +20,7 @@ export function recallExcerpt(record: { tags: string[]; messages: MemoryMessage[
   if (provenance) { fragments.push(Array.from(provenance).slice(0, remaining).join('')); remaining -= Array.from(provenance).length + 1; }
   for (const { message, position } of messages) {
     if (remaining <= 0) break;
-    const label = `${message.role === "user" ? (message.speaker === 'visitor' ? "来访的另一个人" : "用户") : record.stage && message.by?.name ? message.by.name : "角色"}：`; // I-135: she can still recall that someone else sat there, not as the user's words
+    const label = `${message.role === "user" ? (message.speaker === 'visitor' ? "来访的另一个人" : record.stage && message.to?.name ? `用户（对${message.to.name}说）` : "用户") : record.stage && message.by?.name ? message.by.name : "角色"}：`; // I-135: she can still recall that someone else sat there, not as the user's words
     const available = remaining - Array.from(label).length;
     if (available <= 0) break;
     const start = Math.max(0, position - 100);

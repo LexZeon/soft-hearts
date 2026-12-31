@@ -9,12 +9,12 @@ import assert from 'node:assert/strict';
 import { SpeechBeatFilter, describeBeats, filterSpeechBeats, speechBeatSentence } from '../shared/behaviors/speech-beats/choose';
 import { SPEECH_BEAT_CLOSE_WORDS, SPEECH_BEAT_WORDS, type SpeechBeatWord } from '../shared/behaviors/speech-beats/interface';
 import { offeredBeatWords } from '../shared/behaviors/speech-beats/window-close';
-import { SPEECH_BEAT_ARM_WORDS, speechBeatAvailabilityLine, speechBeatSituationOf, unavailableBeatWords, type SpeechBeatSituation } from '../shared/behaviors/speech-beats/availability';
+import { SPEECH_BEAT_ARM_WORDS, speechBeatAvailabilityLine, speechBeatSituationOf, unavailableBeatWords, unavailableBodyWords, type SpeechBeatSituation } from '../shared/behaviors/speech-beats/availability';
 import { SpeechBeatTurn } from '../electron/brain/speech-beats/turn';
 import { SpeechBeatsHost } from '../electron/brain/speech-beats/host';
 import { SpeechBeatArchive } from '../electron/brain/speech-beats/archive';
 import { BeatSituation, beatCardOf } from '../electron/unbound/beat-situation';
-import { CHAT_CLOSE_CALL_BLOCKS, CLOSE_MOMENT_KNOBS, PuckerGate, chatCloseBlock, closeMomentLine, parseCloseBeatAsk, parseCloseMomentPlan, type CloseHappened } from '../shared/unbound/close-moments';
+import { CHAT_CLOSE_CALL_BLOCKS, CLOSE_MOMENT_KNOBS, PuckerGate, chatCloseBlock, closeBlockOfBody, closeMomentLine, parseCloseBeatAsk, parseCloseMomentPlan, type CloseHappened } from '../shared/unbound/close-moments';
 import { INSTRUCTION_WORDS } from '../shared/unbound/life/history';
 import { PeekDirectorHost, type PeekLink, type PeekPorts } from '../electron/unbound/peek';
 import { CloseMomentsHost, type CloseMomentPorts } from '../electron/unbound/close-moments';
@@ -25,6 +25,8 @@ import { REST_TARGETS, type MotionRequest } from '../src/unbound/motion/generato
 import type { UnboundBubble } from '../shared/unbound/scene';
 import { chatWorld, settle } from './helpers/chat-world';
 import { laptopLens } from './helpers/unbound-peek';
+import { bodyOf } from './helpers/body-hold';
+import { bodyStart } from '../shared/actions';
 
 const REPORT = process.env.I185_REPORT === '1';
 const leaks = (text: string) => /[⟦⟧【】〖〗[\]]/u.test(text) || /\b(kiss|hug|once|line)\b/u.test(text) || SPEECH_BEAT_WORDS.some(word => text.includes(word));
@@ -60,9 +62,9 @@ test('a performance-only ⟦hug⟧ (or ⟦kiss⟧) is the grey line, and her his
   assert.equal(pushed.join(''), '');
   const outcome = turn.complete('');
   assert.equal(outcome.performanceOnly, true);
-  assert.equal(outcome.line, '（抱了抱你）');
+  assert.equal(outcome.line, '（想抱抱你）');
   assert.equal(outcome.history, '⟦hug⟧');
-  assert.equal(describeBeats(filterSpeechBeats('⟦kiss⟧⟦shy⟧').beats), '（亲了你一下，害羞地笑了）');
+  assert.equal(describeBeats(filterSpeechBeats('⟦kiss⟧⟦shy⟧').beats), '（想亲你一下，害羞地笑了）');
 });
 
 test('through the real chat turn: a performance-only ⟦hug⟧ shows the grey line, nothing read aloud; suffixed kiss and backup brackets never reach the bubble', async () => {
@@ -72,7 +74,7 @@ test('through the real chat turn: a performance-only ⟦hug⟧ shows the grey li
   assert.equal(w.shown.join(''), '');
   assert.ok(!w.log.includes('speech recorded'), 'nothing is read aloud');
   const final = (w.events as { type: string; speechBeats?: { final?: unknown } }[]).filter(e => e.type === 'beats').at(-1)?.speechBeats?.final;
-  assert.deepEqual(final, { performanceOnly: true, line: '（抱了抱你）', history: '⟦hug⟧' });
+  assert.deepEqual(final, { performanceOnly: true, line: '（想抱抱你）', history: '⟦hug⟧' });
   const v = chatWorld({ stream: ['⟦kiss on', 'ce⟧亲一下。【hu', 'g】[kiss line]好啦'], beats: true, passThrough: true });
   v.send('r2');
   await settle(() => v.settled('r2'), 'settles');
@@ -97,7 +99,7 @@ test('each turn: the line of words she cannot use now — window, full-screen, a
   assert.equal(speechBeatAvailabilityLine({ ...FREE, asleep: true }), '这一轮动作标记都用不了。');
   assert.equal(speechBeatAvailabilityLine({ ...FREE, surface: 'full', shown: false }), '这一轮动作标记都用不了。', 'stepped back for a full-screen program');
   assert.equal(speechBeatAvailabilityLine(null), '');
-  for (const word of SPEECH_BEAT_HAND_WORDS) assert.ok(SPEECH_BEAT_ARM_WORDS.includes(word as SpeechBeatWord), `${word}: the page's hand words are arm words here`);
+  for (const word of SPEECH_BEAT_HAND_WORDS) assert.ok(SPEECH_BEAT_ARM_WORDS.includes(word as SpeechBeatWord) || unavailableBodyWords({ ...FREE, surface: 'full', bodyActs: true, armsHeld: true }).includes(word as SpeechBeatWord), `${word}: what the page holds back while her arms are held is said to her too`);
   // never more characters than listing what is left (it picks the shorter)
   for (const s of [{ ...FREE, armsHeld: true }, { ...FREE, inCall: true, armsHeld: true }]) {
     const out = unavailableBeatWords(s), left = SPEECH_BEAT_WORDS.filter(w => !out.includes(w));
@@ -179,13 +181,14 @@ function rig(options: { playing?: boolean; inCall?: boolean; reading?: boolean }
   let playing = options.playing === true, reading = options.reading === true, typing = false;
   const closePorts: CloseMomentPorts = {
     clock: () => now, random: () => 0.4, day: () => 'today', mood: () => ({ ...WARM }), view: () => null,
-    typing: () => false, playing: () => playing, moment: kind => { moments.push(kind); return true; }, happened: item => happened.push(item),
+    typing: () => false, moment: kind => { moments.push(kind); return true; }, happened: item => happened.push(item),
   };
   const close = new CloseMomentsHost(closePorts);
   const ports: PeekPorts = {
     clock: () => now, random: () => 0.4, idleSeconds: () => idle, asleep: () => false, inCall: () => options.inCall === true, userTalking: () => true,
     mood: () => ({ ...WARM }), lastInteractionAt: () => null, answered: () => true, readingAloud: () => reading,
     every: (_ms, run) => { timers.push(run); return () => { timers = timers.filter(t => t !== run); }; }, close,
+    body: bodyOf({ game: () => playing }), // I-279: a game holds her body (the old `playing` port of the close moments)
   };
   const link: PeekLink = { shown: () => true, fullscreen: () => false, send: c => sent.push(c), changed: () => {} };
   const host = new PeekDirectorHost(ports, link);
@@ -196,21 +199,21 @@ function rig(options: { playing?: boolean; inCall?: boolean; reading?: boolean }
     keepInput(ms: number) { for (let t = 0; t < ms; t += 200) { idle = 0.05; now += 200; for (const run of [...timers]) run(); } } };
 }
 
-test('chatCloseBlock: the family\'s gates except "she is speaking"; a hug never while her arms are held; never a cooldown', () => {
-  const gates = { shown: true, asleep: false, inCall: false, typing: false, pulled: false, armsHeld: false, speaking: true };
+test('chatCloseBlock: the family\'s gates except "she is speaking"; her body is her body\'s table (asleep, a pull, a game\'s arms); never a cooldown', () => {
+  const gates = { shown: true, inCall: false, typing: false };
   const block = (over: Partial<typeof gates>, kind: 'kiss' | 'hug' = 'hug', busy = false) => chatCloseBlock({ kind, gates: { ...gates, ...over }, busy });
   assert.equal(block({}), null, 'she is speaking: still yes (the pucker waits for a pause on the page)');
-  assert.equal(block({ armsHeld: true }), 'arms');
-  assert.equal(block({ armsHeld: true }, 'kiss'), null, 'a kiss needs no arms');
-  assert.equal(block({ shown: false }), 'not-shown'); assert.equal(block({ asleep: true }), 'asleep'); assert.equal(block({ inCall: true }), null, 'a call: a chat kiss or hug may walk over (2026-11-22)');
+  assert.equal(block({ shown: false }), 'not-shown'); assert.equal(block({ inCall: true }), null, 'a call: a chat kiss or hug may walk over (2026-11-22)');
   assert.equal(block({ inCall: true }, 'kiss'), null);
-  assert.equal(block({ inCall: true, armsHeld: true }), 'arms', 'a call does not lift the arms gate');
   assert.equal(block({ inCall: true, typing: true }, 'kiss'), 'typing');
-  assert.equal(block({ inCall: true, asleep: true }, 'kiss'), 'asleep');
-  assert.equal(block({ inCall: true, pulled: true }, 'kiss'), 'pulled');
   assert.equal(block({ inCall: true }, 'kiss', true), 'busy');
   assert.deepEqual([...CHAT_CLOSE_CALL_BLOCKS], [], 'the one list: empty');
-  assert.equal(block({ typing: true }), 'typing'); assert.equal(block({ pulled: true }), 'pulled'); assert.equal(block({}, 'kiss', true), 'busy');
+  assert.equal(block({ typing: true }), 'typing'); assert.equal(block({}, 'kiss', true), 'busy');
+  // I-279: what holds her body (shared/behaviors/body-hold, column close.reply), as this journal's block words; a call changes none of it.
+  const body = (row: Parameters<typeof bodyStart>[0][number]) => { const a = bodyStart([row], 'close', 'reply'); return a.verdict === 'refuse' || a.verdict === 'wait' ? closeBlockOfBody(a.why) : null; };
+  assert.equal(body('sleep'), 'asleep'); assert.equal(body('pull'), 'pulled'); assert.equal(body('game'), 'arms'); assert.equal(body('give'), 'arms');
+  assert.equal(body('close'), 'busy'); assert.equal(body('peek'), 'busy');
+  assert.equal(body('hands-own'), null, 'her hand reach gives way (it goes back first)'); assert.equal(body('walk-reply'), null, 'a walk of hers gives way');
   assert.equal(block({}, 'kiss'), null, 'a kiss right after another one: no cooldown blocks what she writes (the host keeps no history for it)');
   assert.ok(!('chatCooldownMinutes' in CLOSE_MOMENT_KNOBS), 'the chat cooldown knob is gone');
   assert.deepEqual(parseCloseBeatAsk({ closeBeat: 'hug' }), { closeBeat: 'hug' });
@@ -286,7 +289,7 @@ test('full-screen host: recorded only when its hold is reached (once), via chat;
   const h = rig({ playing: true });
   assert.equal(h.host.chatBeat('hug'), 'lighter', 'a game holds her arms: no hug walk-up');
   assert.equal(h.starts().length, 0);
-  assert.equal(h.host.chatBeat('kiss'), 'play');
+  assert.equal(h.host.chatBeat('kiss'), 'lighter', 'I-279: a game holds her body (the table\'s game row): no kiss walk-up either (the game\'s "play" ended it on the way before)');
   assert.equal(rig({ inCall: true }).host.chatBeat('kiss'), 'play', 'a call: she walks over');
   assert.equal(rig({ inCall: true, playing: true }).host.chatBeat('hug'), 'lighter', 'a call, arms held: still no hug walk-up');
   const line = closeMomentLine([{ kind: 'kiss', via: 'chat', after: 'grin', at: 0 }]);

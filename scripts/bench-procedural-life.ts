@@ -8,6 +8,7 @@
 import { Session } from 'node:inspector/promises';
 import { EyelidCompositor } from '../src/stage/channel-compositors';
 import { ProceduralLife, type LifeGates, type LifeInput, type LifePort } from '../src/stage/procedural-life';
+import { BlinkRhythm } from '../shared/behaviors/blink-rhythm/blink-rhythm';
 import { SHY_CLIP_ID } from '../shared/initiative/surprise-preview';
 
 const FRAMES = 200_000, DT = 1 / 60;
@@ -24,6 +25,7 @@ const lids = new EyelidCompositor(), lidInput = { contact: 0, cheek: 0, fatigue:
 const sink = new Float64Array(1), eyes = [bone, bone];
 const port: LifePort<object> = { rotate(_bone, x, y, z) { sink[0] += x + y + z; }, head(x, y, z) { sink[0] += x + y + z; }, morph(_index, weight) { sink[0] += weight; } };
 const life = new ProceduralLife<object>();
+const rhythm = new BlinkRhythm(() => 0.5);
 const times = new Float64Array(FRAMES);
 
 function frame(f: number, timed: boolean): void {
@@ -36,8 +38,7 @@ function frame(f: number, timed: boolean): void {
   const start = timed ? performance.now() : 0;
   life.frame(DT, input);
   life.applyBody(port);
-  if (f % 240 === 0) life.beginBlink();
-  lidInput.naturalBlink = life.blinkWeight((f % 240) * DT);
+  lidInput.naturalBlink = rhythm.frame(DT, { tempo: life.blinkTempo(), speaking: gates.speaking }); // I-301: the stage's one rhythm
   lidInput.soft = life.out.lidSoft; lidInput.smileEyes = life.out.smileEyes; lidInput.jitome = life.out.jitome;
   life.applyFace(port, lids.frame(DT, lidInput, owner), 0);
   if (preview) life.applyPreview(port, bone, eyes, true, true);

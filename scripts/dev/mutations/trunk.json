@@ -460,8 +460,8 @@
   "id": "K7-quit-unbound-skipped",
   "part": "trunk",
   "file": "electron/main.ts",
-  "find": "releasePetWindow, releaseUnbound, markExiting",
-  "replace": "releasePetWindow, markExiting",
+  "find": "releasePetWindow, releaseUnbound, releaseSoftLink",
+  "replace": "releasePetWindow, releaseSoftLink",
   "what": "退出时不收 Unbound（恢复文件、宿主、打字窗）",
   "tests": [
    "tests/quit-order.test.ts",
@@ -891,8 +891,8 @@
   "id": "Q2-flush-before-chat-wait",
   "part": "trunk",
   "file": "electron/main.ts",
-  "find": "[waitForChats, conversionEnded, flushCompanion,",
-  "replace": "[flushCompanion, waitForChats, conversionEnded,",
+  "find": "[waitForChats, conversionEnded, flushSettings, flushCompanion,",
+  "replace": "[flushCompanion, waitForChats, conversionEnded, flushSettings,",
   "what": "她的对话在在跑的对话结束之前就写盘（退出时丢最后一句）",
   "tests": [
    "tests/quit-order.test.ts",
@@ -903,8 +903,8 @@
   "id": "Q3-store-flush-before-chat-wait",
   "part": "trunk",
   "file": "electron/main.ts",
-  "find": "[waitForChats, conversionEnded, flushCompanion, flushMemoryNotes, stopWatching, flushMemoryStores]",
-  "replace": "[flushMemoryStores, waitForChats, conversionEnded, flushCompanion, flushMemoryNotes, stopWatching]",
+  "find": "[waitForChats, conversionEnded, flushSettings, flushCompanion, flushHerDays, flushMemoryNotes, stopWatching, flushMemoryStores, flushSpending]",
+  "replace": "[flushMemoryStores, waitForChats, conversionEnded, flushSettings, flushCompanion, flushHerDays, flushMemoryNotes, stopWatching, flushSpending]",
   "what": "记忆的存盘挪到等在跑的对话之前",
   "tests": [
    "tests/quit-order.test.ts",
@@ -1437,5 +1437,491 @@
   "tests": [
    "tests/cx654-drama3-only-reentry.test.mjs"
   ]
- }
+ },
+ {
+  "id": "LE-1-layer-growth-exits-zero",
+  "part": "trunk",
+  "file": "scripts/dev/structure-inventory.mjs",
+  "find": "  if (grown > 0) return 1;",
+  "replace": "  if (grown > 0 && strict) return 1;",
+  "what": "分层越界变多时命令照样返回成功，专属版同步的分层快检拦不住",
+  "tests": [
+   "tests/layer-check.test.mjs"
+  ]
+ },
+ {
+  "id": "PT-1-worktree-misses-the-word-list",
+  "part": "trunk",
+  "file": "scripts/lib/private-terms-file.mjs",
+  "find": "  if (fs.existsSync(own) || !main) return own;",
+  "replace": "  return own;",
+  "what": "子任务的 worktree 里找不到主仓库的私人词表，公开导出检查和防泄漏检查在那里又自己跳过（C-465 第 3 件）",
+  "tests": [
+   "tests/private-terms-file.test.mjs"
+  ]
+ },
+ {
+  "id": "XD-profile-data-goes-out",
+  "part": "trunk",
+  "file": "scripts/release/export-public.mjs",
+  "find": " || profileData.length) {",
+  "replace": ") {",
+  "what": "公开版导出看到应用自己的数据文件（日记、聊天记忆、密钥）也不停下，照样写出去",
+  "tests": [
+   "tests/public-snapshot-profile-data.test.mjs"
+  ]
+ },
+ {
+  "id": "XD-profile-data-root-only",
+  "part": "trunk",
+  "file": "scripts/release/profile-data-files.mjs",
+  "find": "const tail = parts.slice(from).join('/');",
+  "replace": "const tail = name;",
+  "what": "公开版导出只认得放在最外层的数据文件，放进别的文件夹就认不出",
+  "tests": [
+   "tests/public-snapshot-profile-data.test.mjs"
+  ]
+ },
+ {
+  "id": "XD-no-list-still-exports",
+  "part": "trunk",
+  "file": "scripts/release/profile-data-files.mjs",
+  "find": "  if (!tests.length) throw new Error(",
+  "replace": "  if (false) throw new Error(",
+  "what": "读不到「配置里有哪些文件」的清单时，公开版导出当作没有数据文件继续导",
+  "tests": [
+   "tests/public-snapshot-profile-data.test.mjs"
+  ]
+ },
+ {
+  "id": "i309c-unanswered-stops-again",
+  "part": "trunk",
+  "file": "shared/behaviors/impulse/choose.ts",
+  "find": "  if (floor.presence === 'no') return 'away';\n",
+  "replace": "  if (floor.presence === 'no') return 'away';\n  if (finite(floor.unanswered, 0) >= 1) return 'unanswered';\n",
+  "what": "没回应又变回硬停",
+  "tests": [
+   "tests/i309-own-words-c.test.ts"
+  ]
+ },
+ {
+  "id": "i309c-unanswered-not-pressed",
+  "part": "trunk",
+  "file": "shared/behaviors/impulse/choose.ts",
+  "find": "* balance * unheard *",
+  "replace": "* balance *",
+  "what": "没回应不再压低想说的分量",
+  "tests": [
+   "tests/i309-own-words-c.test.ts"
+  ]
+ },
+ {
+  "id": "i309c-count-one-ahead",
+  "part": "trunk",
+  "file": "electron/mood/mood.ts",
+  "find": " - (s && claimAt !== undefined && s.lastSpeechAt === this.asOf(claimAt, turnOf(s)) ? 1 : 0)",
+  "replace": "",
+  "what": "正在问她的这一次也算成她说过的话",
+  "tests": [
+   "tests/i309-own-words-c.test.ts"
+  ]
+ },
+ {
+  "id": "i309c-said-at-not-kept",
+  "part": "trunk",
+  "file": "electron/initiative/inner-loop/inner-loop.ts",
+  "find": "      this.saidAt.set(pending.claim.characterId, this.now());\n",
+  "replace": "",
+  "what": "她不知道上一句是多久前说的",
+  "tests": [
+   "tests/i309-own-words-c.test.ts"
+  ]
+ },
+ {
+  "id": "i309c-plan-key-words-again",
+  "part": "trunk",
+  "file": "electron/memory/upcoming/ask.ts",
+  "find": "const closed = due.filter(item => mentionsPlan(text, item.what));",
+  "replace": "const closed = /别问|不用问|不想提/u.test(text) ? due : due.filter(item => mentionsPlan(text, item.what));",
+  "what": "词表又替她把到点的事全关掉",
+  "tests": [
+   "tests/i309-own-words-c.test.ts"
+  ]
+ },
+ {
+  "id": "i309c-note-day-as-said-day",
+  "part": "trunk",
+  "file": "shared/behaviors/upcoming/ask.ts",
+  "find": "日记下的）`",
+  "replace": "日说的）`",
+  "what": "记下的日期又冒充说过的日期",
+  "tests": [
+   "tests/i309-own-words-c.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-step-bound",
+  "part": "trunk",
+  "file": "electron/foundation/quit-wait/flush.ts",
+  "find": "await settleWithin(run, Math.min(limits.stepMs, left()));",
+  "replace": "await run;",
+  "what": "一步写盘卡住，应用永远退不掉",
+  "tests": [
+   "tests/session-end.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-all-bound",
+  "part": "trunk",
+  "file": "electron/foundation/quit-wait/flush.ts",
+  "find": "return await settleWithin(Promise.allSettled(going), left()) === 'settled';",
+  "replace": "await Promise.allSettled(going); return true;",
+  "what": "每一步都过去了，最后还是无限等那个卡住的写盘",
+  "tests": [
+   "tests/session-end.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-own-end",
+  "part": "trunk",
+  "file": "electron/wiring/quit-wiring.ts",
+  "find": "app.once('quit', () => { process.kill(process.pid, 'SIGKILL'); });",
+  "replace": "",
+  "what": "写盘卡住时，进程收尾又无限等它",
+  "tests": [
+   "tests/session-end.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-settings-step",
+  "part": "trunk",
+  "file": "electron/main.ts",
+  "find": "conversionEnded, flushSettings, flushCompanion",
+  "replace": "conversionEnded, flushCompanion",
+  "what": "改完设置立刻退出，这次改动丢了",
+  "tests": [
+   "tests/quit-order.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-settings-queue",
+  "part": "trunk",
+  "file": "electron/wiring/settings-wiring.ts",
+  "find": "changesMade = () => needs.mutate(async () => {});",
+  "replace": "",
+  "what": "退出时不等还在排队的设置改动",
+  "tests": [
+   "tests/quit-order.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-writes-under-way",
+  "part": "trunk",
+  "file": "electron/wiring/quit-wiring.ts",
+  "find": "flushWithin(flushSteps, () => lastWrites.settled())",
+  "replace": "flushWithin(flushSteps)",
+  "what": "退出时不等正在写的小文件",
+  "tests": [
+   "tests/quit-order.test.ts",
+   "tests/session-end.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-run-clock",
+  "part": "trunk",
+  "file": "electron/wiring/brain-cleanup-wiring.ts",
+  "find": "task.kind === 'chat') && runMs() < deadline)",
+  "replace": "task.kind === 'chat') && Date.now() < deadline)",
+  "what": "钟往回拨，退出一直等一句没说完的话",
+  "tests": [
+   "tests/quit-order.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-end-at-once",
+  "part": "trunk",
+  "file": "electron/wiring/quit-wiring.ts",
+  "find": "    lastWrites.begin();\n",
+  "replace": "",
+  "what": "关机或注销时，最后的话、心情、设置没写进盘",
+  "tests": [
+   "tests/session-end.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-end-under-way",
+  "part": "trunk",
+  "file": "electron/foundation/at-once.ts",
+  "find": "for (const finish of [...this.underWay.keys()]) finish();",
+  "replace": "",
+  "what": "关机时写到一半的文件没有写完",
+  "tests": [
+   "tests/last-writes.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-end-older-copy",
+  "part": "trunk",
+  "file": "electron/foundation/atomic-file.ts",
+  "find": "if (last.ending) { await remove(temporary, { force: true }); return; }",
+  "replace": "",
+  "what": "关机时写到一半的旧内容盖掉刚写好的新内容",
+  "tests": [
+   "tests/last-writes.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-end-line-twice",
+  "part": "trunk",
+  "file": "electron/foundation/at-once.ts",
+  "find": "if (last.ending) return; // written at once instead",
+  "replace": "",
+  "what": "关机时聊天记录里同一行写了两遍",
+  "tests": [
+   "tests/last-writes.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-end-does-not-wait",
+  "part": "trunk",
+  "file": "electron/brain/companion.ts",
+  "find": "if (!lastWrites.ending) await this.operations;",
+  "replace": "await this.operations;",
+  "what": "关机时有一件事没回来，她的心情就不写了",
+  "tests": [
+   "tests/session-end.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-profile-whole",
+  "part": "trunk",
+  "file": "electron/profile.ts",
+  "find": "    copyFileSync(from, temporary);\n    try { linkSync(temporary, to); }",
+  "replace": "    copyFileSync(from, to, constants.COPYFILE_EXCL);\n    try { linkSync(from, to); }",
+  "what": "第一次搬旧设置搬到一半，设置文件只有半份",
+  "tests": [
+   "tests/profile.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-journal-folder",
+  "part": "trunk",
+  "file": "electron/memory/journal/writer.ts",
+  "find": "mkdir: directory => makeFolder(directory, lastWrites, 0o700),",
+  "replace": "mkdir: async directory => { await (await import('node:fs/promises')).mkdir(directory, { recursive: true }); },",
+  "what": "关机时当天第一行体验记录丢了（建文件夹在等硬盘）",
+  "tests": [
+   "tests/session-end-stores.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-journal-size",
+  "part": "trunk",
+  "file": "electron/memory/journal/writer.ts",
+  "find": "() => { try { return statSync(file).size; }",
+  "replace": "() => { try { return 0; }",
+  "what": "关机时当天第一行体验记录丢了（问大小在等硬盘）",
+  "tests": [
+   "tests/session-end-stores.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-called-off",
+  "part": "trunk",
+  "file": "electron/foundation/atomic-file.ts",
+  "find": "if (!moving && dependencies.stillWanted?.() === false) {",
+  "replace": "if (false) {",
+  "what": "已经叫停的写盘（换了角色、关了记录）关机时照样落盘",
+  "tests": [
+   "tests/session-end-stores.test.ts"
+  ]
+ },
+ {
+  "id": "c643q-profile-called-off",
+  "part": "trunk",
+  "file": "electron/memory/user-profile.ts",
+  "find": "stillWanted: guard, rename:",
+  "replace": "rename:",
+  "what": "关机时画像的旧写盘不问守门就落盘",
+  "tests": [
+   "tests/session-end-stores.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-switch-kept",
+  "part": "trunk",
+  "file": "electron/wiring/cards-wiring.ts",
+  "find": "waitingSwitch?.cancel();",
+  "replace": "",
+  "what": "退出时等着的换角色照样换过去，关到一半在改角色和设置",
+  "tests": [
+   "tests/quit-order.test.ts",
+   "tests/quit-late-save.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-listen-left-running",
+  "part": "trunk",
+  "file": "electron/wiring/senses-cleanup-wiring.ts",
+  "find": "() => listenTogether?.dispose(),",
+  "replace": "() => listenTogether?.saved(),",
+  "what": "退出时一起听没停，读歌名的那一家还开着",
+  "tests": [
+   "tests/quit-order.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-deferred-left",
+  "part": "trunk",
+  "file": "electron/main.ts",
+  "find": "markExiting, dropSettled,",
+  "replace": "markExiting,",
+  "what": "等她说完才做的设置改动在退出途中跑起来",
+  "tests": [
+   "tests/quit-order.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-one-failure-takes-rest",
+  "part": "trunk",
+  "file": "electron/foundation/quit-wait/apart.ts",
+  "find": "try { await part(); } catch (error) { report(error); }",
+  "replace": "await part();",
+  "what": "同一步里两家都写坏了，只记下一家",
+  "tests": [
+   "tests/quit-order.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-failure-silent",
+  "part": "trunk",
+  "file": "electron/foundation/quit-wait/apart.ts",
+  "find": "catch (error) { report(error); }",
+  "replace": "catch { /* silent */ }",
+  "what": "退出时一家写坏了没有记下来",
+  "tests": [
+   "tests/quit-order.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-late-save-lost",
+  "part": "trunk",
+  "file": "electron/wiring/quit-wiring.ts",
+  "find": "    event.preventDefault();\n    // exit, not quit",
+  "replace": "    // exit, not quit",
+  "what": "关窗口那一下才送来的改动没写进盘就退了",
+  "tests": [
+   "tests/quit-late-save.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-late-save-not-given",
+  "part": "trunk",
+  "file": "electron/main.ts",
+  "find": "wireLastSave(flushSettings);",
+  "replace": "",
+  "what": "关窗口那一下才送来的改动没写进盘就退了",
+  "tests": [
+   "tests/quit-late-save.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-late-save-no-limit",
+  "part": "trunk",
+  "file": "electron/wiring/quit-wiring.ts",
+  "find": "Math.min(QUIT_SETTLE_LIMIT_MS, left)",
+  "replace": "600_000",
+  "what": "最后那一下写盘卡住，应用退不掉",
+  "tests": [
+   "tests/quit-late-save.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-switch-not-held",
+  "part": "trunk",
+  "file": "electron/wiring/cards-wiring.ts",
+  "find": "const characterSwitch = waitingSwitch = new CharacterSwitchGate",
+  "replace": "const characterSwitch = new CharacterSwitchGate",
+  "what": "退出那一步拿不到正在等的换角色，退出途中照样换",
+  "tests": [
+   "tests/quit-late-save.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-late-save-past-budget",
+  "part": "trunk",
+  "file": "electron/wiring/quit-wiring.ts",
+  "find": "Math.min(QUIT_SETTLE_LIMIT_MS, left)",
+  "replace": "QUIT_SETTLE_LIMIT_MS",
+  "what": "最后那一下在整个退出的 15 秒之外又等",
+  "tests": [
+   "tests/quit-late-save.test.ts"
+  ]
+ },
+ {
+  "id": "c648q-late-save-other-writes",
+  "part": "trunk",
+  "file": "electron/wiring/quit-wiring.ts",
+  "find": "await late(); await lastWrites.settled(); })",
+  "replace": "await late(); })",
+  "what": "关窗口时排队之外还在写的文件被进程结束切掉",
+  "tests": [
+   "tests/quit-late-save.test.ts"
+  ]
+ },
+ {
+  "id": "TAIL-5-dead-tray-touched",
+  "part": "trunk",
+  "file": "electron/wiring/shell-wiring.ts",
+  "find": "liveTray()?.setContextMenu(",
+  "replace": "tray?.setContextMenu(",
+  "what": "退出时托盘已销毁还去重画菜单（日志报 Tray is destroyed）",
+  "tests": [
+   "tests/tray-after-release.test.ts"
+  ]
+ },
+  {
+    "id": "SL1-no-retry",
+    "part": "trunk",
+    "file": "electron/foundation/page-life/start-load.ts",
+    "find": "attempt <= waits.length && !steps.closing()",
+    "replace": "false",
+    "what": "启动时页面载入一次失败就直接弹「启动失败」",
+    "tests": [
+      "tests/start-load.test.ts"
+    ]
+  },
+  {
+    "id": "SL2-missing-file-waits",
+    "part": "trunk",
+    "file": "electron/foundation/page-life/start-load.ts",
+    "find": "!NOT_AGAIN.includes(code) && ",
+    "replace": "",
+    "what": "缺文件也反复重试，让人干等",
+    "tests": [
+      "tests/start-load.test.ts"
+    ]
+  },
+  {
+    "id": "SL3-two-reloaders",
+    "part": "trunk",
+    "file": "electron/foundation/page-life/host.ts",
+    "find": "if (!starting.has(contents)) life.gone",
+    "replace": "life.gone",
+    "what": "启动重试和页面自愈同时载入同一扇窗",
+    "tests": [
+      "tests/start-load.test.ts"
+    ]
+  },
+  {
+    "id": "SL4-blocking-box",
+    "part": "trunk",
+    "file": "electron/wiring/start-load-wiring.ts",
+    "find": "await dialog.showMessageBox({",
+    "replace": "dialog.showErrorBox(title, detail); void ({",
+    "what": "启动失败框又卡住主进程，退出开关和更新关不掉",
+    "tests": [
+      "tests/start-load.test.ts"
+    ]
+  }
 ]

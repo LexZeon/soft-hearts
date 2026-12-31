@@ -23,7 +23,15 @@ export interface AppSessionRecord {
   readonly aliveAt: number;
   /** The character on screen at the last sign of life (an id only). */
   readonly characterId: string | null;
+  /** See WitnessedUntil. Absent in a record an older app wrote. */
+  readonly witnessedUntil?: number | null;
 }
+/**
+ * 她的一天 (I-287 step 1j): the last moment her day's small ledger on the disk knew what happened, as far as this record knows (this run's, or carried
+ * over from the run before when this one never saw it). A number only: nothing of hers, nothing of the user's. null: no run since this field exists has
+ * seen it (the shared gate was off or not known the whole time). The next run makes the time after it a hole (electron/memory/her-day/unwitnessed.ts).
+ */
+export type WitnessedUntil = number | null;
 /** Written once, synchronously, when that run begins to quit. A run that crashed or was killed never writes one. */
 export interface AppStopRecord {
   readonly version: 1;
@@ -31,6 +39,8 @@ export interface AppStopRecord {
   readonly stoppedAt: number;
   readonly cause: AppStopCause;
   readonly characterId: string | null;
+  /** See WitnessedUntil. Absent in a record an older app wrote. */
+  readonly witnessedUntil?: number | null;
 }
 
 /** What the next start knows about the previous run's end. */
@@ -39,7 +49,7 @@ export interface LastStop {
   readonly at: number;
   /** How long the app was closed, now − at, never negative. When `exact` is false this is an upper bound (估的). */
   readonly closedMs: number;
-  /** false: 上次没正常退出 (crashed, killed, power lost): `at` is its last sign of life, so `closedMs` is at most this. */
+  /** false: 上次没正常退出 (crashed, killed, power lost), or its own record is gone: `at` is the last sign of life there is, so `closedMs` is at most this. */
   readonly exact: boolean;
   /** How it quit (only when exact). */
   readonly cause: AppStopCause | null;
@@ -47,6 +57,8 @@ export interface LastStop {
   readonly characterId: string | null;
   /** The computer's clock is earlier than `at` now: the closed time counts as 0. */
   readonly clockBack: boolean;
+  /** See WitnessedUntil. Absent when the record does not say (an older app wrote it): the ledger is believed up to `at`, as before. */
+  readonly witnessedUntil?: number | null;
 }
 
 const SESSION = /^[A-Za-z0-9_-]{8,64}$/;
@@ -56,6 +68,12 @@ const EARLIEST = 1_577_836_800_000;
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const wall = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= EARLIEST && v <= 8.64e15;
 const character = (v: unknown): string | null | undefined => v === null ? null : typeof v === 'string' && CHARACTER.test(v) ? v : undefined;
+/** The witnessed moment of a record: undefined when the field is not there (or cannot be read: then nothing is claimed), null, or a time. */
+const witnessed = (v: unknown): WitnessedUntil | undefined => v === null ? null : typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+const withWitnessed = <T extends object>(record: T, value: unknown): T & { witnessedUntil?: WitnessedUntil } => {
+  const read = witnessed(value);
+  return read === undefined ? record : { ...record, witnessedUntil: read };
+};
 
 /** How long between two wall times: whole milliseconds, 0 when the clock went back (or a time cannot be read). */
 export function closedSpan(fromWallMs: number, toWallMs: number): { ms: number; clockBack: boolean } {
@@ -69,7 +87,7 @@ export function readAppSessionRecord(value: unknown): AppSessionRecord | null {
     || !wall(value.startedAt) || !wall(value.aliveAt) || value.aliveAt < value.startedAt) return null;
   const id = character(value.characterId);
   if (id === undefined) return null;
-  return { version: 1, session: value.session, startedAt: value.startedAt, aliveAt: value.aliveAt, characterId: id };
+  return withWitnessed({ version: 1 as const, session: value.session, startedAt: value.startedAt, aliveAt: value.aliveAt, characterId: id }, value.witnessedUntil);
 }
 
 export function readAppStopRecord(value: unknown): AppStopRecord | null {
@@ -77,20 +95,28 @@ export function readAppStopRecord(value: unknown): AppStopRecord | null {
     || !wall(value.stoppedAt) || !(APP_STOP_CAUSES as readonly unknown[]).includes(value.cause)) return null;
   const id = character(value.characterId);
   if (id === undefined) return null;
-  return { version: 1, session: value.session, stoppedAt: value.stoppedAt, cause: value.cause as AppStopCause, characterId: id };
+  return withWitnessed({ version: 1 as const, session: value.session, stoppedAt: value.stoppedAt, cause: value.cause as AppStopCause, characterId: id }, value.witnessedUntil);
 }
 
 /**
  * The previous run's end from its two records, at `nowWallMs`. Its stop record (same session) → exact. No stop record for it →
- * 上次没正常退出, estimated from its last sign of life. Nothing readable → null (the first start that keeps these records).
+ * 上次没正常退出, estimated from its last sign of life. A stop record alone (the session record is missing or does not read, as after a
+ * power cut) may be from any run before: only a moment the app is known to have run, so an estimate too, with no cause. Nothing readable →
+ * null (the first start that keeps these records).
  */
 export function lastStopFrom(session: AppSessionRecord | null, stop: AppStopRecord | null, nowWallMs: number): LastStop | null {
-  const clean = stop && (!session || stop.session === session.session) ? stop : null;
+  const clean = stop && session && stop.session === session.session ? stop : null;
   if (clean) {
     const span = closedSpan(clean.stoppedAt, nowWallMs);
-    return { at: clean.stoppedAt, closedMs: span.ms, exact: true, cause: clean.cause, characterId: clean.characterId, clockBack: span.clockBack };
+    // The stop says it last; a stop from before the field existed lets the same run's last sign of life say it.
+    const seen = clean.witnessedUntil !== undefined ? clean.witnessedUntil : session?.witnessedUntil;
+    return withWitnessed({ at: clean.stoppedAt, closedMs: span.ms, exact: true, cause: clean.cause, characterId: clean.characterId, clockBack: span.clockBack }, seen);
+  }
+  if (!session && stop) {
+    const span = closedSpan(stop.stoppedAt, nowWallMs);
+    return withWitnessed({ at: stop.stoppedAt, closedMs: span.ms, exact: false, cause: null, characterId: stop.characterId, clockBack: span.clockBack }, stop.witnessedUntil);
   }
   if (!session) return null;
   const span = closedSpan(session.aliveAt, nowWallMs);
-  return { at: session.aliveAt, closedMs: span.ms, exact: false, cause: null, characterId: session.characterId, clockBack: span.clockBack };
+  return withWitnessed({ at: session.aliveAt, closedMs: span.ms, exact: false, cause: null, characterId: session.characterId, clockBack: span.clockBack }, session.witnessedUntil);
 }

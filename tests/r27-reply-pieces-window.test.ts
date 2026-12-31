@@ -56,7 +56,7 @@ function preloadFixture() {
   const requireFixture = (name: string) => name === 'electron'
     ? { ipcRenderer: { on: (channel: string, callback: (...args: unknown[]) => void) => { received.on(channel, callback); }, send: (_channel: string, token: unknown) => { sent.push(token); } } }
     : name === '../../shared/brain/reply-waiting-presentation' ? { renderReplyWaiting: (node: FakeElement, waiting: boolean) => { if (waiting) node.textContent = '…'; } }
-      : (name === './reply-pieces-dom' || name === './reply-scroll') ? localRequire(name) : (() => { throw new Error(`Unexpected static-preload import: ${name}`); })();
+      : (name === './reply-pieces-dom' || name === './reply-scroll' || name === './reply-click') ? localRequire(name) : (() => { throw new Error(`Unexpected static-preload import: ${name}`); })();
   new Function('require', 'module', 'exports', 'document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'performance', code)(
     requireFixture, module, module.exports, document, window,
     (callback: () => void) => { const id = ++frameId; frames.set(id, callback); return id; }, (id: number) => frames.delete(id),

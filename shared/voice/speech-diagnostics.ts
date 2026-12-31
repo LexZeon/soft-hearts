@@ -10,7 +10,7 @@
  * `scheduled` (source.start called) is not `playbackStart` (the audio clock
  * reached the first sample, or the system engine reported its start).
  */
-import { READING_CANCEL_BYS, TEXT_FIRSTS, type ReadingCancelBy, type TextFirst } from './journal-entries';
+import { OUTPUT_WHERES, READING_CANCEL_BYS, TEXT_FIRSTS, type OutputWhere, type ReadingCancelBy, type TextFirst } from './journal-entries';
 
 export const SPEECH_DIAGNOSTIC_STAGES = [
   /** The text was accepted for playback (renderer). */
@@ -39,8 +39,8 @@ export type SpeechDiagnosticStage = typeof SPEECH_DIAGNOSTIC_STAGES[number];
 
 export interface SpeechDiagnosticRecord {
   v: 1;
-  provider: 'system' | 'bailian' | 'fish';
-  /** Bailian voice ID, Drama 3 voice id or the system voiceURI; bounded, no text. */
+  provider: 'instrument' | 'system' | 'bailian' | 'fish';
+  /** Bailian voice ID, Drama 3 voice id, the system voiceURI or (I-288) the instrument's name; bounded, no text. */
   voice: string;
   kind: 'reply' | 'speech' | 'preview';
   segmentIndex: number | null;
@@ -51,7 +51,7 @@ export interface SpeechDiagnosticRecord {
   errorCode: string | null;
   /** Stage → renderer ms since `queued` (one clock). */
   t: Partial<Record<SpeechDiagnosticStage, number>>;
-  /** Host clock duration: synthesis dispatch → first decoded PCM bytes. */
+  /** Host clock duration: synthesis dispatch → first decoded PCM bytes. I-288 instrument voice: ms the window took to make this sentence's sound. */
   hostFirstAudioMs: number | null;
   /** Raw AudioContext.baseLatency / outputLatency at the first schedule, in ms. */
   baseLatencyMs: number | null;
@@ -86,6 +86,8 @@ export interface SpeechDiagnosticRecord {
    */
   deviceMs?: number;
   textFirst?: TextFirst;
+  /** 2026-12-21, on a reply's first sentence with the device watch's numbers: where it came out when it ended (src/voice/audio-output.ts `where`). */
+  output?: OutputWhere;
   /** 2026-11-24: only with outcome 'cancelled': who cancelled it, a closed word the window gives where it stops a reading ('unlogged' when a path gave none). */
   cancelBy?: ReadingCancelBy;
 }
@@ -103,12 +105,12 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 
 /** Strict copy of a renderer record; anything unexpected rejects the whole record. */
 export function validateSpeechDiagnosticRecord(value: unknown): SpeechDiagnosticRecord | null {
-  const allowed: readonly string[] = [...KEYS, ...PAUSE_KEYS, ...SCALE_KEYS, 'wakeHoldMs', 'deviceMs', 'textFirst', 'cancelBy'];
+  const allowed: readonly string[] = [...KEYS, ...PAUSE_KEYS, ...SCALE_KEYS, 'wakeHoldMs', 'deviceMs', 'textFirst', 'output', 'cancelBy'];
   if (!plain(value) || Object.keys(value).some(key => !allowed.includes(key)) || KEYS.some(key => !Object.hasOwn(value, key))) return null;
   for (const group of [PAUSE_KEYS, SCALE_KEYS] as const)
     if (group.some(key => Object.hasOwn(value, key)) && !group.every(key => Object.hasOwn(value, key))) return null;
   const r = value as unknown as SpeechDiagnosticRecord;
-  if (r.v !== 1 || (r.provider !== 'system' && r.provider !== 'bailian' && r.provider !== 'fish') || !['reply', 'speech', 'preview'].includes(r.kind)
+  if (r.v !== 1 || (r.provider !== 'instrument' && r.provider !== 'system' && r.provider !== 'bailian' && r.provider !== 'fish') || !['reply', 'speech', 'preview'].includes(r.kind)
     || !['ended', 'error', 'cancelled'].includes(r.outcome)) return null;
   if (typeof r.voice !== 'string' || r.voice.length > 160 || /[\u0000-\u001f\u007f]/u.test(r.voice)) return null;
   if (!(r.segmentIndex === null || (Number.isSafeInteger(r.segmentIndex) && r.segmentIndex >= 0 && r.segmentIndex <= 127))) return null;
@@ -129,6 +131,8 @@ export function validateSpeechDiagnosticRecord(value: unknown): SpeechDiagnostic
   if (woke && !(ms(r.wakeHoldMs) && r.wakeHoldMs! <= 10_000)) return null;
   const device = Object.hasOwn(r, 'deviceMs'), first = Object.hasOwn(r, 'textFirst');
   if ((device && !ms(r.deviceMs)) || (first && !(TEXT_FIRSTS as readonly unknown[]).includes(r.textFirst))) return null;
+  const output = Object.hasOwn(r, 'output');
+  if (output && !(OUTPUT_WHERES as readonly unknown[]).includes(r.output)) return null;
   const t: SpeechDiagnosticRecord['t'] = {};
   for (const stage of SPEECH_DIAGNOSTIC_STAGES) if (r.t[stage] !== undefined) t[stage] = Math.round(r.t[stage]!);
   const round = (item: number | null) => item === null ? null : Math.round(item);
@@ -139,7 +143,7 @@ export function validateSpeechDiagnosticRecord(value: unknown): SpeechDiagnostic
     interSegmentGapMs: round(r.interSegmentGapMs), stalls: r.stalls, quickEnd: r.quickEnd,
     ...(paused ? { feedPauses: r.feedPauses!, feedPausedMs: Math.round(r.feedPausedMs!), pauseFallbacks: r.pauseFallbacks! } : {}),
     ...(scaled ? { rateScale: Math.round(r.rateScale! * 1000) / 1000, pitchScale: Math.round(r.pitchScale! * 1000) / 1000 } : {}),
-    ...(woke ? { wakeHoldMs: Math.round(r.wakeHoldMs!) } : {}), ...(device ? { deviceMs: Math.round(r.deviceMs!) } : {}), ...(first ? { textFirst: r.textFirst! } : {}), ...(cancelBy ? { cancelBy: r.cancelBy! } : {}) };
+    ...(woke ? { wakeHoldMs: Math.round(r.wakeHoldMs!) } : {}), ...(device ? { deviceMs: Math.round(r.deviceMs!) } : {}), ...(first ? { textFirst: r.textFirst! } : {}), ...(output ? { output: r.output! } : {}), ...(cancelBy ? { cancelBy: r.cancelBy! } : {}) };
 }
 
 /** The status-line view of one record: per-stage durations on the renderer clock, plus the host duration. */

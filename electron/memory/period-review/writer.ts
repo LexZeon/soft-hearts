@@ -8,6 +8,7 @@
 // itself checks all of it again inside the store's queue. A failed call (offline, signed out, quota) is not counted and is asked
 // again later; an answer that could not be used is counted and the period gets REVIEW_LIMITS.attemptsPerPeriod of them.
 import { userProfileScopeId, type DiaryTicket, type UserProfileScope } from '../user-profile';
+import { allSaidWhileOn, type RecordedOnly, type Said } from '../recording-gaps';
 import { localDateKey } from '../diary/diary-dates';
 import { dueMonth, dueWeeks, reviewId, withTry, withWritten, type ReviewData } from './data';
 import { monthLast, monthOf, weekDates, weekRange, type ReviewKind } from './period';
@@ -27,12 +28,14 @@ export interface PeriodReviewWriterOptions {
     diaryTicket(): DiaryTicket | null;
     diaryTicketValid(ticket: DiaryTicket | null): boolean;
     diaryDays(ticket: DiaryTicket, from: string, to: string): ReviewDiaryDay[];
-  };
+  } & RecordedOnly;
   store: Pick<ReviewStore, 'ensure' | 'change'>;
   /** The current chat scope (character + chat-model partition), or null while switching. */
   scope(): UserProfileScope | null;
   /** That scope's chat notes (title and summary only) whose chat began in [start, end). */
   notes(scope: UserProfileScope, start: number, end: number): readonly ReviewNoteLine[];
+  /** The stretch of chat a note is about, by its id: times and who spoke are looked at, nothing else. */
+  talk?(scope: UserProfileScope, id: string): readonly Said[];
   /** The scope's own character, compiled; null when the active card is another one. */
   character(scope: UserProfileScope): ReviewCharacter | null;
   /** The chat model as saved, or null when chat is not Claude. */
@@ -101,7 +104,7 @@ export class PeriodReviewWriter {
       if (!live()) break;
       const days = profiles.diaryDays(run.ticket, week, weekDates(week)[6]!);
       const { start, end } = weekRange(week);
-      const notes = this.options.notes(scope, start, end);
+      const notes = this.options.notes(scope, start, end).filter(note => this.saidOn(scope, note));
       if (!weekHasMaterial(days, notes)) { this.skip('week', week); continue; }
       const outcome = await this.write(run, scope, 'week', week, spanText('week', week, weekDates(week)[6]!), weekMaterial(days, notes));
       if (outcome === 'stop') { retry = true; break; }
@@ -122,6 +125,12 @@ export class PeriodReviewWriter {
     }
     if (signal.aborted) this.passKey = ''; // Recording came back on later the same day: look again then.
     else if (retry) this.retryAt = this.now() + this.retryDelay;
+  }
+
+  /** A note is about its whole stretch of chat: one with something said while 「允许记录」 was off (../recording-gaps.ts) is not looked back on. */
+  private saidOn(scope: UserProfileScope, note: ReviewNoteLine): boolean {
+    const chat = note.id === undefined ? [] : this.options.talk?.(scope, note.id) ?? [];
+    return allSaidWhileOn(this.options.profiles, chat);
   }
 
   private skip(kind: ReviewKind, key: string): void {

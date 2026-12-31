@@ -31,6 +31,16 @@ export async function screenClip(host: ScreenHost | null, wav: ArrayBuffer): Pro
   return result && !counted(result.check) ? 'drop' : 'pass';
 }
 
+/**
+ * I-257: may the half-said sentence `wav` be thought about already? Asks only: a clip meant for the voiceprint sample is left alone (it is
+ * taken when it is finished), and a voice that is not the user's is not listened to early.
+ */
+export async function mineSoFar(host: Pick<ScreenHost, 'enrolling' | 'check'> | null, wav: ArrayBuffer): Promise<boolean> {
+  if (!host) return true;
+  if (host.enrolling) return false;
+  try { const result = await host.check(wavSamples(wav)); return !host.enrolling && (!result || counted(result.check)); } catch { return false; }
+}
+
 export interface WakePorts {
   /** A call is on (then nothing here applies). */
   callOn(): boolean;

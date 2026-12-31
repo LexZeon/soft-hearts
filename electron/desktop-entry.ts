@@ -8,6 +8,9 @@ import { resolveInstalledDesktopChannel } from './desktop-channel';
 import { installOwnDesktopShortcut } from './desktop-shortcut';
 import { QUIT_SWITCH, quitTargetProfile, runQuitProcess } from './graceful-quit';
 import { PRODUCT_NAME, STABLE_PROFILE_FOLDER } from '../scripts/lib/app-identity.mjs';
+import { useTestHome } from '../scripts/lib/test-home.mjs';
+
+useTestHome(app); // only a harness's marked throw-away folder; every ordinary start: nothing
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : 'unknown error').slice(0, 500);
 const installedChannel = () => resolveInstalledDesktopChannel({ executable: process.execPath, packaged: app.isPackaged,

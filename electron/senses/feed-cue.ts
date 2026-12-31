@@ -18,6 +18,8 @@ const MAX_ENTRIES = 32;
  * cannot cancel, replace or delay the reply speech that is paused meanwhile.
  * Nothing is archived, rewarded or logged as conversation. X1 adds the
  * waiting hum ("think") as one more fixed kind with its own instruction.
+ * A clip is made at the pace she has when it is first asked for and stays hers at any other (2026-12-29): a sound of half a second hardly shows it, and
+ * a change of her pace never pays for them again (the card for it names no such payment, electron/brain/she-hears/cost.ts).
  * #32 adds eight more feeding sounds (shared/initiative/feed-cue.ts FEED_SOUND_IDS), each with its fixed text and tone; still one
  * bounded clip per voice and kind, asked for only when the renderer needs it.
  */
@@ -42,7 +44,7 @@ export class FeedCueSynth {
     try { cue = validateTtsConfig(structuredClone(supportsTurnSpeechEmotion(config.model)
       ? { ...config, emotion: 'custom', instruction: cueInstruction(kind) } : { ...config })); }
     catch { return null; }
-    const key = JSON.stringify([cue.apiHost, cue.region, cue.model, cue.voice, cue.instruction, cue.emotion, cue.rate, kind]);
+    const key = JSON.stringify([cue.apiHost, cue.region, cue.model, cue.voice, cue.instruction, cue.emotion, kind]);
     const cached = this.clips.get(key);
     if (cached) return { pcm: cached.pcm };
     const pending = this.inflight.get(key);

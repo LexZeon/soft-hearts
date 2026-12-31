@@ -1,10 +1,13 @@
+import '../src/voice/voice-call/call-devices-card'; // the card's English
+import { setUiLanguage } from '../shared/foundation/ui-language';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  acceptVerdict, classifyOutput, deviceSetKey, devicesForJudgement, keywordVerdict, pickByPriority, readCallDevices, speakersHintDue, stripDeviceName, suggestionFor,
+  acceptVerdict, classifyOutput, deviceSetKey, devicesForJudgement, keywordVerdict, pickByPriority, readCallDevices, speakersHintDue, stripDeviceName, suggestionFor, suggestionLine,
   type DeviceInfo,
 } from '../shared/voice/call-devices';
 import { CallMicAdvisor, emptyCallDeviceState, localCallDeviceStorage, type CallBarPorts, type CallDeviceState } from '../src/voice/voice-call/call-mic';
+import { until } from './helpers/until';
 
 const out = (label: string, groupId = '', deviceId = label): DeviceInfo => ({ kind: 'audiooutput', deviceId, groupId, label });
 const mic = (label: string, groupId = '', deviceId = label): DeviceInfo => ({ kind: 'audioinput', deviceId, groupId, label });
@@ -118,7 +121,7 @@ test('no answer changes nothing: the card is shown, the list stays empty, the ca
   assert.deepEqual(storage.get().prefs.inputOrder, []);
   assert.deepEqual(await advisor.choice(), { deviceId: null, labelsKnown: true });
 });
-test('换 rewrites the list and the next call uses it; 不换 is remembered for that set; 以后再说 changes nothing', async () => {
+test('换 rewrites the list and the next call uses it; 不换 and 以后再说 are remembered for that set', async () => {
   const yes = setup(withArray);
   await yes.advisor.callStarted();
   yes.events.find(e => e.type === 'card')!.answer!('yes');
@@ -139,10 +142,11 @@ test('换 rewrites the list and the next call uses it; 不换 is remembered for 
   await later.advisor.callStarted();
   later.events.find(e => e.type === 'card')!.answer!('later');
   assert.deepEqual(later.storage.get().prefs.inputOrder, []);
-  assert.deepEqual(later.storage.get().declined, []);
+  assert.equal(later.storage.get().declined.length, 1);
   const next = setup(withArray, { state: later.storage.get() });
   await next.advisor.callStarted();
-  assert.ok(next.events.some(e => e.type === 'card'), 'later: asked again next call');
+  assert.ok(!next.events.some(e => e.type === 'card'), 'later: not by itself again while the devices are the same');
+  assert.ok(await next.advisor.suggestionNow(), 'the settings page still offers it');
 });
 test('claude: one ask per new device set, none for a known set, never the owner name; failure and nonsense fall back to the keyword verdict', async () => {
   const asked: Array<{ inputs: string[]; outputs: string[] }> = [];
@@ -150,7 +154,7 @@ test('claude: one ask per new device set, none for a known set, never the owner 
   const ask = async (d: { inputs: string[]; outputs: string[] }) => { asked.push(d); return { kinds: {}, pairs: {}, inputOrder: ['Microphone Array (Realtek(R) Audio)'], outputOrder: ['Headphones (AirPods Pro)'], headsetMicOnly: false }; };
   const first = setup(devices, { ask });
   await first.advisor.callStarted();
-  await new Promise(r => setTimeout(r, 5));
+  await until(() => Object.values(first.storage.get().verdicts).some(Boolean), 'the answer is kept');
   assert.equal(asked.length, 1);
   assert.ok(!JSON.stringify(asked).match(/艾乐/), 'the owner name never reaches Claude');
   assert.ok(!JSON.stringify(asked).match(/"(i1|o1|i2|g1)"/), 'no device or group id either');
@@ -162,13 +166,12 @@ test('claude: one ask per new device set, none for a known set, never the owner 
   const failing: string[] = [];
   const third = setup([...devices, mic('USB Audio Device', 'g9', 'i9')], { ask: async () => { failing.push('x'); throw new Error('429'); }, state: second.storage.get() });
   await third.advisor.callStarted(); await third.advisor.callStarted();
-  await new Promise(r => setTimeout(r, 5));
+  await until(() => third.events.some(e => e.type === 'card')); await new Promise(r => setTimeout(r, 5)); // pause-ok: no second ask
   assert.equal(failing.length, 1, 'one ask per set even when it failed');
   assert.ok(third.events.some(e => e.type === 'card'), 'the keyword verdict stands');
   const junk = setup(withArray, { ask: async () => 'blah' });
   await junk.advisor.callStarted();
-  await new Promise(r => setTimeout(r, 5));
-  assert.ok(junk.events.some(e => e.type === 'card'));
+  await until(() => junk.events.some(e => e.type === 'card'));
 });
 test('speakers hint: once a day with a way to turn it off; headphones and unreadable names show none', async () => {
   const speakers = [out('Speakers (Realtek(R) Audio)', 'r'), mic('Microphone (Realtek(R) Audio)', 'r')];
@@ -251,4 +254,48 @@ test('the microphone: names blank at first, known after the first grant -> one m
   assert.equal(late.constraints[1].audio.deviceId.exact, 'i2');
   const gone = await openMic(t, [{ deviceId: 'i9', labelsKnown: true }], true);
   assert.equal(gone.constraints.length, 2); assert.equal(gone.constraints[1].audio.deviceId, undefined, 'the default again');
+});
+test('the microphone goes away while the host is told it is ready: it is not reported ready afterwards, and a newer request is still served', async t => {
+  const keys = ['navigator', 'AudioContext'] as const;
+  const originals = keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+  t.after(() => { for (const [key, value] of originals) if (value) Object.defineProperty(globalThis, key, value); else delete (globalThis as any)[key]; });
+  const node = () => ({ connect() {}, disconnect() {} });
+  class AudioMock { state = 'running'; sampleRate = 48000; get destination() { return {}; } createMediaStreamSource() { return node(); }
+    createScriptProcessor() { return { ...node(), onaudioprocess: null }; } createGain() { return { ...node(), gain: { value: 1 } }; } async close() { this.state = 'closed'; } }
+  Object.defineProperty(globalThis, 'AudioContext', { configurable: true, value: AudioMock });
+  const ended: (() => void)[] = [];
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: async () => {
+    const track = { stop() {}, addEventListener(_type: string, listener: () => void) { ended.push(listener); }, removeEventListener() {} };
+    return { getTracks: () => [track] };
+  } } } });
+  const { MicrophoneInput } = await import('../src/senses/MicrophoneInput');
+  const want = (id: string) => ({ id, source: 'microphone' as const, owner: 'controls' as const, revision: 1, chat: true, dance: false, ambient: null });
+  // [what happens while the answer is pending, what the host answers, the ready reports expected]
+  for (const [meanwhile, answer, expected] of [['unplugged', true, [false]], ['replaced', false, [false, true]]] as const) {
+    const ready: boolean[] = [], phases: string[] = [];
+    let next: Promise<void> | null = null;
+    const input: InstanceType<typeof MicrophoneInput> = new MicrophoneInput({ owner: 'controls', onPcm() {}, onError() {}, onReady: value => ready.push(value),
+      acknowledge: async ack => {
+        phases.push(`${ack.id} ${ack.phase}`);
+        if (ack.phase !== 'ready' || ack.id !== 'a') return true;
+        if (meanwhile === 'unplugged') ended.at(-1)!(); else next = input.apply(want('b'));
+        return answer;
+      } });
+    await input.apply(want('a')); await next;
+    assert.deepEqual(ready, expected, `${meanwhile}: ${phases.join(', ')}`);
+    await input.dispose();
+  }
+});
+
+// 2026-12-30: two microphones and no headphones at all: the card must not speak of headphones.
+test('the question speaks of headphones only when she is heard on them', () => {
+  const two = [out('Speakers (Realtek(R) Audio)', 'r', 'default'), out('Speakers (Realtek(R) Audio)', 'r', 'o'), mic('Default - Microphone (Realtek(R) Audio)', 'r', 'default'), mic('Microphone (Realtek(R) Audio)', 'r', 'i'), mic('USB Audio Device', 'g4', 'u')];
+  const plain = suggestionFor('k', keywordVerdict(two), readCallDevices(two), ['Some other mic'])!;
+  assert.ok(plain.text.includes('要换吗') && !plain.text.includes('耳机'), plain.text);
+  setUiLanguage('en');
+  try { assert.doesNotMatch(suggestionLine(plain), /headphone|[一-鿿]/u); } finally { setUiLanguage('zh-CN'); }
+  const worn = suggestionFor('k', keywordVerdict(withArray), readCallDevices(withArray), [])!;
+  assert.ok(worn.text.includes('耳机就只用来听'), worn.text);
+  setUiLanguage('en');
+  try { assert.match(suggestionLine(worn), /headphones/u); assert.doesNotMatch(suggestionLine(worn), /[一-鿿]/u); } finally { setUiLanguage('zh-CN'); }
 });

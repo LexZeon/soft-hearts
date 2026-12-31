@@ -43,10 +43,16 @@ export interface ChatEngine {
   continueReply(task: ChatEngineTask, signal: AbortSignal, emit: Emit): Promise<ChatEngineOutcome | null>;
   /** R33: voice turns regrouped in the conversation that ran them; false when there is none. */
   regroup(replyIds: readonly string[], shown: readonly ChatMessage[]): boolean;
+  /** I-257: thinks a call's words at the user's pause, delivered to nobody until the turn with the same `thought` comes; false when it cannot. Absent: never. */
+  thinkAhead?(task: ChatEngineTask, unsaid: string): boolean;
+  dropThought?(id?: string): void;
   prewarm(why?: SpareWhy): void;
   noteVisible(visible: boolean): void;
   close(reason?: string): void;
   forgetCharacter(characterId: string | null): void;
+  /** What she read of theirs was deleted or rewritten: no later turn reaches a conversation that holds it; `forgetNow` ends those conversations. */
+  forgetSoon(characterId: string | null): void;
+  forgetNow(): void;
   forgetFrames(): void;
   holdWarm(on: boolean): void;
   /** The model the other side said it runs (diagnostic only), or null. */
@@ -111,6 +117,8 @@ export function slotChatEngine(slot: ChatSlot, options: ChatEngineOptions = {}):
     noteVisible() {},
     close() {},
     forgetCharacter() {},
+    forgetSoon() {},
+    forgetNow() {},
     forgetFrames() {},
     holdWarm() {},
     reportedModel() { return model; },

@@ -3,7 +3,9 @@
 // atomically (a temporary file beside it, then a rename), one write at a time. Never part of a character card export. An unreadable
 // file is kept as it is and never overwritten in this session (the decisions then live in memory only).
 
-import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { makeFolder } from '../../foundation/at-once';
+import type { ForgetAround } from '../../foundation/keyed-part';
+import { readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createAtomicFileWriter, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { MutationQueue } from '../../foundation/mutation-queue';
@@ -47,7 +49,9 @@ export class PeopleThingsStore {
       try {
         const file = peopleThingsFile(directory, characterId);
         if ((await stat(file)).size > MAX_BYTES) throw new Error('too large');
-        value = readDecisions(JSON.parse(await readFile(file, 'utf8')));
+        const stored = JSON.parse(await readFile(file, 'utf8')) as { v?: unknown } | null;
+        if (stored?.v !== 1) throw new Error('not decisions this version reads'); // a newer version's file is kept as it is too
+        value = readDecisions(stored);
       } catch (error) { if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') this.blocked.add(characterId); }
     }
     return this.cache.get(characterId) ?? (this.cache.set(characterId, value), value);
@@ -64,7 +68,7 @@ export class PeopleThingsStore {
       if (this.blocked.has(characterId)) throw new Error('这个角色的"人和事"文件读不出来，为了不覆盖它，这次没有保存。');
       const file = peopleThingsFile(directory, characterId);
       if (decisionsEmpty(decisions)) { await rm(file, { force: true }); this.cache.set(characterId, decisions); return; }
-      await mkdir(path.dirname(file), { recursive: true });
+      await makeFolder(path.dirname(file));
       await this.write(file, JSON.stringify(decisions));
       this.cache.set(characterId, decisions);
     });
@@ -74,11 +78,14 @@ export class PeopleThingsStore {
    * I-144 (删角色并勾选「同时删除她的记忆」, through the recycle bin): this character's decisions go, file and memory. Also what the bin calls
    * before writing her file back, so no copy held here writes over it.
    */
-  forget(characterId: string): Promise<void> {
+  forget(characterId: string, around?: ForgetAround): Promise<void> {
+    const drop = () => { this.cache.delete(characterId); this.blocked.delete(characterId); };
     return this.queue.run(async () => {
-      this.cache.delete(characterId); this.blocked.delete(characterId);
+      await around?.before?.();
+      drop();
       const directory = this.options.directory();
       if (directory && CHARACTER.test(characterId)) await rm(peopleThingsFile(directory, characterId), { force: true });
+      if (around?.after) { await around.after(); drop(); }
     });
   }
 

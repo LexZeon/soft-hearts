@@ -3,19 +3,20 @@
 // The line is the old one word for word: noteVisionUserActivity (感知's wire call provides it) is bound by wireSensesPublish, which
 // electron/main.ts calls before wireMoodPublish.
 // No module-level side effects: nothing here runs before electron/main.ts has set the profile folder (app.setPath('userData')).
+import type { OwnLineCause } from '../../shared/voice';
 import type { MoodView } from '../../shared/mood';
 
 /** What the step reads that only electron/main.ts has (the part table gives it; called when the step runs). */
 export interface SensesPublishNeeds {
-  noteVisionUserActivity(): void;
+  noteVisionUserActivity(cause: OwnLineCause): void;
 }
-let noteVisionUserActivity!: () => void;
+let noteVisionUserActivity!: (cause: OwnLineCause) => void;
 
 export function wireSensesPublish(needs: SensesPublishNeeds): void {
-  noteVisionUserActivity = () => needs.noteVisionUserActivity();
+  noteVisionUserActivity = cause => needs.noteVisionUserActivity(cause);
 }
 
 /** Mood publish step (感知): anything but idle counts as the user being with her. */
 export function publishVisionActivity(view: MoodView): void {
-  if (view.snapshot.phase !== 'idle') noteVisionUserActivity();
+  if (view.snapshot.phase !== 'idle') noteVisionUserActivity('mood');
 }

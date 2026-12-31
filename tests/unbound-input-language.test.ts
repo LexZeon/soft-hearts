@@ -11,7 +11,7 @@ function fakePage(submit: (text: string) => Promise<{ ok: boolean; hint?: string
   const field = { value: '', placeholder: '', focus() {}, addEventListener() {} };
   const hint = { textContent: '', dataset: {} as Record<string, string> };
   let onOpen: ((language: string) => void) | null = null;
-  const callButton = { textContent: '', classList: { toggle() {} }, addEventListener() {} };
+  const callButton = { textContent: '', classList: { toggle() {} }, setAttribute() {}, addEventListener() {} };
   const doc = { title: '', documentElement: { lang: 'zh-CN' }, getElementById: (id: string) => id === 'line' ? field : id === 'call' ? callButton : hint };
   Object.assign(globalThis, {
     document: doc,

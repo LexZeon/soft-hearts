@@ -1,6 +1,8 @@
 // Which pictures her proactive "look and speak" topic (R10, electron/senses/proactive-vision.ts) may take, as a module of its own so it can be
 // tested against the real media switches (I-036 follow-up, docs/claude/2026-11-06-small-gaps.md). No Electron import.
+// She starts this look herself, so it is only ever the small picture (R10, 2026-12-22; electron/senses/own-accord-frames.ts).
 import type { Attachment } from '../../shared/foundation/chat';
+import { smallPictureOnly } from './own-accord-frames';
 
 export interface CameraSwitches { sharesCameraFrames(): boolean; state: { cameraHeld?: boolean; cameraOwner?: string | null } }
 
@@ -11,19 +13,24 @@ export function cameraFrameAllowed(media: CameraSwitches): boolean {
 
 export interface ProactiveCaptureDeps {
   screenOn: () => boolean;
-  screen: (signal: AbortSignal) => Promise<Attachment | null>;
+  /** The shared screen's 320×200 thumbnail as a data URL (electron/senses/screen-capture.ts glance), never the full-size frame. */
+  smallScreen: (signal: AbortSignal) => Promise<string | null>;
   media: CameraSwitches;
-  /** The window request for the camera (main.ts: captureSharedCamera, which checks cameraFrameAllowed again at the call). */
-  camera: (signal: AbortSignal) => Promise<Attachment | null>;
+  /** A camera sample already shrunk to the small frame (electron/senses/small-frames.ts freshSmallCamera). */
+  smallCamera: (signal: AbortSignal) => Promise<Attachment | null>;
 }
 
 export async function captureProactiveFrames(deps: ProactiveCaptureDeps, signal: AbortSignal): Promise<Attachment[]> {
   const frames: Attachment[] = [];
-  if (deps.screenOn()) { const frame = await deps.screen(signal); if (frame) frames.push(frame); }
+  const keep = (source: Attachment['source'], picture: string | null | undefined) => {
+    const dataUrl = smallPictureOnly(picture);
+    if (dataUrl) frames.push({ source, dataUrl });
+  };
+  if (deps.screenOn()) keep('screen', await deps.smallScreen(signal));
   signal.throwIfAborted();
-  if (cameraFrameAllowed(deps.media) && deps.media.state.cameraOwner) {
-    const frame = await deps.camera(signal);
-    if (frame) frames.push(frame);
-  }
-  return frames;
+  const cameraOpen = () => cameraFrameAllowed(deps.media) && !!deps.media.state.cameraOwner;
+  if (cameraOpen()) keep('camera', (await deps.smallCamera(signal))?.dataUrl);
+  signal.throwIfAborted();
+  // A switch may have gone off, or 「别看」 been said, while a frame was still opening: that frame is not used.
+  return frames.filter(frame => frame.source === 'screen' ? deps.screenOn() : cameraOpen());
 }

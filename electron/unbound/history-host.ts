@@ -14,7 +14,8 @@
  * Memory only; today's events are dropped at the day's end.
  */
 import type { MoodReading } from '../../shared/unbound/director';
-import { closeMissedLine, closeMomentLine, type CloseHappened, type CloseMissed } from '../../shared/unbound/close-moments';
+import { closeMissedLine, FOREHEAD_NOT_COME_FACT, closeMomentLine, type CloseHappened, type CloseMissed } from '../../shared/unbound/close-moments';
+import { bodyActLine, type BodyActHappened } from '../../shared/unbound/body-acts';
 import { interruptedLine, type ActionInterrupted } from '../../shared/unbound/action-ends';
 import { NOTICED_KINDS, INSTRUCTION_WORDS, dayAccount, noticedSpeakChance, noticedTurnLine, type Noticed, type NoticedKind } from '../../shared/unbound/life/history';
 
@@ -79,6 +80,10 @@ export class UnboundHistory {
   /** 2026-11-23: a kiss / hug she wrote that did not walk up, and an action of hers you ended: told once on her next turn. */
   private missed: CloseMissed | null = null;
   private stopped: ActionInterrupted | null = null;
+  /** I-128: a body word of hers was done, or could not be. */
+  private act: BodyActHappened | null = null;
+  /** I-309 B18 / B19: one-off facts of her body with you (she did not come; you caught her looking), kept to the one they happened to. */
+  private facts: { text: string; at: number; characterId: string | null }[] = [];
 
   constructor(private readonly ports: HistoryPorts) {}
 
@@ -101,13 +106,23 @@ export class UnboundHistory {
   }
 
   /** I-184: a kiss or a hug of hers happened (her next turn hears it once, as a fact: closeMomentLine). */
-  closeMoment(item: CloseHappened): void { this.close = { ...item }; }
+  closeMoment(item: CloseHappened): void {
+    this.close = { ...item };
+    if (item.kind === 'forehead') this.facts = this.facts.filter(f => f.text !== FOREHEAD_NOT_COME_FACT); // she did come after all
+  }
   /** 2026-11-23: a kiss or a hug her reply wrote did not walk up (her next turn hears it once, as information: closeMissedLine). */
   closeMissed(item: CloseMissed): void { this.missed = { ...item }; }
   /** 2026-11-23: you ended an action of hers directly (her next turn hears it once: interruptedLine). */
   interrupted(item: ActionInterrupted): void { this.stopped = { ...item }; }
+  /** I-128: she turned round / pointed, or could not (her next turn hears it once: bodyActLine). */
+  bodyAct(item: BodyActHappened): void { this.act = { ...item }; }
   /** I-203: the full facts of an interrupted kiss / hug of her reply were told (her immediate turn, or her next chat turn): the short line is not told again. */
   toldCut(): void { this.stopped = null; if (this.missed?.block === 'unreached') this.missed = null; }
+
+  /** I-309: her next turn hears this once, as a fact (the same fact twice is told once). */
+  bodyFact(text: string): void {
+    this.facts = [...this.facts.filter(f => f.text !== text), { text, at: this.now(), characterId: safe(() => this.ports.characterId(), null) }];
+  }
 
   /** This chat turn's sentences ('' for none): what she was not told yet, and today's account. Marks the fresh ones told. */
   turnLine(): string {
@@ -115,8 +130,11 @@ export class UnboundHistory {
     const fresh = <T extends { at: number }>(item: T | null): item is T => !!item && now - item.at < HISTORY_TIMING.freshMs;
     const close = fresh(this.close) ? closeMomentLine([this.close]) : '';
     const missed = fresh(this.missed) ? closeMissedLine([this.missed]) : '', stopped = fresh(this.stopped) ? interruptedLine([this.stopped]) : '';
-    this.close = null; this.missed = null; this.stopped = null;
-    return close + missed + stopped + this.noticedLine(now);
+    const act = fresh(this.act) ? bodyActLine(this.act) : '';
+    this.close = null; this.missed = null; this.stopped = null; this.act = null;
+    const me = safe(() => this.ports.characterId(), null), facts = this.facts.filter(f => f.characterId === me && fresh(f)).map(f => f.text).join('');
+    this.facts = this.facts.filter(f => f.characterId !== me && fresh(f));
+    return close + missed + stopped + act + facts + this.noticedLine(now);
   }
   private noticedLine(now: number): string {
     this.roll(now);

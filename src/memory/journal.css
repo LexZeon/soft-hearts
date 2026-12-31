@@ -1,5 +1,5 @@
 .journal-status { min-height: 1.9em; }
-.journal-recent h4 { margin: 10px 0 6px; font-size: 11px; color: var(--sh-text); }
+.journal-recent h4 { margin: 10px 0 6px; font-size: 11px; color: var(--sh-text); } /* small-ok: 设置页在 readable.css 里放大 */
 .journal-filter { max-width: 220px; margin-bottom: 6px; }
 .journal-lines {
   margin: 0;
@@ -7,7 +7,7 @@
   max-height: 260px;
   overflow: auto;
   list-style: none;
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 设置页在 readable.css 里放大 */
   line-height: 1.7;
   color: var(--sh-text);
   background: var(--sh-field);

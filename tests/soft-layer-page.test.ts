@@ -14,17 +14,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { chromium, type Browser, type Page } from 'playwright';
+import { type Page } from 'playwright';
+import { testBrowser } from './helpers/test-browser';
 import { DEFORM_TOOLS } from '../shared/stage/deform-tuning';
 import { defaultDeformSettings } from '../shared/stage/deform-settings';
 import { SOFT_TOOL_TEXT } from '../shared/stage/deform-page';
 
 const tests = path.dirname(fileURLToPath(import.meta.url));
-async function launch(): Promise<Browser | null> {
-  for (const options of [{ channel: 'msedge' }, {}]) { try { return await chromium.launch({ ...options, headless: true }); } catch { /* try the next one */ } }
-  return null;
-}
-const browser = await launch();
+const browser = await testBrowser();
 after(() => browser?.close());
 const skip = browser ? false : 'neither Edge nor Playwright Chromium could start on this machine';
 
@@ -100,6 +97,126 @@ test('another feel brings its own amount to the slider; another window or her ow
   assert.match(await text(page, '#soft-tool-grab-amount-value'), /5%/);
 }));
 
+for (const failed of [false, true]) for (const failSave of [false, true]) {
+  test(`a delayed trial (rejected=${failed}) cannot replace the newer save result (rejected=${failSave})`, { skip }, () => withPage(async page => {
+    await mount(page, { settings: { ...defaultDeformSettings(), enabled: true }, failSave });
+    await page.evaluate(() => (window as any).softHarness.current.holdTrial());
+    const trial = page.locator('#soft-layer-try');
+    await trial.click();
+    assert.ok(await trial.isDisabled());
+    await page.locator('#soft-layer-enabled').click(); await settle(page);
+    const saved = await text(page, '#soft-layer-status');
+    assert.equal(saved, failSave ? '没能保存，已恢复上次的设置' : '已保存');
+    await page.evaluate(reject => (window as any).softHarness.current.finishTrial(reject), failed);
+    await settle(page);
+    assert.equal(await text(page, '#soft-layer-status'), saved);
+    assert.equal(await page.locator('#soft-layer-enabled').isChecked(), failSave);
+    assert.equal(await trial.isEnabled(), failSave);
+    assert.equal((await log(page)).errors.length, Number(failed) + Number(failSave));
+    if (failSave) {
+      await trial.click(); await settle(page);
+      assert.equal(await text(page, '#soft-layer-status'), '她演了一遍。');
+    }
+  }));
+}
+
+// C-530 (Codex T-776, T-781; DeepSeek c530 5). The save logic itself is tested without a page in tests/soft-save-queue.test.ts.
+const change = (page: Page, sel: string, value: string) => page.locator(sel).evaluate((e: HTMLInputElement, v: string) => { e.value = v; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }, value);
+for (const failFirst of [false, true]) test('hold the second slider while saving the first edit, failFirst=' + failFirst, { skip }, () => withPage(async page => {
+  await mount(page, { settings: { ...defaultDeformSettings(), enabled: true } });
+  const grab = page.locator('#soft-tool-grab-amount'), rebound = page.locator('#soft-tool-grab-rebound');
+  await page.evaluate(() => (window as any).softHarness.current.pauseSaves());
+  await change(page, '#soft-tool-grab-amount', '0.2'); await change(page, '#soft-tool-grab-rebound', '0.9'); await settle(page);
+  assert.equal((await log(page)).saved.length, 1);
+  await page.evaluate(() => { const h = (window as any).softHarness.current; h.pushSettings(h.state.settings); });
+  const interim = [await grab.inputValue(), await rebound.inputValue()];
+  await page.evaluate(fail => (window as any).softHarness.current.finishSave(fail), failFirst); await settle(page);
+  assert.equal((await log(page)).saved.length, 2, 'the second request now waits for its own receipt');
+  const mid = [await rebound.inputValue(), await text(page, '#soft-layer-status')];
+  await page.evaluate(() => (window as any).softHarness.current.finishSave(false)); await settle(page);
+  assert.deepEqual(interim, ['0.2', '0.9'], 'a broadcast while both edits are pending');
+  assert.deepEqual(mid, ['0.9', '正在保存…']);
+  assert.equal(await grab.inputValue(), failFirst ? String(defaultDeformSettings().tools.grab.amount) : '0.2');
+  assert.equal(await rebound.inputValue(), '0.9');
+  assert.equal(await text(page, '#soft-layer-status'), failFirst ? '有设置没能保存，请核对当前值' : '已保存');
+}));
+
+test('restore reports success only once the write succeeded', { skip }, () => withPage(async page => {
+  await mount(page, { settings: { ...defaultDeformSettings(), enabled: true } });
+  await page.evaluate(() => (window as any).softHarness.current.pauseSaves());
+  await page.locator('#soft-layer-reset').click(); await settle(page);
+  const waiting = await text(page, '#soft-layer-status');
+  await page.evaluate(() => (window as any).softHarness.current.finishSave(false)); await settle(page);
+  assert.equal(waiting, '正在保存…');
+  assert.equal(await text(page, '#soft-layer-status'), '已恢复默认');
+}));
+
+for (const fail of [false, true]) test('trial waits for a confirmed setting and never replays itself, failed=' + fail, { skip }, () => withPage(async page => {
+  await mount(page, { settings: { ...defaultDeformSettings(), enabled: true } });
+  const tryOne = page.locator('#soft-tool-grab-try'), tryAll = page.locator('#soft-layer-try');
+  await page.evaluate(() => (window as any).softHarness.current.pauseSaves());
+  await change(page, '#soft-tool-grab-amount', '0.2'); await change(page, '#soft-tool-grab-amount', '0.25'); await settle(page);
+  const first = [await tryOne.isDisabled(), await tryAll.isDisabled(), await page.locator('#soft-tool-grab-amount').isEnabled()];
+  await tryOne.evaluate((el: HTMLButtonElement) => el.click()); await settle(page);
+  await page.evaluate(() => (window as any).softHarness.current.finishSave(false)); await settle(page);
+  const next = [await tryOne.isDisabled(), await tryAll.isDisabled()];
+  await page.evaluate(failed => (window as any).softHarness.current.finishSave(failed), fail); await settle(page);
+  const early = await page.evaluate(() => (window as any).softHarness.current.samples.slice());
+  await tryOne.click(); await settle(page);
+  const final = await page.evaluate(() => (window as any).softHarness.current.samples.slice());
+  assert.deepEqual(first, [true, true, true], 'trial buttons off, sliders still usable'); assert.deepEqual(next, [true, true]);
+  assert.deepEqual(early, [], 'no old setting sent on click, no automatic replay when the saves end');
+  assert.deepEqual(final, [fail ? 0.2 : 0.25], 'an explicit retry sees the stored value');
+}));
+
+test('the master switch also waits for its receipt before a trial', { skip }, () => withPage(async page => {
+  await mount(page);
+  await page.evaluate(() => (window as any).softHarness.current.pauseSaves());
+  await page.locator('#soft-layer-enabled').check(); await settle(page);
+  assert.ok(await page.locator('#soft-layer-try').isDisabled());
+  await page.evaluate(() => (window as any).softHarness.current.finishSave(false)); await settle(page);
+  assert.ok(await page.locator('#soft-layer-try').isEnabled());
+  assert.deepEqual((await log(page)).tried, []);
+}));
+
+test('DeepSeek c530 5: a new trial clears the old page line; a receipt that comes after the model changed is not told on the new model', { skip }, () => withPage(async page => {
+  await mount(page, { settings: { ...defaultDeformSettings(), enabled: true } });
+  await page.locator('#soft-layer-try').click(); await settle(page);
+  assert.equal(await text(page, '#soft-layer-status'), '她演了一遍。');
+  await page.evaluate(() => (window as any).softHarness.current.holdTrial());
+  await page.locator('#soft-tool-grab-try').click();
+  assert.equal(await text(page, '#soft-layer-status'), '', 'the old answer is gone while the new one is awaited');
+  await page.evaluate(() => { const h = (window as any).softHarness.current; h.pushReport({ ...h.usableReport(), model: false, status: [] }); h.pushReport(h.usableReport()); });
+  await page.evaluate(() => (window as any).softHarness.current.finishTrial(false)); await settle(page);
+  assert.equal(await text(page, '#soft-layer-status'), '', 'the old receipt is dropped');
+  assert.equal(await page.locator('[data-tool="grab"] .soft-try-note').isHidden(), true);
+  assert.equal(await page.locator('#soft-tool-grab-try').isEnabled(), true, 'and the new model can be tried at once');
+}));
+
+test('DeepSeek c540 2: two characters on one model (both model:true, window): a receipt of the first is not told on the second', { skip }, () => withPage(async page => {
+  await mount(page, { settings: { ...defaultDeformSettings(), enabled: true } });
+  await page.evaluate(() => (window as any).softHarness.current.holdTrial());
+  await page.locator('#soft-tool-grab-try').click();
+  await page.evaluate(() => { const h = (window as any).softHarness.current; h.pushReport(h.usableReport({ scene: 2 })); }); // the other character: same model, same window, a new scene
+  await page.evaluate(() => (window as any).softHarness.current.finishTrial(false)); await settle(page);
+  assert.equal(await text(page, '#soft-layer-status'), '', 'the first one\'s receipt is dropped');
+  assert.equal(await page.locator('[data-tool="grab"] .soft-try-note').isHidden(), true);
+  assert.equal(await page.locator('#soft-tool-grab-try').isEnabled(), true, 'the second can be tried at once');
+  await page.evaluate(() => { const h = (window as any).softHarness.current; h.pushReport(h.usableReport({ scene: 1 })); }); // and back: another scene again, never "the same as before"
+  await page.locator('#soft-tool-grab-try').click(); await settle(page);
+  assert.equal(await text(page, '#soft-layer-status'), '她演了一遍。');
+}));
+
+test('DeepSeek c540 2: the receipt came first, the new scene\'s report after: the old answer goes away with the scene', { skip }, () => withPage(async page => {
+  await mount(page, { settings: { ...defaultDeformSettings(), enabled: true } });
+  await page.locator('#soft-tool-grab-try').click(); await settle(page);
+  assert.equal(await text(page, '#soft-layer-status'), '她演了一遍。', 'in its own scene the answer is told');
+  assert.equal(await page.locator('[data-tool="grab"] .soft-try-note').isVisible(), true);
+  await page.evaluate(() => { const h = (window as any).softHarness.current; h.pushReport(h.usableReport({ scene: 2 })); }); await settle(page);
+  assert.equal(await text(page, '#soft-layer-status'), '', 'nothing is trying any more, and the old answer still goes: it was about another scene');
+  assert.equal(await page.locator('[data-tool="grab"] .soft-try-note').isHidden(), true);
+}));
+
 test('a save that fails is said, and the page goes back to what is stored', { skip }, () => withPage(async page => {
   await mount(page, { failSave: true });
   await page.locator('#soft-layer-enabled').click(); await settle(page);
@@ -129,7 +246,7 @@ test('no model or still looking: the page says so instead of rows', { skip }, ()
   await mount(page, { report: { model: false, looked: false, supported: false, where: 'window', status: [] } });
   assert.equal(await page.locator('.soft-body').isVisible(), false);
   assert.match(await text(page, '.soft-state'), /还没有载入模型/);
-  await page.evaluate(() => { const h = (window as any).softHarness.current; h.pushReport({ model: true, looked: false, supported: false, where: 'window', status: [] }); }); await settle(page);
+  await page.evaluate(() => { const h = (window as any).softHarness.current; h.pushReport({ model: true, looked: false, supported: false, where: 'window', scene: 1, status: [] }); }); await settle(page);
   assert.match(await text(page, '.soft-state'), /正在看这个模型/);
   assert.equal(await page.locator('.soft-body').isVisible(), false);
   await page.evaluate(() => { const h = (window as any).softHarness.current; h.pushReport(h.usableReport()); }); await settle(page);
@@ -152,7 +269,9 @@ test('试一下: needs the switch, asks for the tool, says what happened, saves 
   await page.locator('#soft-layer-enabled').check(); await settle(page);
   assert.equal(await page.locator('#soft-layer-try').isDisabled(), false);
   await page.locator('#soft-tool-grab-try').click(); await settle(page);
+  assert.equal(await text(page, '[data-tool="grab"] .soft-try-note'), '她演了一遍。', 'the answer is beside the button that was pressed');
   await page.locator('#soft-layer-try').click(); await settle(page);
+  assert.equal(await page.locator('[data-tool="grab"] .soft-try-note').isHidden(), true, 'a new trial clears the old row notes');
   const after = await log(page);
   assert.deepEqual(after.tried, ['grab', 'any']);
   assert.deepEqual(after.saved, [{ enabled: true }], 'trying saved nothing');

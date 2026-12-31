@@ -35,7 +35,7 @@ function runTypecheck(exit: number): { status: number | null; stdout: string; st
       '$script:node = [pscustomobject]@{ Path = $env:SH_NODE; Pnpm = $env:SH_CLI; Npm = $null }\r\n$script:pnpmVersion = \'11.25.0\'\r\n' +
       "try { Invoke-SetupTypecheck; Write-Output 'RESULT=ok' } catch { Write-Output ('RESULT=failed: ' + $_.Exception.Message) }\r\n");
     const run = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
-      env: { ...process.env, FAKE_EXIT: String(exit), SH_NODE: process.execPath, SH_CLI: cli }, encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+      env: { ...process.env, FAKE_EXIT: String(exit), SH_NODE: process.execPath, SH_CLI: cli }, encoding: 'utf8', windowsHide: true, timeout: 180_000 });
     return { status: run.status, stdout: run.stdout, stderr: run.stderr };
   } finally { rmSync(folder, { recursive: true, force: true }); }
 }

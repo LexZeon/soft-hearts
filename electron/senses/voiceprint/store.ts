@@ -11,8 +11,9 @@
  * fails) is not "none": `load` says `locked`, and a save without a voiceprint keeps the encrypted one already in the file. Only
  * `deleteAll` removes it. Store operations run one after another, so a delete is never undone by a save that was under way.
  */
-import { readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { readFirst, removeWhole } from '../../foundation/at-once';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import type { SecretStorage } from '../../settings';
 import type { VoiceCalibration } from '../../../shared/senses/voiceprint';
@@ -94,13 +95,14 @@ export class VoiceprintDataStore {
     });
   }
 
-  /** One-click delete (and 「允许记录」 off): the whole file goes (switch off, nothing enrolled). */
-  deleteAll(): Promise<void> { return this.serial(() => rm(this.file, { force: true })); }
+  /** One-click delete (and 「把已经记下的也删掉」): the whole file goes (switch off, nothing enrolled). */
+  deleteAll(): Promise<void> { return this.serial(() => removeWhole(this.file)); }
 
   /** The encrypted voiceprint as the file holds it now (never decrypted here), or null when there is none. */
+  // readFirst: a delete asked while this save is under way waits behind this reading, also when Windows is ending the session.
   private async savedPrint(): Promise<string | null> {
     let text: string;
-    try { text = await readFile(this.file, 'utf8'); }
+    try { text = await readFirst(this.file); }
     catch (error) { if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return null; throw new VoiceprintUnreadable(); }
     let raw: unknown;
     try { raw = JSON.parse(text); } catch { return null; }

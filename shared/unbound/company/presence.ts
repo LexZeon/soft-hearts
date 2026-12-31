@@ -108,7 +108,7 @@ export class CompanyChoice {
     return id;
   }
 
-  /** 「三人同框（Beta）」 switched off: nobody besides the one you talk with stays chosen (switching it on again starts from nobody). */
+  /** 「三人同框」 switched off: nobody besides the one you talk with stays chosen (switching it on again starts from nobody). */
   clear(): void { this.extras = []; }
 
   /** A new entry: the guard measures again from the full cap (her machine may be quieter now); the extras chosen stay chosen. */

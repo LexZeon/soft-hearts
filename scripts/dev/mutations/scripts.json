@@ -1,0 +1,1432 @@
+[
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H01-slot-count-first",
+  "find": "    writeFileSync(file, JSON.stringify({ pid, label, startedAt: now.toISOString(), ...(procStart === undefined ? {} : { procStart }), ...treeFields({ tree, beside }) }) + '\\n');\n    if (presence?.present || (presence && tree !== null)) {\n      const others = liveSlots({ dir, except: pid, isAlive, strict: true, readDir, startTimes, only: presence.present ? null : inOurWay({ tree, beside }) });\n      accepted = presence.present ? mayStart(presence, others.length) : others.length === 0;\n    } else accepted = true;",
+  "replace": "    if (presence?.present || (presence && tree !== null)) {\n      const others = liveSlots({ dir, except: pid, isAlive, strict: true, readDir, startTimes, only: presence.present ? null : inOurWay({ tree, beside }) });\n      accepted = presence.present ? mayStart(presence, others.length) : others.length === 0;\n    } else accepted = true;\n    writeFileSync(file, JSON.stringify({ pid, label, startedAt: now.toISOString(), ...(procStart === undefined ? {} : { procStart }), ...treeFields({ tree, beside }) }) + '\\n');",
+  "what": "T-817：重活门改回\"先数别人、再写自己的位置\"，两件重活同时数到零就会一起开工"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H02-confirm-not-strict",
+  "find": "strict: true, readDir, startTimes, only: presence.present",
+  "replace": "strict: false, readDir, startTimes, only: presence.present",
+  "what": "确认占位时读不到目录被当成\"没有别人\"，照样放行（未知当成空）"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H03-unknown-keeps-slot",
+  "find": "    release();\n    throw new SlotUnknown(error);",
+  "replace": "    throw new SlotUnknown(error);",
+  "what": "读不到目录而放弃时没有撤回自己的登记，留下一个谁也不会清的占位"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H04-unknown-accepted",
+  "find": "    release();\n    throw new SlotUnknown(error);",
+  "replace": "    return release;",
+  "what": "读不到目录时当作拿到了位置（既不等也不报）"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H05-pid-reuse-not-detected",
+  "find": "if (Math.abs(is - was) > START_TOLERANCE_MS) {",
+  "replace": "if (false) {",
+  "what": "进程号被别的进程接手后，旧登记仍当作活着：重启或进程号重用后\"在\"时所有重活永远排队"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence-stale.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H06-age-backstop-off",
+  "find": "  return now - startedAt > maxAgeMs;",
+  "replace": "  return false;",
+  "what": "认不出进程的旧登记（旧版本写的，或读不到启动时间）永远不过期"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H07-start-time-not-recorded",
+  "find": "...(procStart === undefined ? {} : { procStart })",
+  "replace": "",
+  "what": "登记里不再记进程启动时间，进程号重用就认不出来"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H08-queue-log-no-start",
+  "find": "slot.startedAt ? `（${slot.startedAt} 开始）` : ''",
+  "replace": "''",
+  "what": "排队提示里不再写出对方是什么时候开始的"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/relay-retire-hook.mjs",
+  "tests": [
+   "tests/relay-retire-hook.test.mjs"
+  ],
+  "id": "R01-relay-count-from-last-reminder",
+  "find": "record?.entries0 ?? record?.entries",
+  "replace": "record?.entries ?? record?.entries0",
+  "what": "接力交接检查改回只数最后一次提醒之后的条目，上一段在两次提醒之间写的条目会被当成没写（12-14 误报第 41、42 条）"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/relay-retire-hook.mjs",
+  "tests": [
+   "tests/relay-retire-hook.test.mjs"
+  ],
+  "id": "R02-relay-reset-forgets-start-count",
+  "find": "prior?.entries0 ?? prior?.entries ?? entries",
+  "replace": "entries",
+  "what": "提醒因上下文回落而重新计段时忘掉这一段开始时的条目数，已写的条目被算进\"之前就有\""
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/relay-retire-hook.mjs",
+  "tests": [
+   "tests/relay-retire-hook.test.mjs"
+  ],
+  "id": "R03-relay-start-count-at-first-check",
+  "find": "if (typeof entries === 'number') next[sessionId] = { entries0: entries };",
+  "replace": "delete next[sessionId];",
+  "what": "新一段的起始条目数改回在第一次量到时才记：新一段开头补写的上一段条目会被算成\"之前就有\"（12-14 误报第 47 条）"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/relay-retire-hook.mjs",
+  "tests": [
+   "tests/relay-retire-hook.test.mjs"
+  ],
+  "id": "R04-relay-agent-shares-record",
+  "find": "(hook.agent_id ? `${hook.session_id}/${hook.agent_id}` : hook.session_id)",
+  "replace": "hook.session_id",
+  "what": "子任务又和主会话共用一份记录：它一压缩就拿走主会话的提醒记录，主会话写过的条目被当成没写（12-23 误报第 106、107 条）"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/relay-retire-hook.mjs",
+  "tests": [
+   "tests/relay-retire-hook.test.mjs"
+  ],
+  "id": "R05-relay-stale-copy-written-back",
+  "find": "const merged = { ...now,",
+  "replace": "const merged = { ...now, ...next,",
+  "what": "并排跑的钩子把自己读到的旧状态整份写回，别的段刚记下的提醒被冲掉"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H09-own-start-by-child-process",
+  "find": "pid === process.pid ? ownStart() : startTimes([pid]).get(pid)",
+  "replace": "startTimes([pid]).get(pid)",
+  "what": "拿位置时又为自己的进程号启动一次 PowerShell（每次约 0.3 到 1.2 秒，拿位置的人白等）"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H10-confirmed-read-forgotten",
+  "find": "if (claimed !== undefined && age < CONFIRMED_READ_MS) return entry.start;",
+  "replace": "",
+  "what": "排队时对没变的对手每隔几秒就重新启动一次 PowerShell"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H11-memory-ignores-claim",
+  "find": "    if (claimed !== undefined && Math.abs(entry.start - claimed) > START_TOLERANCE_MS) return undefined;\n",
+  "replace": "",
+  "what": "读数记忆不看登记里写的启动时间：进程号被新的重活接手后，凭旧读数把它的登记当成旧进程删掉"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H12-unreadable-ages-out",
+  "find": "    else if (unidentifiedStale(info,",
+  "replace": "    else if (was !== null || unidentifiedStale(info,",
+  "what": "带启动时间的登记这次读不到时马上删掉（不等 6 小时的上限），还在跑的重活旁边又进来第二件（DeepSeek c598 第 4 条之后：读不到时按 6 小时上限，不是永远，也不是马上）"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H13-away-still-verifies",
+  "find": "const running = free ? [] :",
+  "replace": "const running = (liveSlots({ ...io, except: pid }), free) ? [] :",
+  "what": "托盘读\"不在\"（不限数量）时仍去核对别人的登记，白白启动 PowerShell"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H14-missing-tool-silent",
+  "find": "if (warned) return;\n    warned = true;",
+  "replace": "if (false) return;\n    warned = true;",
+  "what": "找不到 PowerShell 时每次读取都提示一遍（应只说一次）"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "H15-no-own-start-silent",
+  "find": "    if (procStart === undefined && pid === process.pid) warnNoOwnStart();\n",
+  "replace": "",
+  "what": "读不到自己的启动时间时悄悄写不带启动时间的登记，没有任何提示"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ],
+  "id": "C571-recent-read-ignores-claim",
+  "find": "    if (claimed !== undefined && Math.abs(entry.start - claimed) > START_TOLERANCE_MS) return undefined;\n",
+  "replace": "    if (claimed !== undefined && clock() - entry.at >= RECENT_READ_MS && Math.abs(entry.start - claimed) > START_TOLERANCE_MS) return undefined;\n",
+  "what": "重活关口：5 秒内的启动时间记忆不核对槽里的登记，新重活复用 PID 时它的槽被当成旧进程删掉，一次一件重活的上限失效（DeepSeek C-571 第 5 项）"
+ },
+ {
+  "id": "G07-codex-guard-absolute",
+  "part": "scripts",
+  "file": "scripts/dev/guard-paths-hook.mjs",
+  "find": "path.win32.join(home, 'OneDrive', '文档', 'ChatGPT', 'AI桌宠'), ",
+  "replace": "",
+  "what": "仓库搬出 OneDrive 后，守门钩子仍按 Codex 项目的固定位置拦写入",
+  "tests": [
+   "tests/guard-paths-hook.test.mjs"
+  ]
+ },
+ {
+  "id": "G08-codex-guard-not-first",
+  "part": "scripts",
+  "file": "scripts/dev/guard-paths-hook.mjs",
+  "find": "return p && p.codex ? p : null;",
+  "replace": "return null;",
+  "what": "cd 进 Codex 项目再跑命令也算碰它（两个位置都算）",
+  "tests": [
+   "tests/guard-paths-hook.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "tests": [
+   "tests/presence-queue.test.mjs"
+  ],
+  "id": "H22-queue-older-ticket-ignored",
+  "find": "running.length === 0) && older.length === 0) {",
+  "replace": "running.length === 0)) {",
+  "what": "先来先得：空出来的重活位不再让给排在前面的老票，谁先看到谁拿（回到抢位）"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/presence-queue.mjs",
+  "tests": [
+   "tests/presence-queue.test.mjs"
+  ],
+  "id": "H23-queue-order-reversed",
+  "find": "sinceMs(ticket) < since ||",
+  "replace": "sinceMs(ticket) > since ||",
+  "what": "先来先得的顺序反过来：后到的票算\"前面的\""
+ },
+ {
+  "id": "C598-queue-backoff-keeps-ticket",
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "find": "    leaveQueue(); // cannot tell: our ticket must not hold the queue while we cannot decide (DeepSeek c598 item 4: a free slot stayed empty)\n",
+  "replace": "",
+  "what": "重活排队（DeepSeek c598 第 4 条）：读不到排队目录的等待者不撤回自己的号，空着的位子谁也不能用",
+  "tests": [
+   "tests/presence-queue.test.mjs"
+  ]
+ },
+ {
+  "id": "C598-unreadable-slot-forever",
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "find": "    else if (unidentifiedStale(info,",
+  "replace": "    else if (was === null && unidentifiedStale(info,",
+  "what": "重活登记：读不到启动时间的登记永远留着，进程号被别的程序复用时所有重活一直等",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ]
+ },
+ {
+  "id": "C598-ticket-no-heartbeat",
+  "part": "scripts",
+  "file": "scripts/dev/presence-queue.mjs",
+  "find": ", heartbeatMs: TICKET_STALE_MS }); } catch (error) {",
+  "replace": " }); } catch (error) {",
+  "what": "重活排队：认不出是谁、也没人续写的号不按心跳清掉，走了的等待者挡住队列",
+  "tests": [
+   "tests/presence-queue.test.mjs"
+  ]
+ },
+ {
+  "id": "C598-ticket-not-refreshed",
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "find": "        } else ticket.refresh(); // the heartbeat",
+  "replace": "        } // the heartbeat",
+  "what": "重活排队：活着的等待者不续写自己的号，被别人当作走了清掉后也不补回",
+  "tests": [
+   "tests/presence-queue.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/move-step-two.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM01-open-app",
+  "find": "if (processes?.oldApp.length || processes?.newApp.length)",
+  "replace": "if (processes?.newApp.length)",
+  "what": "搬家第二步：她正从旧位置开着，搬家照样动手"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/move-step-two.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM02-unknown-process",
+  "find": "if (processes?.unknown.length)",
+  "replace": "if (false)",
+  "what": "搬家第二步：看不出从哪里启动的进程当成没开"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/move-step-two.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM03-second-look",
+  "find": "const again = (await momentProblems({ oldRoot, newRoot, ports })).problems;",
+  "replace": "const again = [];",
+  "what": "搬家第二步：复制的几分钟里她被打开了或到了夜里，改任务前不再看一眼"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/move-step-two.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM04-source-moved-on",
+  "find": "if (now !== plan.found.fingerprint)",
+  "replace": "if (false)",
+  "what": "搬家第二步：复制的时候旧位置装了新版本，照样把任务改到缺了那一版的新位置"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/repo-move/files.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM05-read-back",
+  "find": "await sha256File(file) !== hashes[row.rel]",
+  "replace": "false",
+  "what": "搬家第二步：复制完不再从新位置读回来核对"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/repo-move/files.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM06-extra-files",
+  "find": "if (!known.has(row.rel.toLowerCase())) conflicts.push",
+  "replace": "if (false) conflicts.push",
+  "what": "搬家第二步：新位置已有旧位置没有的东西也照搬"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/repo-move/tasks.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM07-put-back-on-failure",
+  "find": "const back = await putTasksBack(port, Object.fromEntries(touched.map(name => [name, saved[name]])), { oldRoot, newRoot, force: true }).catch(problem => ({ left: touched, problem }));",
+  "replace": "const back = { left: [] };",
+  "what": "搬家第二步：一个任务改失败，前面改过的不放回，四个任务分在两个位置"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/repo-move/tasks.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM08-off-stays-off",
+  "find": " || task.enabled !== before.enabled) throw",
+  "replace": ") throw",
+  "what": "搬家第二步：关着的任务改完变成开着也算成功"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/repo-move/tasks.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM09-whole-folder-name",
+  "find": "(?=[\\\\\\\\/\"'<\\\\s]|&quot;|&apos;|$)",
+  "replace": "",
+  "what": "搬家第二步：名字只是开头相同的别的文件夹也被换掉"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/repo-move/files.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM10-undo-keeps-changed",
+  "find": "if (stat.isFile() && await sha256File(file) === row.sha256)",
+  "replace": "if (stat.isFile())",
+  "what": "搬家第二步：退回时把搬完以后变过的文件也删了"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/move-step-two.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM11-undo-shortcuts",
+  "find": "row.target && insideOrSame(newRoot, row.target)) problems.push",
+  "replace": "false) problems.push",
+  "what": "搬家第二步：桌面快捷方式已经指着新位置，退回还把程序删掉"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/move-step-two.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM12-undo-after-install",
+  "find": "return bytes && digest(bytes) !== journal.pointers[channel];",
+  "replace": "return false;",
+  "what": "搬家第二步：新位置又装过版本，退回还删掉复制过来的"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/move-step-two.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM13-working-copy",
+  "find": "if (!(await statOrNull(path.join(newRoot, '.git')))?.isDirectory())",
+  "replace": "if (false)",
+  "what": "搬家第二步：在子任务的工作区里也能把用户的定时任务指过来"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/move-step-two.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM14-night",
+  "find": "if (minute >= NIGHT.from || minute < NIGHT.to)",
+  "replace": "if (false)",
+  "what": "搬家第二步：夜里也开始搬，和每晚更新撞上"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/repo-move/check.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM15-connector-file-quoted",
+  "find": "throw Error('读不了 Claude Code 的连接器登记。');",
+  "replace": "throw error;",
+  "what": "搬家第二步：连接器登记读不了时，报错把文件内容带了出来"
+ },
+ {
+  "part": "scripts",
+  "file": "scripts/dev/move-step-two.mjs",
+  "tests": [
+   "tests/repo-move-step-two.test.mjs"
+  ],
+  "id": "RM16-staged-tonight",
+  "find": "if (existsSync(path.join(oldRoot, '.local', 'nightly', 'tonight.json')))",
+  "replace": "if (false)",
+  "what": "搬家第二步：今晚有准备装的版本（记的是旧路径）也照搬"
+ },
+ {
+  "part": "scripts",
+  "id": "drive-morning-check-no-backup",
+  "file": "scripts/experience/daily-check.mjs",
+  "find": "const backup = target ? await morningBackup({ ...target, page: result.report }) : null;",
+  "replace": "const backup = null;",
+  "what": "早上体检不再补做错过的 Drive 备份",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "drive-partial-counts-complete",
+  "file": "scripts/experience/backup-to-drive-lib.mjs",
+  "find": "complete: !text.split('\\n').includes(FAILED_HEADING)",
+  "replace": "complete: true",
+  "what": "清单里写着没做成的那份也当成完整备份",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "drive-half-folder-ignored",
+  "file": "scripts/experience/morning-backup.mjs",
+  "find": "  if (half) return { last, reason: `${half.name} 那份没做完` };\n",
+  "replace": "",
+  "what": "比上一份完整备份新的半截文件夹没人补做",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "drive-redo-keeps-old-manifest",
+  "file": "scripts/experience/backup-to-drive.mjs",
+  "find": "  await rm(manifest, { force: true }); // a day that is redone",
+  "replace": "  // a day that is redone",
+  "what": "重做当天时旧清单还在，中途停掉的那份看起来是完整的",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "drive-two-backups-at-once",
+  "file": "scripts/experience/backup-to-drive.mjs",
+  "find": "if (!dryRun && !release) {",
+  "replace": "if (false) {",
+  "what": "两个备份同时往 Drive 写",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "drive-half-takes-a-place",
+  "file": "scripts/experience/backup-to-drive-lib.mjs",
+  "find": "folders.filter(folder => folder.manifest).map(folder => folder.name)",
+  "replace": "folders.map(folder => folder.name)",
+  "what": "半截文件夹占掉保留名额，把完整的备份挤进回收站",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "drive-stale-profile-complete",
+  "file": "scripts/experience/backup-to-drive.mjs",
+  "find": "if (!backup || backup.ageHours > FRESH_BACKUP_HOURS) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "配置没能新做备份、放的是旧的，清单却当成完整",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "drive-check-of-other-folder-uses-real-drive",
+  "file": "scripts/experience/morning-backup.mjs",
+  "find": "hers ? DRIVE_ROOT : null;",
+  "replace": "DRIVE_ROOT;",
+  "what": "对别的私人文件夹做体检（测试、分析）也往真 Drive 备份",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "drive-other-folder-gets-profiles",
+  "file": "scripts/experience/morning-backup.mjs",
+  "find": "hers ? environment.APPDATA : null",
+  "replace": "environment.APPDATA",
+  "what": "别的私人文件夹默认拿到真实配置",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "drive-not-mounted-reads-as-never",
+  "file": "scripts/experience/morning-backup.mjs",
+  "find": "for (let waited = 0; !await driveMounted(target.driveRoot);",
+  "replace": "for (let waited = 0; false;",
+  "what": "G: 没挂载时报成从来没备份过",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "drive-mount-not-waited",
+  "file": "scripts/experience/morning-backup.mjs",
+  "find": "if (waited >= MOUNT_WAIT_MS) return",
+  "replace": "if (waited >= 0) return",
+  "what": "开机时 Drive 盘晚一点出现就整天不备份",
+  "tests": [
+   "tests/experience-morning-backup.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "affected-nearly-all-runs",
+  "file": "scripts/dev/test-affected.mjs",
+  "find": "if (sel.full || tooLong) return { refuse:",
+  "replace": "if (false) return { refuse:",
+  "what": "几乎全部相关时又自己开跑，占满机器一小时",
+  "tests": [
+   "tests/test-affected.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "affected-helper-paths-unread",
+  "file": "scripts/dev/test-affected.mjs",
+  "find": "...loaded.get(t).flatMap((f) => helperPaths[f] ?? [])",
+  "replace": "",
+  "what": "共用工具按路径读的源文件改了，用它的测试不再被选中",
+  "tests": [
+   "tests/test-affected.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "affected-data-readers-unread",
+  "file": "scripts/dev/test-affected.mjs",
+  "find": "for (const r of by) step(r, 1);",
+  "replace": "",
+  "what": "改了金样或生成的清单，读它的测试没被选中",
+  "tests": [
+   "tests/test-affected.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "affected-page-takes-all-importers",
+  "file": "scripts/dev/test-affected.mjs",
+  "find": "        else { found.delete(t); skipped.add(t); }",
+  "replace": "        else { skipped.add(t); }",
+  "what": "改一份样式又把只引用模块的测试全带上",
+  "tests": [
+   "tests/test-affected.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "affected-page-render-missed",
+  "file": "scripts/dev/test-affected.mjs",
+  "find": "const direct = t === file || pageTests.has(t)",
+  "replace": "const direct = t === file",
+  "what": "渲染页面的浏览器测试漏选，样式改坏了没人发现",
+  "tests": [
+   "tests/test-affected.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "affected-string-imports-unread",
+  "file": "scripts/dev/test-readers.mjs",
+  "find": "const to = writtenImports(file, text, known); if (to.length) edges[file] = to;",
+  "replace": "",
+  "what": "写在字符串里的 import（浏览器测试的打包入口）看不见，改样式或夹具漏掉真正读它的测试",
+  "tests": [
+   "tests/test-affected.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "affected-whole-suite-readers",
+  "file": "scripts/dev/test-affected.mjs",
+  "find": "&& l.some((x) => namesFile(x, base))) step(r, 1);",
+  "replace": "&& false) step(r, 1);",
+  "what": "改了依赖或脚本清单，读它的测试排不进 --core",
+  "tests": [
+   "tests/test-affected.test.mjs"
+  ]
+ },
+ {
+  "part": "scripts",
+  "id": "affected-core-fills-alphabet",
+  "file": "scripts/dev/test-affected.mjs",
+  "find": ".filter((t) => !sel.selected.get(t).includes('*'));",
+  "replace": ";",
+  "what": "--core 用按字母排的无关测试凑数，冒充最相关的",
+  "tests": [
+   "tests/test-affected.test.mjs"
+  ]
+ },
+ {
+  "id": "leftover-apps-only-temp",
+  "part": "scripts",
+  "file": "scripts/dev/leftover-test-apps.mjs",
+  "find": "[os.tmpdir(), testRunsDir(), ...workFolders()].filter(Boolean)",
+  "replace": "[os.tmpdir(), ...workFolders()].filter(Boolean)",
+  "what": "只在临时目录里找被丢下的测试应用，测试缓存 _runs 里的看不见（12-21 两个在用户桌面上开了四个小时）",
+  "tests": [
+   "tests/leftover-test-apps.test.mjs"
+  ]
+ },
+ {
+  "id": "leftover-apps-work-folders",
+  "part": "scripts",
+  "file": "scripts/dev/leftover-test-apps.mjs",
+  "find": "[os.tmpdir(), testRunsDir(), ...workFolders()].filter(Boolean)",
+  "replace": "[os.tmpdir(), testRunsDir()].filter(Boolean)",
+  "what": "不在本仓库的工作文件夹里找，收工子任务留下的截图小窗看不见（12-25 有 21 个，最久的开了九个小时）",
+  "tests": [
+   "tests/leftover-test-apps.test.mjs"
+  ]
+ },
+ {
+  "id": "leftover-apps-user-profile",
+  "part": "scripts",
+  "file": "scripts/dev/leftover-test-apps.mjs",
+  "find": "if (dirs.some(value => !ofTests(value))) continue;",
+  "replace": "",
+  "what": "进程树里有测试以外的配置（用户自己的应用）也会被当成丢下的测试应用结束掉",
+  "tests": [
+   "tests/leftover-test-apps.test.mjs"
+  ]
+ },
+ {
+  "id": "leftover-folder-in-use",
+  "part": "scripts",
+  "file": "scripts/dev/leftover-test-apps.mjs",
+  "find": "if (used.some(dir => strictlyInside(dir, folder) || sameKey(dir) === sameKey(folder))) return false;",
+  "replace": "",
+  "what": "还有程序在用的临时配置也会被清掉",
+  "tests": [
+   "tests/leftover-test-apps.test.mjs"
+  ]
+ },
+ {
+  "id": "leftover-folder-kept",
+  "part": "scripts",
+  "file": "scripts/dev/leftover-test-apps.mjs",
+  "find": "if (owner?.keep) return false;",
+  "replace": "",
+  "what": "特意留下的临时配置也会被清掉",
+  "tests": [
+   "tests/leftover-test-apps.test.mjs"
+  ]
+ },
+ {
+  "id": "leftover-folder-running",
+  "part": "scripts",
+  "file": "scripts/dev/leftover-test-apps.mjs",
+  "find": "return !row || row.created > Date.parse(owner.startedAt) + 2_000;",
+  "replace": "return true;",
+  "what": "启动它的程序还活着的临时配置也会被清掉",
+  "tests": [
+   "tests/leftover-test-apps.test.mjs"
+  ]
+ },
+ {
+  "id": "kernel-pool-quiet",
+  "part": "scripts",
+  "file": "scripts/dev/kernel-pool.mjs",
+  "find": "if (grown > POOL_GROWTH_WARN_BYTES) return { warn: true",
+  "replace": "if (false) return { warn: true",
+  "what": "内核内存涨了几百 MB 也不报警（12-21 凌晨漏到 56 GB 把电脑卡死）",
+  "tests": [
+   "tests/kernel-pool.test.mjs"
+  ]
+ },
+ {
+  "id": "kernel-pool-unread-is-fine",
+  "part": "scripts",
+  "file": "scripts/dev/kernel-pool.mjs",
+  "find": "if (before === null || after === null) return",
+  "replace": "if (false) return",
+  "what": "没读到内核内存也说成没有漏",
+  "tests": [
+   "tests/kernel-pool.test.mjs"
+  ]
+ },
+ {
+  "id": "candidate-without-real-machine",
+  "part": "scripts",
+  "file": "scripts/dev/build-candidate.mjs",
+  "find": "if (!args.includes('--skip-real-machine') && exists(check))",
+  "replace": "if (false)",
+  "what": "打包候选不再在真机上查声音、页面、屏幕",
+  "tests": [
+   "tests/dev-build-candidate.test.mjs"
+  ]
+ },
+ {
+  "id": "occupancy-says-no-screen",
+  "part": "scripts",
+  "file": "scripts/dev/presence.mjs",
+  "find": "${screen ? '会开测试窗口' : '无屏幕'}",
+  "replace": "${'无屏幕'}",
+  "what": "会开测试窗口的重活也登记成「无屏幕」，别的真机测试会跟它撞在一起",
+  "tests": [
+   "tests/presence-gate.test.mjs"
+  ]
+ },
+ {
+  "id": "leftover-apps-ended-ones",
+  "part": "scripts",
+  "file": "scripts/dev/leftover-test-apps.mjs",
+  "find": "isApp(row) && row.handles !== 0 ?",
+  "replace": "isApp(row) ?",
+  "what": "已经结束、只是忙得还没清走的测试应用也被说成留下来的",
+  "tests": [
+   "tests/leftover-test-apps.test.mjs"
+  ]
+ },
+ {
+  "id": "backup-signals-not-a-key",
+  "part": "scripts",
+  "file": "scripts/experience/backup-to-drive-lib.mjs",
+  "find": "(!NOT_A_KEY.has(base) && /(secret",
+  "replace": "(/(secret",
+  "what": "夜里的备份把你们的暗号当成钥匙漏掉",
+  "tests": [
+   "tests/experience-backup-data-map.test.ts"
+  ]
+ },
+ {
+  "id": "gate-same-folder-away",
+  "part": "scripts",
+  "file": "scripts/dev/presence-tree.mjs",
+  "find": "tree !== null && info?.tree === tree && ",
+  "replace": "false && ",
+  "what": "不在时同一个文件夹里的两件重活一起跑，互相改着对方正在测的文件",
+  "tests": [
+   "tests/presence-queue.test.mjs"
+  ]
+ },
+ {
+  "id": "gate-reader-beside-writer",
+  "part": "scripts",
+  "file": "scripts/dev/presence-tree.mjs",
+  "find": "!(beside && info.beside === true)",
+  "replace": "!beside",
+  "what": "只读的活和会改文件的活在同一个文件夹里一起跑",
+  "tests": [
+   "tests/presence-queue.test.mjs"
+  ]
+ },
+ {
+  "id": "C823-04-log-only",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (activeLogs.has(rel)) {",
+  "replace": "if (activeLogs.has(rel) || rel.endsWith('.log')) {",
+  "what": "普通日志也按活跃日志处理，绕过整份复制前校验",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C823-04-log-root",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (activeLogs.has(rel)) {",
+  "replace": "if ([...activeLogs].some(name => rel.endsWith(name))) {",
+  "what": "嵌套同名文件也获得追加例外",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C823-04-log-append",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (activeLogs.has(rel)) {",
+  "replace": "if (false) {",
+  "what": "持续追加使原本逐字节正确的日志副本也失败",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C823-04-log-dev",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (activeLogs.has(rel)) {",
+  "replace": "if (rel === 'logs/app.log') {",
+  "what": "只认演练日志，真实开发者延迟日志追加仍会误报",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C823-04-log-dev-scope",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (activeLogs.has(rel)) {",
+  "replace": "if (activeLogs.has(rel) || rel.startsWith('dev/')) {",
+  "what": "给开发者目录的配置、二进制与未登记的同后缀文件也放宽复制判据",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C823-04-log-bound",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (bytes) for await (const chunk of createReadStream(file, { end: bytes - 1 })) hash.update(chunk);",
+  "replace": "for await (const chunk of createReadStream(file)) hash.update(chunk);",
+  "what": "日志前缀验证追至末尾，后续追加误报",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C823-04-log-short",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (floor < start.size || BigInt(size) < floor) throw Error('log shortened');",
+  "replace": "",
+  "what": "未在复制截短时明确拒绝短副本",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C823-04-log-before",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (await logPrefix(to, Number(start.size)) !== prefix) throw Error('log prefix changed');",
+  "replace": "",
+  "what": "复制调用之前同一文件的旧字节被改写，整份对照也看不出来",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C823-04-log-tail",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (await logPrefix(from, size) !== sha256) throw Error('copied bytes differ');",
+  "replace": "",
+  "what": "仅核旧字节，漏过新复制到的损坏部分",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C823-04-log-identity",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (end.dev !== start.dev || end.ino !== start.ino || end.size < BigInt(size)) throw Error('log rotated or shortened');",
+  "replace": "",
+  "what": "轮转后的同名同内容文件被当作同一份来源",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C821-04-scope",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "rel => rel === 'memories.jsonl';",
+  "replace": "rel => rel.startsWith('memories');",
+  "what": "把追加豁免给了别的记忆文件",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C821-04-bound",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "journal(rel) ? (await stat(from)).size : undefined",
+  "replace": "undefined",
+  "what": "没有在回话继续写入前固定副本的范围",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C821-04-hash",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (bytes === undefined) return sha256File(file);",
+  "replace": "return sha256File(file);",
+  "what": "固定了字节数却仍对整份增长中的聊天计算摘要",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C821-04-empty",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (bytes === 0) await stat(file);",
+  "replace": "if (false) await stat(file);",
+  "what": "空聊天首次追加时无法核对零字节前缀",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C821-04-short",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (read !== bytes) throw Error('source shortened');",
+  "replace": "void read;",
+  "what": "固定长度后源文件变短却接受较短的前缀",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C821-04-trim",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (limit !== undefined && (await stat(to)).size > limit) await truncate(to, limit);",
+  "replace": "void limit;",
+  "what": "副本带进了刚追加的行，拷贝校验总是失败",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C821-04-continued",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (last !== 0x0a && (await stat(file)).size !== bytes) throw Error('source continued an open line');",
+  "replace": "void last;",
+  "what": "允许同时补写的最后一行截在半个汉字中间",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C821-04-legacy",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (last !== 0x0a && (await stat(file)).size !== bytes) throw Error('source continued an open line');",
+  "replace": "if (last !== 0x0a) throw Error('unterminated source');",
+  "what": "没有换行符的旧存档即使不再变化也不能备份",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C821-04-verify",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "journal(rel) ? entry.size : undefined",
+  "replace": "undefined",
+  "what": "最后核对时把后来新增的聊天也算作改写",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C818-04-profile",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "user-profiles|recycle-bin",
+  "replace": "recycle-bin",
+  "what": "画像变成只拷一次，日记挪走后保留旧内容",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C818-04-bin",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "recycle-bin|relationship",
+  "replace": "relationship",
+  "what": "新进入回收站的条目不再重取",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C818-04-relationship",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "|relationship)(?:",
+  "replace": "|kin)(?:",
+  "what": "关系文件持续被改写仍报成功",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C818-04-memory",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "|memories)/i",
+  "replace": "|other)/i",
+  "what": "不再复核同名聊天记忆改写",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C818-04-scan",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "(again && !moving(rel))",
+  "replace": "false",
+  "what": "再枚举日志和浏览器目录，把轮转误判成新增",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C818-04-once",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (!moving(rel) && verified.has(rel)) continue;",
+  "replace": "if (false) continue;",
+  "what": "画像重试期间又重新拷贝已验证的日志",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C818-04-growth",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (!moving(rel)) continue;",
+  "replace": "if (false) continue;",
+  "what": "日志已校验后再增长仍阻断成功",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C818-04-ordinary",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "files.filter(rel => !moving(rel))",
+  "replace": "[]",
+  "what": "下一轮丢掉其他文件的原始清单",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C818-04-bad-copy",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (before !== after) throw Error('copied bytes differ');",
+  "replace": "void after;",
+  "what": "忽略复制当时就不一致的副本",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C816-04-own",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (error.code !== 'EEXIST') throw error;",
+  "replace": "throw error;",
+  "what": "同秒备份目录重名便放弃",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C816-04-limit",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "pass < 3; pass++",
+  "replace": "pass < 1; pass++",
+  "what": "快照不齐不再重试",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C816-04-reuse",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (verified.get(rel)?.sha256 === before) continue;",
+  "replace": "if (verified.has(rel)) continue;",
+  "what": "按同名复用已经变更的字节",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C816-04-keep",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (wanted.has(rel)) continue;",
+  "replace": "if (wanted.has(rel)) break;",
+  "what": "遇见保留项后漏掉已消失的文件",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C816-04-bytes",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (await sourceHash(path.join(source, ...rel.split('/')), journal(rel) ? entry.size : undefined) !== entry.sha256) throw Error('source changed');",
+  "replace": "void entry;",
+  "what": "不复核同名文件的源内容",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C816-04-new",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (!wanted.has(rel)) failed.push",
+  "replace": "if (false) failed.push",
+  "what": "漏掉刚进入回收站的条目",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C816-04-gone",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (!present.has(rel)) failed.push",
+  "replace": "if (false) failed.push",
+  "what": "清单去项后仍保留多余文件",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C816-04-again",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "if (!failed.length) break;",
+  "replace": "if (failed.length) break;",
+  "what": "对不上时直接停下不重取",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "C816-04-fail",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "  const entries = [...verified.values()]",
+  "replace": "  failed = [];\n  const entries = [...verified.values()]",
+  "what": "始终对不上仍留全过清单",
+  "tests": [
+   "tests/experience-backup.test.mjs"
+  ]
+ },
+ {
+  "id": "PP-backup-takes-shots",
+  "part": "scripts",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": " || rel === 'watch-screens' });",
+  "replace": " });",
+  "what": "备份把一起看的截图带走，过了半小时还在",
+  "tests": [
+   "tests/experience-backup-voice-keep.test.ts"
+  ]
+ },
+ {
+  "id": "PP-drive-takes-shots",
+  "part": "scripts",
+  "file": "scripts/experience/backup-to-drive-lib.mjs",
+  "find": "'voice-keep', 'watch-screens']",
+  "replace": "'voice-keep']",
+  "what": "传到云盘的备份带着一起看的截图",
+  "tests": [
+   "tests/experience-backup-to-drive.test.mjs"
+  ]
+ },
+ {
+  "id": "quit-list-unanswered",
+  "part": "scripts",
+  "file": "scripts/experience/quit-app.mjs",
+  "find": "`$ErrorActionPreference='Stop'; ",
+  "replace": "`",
+  "what": "Windows 没答上来进程列表，被当成她已经关了，搬她的数据的步骤照样往下走",
+  "tests": [
+   "tests/experience-quit-app.test.mjs"
+  ]
+ },
+ {
+  "id": "timed-out-test-left",
+  "part": "scripts",
+  "file": "scripts/dev/mutate-run.mjs",
+  "find": "if (done.status !== 0) child.kill('SIGKILL');",
+  "replace": "",
+  "what": "taskkill 没跑成时，超时的测试进程一直留在电脑里",
+  "tests": [
+   "tests/mutate.test.mjs"
+  ]
+ },
+ {
+  "id": "testhome-local-appdata",
+  "part": "scripts",
+  "file": "scripts/lib/test-home.mjs",
+  "find": "if (!keepPrograms) { drop(['LOCALAPPDATA']); out.LOCALAPPDATA = local; }",
+  "replace": "",
+  "what": "测试应用又读、又清理用户下载的离线组件（%LOCALAPPDATA%）",
+  "tests": [
+   "tests/test-home.test.mjs"
+  ]
+ },
+ {
+  "id": "testhome-user-folders",
+  "part": "scripts",
+  "file": "scripts/lib/test-home.mjs",
+  "find": "out.USERPROFILE = home;",
+  "replace": "",
+  "what": "测试应用的 %USERPROFILE% 又是用户自己的（~/.claude、~/.codex）",
+  "tests": [
+   "tests/test-home.test.mjs"
+  ]
+ },
+ {
+  "id": "testhome-mark",
+  "part": "scripts",
+  "file": "scripts/lib/test-home.mjs",
+  "find": " || !existsSync(path.join(home, TEST_HOME_MARKER))",
+  "replace": "",
+  "what": "一个环境变量就能让正常使用的应用把桌面和文档指到别处",
+  "tests": [
+   "tests/test-home.test.mjs"
+  ]
+ },
+ {
+  "id": "testhome-desktop",
+  "part": "scripts",
+  "file": "scripts/lib/test-home.mjs",
+  "find": "desktop: ['Desktop'], ",
+  "replace": "",
+  "what": "测试应用在用户真的桌面上建她的文件夹",
+  "tests": [
+   "tests/test-home.test.mjs"
+  ]
+ },
+ {
+  "id": "testhome-entry",
+  "part": "scripts",
+  "file": "electron/desktop-entry.ts",
+  "find": "\nuseTestHome(app);",
+  "replace": "\n",
+  "what": "应用入口不再搬桌面和文档",
+  "tests": [
+   "tests/test-home.test.mjs"
+  ]
+ },
+ {
+  "id": "testhome-smoke",
+  "part": "scripts",
+  "file": "scripts/lib/smoke-isolation.mjs",
+  "find": "testHomeEnvironment(operatingSystemEnvironment(parent), owned.home, { localAppData: owned.localAppData })",
+  "replace": "operatingSystemEnvironment(parent), LOCALAPPDATA: owned.localAppData",
+  "what": "打包冒烟又带着用户的 %USERPROFILE% 和 %APPDATA%",
+  "tests": [
+   "tests/test-home.test.mjs"
+  ]
+ },
+ {
+  "id": "testhome-fixture",
+  "part": "scripts",
+  "file": "scripts/lib/claude-smoke-fixture.mjs",
+  "find": "...testHomeEnvironment(env, owned.home),",
+  "replace": "...env,",
+  "what": "各个冒烟脚本又带着用户的文件夹",
+  "tests": [
+   "tests/test-home.test.mjs"
+  ]
+ },
+ {
+  "id": "testhome-test-env",
+  "part": "scripts",
+  "file": "scripts/test-env/launch.mjs",
+  "find": "...testHomeEnvironment(isolated ? isolated(env) : env, home, { keepSignIn, keepPrograms }),",
+  "replace": "...(isolated ? isolated(env) : env),",
+  "what": "测试环境和预试用又带着用户的文件夹",
+  "tests": [
+   "tests/test-env.test.mjs"
+  ]
+ },
+ {
+  "id": "prompt-eval-flush-late",
+  "part": "scripts",
+  "file": "scripts/lib/prompt-eval-runner.ts",
+  "find": "await companion?.flush().catch(() => {});",
+  "replace": "void companion;",
+  "what": "评测某一句失败时不等写完就删文件夹，文件夹又长回来，每跑一次留下一个",
+  "tests": [
+   "tests/prompt-eval.test.ts"
+  ]
+ },
+  {
+    "id": "QA1-closing-not-waited",
+    "part": "scripts",
+    "file": "scripts/experience/quit-app.mjs",
+    "find": "limit = Math.max(timeoutMs, closingTimeoutMs);",
+    "replace": "limit = timeoutMs;",
+    "what": "已经开始退出的她，到第一个时限就判没关掉",
+    "tests": [
+      "tests/experience-quit-app.test.mjs"
+    ]
+  },
+  {
+    "id": "QA2-night-leaves-her-closed",
+    "part": "scripts",
+    "file": "scripts/experience/nightly-stable.mjs",
+    "find": "await openWhenGone();",
+    "replace": "",
+    "what": "夜间更新超时后她过一会儿退掉了，没人再打开",
+    "tests": [
+      "tests/experience-nightly-stable.test.mjs"
+    ]
+  }
+]

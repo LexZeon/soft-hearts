@@ -6,6 +6,7 @@
  * same scene with her own life's easing taken out, and against the same events on the old stage's real frame loop
  * (tests/helpers/gene-stage-harness.ts). WINDOW_BATCH6_REPORT=1 prints the numbers in the record.
  */
+import { DEFAULT_BLUSH_CALIBRATION } from '../shared/mood';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Bone, Quaternion, Scene, type Material, type SkinnedMesh } from 'three';
@@ -84,7 +85,8 @@ test('the layer under the clips: its writes come first and the clips over them; 
   const target = new Quaternion().setFromAxisAngle({ x: 0, y: 0, z: 1 } as never, 0.5);
   const writer = { armsHeld: 0.3, write: (port: { blend(b: Bone, t: Quaternion, w: number): void; move(b: Bone, x: number, y: number, z: number): void }) => {
     order.push('under'); port.blend(bone, target, 1); port.move(bone, 0, 2, 0); } };
-  const clips = { armsHeld: 0.6, restore: () => order.push('clips-restore'), beforeUpdate: () => order.push('clips-before'), frame: () => order.push('clips') };
+  const clips = { armsHeld: 0.6, restore: () => order.push('clips-restore'), beforeUpdate: () => order.push('clips-before'), frame: () => order.push('clips'),
+    afterBody: () => order.push('clips-after-body') };
   const layer = new WindowUnderLayer([writer]).over(clips);
   layer.beforeUpdate(0); layer.frame(1 / 60);
   assert.deepEqual(order, ['clips-before', 'under', 'clips']);
@@ -96,6 +98,9 @@ test('the layer under the clips: its writes come first and the clips over them; 
   layer.frame(1 / 60); layer.frame(1 / 60); layer.restore();
   assert.ok(bone.quaternion.angleTo(new Quaternion()) < 1e-6 && y() === 0, 'two frames without a restore between: still the original (remembered once)');
   assert.equal(layer.armsHeld, 0.6);
+  // The clips' hands on her body (叉腰) run after the figure's residuals: the layer under them passes it on (it never ran in the app, 12-09).
+  layer.afterBody(() => {});
+  assert.equal(order.at(-1), 'clips-after-body', "the clips' afterBody is passed on");
 });
 
 const musicEnv = (over: Partial<WindowMusicEnv> = {}): WindowMusicEnv => ({ view: faceView(), shown: true, speaking: false, adjusting: false, behaviorBlocked: false,
@@ -200,7 +205,7 @@ test('row 25 on the Unbound Gene: the tears go on her face over the blush, keep 
     painter.setTearsGate(windowTearsGate(true, null));
     assert.equal(painter.tearsSupported, true, painter.tearsReason);
     assert.deepEqual(drawnOrder(mesh), order, 'blush and tears: still drawn in file order (the face never drops behind the brows)');
-    painter.build(null, true); // a calibration change: the blush is measured again, the tears go back over it
+    painter.build({ ...DEFAULT_BLUSH_CALIBRATION, mouthOffsetY: DEFAULT_BLUSH_CALIBRATION.mouthOffsetY + 0.02 }, true); // a calibration change: the blush is measured again, the tears go back over it
     assert.equal(painter.tearsSupported, true, 'the tears survive a blush rebuild');
     assert.deepEqual(drawnOrder(mesh), order);
     painter.setTearsGate(windowTearsGate(true, card([], { tears: 'off' })));

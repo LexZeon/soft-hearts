@@ -19,12 +19,13 @@
  * 被打断（大幅拉开、脸够不到）：gate 告诉这一轮（cut），留着的字和后面的字照样进存档（整条存一次），
  * 但气泡和朗读已被接线停下；complete() 时交出一份打断记录（onCut：位置、原因），接线写进打断记录、给她那一轮立刻的事实。
  */
-import { SpeechBeatFilter, describeBeats, holdsWordsAt, isCloseBeatWord, speechBeatSentence } from '../../../shared/behaviors/speech-beats/choose';
+import { greyLineForUi, markOnlyLine } from '../../../shared/behaviors/speech-beats/grey-line';
+import { SpeechBeatFilter, describeBeats, holdsWordsAt, isBodyBeatWord, isCloseBeatWord, speechBeatSentence } from '../../../shared/behaviors/speech-beats/choose';
 import { speechBeatAvailabilityLine, type SpeechBeatSituation } from '../../../shared/behaviors/speech-beats/availability';
 import { SpeechBeatPlacer } from '../../../shared/behaviors/speech-beats/place';
 import { offeredBeatWords, windowCloseMomentsOn, withoutCloseBeats } from '../../../shared/behaviors/speech-beats/window-close'; // 2026-11-24: the small window has no kiss / hug (knob)
 import { speechBeatHistoryText } from '../../../shared/behaviors/speech-beats/history';
-import { SPEECH_BEAT_FRAME_WORDS, SPEECH_BEAT_GO_WORDS, SPEECH_BEAT_WORDS, type SpeechBeat, type SpeechBeatChunk, type SpeechBeatsEvent } from '../../../shared/behaviors/speech-beats/interface';
+import { SPEECH_BEAT_BODY_WORDS, SPEECH_BEAT_FRAME_WORDS, SPEECH_BEAT_GO_WORDS, SPEECH_BEAT_WORDS, type SpeechBeat, type SpeechBeatChunk, type SpeechBeatsEvent } from '../../../shared/behaviors/speech-beats/interface';
 import type { CutRecord } from '../../../shared/foundation/reply-cut';
 import { contactCut, contactHoldOn, type ContactSeek } from '../../../shared/behaviors/speech-beats/contact-hold'; // 2026-11-25: words wait for the contact
 
@@ -63,7 +64,7 @@ export interface SpeechBeatOutcome {
 const SPOKEN = /[\p{L}\p{N}\p{Extended_Pictographic}]/u;
 
 export class SpeechBeatTurn {
-  private readonly filter = new SpeechBeatFilter();
+  private readonly filter: SpeechBeatFilter;
   private readonly placer = new SpeechBeatPlacer();
   private readonly placed: SpeechBeat[] = [];
   private closed = false;
@@ -111,6 +112,7 @@ export class SpeechBeatTurn {
     contactHold: boolean = contactHoldOn()) {
     this.noClose = situation?.surface === 'window' && !windowClose;
     this.contactOn = contactHold;
+    this.filter = new SpeechBeatFilter(undefined, this.acts); // I-128
     let detach: (() => void) | null = null;
     try { detach = gate?.attach?.({ cut: (event, shown) => this.cut(event, shown) }) ?? null; } catch { detach = null; }
     this.detach = detach;
@@ -120,11 +122,12 @@ export class SpeechBeatTurn {
   sentence(spoken = false): string {
     if (!this.on) return '';
     const offered = offeredBeatWords(this.situation?.surface, !this.noClose); // 2026-11-24: the window's sentence and line name no kiss / hug while the knob is off
-    const line = speechBeatAvailabilityLine(this.situation, offered);
+    // I-279: in full-screen the line may name the "go where" words too (her body's table said no to a walk she writes).
+    const full = this.situation?.surface === 'full', acts = this.acts ? SPEECH_BEAT_BODY_WORDS : []; // I-128: her body words, behind the switch
+    const line = speechBeatAvailabilityLine(this.situation, full ? [...offered, ...SPEECH_BEAT_GO_WORDS, ...acts] : offered);
     // I-193: the "go where" words are offered only where she can walk (full-screen Unbound); the window's sentence is as it was.
     // I-203: the frames too, and only where the host holds her words for them (this turn has the gate: typed and voice-input chat in full-screen).
-    const full = this.situation?.surface === 'full';
-    const words = full ? [...SPEECH_BEAT_WORDS, ...SPEECH_BEAT_GO_WORDS, ...(this.gate ? SPEECH_BEAT_FRAME_WORDS : [])] : this.noClose ? offered : undefined;
+    const words = full ? [...SPEECH_BEAT_WORDS, ...SPEECH_BEAT_GO_WORDS, ...acts, ...(this.gate ? SPEECH_BEAT_FRAME_WORDS : [])] : this.noClose ? offered : undefined;
     return speechBeatSentence(words, spoken, this.language) + (line ? '\n' + line : '');
   }
 
@@ -160,12 +163,18 @@ export class SpeechBeatTurn {
   }
 
   /** 2026-11-24: a window turn without kiss / hug takes them (and their frames) out of the chunk's beats; nothing downstream ever sees them. */
-  private kept(chunk: SpeechBeatChunk): SpeechBeatChunk {
+  private kept(input: SpeechBeatChunk): SpeechBeatChunk {
+    // I-128: a body word not offered this turn (the switch off, the window; she copies it from her history) goes nowhere.
+    const beats = this.acts ? input.beats : input.beats.filter(beat => !isBodyBeatWord(beat.word));
+    const chunk = beats.length === input.beats.length ? input : { ...input, beats };
     if (!this.noClose) return chunk;
     const { chunk: rest, dropped } = withoutCloseBeats(chunk);
     this.droppedClose += dropped;
     return rest;
   }
+
+  /** I-128: her body words are offered this turn (full-screen, the experimental switch on). */
+  private get acts(): boolean { return this.situation?.surface === 'full' && this.situation.bodyActs === true; }
 
   /** True while words after a kiss or a hug wait for it. */
   get holding(): boolean { return !!this.wait; }
@@ -300,14 +309,15 @@ export class SpeechBeatTurn {
     const text = typeof shownText === 'string' ? shownText : '';
     const beats = [...this.placed];
     // Judged on what was really shown, never on the raw stream: that one also holds the reply protocol's own letters (an opening marker, the state tail).
-    const performanceOnly = (beats.length > 0 || this.droppedClose > 0) && !SPOKEN.test(text); // 2026-11-24: a window reply of only a kiss / hug is still "no words" (it plays nothing, its grey line is empty)
-    const outcome: SpeechBeatOutcome = { beats, performanceOnly, line: performanceOnly ? describeBeats(beats) : '',
+    const marks = this.markBodies();
+    const performanceOnly = (beats.length > 0 || this.droppedClose > 0 || marks.length > 0) && !SPOKEN.test(text); // 2026-11-24: a window reply of only a kiss / hug is still "no words" (it plays nothing, its grey line is empty)
+    const outcome: SpeechBeatOutcome = { beats, performanceOnly, line: performanceOnly ? describeBeats(beats) || markOnlyLine(marks) : '',
       history: beats.length === 0 && performanceOnly ? null : speechBeatHistoryText({ text, beats, performanceOnly, on: this.on }) };
     this.outcome = outcome;
     if (this.closed) return outcome;
     this.closed = true;
     this.finalText = text; this.fileCut(); // I-203: cut while she was writing: filed now (after the one archive); cut later: when it happens (until the next reply)
-    if (beats.length || this.droppedClose > 0) this.emit({ ...(this.on && rest.length ? { beats: rest } : {}), final: { performanceOnly, line: outcome.line, history: outcome.history } });
+    if (beats.length || this.droppedClose > 0 || performanceOnly) this.emit({ ...(this.on && rest.length ? { beats: rest } : {}), final: { performanceOnly, line: greyLineForUi(outcome), history: outcome.history } });
     return outcome;
   }
 
@@ -339,7 +349,13 @@ export class SpeechBeatTurn {
   }
 
   /** I-195: the bodies of her alarm markers so far (the filter took them out of the text; the alarm parser reads them once the reply completed). */
-  alarmMarkers(): readonly string[] { return this.filter.summary().alarms ?? []; }
+  alarmMarkers(): readonly string[] { return this.marksDropped ? [] : this.markBodies(); }
+  /** The reply answers someone other than the user: her marks still leave the text, and nobody is handed them (nothing is agreed, set or noted). */
+  dropMarks(): void { this.marksDropped = true; }
+  /** What `dropMarks` kept from everyone in this reply (she is told, once, on the user's next turn: ../turn-owner/unheard.ts). */
+  droppedMarkers(): readonly string[] { return this.marksDropped ? this.markBodies() : []; }
+  private marksDropped = false;
+  private markBodies(): readonly string[] { return this.filter.summary().alarms ?? []; }
 
   /** 到现在有没有拍子（含还没落下的）。 */
   get hasBeats(): boolean { return this.placed.length > 0 || this.filter.summary().beats.length > 0; }

@@ -78,6 +78,8 @@ export const RELATIONSHIP_LIMITS = Object.freeze({
   /** ... up to this many extra days in total, so it cannot be farmed. */
   qualityCap: 10,
   nicknameMax: 8,
+  /** A yes counts as her nickname question's answer only this soon after she asked (and only while she has said nothing since). */
+  nicknameAnswerMs: 10 * 60_000,
 });
 
 export interface RelationshipToday { date: string; rounds: number; touched: boolean }
@@ -115,6 +117,12 @@ export interface RelationshipData {
    * card and never reaches another character. Absent = none.
    */
   objectNotes?: ObjectNote[];
+  /** I-303: a name changed by the user's hand and not told to her yet: that it did, never the word (electron/memory/relationship/name-news.ts). */
+  renamed?: { user?: true; her?: true };
+  /** I-303: reading aloud was on once while she answered. */
+  heard?: true;
+  /** I-303: when a picture of the user's screen last really reached her (epoch ms; the time only), so she does not take back what she did see. */
+  sawScreen?: number;
 }
 /**
  * One margin note: `id` names it for the page's edit and delete; `page` is null when she did not say where. `own`: not a note on a page but a page she added to
@@ -233,6 +241,10 @@ const AFFIRM = new Set(['好', '好的', '好呀', '好啊', '好哇', '好吧',
 const REFUSE = new Set(['不', '不用', '不要', '不行', '不可以', '不愿意', '不想', '不好', '不必', '算了', '不用了', '不要了', '不用啦', '不要啦',
   '别', '别了', '拒绝', '还是不要了', '还是算了', 'no', 'nope']);
 
+// A yes is often said with a tone word or a friendly face (好哦, 好的呀😊): those are set aside and what is left is looked up again.
+// Only friendly faces: 😒 or 🙅 beside a 好 stay, and the message stays unknown.
+const FRIENDLY_TAIL = /(?:[\s。.!！~～…,，哦喔噢呀啊啦哒哟呦嘞咯喽耶呐]|[😊😄😁😆🥰😍😘🙂☺👌👍❤♥💕✨😉😋🤗🎉\u{FE0F}\u{1F3FB}-\u{1F3FF}])+$/u;
+
 /**
  * Literal reading of the user's very next message after she asked. Only a short, plain yes counts;
  * a longer answer, a different subject, silence or anything unclear is 'unknown' and saves nothing.
@@ -241,8 +253,10 @@ export function classifyNicknameReply(text: unknown): 'affirm' | 'refuse' | 'unk
   if (typeof text !== 'string' || text.length > 24 || /[\r\n\t]/u.test(text)) return 'unknown';
   const literal = text.normalize('NFKC').trim().replace(/[\s。.!！~～…,，]+$/u, '').replace(/^[\s,，]+/u, '').toLowerCase();
   if (!literal) return 'unknown';
-  if (REFUSE.has(literal)) return 'refuse';
-  if (AFFIRM.has(literal)) return 'affirm';
+  for (const said of [literal, literal.replace(FRIENDLY_TAIL, '')]) {
+    if (REFUSE.has(said)) return 'refuse';
+    if (AFFIRM.has(said)) return 'affirm';
+  }
   return 'unknown';
 }
 
@@ -266,7 +280,7 @@ export interface RelationshipOpeningInput {
   /** What the user calls her (see RelationshipData.herNickname). */
   herNickname?: string | null;
   milestone?: Milestone | null;
-  /** I-063: today's date on this computer's clock (todayLine). Opening only; follow-up turns never repeat it. */
+  /** I-063: today's date on this computer's clock (todayLine). Opening only; a follow-up carries it once when it has changed. */
   dateLine?: string | null;
   /** I-071: the one line English mode adds (shared/brain/chat-language.ts); absent in Chinese mode. Opening only, like the date. */
   languageLine?: string | null;
@@ -278,7 +292,8 @@ const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四
 
 /**
  * I-063: she knows the date once per conversation, read from the computer's own clock,
- * so she does not guess the day or the weekday. About 40 characters, in the opening only.
+ * so she does not guess the day or the weekday. About 40 characters, in the opening, and once more in a session that is still open
+ * when the day or the part of day has changed (electron/brain/claude-session-early.ts composeTurn).
  */
 export function todayLine(at: number, language: 'zh-CN' | 'en' = 'zh-CN'): string {
   const date = new Date(at), hour = date.getHours();
@@ -289,6 +304,10 @@ export function todayLine(at: number, language: 'zh-CN' | 'en' = 'zh-CN'): strin
   const part = hour < 5 ? '凌晨' : hour < 9 ? '早上' : hour < 12 ? '上午' : hour < 13 ? '中午' : hour < 18 ? '下午' : '晚上';
   return `【今天】${date.getMonth() + 1} 月 ${date.getDate()} 日，${WEEKDAYS[date.getDay()]}，${part}。说到日子和星期以这个为准，平时不用特意提。`;
 }
+
+const TODAY_LINE = /^(?:【今天】\d{1,2} 月 \d{1,2} 日，星期|\[Today\] [A-Z][a-z]+day, \d{1,2} ).*$/mu;
+/** The date line inside an opening's text, as todayLine wrote it, or null. It says "go by this", so a session that stays open must hear when it changes. */
+export function todayLineIn(text: string | null | undefined): string | null { return text?.match(TODAY_LINE)?.[0] ?? null; }
 
 const STAGE_LIST_EN = ['not very familiar yet', 'warming up', 'familiar', 'close', 'very close'] as const;
 /** I-210: facts only: how long, which level and its name, two reference numbers. No per-level guidance. */
@@ -310,6 +329,14 @@ function relationshipFactsEn(days: number, stage: RelationshipStage, reference?:
   return `[Your relationship] You have known each other for ${days} days. Familiarity level ${index + 1} of 5, "${STAGE_LIST_EN[index]}" (${STAGE_LIST_EN.join(', ')}).${numbers} ${RELATIONSHIP_BY_CHAT_LINE_EN}`;
 }
 
+/** What she is told of a milestone on its day. */
+export const milestoneLine = (milestone: Milestone): string => `${milestone.text}，可以自然地提一句，不强求；提过就不再提。`;
+
+/** The same confirmed form of address in a call and in typed chat. */
+export function confirmedAddress(nickname: string): string {
+  return `用户同意你这样称呼用户：“${nickname}”。自然地用，不必每句都叫。`;
+}
+
 /** The line placed right after the persona when a session opens. */
 export function relationshipOpeningText(input: RelationshipOpeningInput): string {
   const days = Math.max(1, Math.floor(input.dayNumber));
@@ -318,9 +345,9 @@ export function relationshipOpeningText(input: RelationshipOpeningInput): string
   if (input.slowWarmUp && input.stage) parts.push(english ? relationshipFactsEn(days, input.stage, input.reference) : relationshipFacts(days, input.stage, input.reference));
   else if (english) parts.push(`[Your relationship] You have known each other for ${days} days. That is only a date, not distance: you have been close from the start, and how you carry yourself is entirely down to your own character. ${RELATIONSHIP_BY_CHAT_LINE_EN}`);
   else parts.push(`【你们的关系】你们认识第 ${days} 天。这只是日期，不是生疏程度：你从一开始就和用户很熟，不客气、不装生，说话的分寸完全由你自己的性格决定。${RELATIONSHIP_BY_CHAT_LINE}`);
-  if (input.nickname) parts.push(`用户同意你这样称呼用户：“${input.nickname}”。自然地用，不必每句都叫。`);
+  if (input.nickname) parts.push(confirmedAddress(input.nickname));
   if (input.herNickname) parts.push(`用户叫你“${input.herNickname}”，这是你们之间的称呼，你早就知道、也接受了：别当成第一次听到，不用每句都提，怎么回应由你的性格自然决定。`);
-  if (input.milestone) parts.push(`${input.milestone.text}，可以自然地提一句，不强求；提过就不再提。`);
+  if (input.milestone) parts.push(milestoneLine(input.milestone));
   if (input.dateLine) parts.push(input.dateLine);
   if (input.languageLine) parts.push(input.languageLine);
   return parts.join('\n');

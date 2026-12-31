@@ -8,7 +8,8 @@ export const ALARM_MARK_CLOSE = '⟫';
 /** The marker's first word. */
 export const ALARM_MARK_WORD = 'alarm';
 
-/** Events she can wait for (closed). 'user-sleep' and the talk word are read from the user's own message in the chat turn; the others are recognised by the moments host. */
+/** Events she can wait for (closed). The talk word is read from the user's own message in the chat turn; 'user-sleep' the app does not read at all (she sees
+ *  it in her list and judges the words herself); the others are recognised by the moments host. */
 export const ALARM_EVENTS = ['back', 'first-today', 'fullscreen-back', 'user-sleep', 'video-end', 'sitting', 'screen-error', 'game-over', 'win', 'download-done', 'kiss', 'hug', 'late-night'] as const;
 export type AlarmEvent = (typeof ALARM_EVENTS)[number];
 export function isAlarmEvent(value: unknown): value is AlarmEvent { return typeof value === 'string' && (ALARM_EVENTS as readonly string[]).includes(value); }
@@ -42,8 +43,11 @@ export interface AlarmView {
  * The user profile page's one window↔host call: show the switch and her waiting alarms, flip the switch (the user's own click), take one or all away.
  * The reply is always the view after the action. Each item has when / what she waits for in words and her own note (the user's own page).
  */
-export type HerAlarmsRequest = { readonly action: 'view' } | { readonly action: 'switch'; readonly on: boolean } | { readonly action: 'cancel'; readonly id: string };
-export interface HerAlarmsView { readonly on: boolean; readonly items: readonly { readonly id: string; readonly when: string; readonly note: string }[] }
+export type HerAlarmsRequest = { readonly action: 'view' } | { readonly action: 'switch'; readonly on: boolean } | { readonly action: 'cancel'; readonly id: string; readonly page: string | null };
+export interface HerAlarmsView { /** I-317: the user's repeating reminders (their list stands under hers). */ readonly repeats?: import('../moments/reminder-repeat-view').RepeatRemindersView; readonly on: boolean; readonly items: readonly { readonly id: string; readonly when: string; readonly note: string }[] }
+
+/** I-309: one turn in which the old way or her marks took something away: the positions each named in the list she was shown. Numbers only. */
+export interface CancelCompareRow { readonly characterId: string; readonly what: 'reminder' | 'alarm'; readonly old: readonly number[]; readonly hers: readonly number[]; readonly same: boolean }
 
 /** The grey line in the chat when she sets one: never the content. */
 export const ALARM_GREY_LINE = '（她记了件事）';

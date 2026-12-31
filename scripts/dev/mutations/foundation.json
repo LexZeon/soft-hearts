@@ -1,5 +1,49 @@
 [
  {
+  "id": "C829-unknown-word-asks",
+  "part": "foundation",
+  "file": "shared/foundation/said-day.ts",
+  "find": "return FEASTS.test(part);",
+  "replace": "return true;",
+  "what": "「提醒我一下八点吃药」「提醒我和妈妈八点视频」也反问哪一天",
+  "tests": [
+   "tests/c829-days.test.ts"
+  ]
+ },
+ {
+  "id": "C830-day-vacation",
+  "part": "foundation",
+  "file": "shared/foundation/said-day.ts",
+  "find": "|[长寒暑]假",
+  "replace": "",
+  "what": "长假只有钟点也被直接当作今天或明天",
+  "tests": [
+   "tests/c829-days.test.ts"
+  ]
+ },
+ {
+  "id": "C829-day-period",
+  "part": "foundation",
+  "file": "shared/foundation/said-day.ts",
+  "find": "午后: '下午'",
+  "replace": "午后: '上午'",
+  "what": "午后变清晨",
+  "tests": [
+   "tests/c829-days.test.ts"
+  ]
+ },
+ {
+  "id": "C829-day-adjacent",
+  "part": "foundation",
+  "file": "shared/foundation/said-day.ts",
+  "find": "clauses.length > 1 && looseDay(clauses.at(-2)!)",
+  "replace": "false",
+  "what": "逗号隔开的周末丢失",
+  "tests": [
+   "tests/c829-days.test.ts"
+  ]
+ },
+ {
   "id": "L02-1-shared-flush",
   "part": "foundation",
   "file": "electron/foundation/atomic-file.ts",
@@ -694,6 +738,1196 @@
   "what": "外观：选了跟随系统，窗口却一直是浅色",
   "tests": [
    "tests/ui-theme.test.ts"
+  ]
+ },
+ {
+  "id": "QA1-quit-while-the-user-is-talking",
+  "part": "foundation",
+  "file": "scripts/experience/quit-app.mjs",
+  "find": "if (minutes !== null && minutes < quietMinutes)",
+  "replace": "if (false)",
+  "what": "退出她：用户刚和她说过话也照关（12-04 在他说完半分钟后关过她）",
+  "tests": [
+   "tests/experience-quit-app.test.mjs"
+  ]
+ },
+ {
+  "id": "CB1-no-confirmation-needed",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (!await readBackConfirmation(privateRoot)) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "并回：没有用户确认也真并",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB2-never-carried-still-brings-back",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (!carried) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "并回：从没带过去也并（不知道稳定版是不是后来的）",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB3-app-running-still-brings-back",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (running.length) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "并回：应用开着也并",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB4-lockfile-ignored",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (existsSync(path.join(dir, 'lockfile'))) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "并回：配置被占着也并",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB5-unknown-processes-ignored",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "failed.push({ code: 'processes-unknown',",
+  "replace": "void ({ code: 'processes-unknown',",
+  "what": "并回：看不出应用开没开着也并",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB6-other-build-still-brings-back",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (!sameBuild(stable, development)) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "并回：两边不是同一个版本也并",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB7-other-connection-still-brings-back",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (!report.connection.same) failed.push(",
+  "replace": "if (false) failed.push(",
+  "what": "并回：记忆分区不同也并",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB8-diverged-chat-memory-overwritten",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-plan.mjs",
+  "find": "report.journal.behind && !report.devChanged.files",
+  "replace": "!report.devChanged.files",
+  "what": "并回：开发版聊天记忆里有自己的话，只要文件看着没动就整套盖掉",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB9-changed-development-files-overwritten",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-plan.mjs",
+  "find": "report.journal.behind && !report.devChanged.files",
+  "replace": "report.journal.behind",
+  "what": "并回：开发版动过的文件照样被整套盖掉",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB10-deletion-in-stable-copied-home",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (report.stableSmaller.length) {",
+  "replace": "if (false) {",
+  "what": "并回：稳定版里少了的东西不问就带回，开发版也少掉",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB11-no-second-look-before-the-swap",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (again.length) return {",
+  "replace": "if (false) return {",
+  "what": "并回：备份期间应用被打开了也照并",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB12-writes-stable-instead",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "source: stableProfile, target: devProfile, rules, plannedSource: report.stableFiles",
+  "replace": "source: devProfile, target: stableProfile, rules, plannedSource: report.stableFiles",
+  "what": "并回：方向反了，写的是稳定版",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB13-undo-while-the-app-runs",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "    return { status: 'skipped-running', text: '开发版开着，没动（不会关掉它）。' };",
+  "replace": "    void 0;",
+  "what": "并回的退回：开发版开着也放回",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB14-undo-from-any-folder",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (!inside(path.join(privateRoot, 'backups'), source) || inside(devProfile, source)) return",
+  "replace": "if (false) return",
+  "what": "并回的退回：不是私人备份的文件夹也拿来当备份",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB15-who-is-current-overwritten",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-plan.mjs",
+  "find": "if (cardsDiffer && await sameCards(devProfile, stableProfile)) keep.add(CARDS_FILE);",
+  "replace": "if (false) keep.add(CARDS_FILE);",
+  "what": "并回：把稳定版的\"当前是谁\"也盖到开发版",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB16-any-chat-memory-counts-as-behind",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-plan.mjs",
+  "find": "if (!stable.subarray(0, dev.length).equals(dev)) return",
+  "replace": "if (false) return",
+  "what": "并回：两份聊天记忆对不上也当成\"稳定版只是多了后面\"",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB17-cut-line-counts-as-behind",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-plan.mjs",
+  "find": "dev[dev.length - 1] !== NEWLINE) return",
+  "replace": "false) return",
+  "what": "并回：开发版最后一行没写完也当成对得上",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB18-unknown-history-read-as-left-alone",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-plan.mjs",
+  "find": "return { by: 'unknown', changed: [...devFiles.keys()] };",
+  "replace": "return { by: 'unknown', changed: [] };",
+  "what": "并回：不知道上次什么时候带的，当成开发版没动过",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB19-file-times-ignored",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-plan.mjs",
+  "find": ".mtimeMs > sinceMs) changed.push(rel);",
+  "replace": ".mtimeMs > Infinity) changed.push(rel);",
+  "what": "并回：没有指纹时不看文件时间，当成没动过",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB20-changed-content-ignored",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-plan.mjs",
+  "find": "if (fingerprints[rel] !== file.sha256) changed.push(rel);",
+  "replace": "if (false) changed.push(rel);",
+  "what": "并回：开发版文件内容变了也当成没动过",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB21-less-in-stable-not-noticed",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-plan.mjs",
+  "find": "if ((stable[what] ?? 0) < (dev[what] ?? 0)) out.push(",
+  "replace": "if (false) out.push(",
+  "what": "并回：稳定版比开发版少也看不出来",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB22-kept-file-moved-aside",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "{ if (keep.has(rel)) continue; const to = at(aside, rel);",
+  "replace": "{ const to = at(aside, rel);",
+  "what": "并回：说好留着的文件被挪走（开发版的角色卡文件没了）",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB23-kept-and-replaced-at-once",
+  "part": "foundation",
+  "file": "scripts/experience/carry-her-over.mjs",
+  "find": "if (keep.has(rel)) throw Error(`${rel} is to be kept and to be replaced at once`);",
+  "replace": "if (false) throw Error(`${rel} is to be kept and to be replaced at once`);",
+  "what": "并回：同一个文件又留又换不报错",
+  "tests": [
+   "tests/experience-carry-back.test.mjs"
+  ]
+ },
+ {
+  "id": "CB24-old-conversation-deleted-at-home-comes-back",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (record.createdAt > sinceMs && !deletedThere(dev, scope, record)) {",
+  "replace": "if (!deletedThere(dev, scope, record)) {",
+  "what": "按对话并：开发版里没有的旧对话（重新开始过记忆）被当成稳定版的新对话带回来",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB25-deleted-new-conversation-comes-back",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (record.createdAt > sinceMs && !deletedThere(dev, scope, record)) {",
+  "replace": "if (record.createdAt > sinceMs) {",
+  "what": "按对话并：并回来以后在开发版删掉的对话，下次又被带回来",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB26-longer-in-stable-ignored",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (relation === 'stable-longer') {",
+  "replace": "if (false) {",
+  "what": "按对话并：稳定版里接着聊的那几句不带回",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB27-both-continued-not-noticed",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "else if (relation === 'diverged') out.conflicts += 1;",
+  "replace": "else if (false) out.conflicts += 1;",
+  "what": "按对话并：同一段对话两边都接着聊了，看不出来",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB28-merges-despite-a-conflict",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (out.conflicts || out.unowned || !todo.length) return out;",
+  "replace": "if (!todo.length) return out;",
+  "what": "按对话并：有对话两边都接着聊了，别的对话照样写进去（说好全有或全无）",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB29-unlisted-character-not-noticed",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (!scopes.has(record.scopeKey) && !devRaw.records.has(id)) unowned += 1;",
+  "replace": "if (false) unowned += 1;",
+  "what": "按对话并：认不出是哪个角色的新对话不拦，悄悄落下",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB30-both-changed-takes-stable",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (stableChanged && !devChanged) {",
+  "replace": "if (stableChanged) {",
+  "what": "按对话并：两边都改过的文件拿了稳定版的（说好以开发版为准）",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB31-file-removed-at-home-comes-back",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (fingerprints ? rel in fingerprints : !stableChanged) out.goneInDev.push(rel);",
+  "replace": "if (false) out.goneInDev.push(rel);",
+  "what": "按对话并：开发版里拿掉的文件又被带回来",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB32-cards-edited-on-both-sides-read-as-home-only",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "return stableCards === cardsBase ? 'dev-edited' : 'conflict';",
+  "replace": "return 'dev-edited';",
+  "what": "按对话并：两边都改过角色卡，当成只有开发版改过，稳定版的改动悄悄丢掉",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB33-deleted-note-comes-back",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (mine.deleted.includes(note.recordId)) continue;",
+  "replace": "",
+  "what": "按对话并：开发版里删掉的聊天小记又被带回来",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB34-conflict-does-not-stop-the-merge",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (merge.talk.conflicts) out.push({ code: 'both-continued',",
+  "replace": "if (false) out.push({ code: 'both-continued',",
+  "what": "按对话并：有对话两边都接着聊了也照并",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB35-unlisted-character-does-not-stop-the-merge",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (merge.talk.unowned) out.push({ code: 'unowned-talk',",
+  "replace": "if (false) out.push({ code: 'unowned-talk',",
+  "what": "按对话并：有认不出角色的新对话也照并",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB36-cards-conflict-does-not-stop-the-merge",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (merge.cards === 'conflict') out.push({ code: 'cards-conflict',",
+  "replace": "if (false) out.push({ code: 'cards-conflict',",
+  "what": "按对话并：角色卡两边不一样也照并",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB37-failed-preparation-does-not-stop",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back-merge.mjs",
+  "find": "if (!merge || merge.failed) return [{ code: 'merge-failed',",
+  "replace": "if (false) return [{ code: 'merge-failed',",
+  "what": "按对话并：合并没准备成也往下走",
+  "tests": [
+   "tests/experience-carry-back.test.mjs",
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB38-home-moved-during-preparation-ignored",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (merge && !sameFiles(",
+  "replace": "if (false && !sameFiles(",
+  "what": "按对话并：准备期间开发版变了也照换，变的那些丢掉",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB39-merge-counts-as-made-equal",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "(back?.mode === 'merged' ? null : back?.broughtBackAt)",
+  "replace": "(back?.broughtBackAt)",
+  "what": "按对话并：合并一次就当成两边一样了，之后分不清谁改过什么",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB40-merge-rewrites-fingerprints",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (!merge) await writeFingerprints(",
+  "replace": "if (true) await writeFingerprints(",
+  "what": "按对话并：合并后把指纹改成开发版现在的样子，稳定版没带回的改动以后看不出来",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB41-undo-of-a-merge-drops-fingerprints",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "if (state.mode !== 'merged') await rm(",
+  "replace": "if (true) await rm(",
+  "what": "按对话并的退回：把上次两边一样时的指纹也删了",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "CB42-merge-writes-stable-instead",
+  "part": "foundation",
+  "file": "scripts/experience/carry-back.mjs",
+  "find": "{ source: merge.mergedDir, target: devProfile, rules, plannedSource: merge.files,",
+  "replace": "{ source: merge.mergedDir, target: stableProfile, rules, plannedSource: merge.files,",
+  "what": "按对话并：方向反了，合并出的那一套写进了稳定版",
+  "tests": [
+   "tests/experience-carry-back-merge.test.mjs"
+  ]
+ },
+ {
+  "id": "HN1-quits-the-development-build-while-talking",
+  "part": "foundation",
+  "file": "scripts/experience/her-at-night.mjs",
+  "find": "quietMinutes: QUIET_MINUTES, listProcesses });",
+  "replace": "quietMinutes: 0, listProcesses });",
+  "what": "夜里：关开发版时不看用户是不是刚和她说过话",
+  "tests": [
+   "tests/experience-her-at-night.test.mjs"
+  ]
+ },
+ {
+  "id": "HN2-closes-it-with-nothing-to-do",
+  "part": "foundation",
+  "file": "scripts/experience/her-at-night.mjs",
+  "find": "if (worth && (worth.back || worth.carry)) {",
+  "replace": "if (worth) {",
+  "what": "夜里：今晚什么都并不了、带不了，也把开发版关掉",
+  "tests": [
+   "tests/experience-her-at-night.test.mjs"
+  ]
+ },
+ {
+  "id": "HN3-closed-and-not-opened-again",
+  "part": "foundation",
+  "file": "scripts/experience/her-at-night.mjs",
+  "find": "if (asked) {",
+  "replace": "if (false) {",
+  "what": "夜里：关掉的开发版不开回来",
+  "tests": [
+   "tests/experience-her-at-night.test.mjs"
+  ]
+ },
+ {
+  "id": "HN4-any-failed-condition-counts-as-only-running",
+  "part": "foundation",
+  "file": "scripts/experience/her-at-night.mjs",
+  "find": "const besidesRunning = conditions => conditions.filter(condition => condition.code !== 'running');",
+  "replace": "const besidesRunning = () => [];",
+  "what": "夜里：版本不同、用户还没确认这些条件不满足时，也当成\"关了开发版就能做\"",
+  "tests": [
+   "tests/experience-her-at-night.test.mjs"
+  ]
+ },
+ {
+  "id": "HN5-stable-words-ignored-without-a-way-back",
+  "part": "foundation",
+  "file": "scripts/experience/her-at-night.mjs",
+  "find": "!(backReady && condition.code === 'stable-new')",
+  "replace": "!(condition.code === 'stable-new')",
+  "what": "夜里：并回做不了时，也把\"稳定版里有新话\"当成不碍事，白关一次开发版",
+  "tests": [
+   "tests/experience-her-at-night.test.mjs"
+  ]
+ },
+ {
+  "id": "HN6-closes-it-blind",
+  "part": "foundation",
+  "file": "scripts/experience/her-at-night.mjs",
+  "find": "let worth = null;",
+  "replace": "let worth = { back: true, carry: true };",
+  "what": "夜里：看不出今晚能不能做，也把开发版关掉",
+  "tests": [
+   "tests/experience-her-at-night.test.mjs"
+  ]
+ },
+ {
+  "id": "finger-owned-by-its-hand",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": "const mine = exact.filter(mineOf);",
+  "replace": "const mine = exact;",
+  "what": "手指名找骨不看是不是这只手的：胸下同名的辅助骨被当成手指，小挥、比 V、猜拳转错骨（Codex T-1797、T-1803）",
+  "tests": [
+   "tests/finger-ownership-reach.test.ts"
+  ]
+ },
+ {
+  "id": "wrist-on-arm-chain",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": "    return k === chain.length;",
+  "replace": "    return true;",
+  "what": "手腕不看是不是在手臂链上：胸下叫 RightHand 的辅助骨也算手腕，问好的手指写到辅助骨上（Codex T-1870）",
+  "tests": [
+   "tests/finger-ownership-wrist.test.ts"
+  ]
+ },
+ {
+  "id": "wrist-unclear-no-guess",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": "  return nearest.length === 1 ? { bone: nearest[0], unclear: false } : { bone: null, unclear: nearest.length > 1 };",
+  "replace": "  return nearest.length >= 1 ? { bone: nearest[0], unclear: false } : { bone: null, unclear: false };",
+  "what": "同一个肘下两根都像手腕时猜第一根，不再说分不清（Codex T-1873）",
+  "tests": [
+   "tests/finger-ownership-wrist.test.ts",
+   "tests/finger-ownership-wrist-sides.test.ts"
+  ]
+ },
+ {
+  "id": "finger-same-joint-rival",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": "      if (rivals.some(other => this.fitInChain(other, hand) >= fit)) return { bone: null, ambiguous: true, stray: false };",
+  "replace": "",
+  "what": "同一只手里标准名和别名指同一节时照写标准名那根：腕上的辅助骨被写，真指节不动（Codex T-1867、T-1874，DeepSeek c609 4.2）",
+  "tests": [
+   "tests/finger-ownership-same-wrist.test.ts"
+  ]
+ },
+ {
+  "id": "lookup-wrist-on-chain",
+  "part": "foundation",
+  "file": "shared/foundation/bone-lookup.ts",
+  "find": "    if (wristSide) { const wrist = own().wrist(wristSide); if (wrist?.name === name) return wrist; continue; }",
+  "replace": "",
+  "what": "按名字找手腕又取第一根同名骨：头下的同名辅助骨被当成手腕",
+  "tests": [
+   "tests/finger-ownership-wrist.test.ts"
+  ]
+ },
+ {
+  "id": "base-mixer-wrist-twin",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": "    if (wrist && hands.bones.find(b => b.name === wrist.name) !== wrist) out.set(wrist.name, hands.bones.indexOf(wrist));",
+  "replace": "",
+  "what": "底层动作的手腕轨又绑到第一根同名骨：头下的同名辅助骨转 33°，真手腕不动",
+  "tests": [
+   "tests/finger-ownership-wrist.test.ts"
+  ]
+ },
+ {
+  "id": "her-life-finger-in-hand",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": "    if (own) out.set(name, own); else out.delete(name);",
+  "replace": "",
+  "what": "她的日常姿势里手指名不看是哪只手：和胸下辅助骨同名的真手指被当成重名丢掉",
+  "tests": [
+   "tests/finger-ownership-c609.test.ts"
+  ]
+ },
+ {
+  "id": "off-chain-not-a-finger",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": "const own = this.owned[hand], mineOf = (b: B) => own.has(b) && !this.astray.has(b);",
+  "replace": "const own = this.owned[hand], mineOf = (b: B) => own.has(b);",
+  "what": "手腕上孤零零挂着、手指链却在别处的同名骨又算这根手指：旁边完整的真拇指链被判成名字分不清，整只右手不动，比 V 48 帧 missing（Codex T-1910）",
+  "tests": [
+   "tests/finger-ownership-off-chain.test.ts"
+  ]
+ },
+ {
+  "id": "off-chain-needs-chain-elsewhere",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": "      if (chainNext) out.add(bone);",
+  "replace": "      out.add(bone);",
+  "what": "手腕上的单节手指（简单骨架，手指链不在别处）也被当成离链骨：这根手指没了",
+  "tests": [
+   "tests/finger-ownership-off-chain.test.ts"
+  ]
+ },
+ {
+  "id": "off-chain-must-be-alone",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": " || bone.parent !== wrist || below(bone, part.finger)) continue;",
+  "replace": " || bone.parent !== wrist) continue;",
+  "what": "手腕上挂着、下面还有自己这根手指的骨也算离链：一截真手指被丢掉",
+  "tests": [
+   "tests/finger-ownership-off-chain.test.ts"
+  ]
+ },
+ {
+  "id": "bones-by-own-name-wrist",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": "    out.set(wrist.name, wrist);\n",
+  "replace": "",
+  "what": "胸下辅助骨和真手腕同名时，日常姿势（她在想事、等你）按名字把这个名字丢掉，真手腕不动（DeepSeek c610 §4）",
+  "tests": [
+   "tests/finger-ownership-c610-wrists.test.ts"
+  ]
+ },
+ {
+  "id": "finger-bones-off-chain",
+  "part": "foundation",
+  "file": "shared/foundation/hand-ownership.ts",
+  "find": "this.owned[hand].has(b) && !this.astray.has(b)); }",
+  "replace": "this.owned[hand].has(b)); }",
+  "what": "手指第四轮：拇指末节的备用查找又把腕上离开链的孤骨算进候选（真末节不弯，或孤骨转 44.99°；Codex T-1945、T-1947）",
+  "tests": [
+   "tests/finger-ownership-thumb-third.test.ts"
+  ]
+ },
+ {
+  "id": "PL1-never-comes-back",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "    this.cancel = this.ports.later(() => this.load(), waits[Math.min(recent, waits.length) - 1]!);",
+  "replace": "    void waits;",
+  "what": "窗口的画面断了以后不自己回来",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL2-never-stops",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "stops = !!this.ports.load && recent > this.knobs.returns",
+  "replace": "stops = false",
+  "what": "画面连着断也一直自动打开，永远不停下来问",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL3-hang-ignored",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "if (++this.missed >= this.knobs.hungTicks) this.end();",
+  "replace": "++this.missed;",
+  "what": "画面卡死了没人管",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL4-press-forgives-nothing",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "if (this.now === 'stopped') { this.history.ends = []; ",
+  "replace": "if (this.now === 'stopped') { ",
+  "what": "你点了让她回来，以前的次数还算着",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL5-closing-loads",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "    if (!this.ports.wanted()) return;\n    const at",
+  "replace": "    const at",
+  "what": "软件正在退出或窗口已关，还去重新打开画面",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL6-inspected-page-killed",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/host.ts",
+  "find": "paused: () => !loadedOnce || contents.isDevToolsOpened(),",
+  "replace": "paused: () => false,",
+  "what": "还没载入过、或正开着开发者工具的画面被当成卡死",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL7-dump-uploaded",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/crash-dumps.ts",
+  "find": "uploadToServer: false, submitURL: '', compress",
+  "replace": "uploadToServer: true as never, submitURL: '', compress",
+  "what": "出错的技术文件被允许上传",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL8-dumps-pile-up",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/crash-dumps.ts",
+  "find": ".slice(Math.max(0, keep))",
+  "replace": ".slice(dumps.length)",
+  "what": "出错的技术文件越积越多，不只留 3 份",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL9-backup-carries-dumps",
+  "part": "foundation",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "rel === 'voice-keep' || rel === 'Crashpad'",
+  "replace": "rel === 'voice-keep'",
+  "what": "备份把出错的技术文件（内存里的一小段）也带走",
+  "tests": [
+   "tests/experience-backup-data-map.test.ts"
+  ]
+ },
+ {
+  "id": "PL10-loading-judged",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "!this.killing && !this.opening && !this.busy",
+  "replace": "!this.killing",
+  "what": "正在加载她的模型时没有回答，被当成卡死",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL11-press-ends-loading",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "|| this.killing || this.opening) return this.returning;\n    return await (this.pressing ??= this.silent().finally(() => { this.pressing = null; }));",
+  "replace": "|| this.killing) return this.returning;\n    this.end(); return true;",
+  "what": "她还在加载，按一下就把画面结束重来，越按越回不来",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL12-loading-never-ends",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "this.stopWaiting = this.ports.later(() => this.unsaid(), this.knobs.loadMs);",
+  "replace": "this.stopWaiting = null;",
+  "what": "画面一直不说准备好了，卡死就永远没人管",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL13-press-has-no-patience",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "Math.max(this.knobs.pressLeastMs, since + this.knobs.pressMs - this.ports.now())",
+  "replace": "0",
+  "what": "画面只是忙了一下，按一下就把它结束",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL14-loaded-counts-as-back",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "if (!this.shown || this.killing || !this.ports.wanted()) return;",
+  "replace": "if (this.killing || !this.ports.wanted()) return;",
+  "what": "页面载入了、她还没出来，就记成已经回来",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL15-full-page-not-watched",
+  "part": "foundation",
+  "file": "electron/unbound/electron-host.ts",
+  "find": "wiring.watchPage?.(win); ",
+  "replace": "",
+  "what": "全屏的画面断了没有记录、卡死没人管",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL16-full-end-not-written",
+  "part": "foundation",
+  "file": "electron/wiring/page-life-wiring.ts",
+  "find": "record: row => recordEnd('full', row)",
+  "replace": "record: () => {}",
+  "what": "全屏的画面断了，体验记录里没有这一行",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL17-stage-word-refused-to-none",
+  "part": "foundation",
+  "file": "electron/wiring/page-life-wiring.ts",
+  "find": "lives[window]?.stage(loading === true);",
+  "replace": "",
+  "what": "页面说她准备好了，主程序没听见",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL18-silent-window-keeps-the-app",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/closing.ts",
+  "find": "if (!win.isDestroyed()) win.destroy();",
+  "replace": "",
+  "what": "画面卡死时退出，软件一直关不掉",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "PL19-closed-before-written",
+  "part": "foundation",
+  "file": "electron/wiring/quit-wiring.ts",
+  "find": "if (!event.defaultPrevented) closeSilentWindows",
+  "replace": "closeSilentWindows",
+  "what": "还在写她的记忆，就开始强行关窗口",
+  "tests": [
+   "tests/quit-order.test.ts"
+  ]
+ },
+ {
+  "id": "PL20-press-asks-the-dead",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "this.quiet(); this.stopAsking?.();",
+  "replace": "this.quiet();",
+  "what": "画面刚断时按一下，要白等 6 秒才说做了什么",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "R615-back-while-closing",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "if (!this.shown || this.killing || !this.ports.wanted()) return;",
+  "replace": "if (!this.shown || this.killing) return;",
+  "what": "退出时还记她的画面回来了",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "R615-loaded-while-closing",
+  "part": "foundation",
+  "file": "electron/foundation/page-life/plan.ts",
+  "find": "if (!this.ports.wanted()) return; // the app began closing",
+  "replace": "// the app began closing",
+  "what": "退出时还按加载好了去接她的小窗",
+  "tests": [
+   "tests/page-comes-back.test.ts"
+  ]
+ },
+ {
+  "id": "WIN20-not-opened-early",
+  "part": "foundation",
+  "file": "shared/foundation/early-features.ts",
+  "find": "  'electron/senses/window-places/host.ts#WINDOW_PLACES_DEFAULT': '感知（别的程序的窗口在哪），要用户自己开',\n",
+  "replace": "",
+  "what": "窗口位置：不再写明\"不早开，要用户自己开\"",
+  "tests": [
+   "tests/early-features-guard.test.ts"
+  ]
+ },
+ {
+  "id": "C638-4-same-address",
+  "part": "foundation",
+  "file": "electron/foundation/assets.ts",
+  "find": "known?.stamp === stamp ? known.token",
+  "replace": "known ? known.token",
+  "what": "原地换掉的模型文件还用旧地址，她还是旧样子",
+  "tests": [
+   "tests/model-file-replaced.test.ts"
+  ]
+ },
+ {
+  "id": "C638-15-overwrite-anyway",
+  "part": "foundation",
+  "file": "electron/foundation/unreadable-sidecar.ts",
+  "find": "!== 'ENOENT') throw new Error(UNREADABLE_SIDECAR_SAVE_REFUSED);",
+  "replace": "!== 'ENOENT') {}",
+  "what": "留不成底也照样盖掉",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+  "id": "C638-15-never-owed",
+  "part": "foundation",
+  "file": "electron/foundation/unreadable-sidecar.ts",
+  "find": "owe(): void { this.owed = true; }",
+  "replace": "owe(): void {}",
+  "what": "用不了的小设置文件不留底就盖掉",
+  "tests": [
+   "tests/unreadable-sidecar.test.ts"
+  ]
+ },
+ {
+   "id": "c637-13-stale",
+   "part": "foundation",
+   "file": "shared/foundation/app-session.ts",
+   "find": "stop && session && stop.session === session.session",
+   "replace": "stop && (!session || stop.session === session.session)",
+   "what": "只剩一份旧的退出记录也当成刚刚正常退出",
+   "tests": [
+     "tests/c637-recall-app.test.ts"
+   ]
+ },
+ {
+  "id": "SC-readkept-held",
+  "part": "foundation",
+  "file": "electron/foundation/unreadable-file.ts",
+  "find": "held: found.state === 'locked' || !await setUnreadableAside(file).then(() => true, () => false) };",
+  "replace": "held: false };",
+  "what": "读不了的小文件当成空的，下一次写盖掉原来的",
+  "tests": [
+   "tests/unreadable-stores.test.ts"
+  ]
+ },
+ {
+  "id": "LT-wired",
+  "part": "foundation",
+  "file": "electron/wiring/ready-wiring.ts",
+  "find": "sweepLeftoverTemps(directory); void",
+  "replace": "void",
+  "what": "启动时不清写到一半留下的临时文件：删掉的话一直留在盘上",
+  "tests": [
+   "tests/wiring-golden.test.mjs"
+  ]
+ },
+ {
+  "id": "LT-link",
+  "part": "foundation",
+  "file": "electron/foundation/leftover-temps.ts",
+  "find": "return lstatSync(path.join(root, prefix, part)).isDirectory() ? [`${prefix}${part}/`] : [];",
+  "replace": "return [`${prefix}${part}/`];",
+  "what": "清临时文件时跟着链接进到别处去删",
+  "tests": [
+   "tests/leftover-temps.test.ts"
+  ]
+ },
+ {
+  "id": "LT-only-copy",
+  "part": "foundation",
+  "file": "electron/foundation/leftover-temps.ts",
+  "find": "if (left.gone || look(real))",
+  "replace": "if (true)",
+  "what": "正式文件不在时把唯一的一份也删了",
+  "tests": [
+   "tests/leftover-temps.test.ts"
+  ]
+ },
+ {
+  "id": "LT-aside-over",
+  "part": "foundation",
+  "file": "electron/foundation/leftover-temps.ts",
+  "find": "while (look(`${real}.cut-off-${at}`)) at++;",
+  "replace": "",
+  "what": "挪开时盖掉之前留下的那一份",
+  "tests": [
+   "tests/leftover-temps.test.ts"
+  ]
+ },
+ {
+  "id": "LT-listed-names",
+  "part": "foundation",
+  "file": "electron/foundation/leftover-temps.ts",
+  "find": "if (!left || !names.some(test => test.test(left.real.slice(prefix.length)))) continue;",
+  "replace": "if (!left) continue;",
+  "what": "数据地图没写的文件名也当成自己的删",
+  "tests": [
+   "tests/leftover-temps.test.ts"
+  ]
+ },
+ {
+  "id": "LT-fixed-names",
+  "part": "foundation",
+  "file": "shared/foundation/temp-names.mjs",
+  "find": "of: one('mood-state.json', 'claude-tasks.json', 'app-session.json', 'app-stop.json')",
+  "replace": "of: () => true",
+  "what": "任何 <文件>.tmp 都当成自己的删",
+  "tests": [
+   "tests/leftover-temps.test.ts"
+  ]
+ },
+ {
+  "id": "LT-backup",
+  "part": "foundation",
+  "file": "scripts/experience/backup-profile.mjs",
+  "find": "cutOff(rel) || ",
+  "replace": "",
+  "what": "备份把临时文件（里面可能是删掉的话）拷走",
+  "tests": [
+   "tests/experience-backup-temps.test.mjs"
+  ]
+ },
+ {
+  "id": "PL-link",
+  "part": "foundation",
+  "file": "electron/foundation/private-literal.ts",
+  "find": "(?<![A-Za-z])[A-Za-z]:",
+  "replace": "[A-Za-z]:",
+  "what": "带链接的日记、画像、待办存不进去",
+  "tests": [
+   "tests/private-literal.test.ts"
+  ]
+ },
+ {
+  "id": "PL-drive",
+  "part": "foundation",
+  "file": "electron/foundation/private-literal.ts",
+  "find": "|(?<![A-Za-z])[A-Za-z]:[\\\\/]",
+  "replace": "",
+  "what": "本机路径进了日记和画像",
+  "tests": [
+   "tests/private-literal.test.ts"
+  ]
+ },
+ {
+  "id": "PL-share",
+  "part": "foundation",
+  "file": "electron/foundation/private-literal.ts",
+  "find": "|\\\\\\\\\\\\\\\\[A-Za-z0-9][A-Za-z0-9._-]+`",
+  "replace": "`",
+  "what": "网络共享路径进了新的日记和画像",
+  "tests": [
+   "tests/private-literal.test.ts"
+  ]
+ },
+ {
+  "id": "PL-stored-diary",
+  "part": "foundation",
+  "file": "electron/memory/diary/diary-data.ts",
+  "find": "diaryText(value, limit, STORED_PRIVATE_LITERAL);",
+  "replace": "diaryText(value, limit);",
+  "what": "以前存下的日记、回顾按后来变严的规矩读，整份打不开",
+  "tests": [
+   "tests/private-literal-stored.test.ts"
+  ]
+ },
+ {
+  "id": "PL-stored-profile",
+  "part": "foundation",
+  "file": "electron/memory/user-profile.ts",
+  "find": "if (STORED_PRIVATE_LITERAL.test(entry.text as string) || STORED_PRIVATE_LITERAL.test(entry.source.quote as string))",
+  "replace": "if (privateLiteral.test(entry.text as string) || privateLiteral.test(entry.source.quote as string))",
+  "what": "以前存下的画像按后来变严的规矩读，整份打不开",
+  "tests": [
+   "tests/private-literal-stored.test.ts"
+  ]
+ },
+ {
+  "id": "quitrest-remove-at-once",
+  "part": "foundation",
+  "file": "electron/foundation/at-once.ts",
+  "find": "try { unlinkSync(file); return true; }",
+  "replace": "try { return true; }",
+  "what": "关机时该拿走的文件没有拿走：关掉的又开着，永久删除的还在",
+  "tests": [
+   "tests/session-end-rest.test.ts"
+  ]
+ },
+ {
+  "id": "quitrest-stand-still-in-time",
+  "part": "foundation",
+  "file": "electron/foundation/at-once.ts",
+  "find": "if (runMs() - started >= STAND_STILL_MS) return false;",
+  "replace": "if (runMs() - started >= STAND_STILL_MS * 20) return false;",
+  "what": "一个被占着的文件能把关机时的几秒全耗光",
+  "tests": [
+   "tests/session-end-rest.test.ts"
+  ]
+ },
+ {
+  "id": "quitrest-remove-held",
+  "part": "foundation",
+  "file": "electron/foundation/at-once.ts",
+  "find": "attempt >= removeDelays.length) throw error;",
+  "replace": "attempt >= 0) throw error;",
+  "what": "文件被别的程序占一下，删掉的东西就没删成",
+  "tests": [
+   "tests/session-end-rest.test.ts"
+  ]
+ },
+ {
+  "id": "FN-focus-left-alone",
+  "part": "foundation",
+  "file": "src/foundation/keep-focus.ts",
+  "find": "place = placeOf(event.target as HTMLElement); };",
+  "replace": "place = placeOf(event.target as HTMLElement) ?? place; };",
+  "what": "面板重画后把焦点从用户已经点去的地方抢回来",
+  "tests": [
+   "tests/keep-focus-switches.test.mjs"
+  ]
+ },
+ {
+  "id": "FN-forced-switch",
+  "part": "foundation",
+  "file": "src/settings/style.css",
+  "find": "appearance: auto; width: 16px;",
+  "replace": "width: 16px;",
+  "what": "强制色下开关又分不出开和关",
+  "tests": [
+   "tests/keep-focus-switches.test.mjs"
+  ]
+ },
+ {
+  "id": "KB-1-focus-not-stolen",
+  "part": "foundation",
+  "file": "src/foundation/focus-back.ts",
+  "find": "    if (now && now !== doc.body && !leaving.contains(now)) return; // somebody (the user, or what opened next) has put it elsewhere\n",
+  "replace": "",
+  "what": "键盘：收走一样东西时把用户放在别处的焦点抢回来",
+  "tests": [
+   "tests/keyboard-focus.test.ts"
+  ]
+ },
+ {
+  "id": "focus-in-view-moves-nothing",
+  "part": "foundation",
+  "file": "src/foundation/focus-in-view.ts",
+  "find": "      at.scrollIntoViewIfNeeded?.(true);",
+  "replace": "      void at;",
+  "what": "键盘：窗口缩小后，焦点停着的那一处留在窗外",
+  "tests": [
+   "tests/keyboard-focus.test.ts"
   ]
  }
 ]

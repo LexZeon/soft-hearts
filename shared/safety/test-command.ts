@@ -57,6 +57,8 @@ export interface TestCommandNote {
 }
 
 /** Things a test command can ask a window to do on the stage. A closed set; nothing carries text or paths. */
-export type TestEffect = 'music-rejudge';
-export const TEST_EFFECTS: readonly TestEffect[] = ['music-rejudge'];
+export type TestEffect = 'music-rejudge' | 'idle-hold' | 'idle-free' | 'steal-look' | 'instrument-square' | 'instrument-ocarina' | 'instrument-hum' | 'instrument-cello';
+export const TEST_EFFECTS: readonly TestEffect[] = ['music-rejudge', 'idle-hold', 'idle-free', 'steal-look', 'instrument-square', 'instrument-ocarina', 'instrument-hum', 'instrument-cello'];
+/** 乐器声 (I-288): which of her instruments a test command asks for; the effect is `instrument-${kind}`. */
+export type InstrumentTestKind = 'square' | 'ocarina' | 'hum' | 'cello';
 export const isTestEffect = (value: unknown): value is TestEffect => typeof value === 'string' && (TEST_EFFECTS as readonly string[]).includes(value);

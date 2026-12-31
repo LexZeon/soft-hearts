@@ -14,6 +14,8 @@
 
 谁在用：页面 `src/unbound/pull-input.ts`（小幅/大幅）、`src/unbound/action-now.ts`（此刻在做什么、大幅拉结束谁）；主机 `electron/unbound/peek.ts`（凑近这一家）、`shared/unbound/life/host.ts`（她自己的小动作、她选的走路）、`shared/unbound/her-position/gates.ts`。
 
+另一半是"什么能开始"（I-279，2026-12-05）：`shared/behaviors/body-hold/`。一个大动作正在做时，另一个能不能开始、要等、还是请正在做的让开，都只问那里的一张表；两边说的是同一批大动作（`ACTION_KIND_HOLDS` 对照，测试核对）。
+
 被你打断（大幅拉、点她）：体验记录一行 `action-interrupted`（动作、原因），下一轮一句（`electron/unbound/history-host.ts`）。
 
 测试：`tests/action-ends.test.ts`、`tests/action-ends-gene.test.ts`（Gene 真实帧循环里抱抱时小幅拉）、`tests/close-beat-order.test.ts`；变异 `AE1`～`AE13`（`scripts/dev/mutations/unbound.json`）。

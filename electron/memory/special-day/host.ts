@@ -1,17 +1,18 @@
 // I-059 特别的日子 without 「她的文件夹」: on the user's birthday or an anniversary (dates the user told her, 「允许记录」 on; shared/memory/keepsake.ts
 // parseSpecialDates, the same source as I-050) she may say something herself.
 //  - The first daytime turn the user talks to her that day: one private line in that turn's context (like I-056's hint). She decides
-//    whether and how. If her shown reply touches the day (a local word check) the day is done; otherwise at most two more turns carry it.
+//    whether and how. Every daytime turn of the day carries it (I-309: no cap, and no word of hers takes it away); the local word check
+//    only feeds the journal and drops the line of her own.
 //  - Before the user has talked to her: one short line she writes herself (one model call, only when she is calm) goes out through the
 //    existing opening choice / inner loop as a 'tell' (the same quotas, quiet hours, asleep and busy checks as every proactive line).
 //  - The experience journal gets closed lines (hinted / said / expired / user-first) with who spoke of the day first; never any text.
 // Only while her folder is OFF (with it on, I-050's keepsake path is the one that speaks). Every other turn's prompt is untouched.
-import { readFile } from 'node:fs/promises';
 import type { CardLanguage } from '../../../shared/foundation/character-card';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
+import { readSidecar, setUnreadableAside } from '../../foundation/unreadable-file';
 import { dropEntries, putEntries, takeEntries, type ListedPart } from '../../foundation/keyed-part';
 import {
-  SPECIAL_DAY_LIMITS, cleanSpokenLine, datesToday, dayStamp, emptyBook, freshRecord, isQuietHour, mentionsDay, readBook, recordKey,
+  cleanSpokenLine, datesToday, dayStamp, emptyBook, freshRecord, isQuietHour, mentionsDay, readBook, recordKey,
   specialDayHintLine, type SpecialDayBook, type SpecialDayEvent, type SpecialDayRecord, type SpecialKind,
 } from '../../../shared/memory/special-day';
 
@@ -37,7 +38,10 @@ export interface SpecialDayHostOptions {
 }
 
 /** What a hint turn carries to the end of the turn. */
-export interface SpecialDayHintTurn { characterId: string; day: string; kind: SpecialKind; line: string }
+export interface SpecialDayHintTurn { characterId: string; day: string; kind: SpecialKind; line: string; /** Said to someone else on stage, not the one on the desktop. */ beside?: true }
+
+/** c637 R1: the turn is said to someone else on stage: the days are the ones the user told HER, and the words are in her language. */
+export interface SpecialDayOf { readonly characterId: string; texts(): readonly string[] | null; language(): CardLanguage }
 
 const TICK_MS = 10 * 60_000;
 const MAX_LINE_TRIES = 2;
@@ -49,11 +53,15 @@ export class SpecialDayHost {
   private first: ReturnType<typeof setTimeout> | null = null;
   private pretend: SpecialKind | null = null;
   private busy = false;
+  /** Counts dropLine: a line being written then is not kept either. */
+  private dropped = 0;
   /** The line she wrote for today (memory only: never on disk), and the cue it was handed to. */
   private pending: { key: string; text: string; kind: SpecialKind } | null = null;
   private delivering: { cue: string; key: string; kind: SpecialKind } | null = null;
   private tries = new Map<string, number>();
   private readonly writeAtomic: AtomicFileWriter;
+  /** The file is there and could not be opened or moved aside: nothing is written over it in this run (the days are kept in memory). */
+  private keepFile = false;
   constructor(private readonly options: SpecialDayHostOptions) { this.writeAtomic = options.writeAtomic ?? atomicWriteFile; }
 
   private now(): number { const value = (this.options.now ?? Date.now)(); return Number.isFinite(value) ? value : Date.now(); }
@@ -68,7 +76,9 @@ export class SpecialDayHost {
   async load(): Promise<void> {
     const file = this.options.file();
     if (!file) return;
-    try { this.book = readBook(JSON.parse(await readFile(file, 'utf8')), this.now()); } catch { this.book = emptyBook(); }
+    const read = await readSidecar(file, value => (value as { v?: unknown } | null)?.v === 1 ? readBook(value, this.now()) : null);
+    this.book = read.state === 'read' ? read.value : emptyBook();
+    this.keepFile = read.state === 'locked' || (read.state === 'damaged' && !await setUnreadableAside(file).then(() => true, () => false));
   }
   start(): void {
     if (this.timer || !this.options.ask) return;
@@ -85,10 +95,15 @@ export class SpecialDayHost {
   async idle(): Promise<void> { await this.saving; }
   private save(): void {
     const file = this.options.file();
-    if (!file) return;
+    if (!file || this.keepFile) return;
     const text = JSON.stringify(this.book);
-    this.saving = this.saving.then(() => this.writeAtomic(file, text)).catch(() => {});
+    this.saving = this.saving.then(() => this.writeAtomic(file, text)).then(() => { this.failed = false; }, () => { this.failed = true; });
   }
+  /** What the file holds is not known in this run: the bin cannot take a copy. */
+  get unopened(): boolean { return this.keepFile; }
+  private failed = false;
+  /** After every write before it: whether what is held here is in the file (the last write went through, and the file is one we write). The bin asks before it says something is back. */
+  async saved(): Promise<boolean> { await this.saving; return !this.failed && !this.keepFile; }
 
   // ---- I-144 回收站 (electron/memory/recycle-wiring.ts) ----
   /** This character's days (each with its place in the book), or null. */
@@ -110,9 +125,9 @@ export class SpecialDayHost {
     return this.saving;
   }
 
-  /** Days that ended with the chances unused: one 'expired' line each (once). Cheap; called on every look. */
-  private sweep(): void {
-    const today = dayStamp(this.now());
+  /** Days that ended without her speaking of them: one 'expired' line each (once). Cheap; called on every look. */
+  private sweep(at = this.now()): void {
+    const today = dayStamp(at);
     let changed = false;
     for (const [key, record] of Object.entries(this.book.records)) {
       const day = key.split('|').at(-1) ?? '';
@@ -124,9 +139,9 @@ export class SpecialDayHost {
   }
 
   /** Today's record for this character, when today is a day she should know of and her folder is off; else null (and nothing is created). */
-  private today(characterId: string, create: boolean): { key: string; record: SpecialDayRecord } | null {
-    if (this.folderOn()) return null;
-    const now = this.now(), dates = datesToday(now, this.texts(), this.pretend);
+  private today(characterId: string, create: boolean, now = this.now(), of?: SpecialDayOf): { key: string; record: SpecialDayRecord } | null {
+    if (!of && this.folderOn()) return null; // with her folder on, I-050's keepsake speaks: only for the one on the desktop
+    const dates = datesToday(now, of ? of.texts() : this.texts(), this.pretend);
     if (!dates.length) return null;
     const key = recordKey(characterId, dayStamp(now));
     let record = this.book.records[key];
@@ -141,49 +156,44 @@ export class SpecialDayHost {
 
   /**
    * Called for every user chat turn with the user's text. Returns this turn's private line (or null: the usual, byte-identical turn).
-   * A user who speaks of the day first is noted ('user-first') and gets no line.
+   * A user who speaks of the day first is noted in the journal ('user-first').
+   * `of`: whose turn it is when that is not the one on the desktop.
    */
-  beginHint(userText: unknown): SpecialDayHintTurn | null {
-    const characterId = this.self();
+  beginHint(userText: unknown, of?: SpecialDayOf): SpecialDayHintTurn | null {
+    const characterId = of ? of.characterId : this.self();
     if (!characterId) return null;
-    this.sweep();
-    const day = this.today(characterId, false);
+    const now = this.now(); // one reading: the day that was looked up is the day the line and the reply are counted on
+    this.sweep(now);
+    const day = this.today(characterId, false, now, of);
     if (!day) return null;
-    const { key } = day, quiet = isQuietHour(this.now());
+    const { key } = day, quiet = isQuietHour(now);
     const record = this.book.records[key] ?? (this.book.records[key] = freshRecord(day.record.kind));
-    if (record.done) return null;
-    if (!record.first && mentionsDay(record.kind, userText)) {
-      // The user said it first: she will answer in her own way anyway; nothing is added to her prompt.
-      record.first = 'user'; record.done = true; record.spoke = !quiet || record.spoke;
+    if (!record.done && !record.first && mentionsDay(record.kind, userText)) {
+      record.first = 'user'; record.done = true;
       this.journal(characterId, 'user-first', record);
       this.save();
-      return null;
     }
-    if (quiet || record.hints >= SPECIAL_DAY_LIMITS.maxHints) return null;
+    if (quiet) return null;
     record.hints++; record.spoke = true;
-    this.pending = null; // she is talking to the user now: the line of her own is not needed
-    this.journal(characterId, 'hinted', record);
+    if (!of) this.pending = null; // she is talking to the user now: the line of her own is not needed
+    if (!record.done) this.journal(characterId, 'hinted', record);
     this.save();
-    return { characterId, day: dayStamp(this.now()), kind: record.kind, line: specialDayHintLine(record.kind, this.language()) };
+    return { characterId, day: dayStamp(now), kind: record.kind, line: specialDayHintLine(record.kind, of ? of.language() : this.language(), record.answered), ...(of ? { beside: true as const } : {}) };
   }
 
-  /** After a complete reply of a hint turn: her shown reply touched the day (the day is done), or the chances ran out. */
+  /** After a complete reply of a hint turn: counted; and whether her shown reply touched the day (journal, once). */
   hintDone(turn: SpecialDayHintTurn | null | undefined, reply: unknown): boolean {
-    if (!turn || this.self() !== turn.characterId) return false;
+    if (!turn || (!turn.beside && this.self() !== turn.characterId)) return false;
     const key = recordKey(turn.characterId, turn.day), record = this.book.records[key];
-    if (!record || record.done) return false;
-    if (mentionsDay(record.kind, reply)) {
+    if (!record) return false;
+    record.answered++;
+    const touched = !record.done && mentionsDay(record.kind, reply);
+    if (touched) {
       record.done = true; record.first ??= 'her';
       this.journal(turn.characterId, 'said', record);
-      this.save();
-      return true;
     }
-    if (record.hints >= SPECIAL_DAY_LIMITS.maxHints) {
-      record.done = true; record.closed = true;
-      this.journal(turn.characterId, 'expired', record);
-      this.save();
-    }
-    return false;
+    this.save();
+    return touched;
   }
 
   // ------------------------------------------------------------------ before the user has talked (step 4)
@@ -198,17 +208,21 @@ export class SpecialDayHost {
     if (!day || day.record.done || day.record.spoke || (this.tries.get(day.key) ?? 0) >= MAX_LINE_TRIES) return;
     this.busy = true;
     this.tries.set(day.key, (this.tries.get(day.key) ?? 0) + 1);
-    const control = new AbortController(), timer = setTimeout(() => control.abort(), this.options.timeoutMs ?? 120_000);
+    const dropped = this.dropped, control = new AbortController(), timer = setTimeout(() => control.abort(), this.options.timeoutMs ?? 120_000);
     timer.unref?.();
     try {
       let text = '';
       try { const language = this.language(); text = cleanSpokenLine(await ask(day.record.kind, control.signal, language), language); } catch { text = ''; }
       // Checked again where it takes effect: the user talked, the folder came on, recording went off or the day changed while she wrote.
       const again = this.today(characterId, false);
+      if (dropped !== this.dropped) { this.tries.delete(day.key); return; }
       if (!text || !again || again.key !== day.key || again.record.done || again.record.spoke || this.self() !== characterId || isQuietHour(this.now())) return;
       this.pending = { key: day.key, text, kind: day.record.kind };
     } finally { clearTimeout(timer); this.busy = false; }
   }
+
+  /** I-309: words of the user's that this line was written with are no longer kept: it is not said; she may write another. */
+  dropLine(): void { this.dropped++; if (this.pending) { this.tries.delete(this.pending.key); this.pending = null; } }
 
   private live(characterId: string): { key: string; text: string; kind: SpecialKind } | null {
     const pending = this.pending;

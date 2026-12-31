@@ -34,7 +34,7 @@ test('mid-answer: the bubble keeps what was shown, the held rest is never sent, 
   assert.equal(w.sentText(), '第一句。');
   const cut = w.hold.interrupt();
   assert.deepEqual(cut, { id: 'r1', shown: 4 });
-  assert.deepEqual(w.emitted.at(-1), { id: 'r1', type: 'done', text: '' }, 'the bubble ends where it is (it fades on its own linger)');
+  assert.deepEqual(w.emitted.at(-1), { id: 'r1', type: 'done', text: '', interrupted: true }, 'the bubble ends where it is (it fades on its own linger), marked as interrupted (T-1069)');
   // The reply's stop arrives later, and the reading's own events: nothing dumps the rest and nothing clears the bubble.
   w.hold.release('r1', 'cancelled'); w.hold.heard('r1', 1, 'start'); // the reading's stop comes first (a held bubble used to dump the rest here)
   assert.equal(w.sentText(), '第一句。', 'the unshown rest stays unshown');
@@ -69,8 +69,10 @@ test('a reply streaming without the voice holding it back: the bubble has all th
   const w = world({ follows: false });
   assert.equal(w.hold.take({ id: 'r1', type: 'delta', text: '第一句。' }), false);
   assert.equal(w.hold.interrupt(), null, 'what was streamed is what was shown');
+  assert.deepEqual(w.emitted, [{ id: 'r1', type: 'done', text: '', interrupted: true }], 'T-1069: the bubble ends at the send itself, marked, before the old stream stops');
+  assert.equal(w.hold.take({ id: 'r1', type: 'delta', text: '迟到' }), true, 'a late piece of it is taken here');
   assert.equal(w.hold.take({ id: 'r1', type: 'error', text: '' }), true);
-  assert.deepEqual(w.emitted, [{ id: 'r1', type: 'done', text: '' }], 'the stop ends the bubble instead of clearing it');
+  assert.deepEqual(w.emitted, [{ id: 'r1', type: 'done', text: '', interrupted: true }], 'its stop neither clears nor ends it twice');
   // A later, unrelated failure still clears the bubble as before.
   assert.equal(w.hold.take({ id: 'r2', type: 'delta', text: '新的。' }), false);
   assert.equal(w.hold.take({ id: 'r2', type: 'error', text: '' }), false, 'not interrupted by a send: the host sends the error itself');
@@ -93,13 +95,12 @@ function document(): HTMLElement {
 
 test('sayLine: a send while she answers goes out with how far she got; nothing is refused for that', () => {
   const sent: UnboundSayLine[] = [];
-  const ports = (cut: { id: string; shown: number } | null, over: Partial<Parameters<typeof sayLine>[0]> = {}) => ({ chatAvailable: () => true, controlsAlive: () => true, interruptReply: () => cut, send: (line: UnboundSayLine) => { sent.push(line); }, ...over });
+  const ports = (cut: { id: string; shown: number } | null, over: Partial<Parameters<typeof sayLine>[0]> = {}) => ({ controlsAlive: () => true, interruptReply: () => cut, send: (line: UnboundSayLine) => { sent.push(line); }, ...over });
   assert.equal(sayLine(ports({ id: 'r1', shown: 4 }), '等一下'), 'sent');
   assert.deepEqual(sent.at(-1), { text: '等一下', cut: { id: 'r1', shown: 4 } });
   assert.equal(sayLine(ports(null), '嗯'), 'sent');
   assert.deepEqual(sent.at(-1), { text: '嗯' }, 'a reply fully shown: no cut');
   assert.equal(sayLine(ports(null, { interruptReply: () => { throw new Error('x'); } }), '嗯嗯'), 'sent', 'a failing bubble never keeps the line from going');
-  assert.equal(sayLine(ports(null, { chatAvailable: () => false }), 'x'), 'unavailable');
   assert.equal(sayLine(ports(null, { controlsAlive: () => false }), 'x'), 'unavailable');
   assert.equal(sent.length, 3, 'unavailable sends nothing and stops nothing');
 });
@@ -157,4 +158,41 @@ test('one path: the cut the bubble gives is accepted by the host\'s chat request
   assert.equal(line, PAUSE_TALK_CUT_NOTE);
   assert.ok(!line!.includes('第二句'), 'nothing of the unshown text');
   assert.equal(host.userTurn('r3', '嗯', null, 'gene'), null, 'a reply fully shown: no note');
+});
+
+// DeepSeek c598 item 2 (its repro, run here through the page's own bubble): the stopped reply was one slot, cleared by the next reply's first
+// piece; the old reply's late piece, error or done then went to the page, whose bubble switched to the old id and dropped the new reply's text.
+for (const follows of [false, true]) {
+  for (const how of ['send', 'cut'] as const) {
+    test(`c598 item 2: an ended reply's late events never reach the page after the next reply started (${how}, ${follows ? 'held to the voice' : 'shown as it comes'})`, () => {
+      const page = new ReplyBubble(document());
+      const out: HeldBubbleEvent[] = [];
+      const hold = new UnboundBubbleHold({ emit: event => { out.push(event); }, now: () => 0, setTimer: () => 0, clearTimer: () => {} });
+      hold.connect({ follows: () => follows, segmentEnd: () => null });
+      const show = (event: HeldBubbleEvent) => page.receive(event.type === 'hold' ? { id: event.id, type: 'delta', text: '', hold: true } : { id: event.id, type: event.type as 'delta' | 'done' | 'error', text: event.text });
+      const host = (event: { id: string; type: 'delta' | 'done' | 'error'; text: string }) => { out.length = 0; const taken = hold.take(event); if (!taken) show(event); else out.forEach(show); return taken; };
+      host({ id: 'a', type: 'delta', text: '旧的。' });
+      if (how === 'send') hold.interrupt(); else hold.cut();
+      host({ id: 'b', type: 'delta', text: '新的。' });
+      if (follows) { hold.release('b', 'over'); out.forEach(show); }
+      assert.equal(page.current, '新的。');
+      const late = [host({ id: 'a', type: 'delta', text: '迟到的一段' }), host({ id: 'a', type: 'error', text: '' }), host({ id: 'a', type: 'done', text: '' }), host({ id: 'a', type: 'delta', text: '更晚' })];
+      assert.deepEqual(late, [true, true, true, true], 'every late event of the ended reply is taken, also after its own stop');
+      assert.equal(page.current, '新的。', 'the page still shows the new reply, never old text');
+      host({ id: 'b', type: 'delta', text: '接着说。' }); // released already when held: shown as it comes
+      assert.equal(page.current, '新的。接着说。', 'the new reply goes on in its own bubble');
+    });
+  }
+}
+
+test('c598 item 2: ended replies are remembered per session; a reset (she came home) keeps them (c599 item 7: none is ever forgotten)', () => {
+  const hold = new UnboundBubbleHold({ emit: () => {}, now: () => 0, setTimer: () => 0, clearTimer: () => {} });
+  hold.connect({ follows: () => false, segmentEnd: () => null });
+  const end = (id: string) => { hold.take({ id, type: 'delta', text: 'x' }); hold.interrupt(); };
+  end('r0');
+  hold.reset();
+  assert.equal(hold.take({ id: 'r0', type: 'delta', text: 'late' }), true, 'kept across a reset');
+  for (let i = 1; i <= 64; i++) end('r' + i);
+  assert.equal(hold.take({ id: 'r1', type: 'delta', text: 'late' }), true);
+  assert.equal(hold.take({ id: 'r0', type: 'error', text: '' }), true, 'the oldest is still ended after 64 newer ones');
 });

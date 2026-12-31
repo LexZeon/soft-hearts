@@ -25,15 +25,16 @@ export const CLOSE_CUT_TIMING = Object.freeze({
 export interface CloseCutNoticePorts {
   clock?(): number;
   /** Her chat's language (the facts read in it). */
-  language?(): string | null;
-  /** The facts were told (the immediate turn happened, or the next chat turn got them): the shorter "you were pulled away" line is not told again. */
-  told?(): void;
+  language?(owner?: string): string | null;
+  /** The facts of `owner`'s reply were told (the immediate turn happened, or her next chat turn got them): the shorter "you were pulled away" line is not told again. */
+  told?(owner?: string): void;
 }
 
 interface Pending { id: number; facts: CloseCutFacts; at: number; state: 'waiting' | 'offered' | 'next'; owner?: string }
 
 export class CloseCutNotice {
-  private pending: Pending | null = null;
+  /** One moment waits for each character (I-209: several may be on stage); a newer one of hers takes the place of her older one. */
+  private readonly pending = new Map<string, Pending>();
   private seq = 0;
   constructor(private readonly ports: CloseCutNoticePorts = {}) {}
 
@@ -43,51 +44,56 @@ export class CloseCutNotice {
    */
   cut(event: Pick<CloseCutFacts, 'kind' | 'frame' | 'cause'>, cut: CutRecord, text: string, owner?: string): void {
     const parts = closeCutParts(typeof text === 'string' ? text : '', cut.saidEnd, cut.sentenceEnd);
-    this.pending = { id: ++this.seq, facts: { kind: event.kind, frame: event.frame, cause: event.cause, ...parts }, at: this.now(), state: 'waiting', ...(owner ? { owner } : {}) };
+    this.pending.set(owner ?? '', { id: ++this.seq, facts: { kind: event.kind, frame: event.frame, cause: event.cause, ...parts }, at: this.now(), state: 'waiting', ...(owner ? { owner } : {}) });
   }
 
   /** An immediate turn may take it now (the moments host asks only while its gate is open). */
-  get waiting(): boolean { const p = this.fresh(); return !!p && p.state === 'waiting' && this.now() - p.at <= CLOSE_CUT_TIMING.immediateMs; }
+  get waiting(): boolean { return this.fresh().some(p => this.immediate(p)); }
 
   /** The immediate turn takes the facts (once: never a second turn for the same moment). Null: nothing to take, or the facts are another character's (I-209 step 2). */
   take(characterId?: string): { id: number; line: string } | null {
-    if (!this.waiting) return null;
-    const p = this.pending!, line = closeCutLine(p.facts, this.language());
-    if (p.owner && characterId !== undefined && characterId !== p.owner) return null;
+    const p = this.fresh().find(item => this.immediate(item) && this.hers(item, characterId));
+    if (!p) return null;
+    const line = closeCutLine(p.facts, this.language(p.owner));
     if (!line) { p.state = 'next'; return null; }
     p.state = 'offered';
     return { id: p.id, line };
   }
 
   /** The immediate turn for `id` may still go ahead (its facts were not told to a chat turn meanwhile). */
-  live(id: number): boolean { const p = this.pending; return !!p && p.id === id && p.state === 'offered'; }
+  live(id: number): boolean { return this.byId(id)?.state === 'offered'; }
 
   /** How the immediate turn went: `happened` (her line was said) ends it; otherwise her next chat turn hears the facts. */
   settled(id: number, happened: boolean): void {
-    const p = this.pending;
-    if (!p || p.id !== id || p.state !== 'offered') return;
-    if (happened) { this.pending = null; this.told(); } else p.state = 'next';
+    const p = this.byId(id);
+    if (!p || p.state !== 'offered') return;
+    if (happened) this.done(p); else p.state = 'next';
   }
 
   /**
    * Her next chat turn ('' for none): the facts when no immediate turn happened (or one taken but not said yet: the user's message came
-   * first, so this turn hears them and that one never goes ahead: `live` is false from now). Told once.
+   * first, so this turn hears them and that one never goes ahead: `live` is false from now). Told once. `characterId`: whose turn it is; another
+   * character's facts wait for her own turn.
    */
-  turnLine(): string {
-    const p = this.fresh();
-    if (!p) return '';
-    this.pending = null;
-    const line = closeCutLine(p.facts, this.language());
-    if (line) this.told();
-    return line ? `\n${line}` : '';
+  turnLine(characterId?: string | null): string {
+    let out = '';
+    for (const p of this.fresh()) {
+      if (!this.hers(p, characterId)) continue;
+      const line = closeCutLine(p.facts, this.language(p.owner));
+      if (line) { out += `\n${line}`; this.done(p); } else this.pending.delete(p.owner ?? '');
+    }
+    return out;
   }
 
-  private fresh(): Pending | null {
-    const p = this.pending;
-    if (p && this.now() - p.at > CLOSE_CUT_TIMING.freshMs) { this.pending = null; return null; }
-    return p;
+  private fresh(): Pending[] {
+    for (const [key, p] of this.pending) if (this.now() - p.at > CLOSE_CUT_TIMING.freshMs) this.pending.delete(key);
+    return [...this.pending.values()];
   }
-  private told(): void { try { this.ports.told?.(); } catch { /* information only */ } }
-  private language(): string | null { try { return this.ports.language?.() ?? null; } catch { return null; } }
+  private immediate(p: Pending): boolean { return p.state === 'waiting' && this.now() - p.at <= CLOSE_CUT_TIMING.immediateMs; }
+  /** Not known on either side: anyone's, as before there were several. */
+  private hers(p: Pending, characterId: string | null | undefined): boolean { return !p.owner || !characterId || p.owner === characterId; }
+  private byId(id: number): Pending | undefined { return [...this.pending.values()].find(p => p.id === id); }
+  private done(p: Pending): void { this.pending.delete(p.owner ?? ''); try { this.ports.told?.(p.owner); } catch { /* information only */ } }
+  private language(owner?: string): string | null { try { return this.ports.language?.(owner) ?? null; } catch { return null; } }
   private now(): number { try { const v = (this.ports.clock ?? Date.now)(); return Number.isFinite(v) ? v : Date.now(); } catch { return Date.now(); } }
 }

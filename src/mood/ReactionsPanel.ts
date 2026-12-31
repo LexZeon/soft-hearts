@@ -5,12 +5,13 @@ import type { DispositionId } from '../../shared/behaviors/reactions/disposition
 import type { ReactionDispositionsView, ReactionSwitchView, ReactionsBroadcast } from '../../shared/behaviors/reactions/views';
 import { uiText } from '../foundation/ui-language';
 
+export const REACTIONS_HINT = '你每发一句话，你 Claude 里的 haiku 会和她的回答同时看一眼（第一个字照样马上出来），从反应清单里替她挑 0～2 个反应（脸红、害羞、开心、点头、比心……），再给这句话的心情变化（haiku 七成、她自己回复里的判断三成）。摸头、捏脸、喂点心不问 haiku，直接按分数做。同一次里也看你有没有伤害自己的危险（求助信息卡用）；她在全屏里、睡着或收起来时只看这一项。会用你的 Claude 用量：每句话最多一次；上限每天 {0} 次打底，你每和她聊一句多 {1} 次，最多 {2} 次，超了当天只按她回复的语气挑。打开时「心情调整员」不再单独看你的每条消息；摸头、喂食这类事发生时，它还会带上最近几句聊天。';
 registerUiMessages({
   en: {
-    '新的反应方式（试用）': 'New way of reacting (trial)',
+    '新的反应方式': 'New way of reacting',
     '被夸、报喜、撒娇、被关心、摸头、捏脸、喂点心时，她按自己的性格更敏感地反应': 'Praise, good news, coaxing, care, a pat, a pinch, a snack: she reacts more readily, by her own nature',
-    '你每发一句话，你 Claude 里的 haiku 会和她的回答同时看一眼（第一个字照样马上出来），从反应清单里替她挑 0～2 个反应（脸红、害羞、开心、点头、比心……），再给这句话的心情变化（haiku 七成、她自己回复里的判断三成）。摸头、捏脸、喂点心不问 haiku，直接按分数做。会用你的 Claude 用量：每句话最多一次；上限每天 {0} 次打底，你每和她聊一句多 {1} 次，最多 {2} 次，超了当天只按她回复的语气挑。打开时「心情调整员」不再重复看你的消息。':
-      'Each time you send a message, haiku in your Claude looks at it alongside her reply (her first character still comes at once), picks 0–2 reactions for her from the reaction list (blush, shy, happy, a nod, heart hands…) and gives the message’s mood change (70% haiku, 30% her own reply’s judgement). A pat, a pinch or a snack never asks haiku; the top score plays. It uses your Claude quota: at most one call per message; the daily limit starts at {0}, grows by {1} per message, and never goes above {2}; past it, only the tone of her reply is used. While on, the mood adjuster no longer reads your messages again.',
+    '你每发一句话，你 Claude 里的 haiku 会和她的回答同时看一眼（第一个字照样马上出来），从反应清单里替她挑 0～2 个反应（脸红、害羞、开心、点头、比心……），再给这句话的心情变化（haiku 七成、她自己回复里的判断三成）。摸头、捏脸、喂点心不问 haiku，直接按分数做。同一次里也看你有没有伤害自己的危险（求助信息卡用）；她在全屏里、睡着或收起来时只看这一项。会用你的 Claude 用量：每句话最多一次；上限每天 {0} 次打底，你每和她聊一句多 {1} 次，最多 {2} 次，超了当天只按她回复的语气挑。打开时「心情调整员」不再单独看你的每条消息；摸头、喂食这类事发生时，它还会带上最近几句聊天。':
+      'Each time you send a message, haiku in your Claude looks at it alongside her reply (her first character still comes at once), picks 0–2 reactions for her from the reaction list (blush, shy, happy, a nod, heart hands…) and gives the message’s mood change (70% haiku, 30% her own reply’s judgement). A pat, a pinch or a snack never asks haiku; the top score plays. The same look also reads whether you may be in danger of hurting yourself (for the help card); while she is out in full screen, asleep or put away it reads only that. It uses your Claude quota: at most one call per message; the daily limit starts at {0}, grows by {1} per message, and never goes above {2}; past it, only the tone of her reply is used. While on, the mood adjuster no longer looks at each of your messages; when something like a pat or a snack happens, it still takes the last few chat lines along.',
     '正在读取…': 'Loading…', '正在切换…': 'Switching…',
     '已开启 · 今天问了 {0} 次，最多 {1} 次': 'On · asked {0} times today, at most {1}', '已关闭 · 反应照原来的规则': 'Off · reactions follow the old rules',
     '（还没选过：这个版本默认{0}）': ' (not chosen yet: this version defaults to {0})', '开': 'on', '关': 'off',
@@ -55,7 +56,7 @@ export class ReactionsPanel {
 
   constructor(root: HTMLElement, private readonly ports: ReactionsPanelPorts) {
     const doc = root.ownerDocument;
-    const heading = doc.createElement('h3'); heading.textContent = uiText('新的反应方式（试用）');
+    const heading = doc.createElement('h3'); heading.textContent = uiText('新的反应方式');
     const row = doc.createElement('label'); row.className = 'toggle-row';
     const copy = doc.createElement('span');
     const title = doc.createElement('strong'); title.textContent = uiText('被夸、报喜、撒娇、被关心、摸头、捏脸、喂点心时，她按自己的性格更敏感地反应');
@@ -87,7 +88,7 @@ export class ReactionsPanel {
   private render(): void {
     this.toggle.checked = !!this.view?.enabled;
     this.toggle.disabled = !this.view || this.busy;
-    this.hint.textContent = uiText('你每发一句话，你 Claude 里的 haiku 会和她的回答同时看一眼（第一个字照样马上出来），从反应清单里替她挑 0～2 个反应（脸红、害羞、开心、点头、比心……），再给这句话的心情变化（haiku 七成、她自己回复里的判断三成）。摸头、捏脸、喂点心不问 haiku，直接按分数做。会用你的 Claude 用量：每句话最多一次；上限每天 {0} 次打底，你每和她聊一句多 {1} 次，最多 {2} 次，超了当天只按她回复的语气挑。打开时「心情调整员」不再重复看你的消息。',
+    this.hint.textContent = uiText(REACTIONS_HINT,
       this.view?.base ?? 120, this.view?.perChat ?? 2, this.view?.max ?? 800);
     this.status.textContent = reactionsStatus(this.view, this.busy);
   }
@@ -95,7 +96,10 @@ export class ReactionsPanel {
 
 export interface ReactionDispositionsPanelPorts {
   get(): Promise<ReactionDispositionsView>;
-  set(values: Partial<Record<DispositionId, number>> | null): Promise<ReactionDispositionsView>;
+  /** `characterId`: whose sliders these are; the host refuses it when she is no longer the one on stage. */
+  set(values: Partial<Record<DispositionId, number>> | null, characterId: string): Promise<ReactionDispositionsView>;
+  /** The character on stage, told whenever the cards change (the host sends no dispositions for a switch). */
+  shown?(callback: (characterId: string) => void): () => void;
   changed?(callback: (view: ReactionsBroadcast) => void): () => void;
   error?(message: string): void;
 }
@@ -109,7 +113,9 @@ export class ReactionDispositionsPanel {
   private readonly inputs = new Map<DispositionId, { input: HTMLInputElement; value: HTMLOutputElement }>();
   private pending: Partial<Record<DispositionId, number>> = {};
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private readonly unsubscribe: (() => void) | null;
+  /** The newest read, or the switch after it: an older answer is not shown. */
+  private reads = 0;
+  private readonly unsubscribe: (() => void)[] = [];
 
   constructor(root: HTMLElement, private readonly ports: ReactionDispositionsPanelPorts) {
     const doc = root.ownerDocument;
@@ -122,25 +128,35 @@ export class ReactionDispositionsPanel {
     this.reset.textContent = uiText('按角色卡推算');
     this.reset.onclick = () => { void this.apply(null); };
     root.replaceChildren(heading, intro, this.list, this.status, this.reset);
-    let off: (() => void) | null = null;
-    try { off = ports.changed?.(view => { this.view = view.dispositions; this.render(); }) ?? null; } catch { off = null; }
-    this.unsubscribe = off;
+    const listen = (start: () => (() => void) | undefined) => { try { const off = start(); if (off) this.unsubscribe.push(off); } catch { /* read again on focus */ } };
+    listen(() => ports.changed?.(view => { this.reads++; this.show(view.dispositions); }));
+    listen(() => ports.shown?.(id => { if (this.view?.characterId === id) return; this.show(null); void this.refresh(); }));
     // The character may change while the control window is open: read again when it comes back into focus.
     root.ownerDocument.defaultView?.addEventListener('focus', () => { void this.refresh(); });
     this.render();
     void this.refresh();
   }
 
-  dispose(): void { this.unsubscribe?.(); if (this.timer) clearTimeout(this.timer); }
+  dispose(): void { this.reads++; for (const off of this.unsubscribe.splice(0)) off(); this.drop(); }
+
+  /** What was moved and not sent yet goes with the character it was moved for. */
+  private drop(): void { if (this.timer) clearTimeout(this.timer); this.timer = null; this.pending = {}; }
+  /** Another character than before: her sliders are new ones, also the one being held. */
+  private show(view: ReactionDispositionsView | null): void {
+    if (view?.characterId !== this.view?.characterId) { this.drop(); this.inputs.clear(); }
+    this.view = view; this.render();
+  }
 
   private async refresh(): Promise<void> {
-    try { this.view = await this.ports.get(); } catch (error) { this.ports.error?.(String(error)); }
-    this.render();
+    const id = ++this.reads;
+    try { const view = await this.ports.get(); if (id === this.reads) this.show(view); } catch (error) { if (id === this.reads) this.ports.error?.(String(error)); }
   }
 
   private async apply(values: Partial<Record<DispositionId, number>> | null): Promise<void> {
-    try { this.view = await this.ports.set(values); } catch (error) { this.ports.error?.(String(error)); }
-    this.render();
+    const whose = this.view?.characterId, current = () => this.view?.characterId === whose;
+    if (!whose) return;
+    try { const view = await this.ports.set(values, whose); if (current()) this.show(view); }
+    catch (error) { if (current()) { this.ports.error?.(String(error)); void this.refresh(); } }
   }
 
   private render(): void {

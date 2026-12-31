@@ -10,16 +10,19 @@
 import { unitSteps } from './parts-wiring';
 import { cancelClosedWindowDownload, cancelMotionDownloads, dropMotionWeightsOwner } from './actions-wiring';
 import { closeLanguageAuthoring } from './cards-ready-wiring';
+import { dropWaitingSwitch } from './cards-wiring';
+import { releasePhysicsLab } from './physics-lab-wiring';
+import { releaseSoftLink } from './soft-link-wiring';
 import { disposeR20Offers, disposeGame } from './initiative-cleanup-wiring';
 import { publishGateScope, publishR20 } from './initiative-publish-wiring';
-import { cancelPetMemorial, flushMemoryNotes, releaseProfile } from './memory-cleanup-wiring';
+import { cancelPetMemorial, flushHerDays, flushMemoryNotes, releaseProfile } from './memory-cleanup-wiring';
 import { publishMemorials } from './memory-publish-wiring';
 import { disposeMoodJudges, judgeMood, releaseFatigue, syncFatigue } from './mood-wiring';
 import { interruptOwnedTasks, releaseClaudeTasks } from './safety-wiring';
 import { abortVoiceRecognition, clearClosedWindowVision, disposeLook, dropClosedMediaOwner, flushUserActivity, holdForPoseInference, refreshVisionOnVisibility,
   releaseAmbientOwner, releaseCapture, revokeAmbientOwner, revokeAudioOwner, revokeHiddenVoiceInput, revokeVisionOwner, revokeWindowVoiceInput, stopPetSystemAudio,
   stopSensorProcesses, stopVisionAndSound, stopWatching } from './senses-cleanup-wiring';
-import { syncVisionContext } from './senses-look-wiring';
+import { syncVisionContext } from './senses-look-steps-wiring';
 import { publishVisionActivity } from './senses-publish-wiring';
 import { syncVoiceScope } from './senses-voice-input-wiring';
 import { invalidateCompanionCommands, refreshCompanionCommands, releaseCompanionCommands } from './settings-wiring';
@@ -28,7 +31,7 @@ import { cancelPetDrag, closeWindowAuthoring, disposeSingleEmoji } from './stage
 import { publishEmojiContext, syncSingleEmoji } from './stage-wiring';
 import { releaseUnbound, syncUnbound } from './unbound-wiring';
 import { disposeRouting } from './brain-cleanup-wiring';
-import { checkVoiceCall, dropWindowSpeech, endVoiceCall, stopPlaybackActivity, stopSpeech } from './voice-cleanup-wiring';
+import { checkVoiceCall, dropWindowSpeech, endVoiceCall, flushSpending, stopPlaybackActivity, stopSpeech } from './voice-cleanup-wiring';
 
 /** wireHealth calls this once, before any list runs. */
 export function wireStepUnits(): void {
@@ -52,10 +55,11 @@ export function wireStepUnits(): void {
   unitSteps('voice', 'reply-speech', dropWindowSpeech);
   unitSteps('voice', 'voice-call', checkVoiceCall, endVoiceCall);
   unitSteps('voice', 'speech-playback', stopPlaybackActivity);
-  unitSteps('voice', 'speech-runtime', stopSpeech);
+  unitSteps('voice', 'speech-runtime', stopSpeech, flushSpending);
   // 舞台
   unitSteps('stage', 'window-drag', cancelPetDrag);
   unitSteps('stage', 'personalize-authoring', closeWindowAuthoring);
+  unitSteps('stage', 'physics-settings', releaseSoftLink, releasePhysicsLab);
   unitSteps('stage', 'single-emoji', disposeSingleEmoji, syncSingleEmoji, publishEmojiContext);
   unitSteps('stage', 'body-pose', syncBodyModel, syncBodySelection);
   // 设置
@@ -64,8 +68,10 @@ export function wireStepUnits(): void {
   unitSteps('memory', 'text-memorials', cancelPetMemorial, publishMemorials);
   unitSteps('memory', 'user-profiles', releaseProfile);
   unitSteps('memory', 'memory-notes', flushMemoryNotes);
+  unitSteps('memory', 'her-day', flushHerDays);
   // 角色卡
   unitSteps('cards', 'personalize-language', closeLanguageAuthoring);
+  unitSteps('cards', 'switch', dropWaitingSwitch);
   // 主动
   unitSteps('initiative', 'r20-offers', disposeR20Offers, publishR20);
   unitSteps('initiative', 'rps', disposeGame);

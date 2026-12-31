@@ -19,6 +19,7 @@ import { MEMORY_NOTE_SYSTEM_PROMPT, NOTE_CAPS, faithfulNote, memoryNotePrompt, p
 import { noteHint, prepareNote, prepareNoteQuery, sharedNoteTags } from '../shared/memory/memory-notes/recall';
 import { FakeNoteArchive, FakeNoteWriter, fakeNoteBody } from '../shared/memory/memory-notes/fake';
 import { ENGLISH_MEMORY_NOTES_UI_COPY } from '../shared/foundation/ui-copy.memory-notes.en';
+import { ENGLISH_UI_COPY } from '../shared/foundation/ui-copy.en';
 
 const T0 = 1_800_000_000_000;
 const HOUR = 3_600_000;
@@ -101,20 +102,43 @@ test('a long segment keeps its beginning and its end inside the input cap, the m
   assert.match(prompt, /一共 40 句/);
 });
 
-test('strict parsing: exactly the seven fields, bounded; anything else is no note', () => {
+test('strict parsing: the seven fields, with a title and a summary; anything else is no note', () => {
   const good = fakeNoteBody();
   assert.deepEqual(parseMemoryNote(JSON.stringify(good)), good);
   assert.deepEqual(parseMemoryNote('```json\n' + JSON.stringify(good) + '\n```'), good);
   const bad: unknown[] = [
     'not json', '[]', 'null', JSON.stringify({ ...good, extra: 1 }), JSON.stringify({ ...good, plans: undefined }),
-    JSON.stringify({ ...good, title: '' }), JSON.stringify({ ...good, title: '长'.repeat(NOTE_CAPS.title + 1) }),
-    JSON.stringify({ ...good, summary: '长'.repeat(NOTE_CAPS.summary + 1) }), JSON.stringify({ ...good, tags: ['一个', '两个'] }),
-    JSON.stringify({ ...good, tags: Array.from({ length: 9 }, (_, i) => `词${i}`) }), JSON.stringify({ ...good, people: ['a', 1] }),
-    JSON.stringify({ ...good, mood: '心\u0007情' }), JSON.stringify({ ...good, plans: Array.from({ length: 6 }, (_, i) => `打算${i}`) }),
+    JSON.stringify({ ...good, title: '' }), JSON.stringify({ ...good, title: 7 }), JSON.stringify({ ...good, summary: '  ' }),
+    JSON.stringify({ ...good, summary: '心\u0007情' }),
     JSON.stringify({ ...good, summary: 'x'.repeat(100) }) + ' '.repeat(NOTE_CAPS.raw),
   ];
   for (const value of bad) assert.equal(parseMemoryNote(value as string), null, String(value).slice(0, 60));
   assert.equal(parseMemoryNote(42 as unknown as string), null);
+});
+
+test('over a limit is cut, never the whole note: the front of each list stays, a bad entry goes alone', () => {
+  const many = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word}${i}`);
+  const long = '长'.repeat(60);
+  const note = parseMemoryNote(JSON.stringify(fakeNoteBody({
+    title: '题'.repeat(40), summary: '摘'.repeat(400), mood: long, people: [long, 'a', 1 as unknown as string, ...many(9, '人')],
+    things: many(17, '事'), plans: ['心\u0007情', long, ...many(7, '打算')], tags: many(12, '词'),
+  })))!;
+  assert.ok(note, 'the note is kept');
+  assert.equal(Array.from(note.title).length, NOTE_CAPS.title);
+  assert.equal(Array.from(note.summary).length, NOTE_CAPS.summary);
+  assert.equal(note.mood, '');
+  assert.deepEqual(note.people, ['a', ...many(5, '人')]);
+  assert.deepEqual(note.things, many(10, '事'));
+  assert.deepEqual(note.plans, many(5, '打算'));
+  assert.deepEqual(note.tags, many(8, '词'));
+  const stored = validateMemoryNotesFile({ ...emptyMemoryNotesFile(), notes: [{ recordId: 'a', source: 's', segmentAt: T0, writtenAt: T0, body: note }] })!;
+  assert.deepEqual(stored.notes[0]!.body, note, 'and it reads back from the file');
+});
+
+test('lists that are missing or not lists are empty; with no tag at all the title is the one', () => {
+  const note = parseMemoryNote(JSON.stringify({ ...fakeNoteBody(), people: 'no', things: null, plans: [], tags: [] }))!;
+  assert.deepEqual([note.people, note.things], [[], []]);
+  assert.deepEqual(note.tags, [Array.from(note.title).slice(0, NOTE_CAPS.tag).join('')]);
 });
 
 test('a person the conversation never named is dropped; "妈妈" for "我妈" stays', () => {
@@ -555,7 +579,7 @@ test('every new line in the memory panel has an English translation', async () =
   for (const m of section.matchAll(/line\('([^']+)'/gu)) keys.add(m[1]);
   keys.add('已经整理了 {0} 段，还有 {1} 段等着整理。');
   assert.ok(keys.size >= 12);
-  for (const key of keys) assert.ok(ENGLISH_MEMORY_NOTES_UI_COPY[key], `missing English for ${key}`);
+  for (const key of keys) assert.ok(ENGLISH_MEMORY_NOTES_UI_COPY[key] ?? ENGLISH_UI_COPY[key], `missing English for ${key}`);
 });
 
 // ---- I-083: a rare tag the title also names is the note's own topic ----

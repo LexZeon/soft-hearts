@@ -6,8 +6,8 @@ import { registerUiMessages } from '../../shared/foundation/ui-language';
 import { parsePoseView, poseMegabytes, type PoseNotice, type PoseSensingView } from '../../shared/senses/pose-signals';
 
 registerUiMessages({ 'zh-CN': {}, en: {
-  '想让我看见你，需要先下载约 {0} MB 的本地识别组件。它会识别你在不在、朝向、坐着还是站着、动作幅度、挥手，以及你在画面里的位置、离屏幕大概多远和身体各个点的坐标；只在你的电脑上算，画面不会离开这台电脑，也不保存、不上传。现在下载吗？':
-    'To see you I first need a local recognition component of about {0} MB. It recognises whether you are there, which way you face, sitting or standing, how much you move, waving, and where you are in the picture, roughly how far you are from the screen, and the points of your body; all of it is worked out on your computer only, the picture never leaves it, and nothing is saved or uploaded. Download it now?',
+  '想让我看见你，需要先下载约 {0} MB 的本地识别组件。它会识别你在不在、朝向、坐着还是站着、动作幅度、挥手、点头摇头、画面里有几个人，以及你在画面里的位置、离屏幕大概多远和身体各个点的坐标；画面和坐标只在这台电脑上算，不保存、不上传；认出来的结果会用一句话告诉她，跟着聊天发出去（比如你挥手了、旁边还有别人；她问你时你点头或摇头，会当成你的回答发出去）；体验记录开着时，也会在这台电脑上记一个词。现在下载吗？':
+    'To see you I first need a local recognition component of about {0} MB. It recognises whether you are there, which way you face, sitting or standing, how much you move, waving, nodding and shaking your head, how many people are in the picture, and where you are in it, roughly how far you are from the screen, and the points of your body; the picture and the coordinates are worked out on this computer only, not saved and not uploaded; what was recognised is told to her in one sentence that goes out with the chat (for example that you waved, or that someone else is beside you; a nod or a shake of the head when she asks you something is sent as your answer); with the experience log on, a word is also noted on this computer. Download it now?',
   '下载': 'Download', '以后再说': 'Not now', '取消': 'Cancel', '重试': 'Try again',
   '已有离线组件包？导入…': 'Have an offline package? Import…', '导入离线组件包…': 'Import offline package…',
   '删除感知组件': 'Delete sensing component', '重新检测硬件': 'Re-detect hardware', '高级': 'Advanced',
@@ -43,7 +43,7 @@ const NOTICE: Record<Exclude<PoseNotice, ''>, string> = {
 
 /** The question, exactly as the user reads it (size from the host's manifest). */
 export function posePromptText(view: PoseSensingView): string {
-  return uiTemplate`想让我看见你，需要先下载约 ${poseMegabytes(view.downloadBytes)} MB 的本地识别组件。它会识别你在不在、朝向、坐着还是站着、动作幅度、挥手，以及你在画面里的位置、离屏幕大概多远和身体各个点的坐标；只在你的电脑上算，画面不会离开这台电脑，也不保存、不上传。现在下载吗？`;
+  return uiTemplate`想让我看见你，需要先下载约 ${poseMegabytes(view.downloadBytes)} MB 的本地识别组件。它会识别你在不在、朝向、坐着还是站着、动作幅度、挥手、点头摇头、画面里有几个人，以及你在画面里的位置、离屏幕大概多远和身体各个点的坐标；画面和坐标只在这台电脑上算，不保存、不上传；认出来的结果会用一句话告诉她，跟着聊天发出去（比如你挥手了、旁边还有别人；她问你时你点头或摇头，会当成你的回答发出去）；体验记录开着时，也会在这台电脑上记一个词。现在下载吗？`;
 }
 
 export function poseStatusText(view: PoseSensingView): string {
@@ -54,7 +54,7 @@ export function poseStatusText(view: PoseSensingView): string {
       ? uiTemplate`小包下载不了，改从官方地址下载（共约 ${poseMegabytes(view.downloadBytes)} MB）… ${Math.round((view.progress ?? 0) * 100)}%`
       : uiTemplate`正在下载本地识别组件… ${Math.round((view.progress ?? 0) * 100)}%`;
     case 'installing': return uiText('正在校验和安装…');
-    case 'idle': return uiText('本地识别组件已就绪。打开摄像头，她就能在这台电脑上看见你。');
+    case 'idle': return view.locked ? uiText('锁屏了，先不看') : uiText('本地识别组件已就绪。打开摄像头，她就能在这台电脑上看见你。');
     case 'starting': return uiText('正在准备本地识别（第一次会先测一下这台电脑）…');
     case 'running': return uiText('摄像头感知开启中 · 画面只在本机处理，不保存、不上传');
     case 'restarting': return uiText('本地识别刚才停了一下，马上重新开始…');
@@ -121,7 +121,7 @@ export class PoseSensingPanel {
     this.advanced.append(summary, this.details, line, this.diagnostics);
     const statusLine = element('div', 'action-line');
     statusLine.append(this.status, this.cancelButton, this.retryButton);
-    root.replaceChildren(this.question, statusLine, this.notice, this.advanced);
+    root.replaceChildren(element('h3', '', uiText('姿态与视线感知')), this.question, statusLine, this.notice, this.advanced);
     const run = (work: () => Promise<PoseSensingView | void>) => () => void work().then(view => { if (view) this.render(view); }, error => this.ports.error(String(error)));
     this.downloadButton.onclick = run(() => this.ports.download());
     this.retryButton.onclick = run(() => this.ports.download());

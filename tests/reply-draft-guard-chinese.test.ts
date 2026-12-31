@@ -11,6 +11,7 @@ import { MoodReplyProtocol } from '../electron/mood/mood-chat';
 import { CompanionService } from '../electron/brain/companion';
 import { ReplyDraftGuard, chatLooksChinese, draftFilterLine, isChineseChatNote, isChinesePlan } from '../electron/brain/reply-draft-guard';
 import { replay } from '../scripts/lib/prompt-eval-analysis';
+import { until as waitUntil } from './helpers/until';
 
 function chunkings(text: string): string[][] {
   const pieces = (sizes: (i: number) => number) => { const out: string[] = []; for (let i = 0, n = 0; i < text.length; n++) { const size = Math.max(1, sizes(n)); out.push(text.slice(i, i + size)); i += size; } return out; };
@@ -161,8 +162,8 @@ test('chinese chat, first increment: an English start waits only until it shows 
     protocol.push(next);
     assert.equal(increments.join(''), first + next, `${first}${next} goes out with the next chunk`);
   }
-  // Her own name is not held at all (a reply often starts "Gene 歪了歪头…").
-  for (const first of ['Gene', 'Gen', 'Gene ']) {
+  // Her own name is not held at all (a reply often starts "Gene 歪了歪头…"), once it is whole: a part of it could begin a line of Claude Code's (2026-12-22, reply-envelope.ts).
+  for (const first of ['Gene', 'Gene ']) {
     const increments: string[] = [];
     const protocol = new MoodReplyProtocol(text => increments.push(text), { chineseChat: true, speakers: ['Gene'] });
     protocol.push(first);
@@ -174,12 +175,16 @@ test('chinese chat, first increment: an English start waits only until it shows 
   for (const chunk of ['Game', ' on', '! ', '三局', '两胜']) protocol.push(chunk);
   assert.equal(increments.join(''), 'Game on! 三局两胜');
 });
-test('english chat, first increment: unchanged (an English start goes out at once)', () => {
+// 2026-12-22 (electron/brain/reply-envelope.ts): in an English chat too, a first word could begin a line of Claude Code's own (the user's
+// address), so it waits, as in a Chinese chat, for "I", "you", "!" and the like, or for the sixth word.
+test('english chat, first increment: an English start waits only until a word shows that a sentence is spoken', () => {
   for (const first of ['Hello', 'OK', 'No', 'Sure', 'Tool']) {
     const increments: string[] = [];
     const protocol = new MoodReplyProtocol(text => increments.push(text), { chineseChat: false });
     protocol.push(first);
-    assert.equal(increments.join(''), first);
+    assert.equal(increments.join(''), '', first);
+    protocol.push(', you came');
+    assert.equal(increments.join(''), first + ', you came');
   }
 });
 
@@ -417,9 +422,7 @@ test('host: developer mode counts the cut pieces in dev/reply-draft-filter.jsonl
     service.mood.setDeveloperMode(true);
     await chat(service, 'cn-on');
     let text = '';
-    for (let waited = 0; waited < 3000 && !text; waited += 50) {
-      try { text = await readFile(file, 'utf8'); } catch { await new Promise(resolve => setTimeout(resolve, 50)); }
-    }
+    await waitUntil(async () => text = await readFile(file, 'utf8').catch(() => ''));
     const lines = text.trim().split('\n').map(line => JSON.parse(line));
     assert.equal(lines.length, 1);
     assert.deepEqual(Object.keys(lines[0]).sort(), ['at', 'chars', 'drops', 'kinds', 'whole']);

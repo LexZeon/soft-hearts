@@ -1,3 +1,4 @@
+import { t } from '../foundation/ui-language';
 /**
  * I-177 batch 1 (docs/claude/2026-11-22-i177-batch1.md): the call and her ears. Pure rules for the audio devices a call sees:
  * headphones or speakers from a device NAME, the names with their owner stripped (a name never leaves the window with "艾乐的" in it),
@@ -6,6 +7,13 @@
  * Nothing here stores, sends or logs anything; the window part is src/voice/voice-call/call-mic.ts.
  */
 
+/** A wireless device, as its own name says (an open stream drains its battery; its microphone turns her voice into a phone call's). */
+export const isWireless = (label: string): boolean => WIRELESS_WORDS.test(label);
+/** The real device `id` stands for ('' = the one the system uses now); null when the list does not say. */
+export function realOutput(devices: readonly DeviceInfo[], id: string): DeviceInfo | null {
+  const device = id ? devices.find(d => d.kind === 'audiooutput' && d.deviceId === id) ?? null : systemDefault(devices, 'audiooutput');
+  return device && device.deviceId && !isVirtualId(device.deviceId) ? device : null;
+}
 export type OutputKind = 'headphones' | 'speakers' | 'unknown';
 /** I-190: 'videoinput' only for the camera's priority list (pickByPriority); every call rule reads the two audio kinds. */
 export type DeviceKind = 'audioinput' | 'audiooutput' | 'videoinput';
@@ -91,8 +99,16 @@ function systemDefault(devices: readonly DeviceInfo[], kind: DeviceKind): Device
   return same ?? alias;
 }
 
-/** Labels are blank until the page has once been given the microphone; no name, no judgement. */
-export function labelsKnown(devices: readonly DeviceInfo[]): boolean { return devices.some(d => stripped(d) !== ''); }
+/**
+ * The names of this kind can be read. The page sees its outputs from the start (2026-12-24, electron/safety/speaker-permission.ts), its microphones only
+ * once it was given one: a list can have the names of the one kind and blanks for the other.
+ */
+export function namesKnown(devices: readonly DeviceInfo[], kind: DeviceKind): boolean { return devices.some(d => d.kind === kind && stripped(d) !== ''); }
+/**
+ * The microphones' names can be read: without them nothing is judged, written down or sent to be judged, however many outputs have a name. A list with no
+ * microphone row at all hides nothing (the browser gives a blank row for one it will not name): there the outputs' names count.
+ */
+export function labelsKnown(devices: readonly DeviceInfo[]): boolean { return namesKnown(devices, devices.some(d => d.kind === 'audioinput') ? 'audioinput' : 'audiooutput'); }
 
 export interface CallDeviceReading {
   labelsKnown: boolean;
@@ -113,7 +129,7 @@ export function readCallDevices(devices: readonly DeviceInfo[]): CallDeviceReadi
  * for "talking over her" follows this, not the system default alone.
  */
 export function playbackKind(devices: readonly DeviceInfo[], outputOrder: readonly string[] | undefined): OutputKind {
-  if (!labelsKnown(devices)) return 'unknown';
+  if (!namesKnown(devices, 'audiooutput')) return 'unknown';
   const id = pickByPriority(outputOrder, devices, 'audiooutput');
   const chosen = id ? devices.find(d => d.kind === 'audiooutput' && d.deviceId === id) ?? null : null;
   const device = chosen && stripped(chosen) !== '' ? chosen : systemDefault(devices, 'audiooutput');
@@ -192,11 +208,48 @@ export function pickByPriority(order: readonly string[] | undefined, devices: re
   return null;
 }
 
+/** Exactly the outputs of one day's device set, or a verdict's own order: what the microphone card wrote into the 「听」 list before 2026-12-21 (call-device-storage.ts). */
+export function listedOutputs(order: readonly string[], seen: readonly { outputs: string[] }[], verdicts: readonly { outputOrder?: string[] }[]): boolean {
+  if (!order.length) return false;
+  const same = (list: readonly string[] | undefined) => !!list && list.length === order.length && list.every(name => order.includes(name));
+  return seen.some(set => same(set.outputs)) || verdicts.some(verdict => same(verdict.outputOrder));
+}
+
+/** The "hands-free" side of a headset, named apart from its headphones side (Windows before the merged Bluetooth endpoints). */
+const HANDS_FREE_SIDE = /hands-?free|ag audio|免提|^headset\b|^头戴式耳机|^耳麦/i;
+/**
+ * The device her voice plays on, null = the system default (which the browser follows by itself when it changes: no move, no waiting).
+ *  - the highest plugged-in entry of the user's own 「听」 list; one that IS the system default counts as the default;
+ *  - in a call whose microphone is the same wireless headset she plays on: opening that microphone puts the headset in its call profile and its
+ *    headphones side goes quiet. Where Windows lists the call side apart, she plays there, so she is heard and the user is too, whatever
+ *    microphone they chose. Where the two sides are one device (this is what Windows 11 shows), nothing is needed.
+ */
+export function outputFor(order: readonly string[] | undefined, devices: readonly DeviceInfo[], call: { inputOrder: readonly string[] | undefined } | null = null): string | null {
+  const byId = (kind: DeviceKind, id: string | null) => id === null ? null : devices.find(d => d.kind === kind && d.deviceId === id) ?? null;
+  const hasDefault = devices.some(d => d.kind === 'audiooutput' && d.deviceId === 'default');
+  const standing = systemDefault(devices, 'audiooutput');
+  let target = byId('audiooutput', pickByPriority(order, devices, 'audiooutput'));
+  if (call) {
+    const plays = target ?? standing, mic = byId('audioinput', pickByPriority(call.inputOrder, devices, 'audioinput')) ?? systemDefault(devices, 'audioinput');
+    if (plays && mic && stripped(plays) !== '' && sameHeadset(plays, mic) && (WIRELESS_WORDS.test(plays.label) || WIRELESS_WORDS.test(mic.label)) && !HANDS_FREE_SIDE.test(stripped(plays)))
+      target = real(devices, 'audiooutput').find(d => d !== plays && sameHeadset(d, plays) && HANDS_FREE_SIDE.test(stripped(d))) ?? target;
+  }
+  if (!target || isVirtualId(target.deviceId) || (hasDefault && standing?.deviceId === target.deviceId)) return null;
+  return target.deviceId;
+}
+
+/** The change-microphone question in the interface language: the call's card and the settings page say the same. */
+export function suggestionLine(suggestion: Pick<Suggestion, 'line' | 'names'>): string {
+  return t(suggestion.line, { now: suggestion.names.now ?? t(CALL_DEVICE_TEXT.unnamed), other: suggestion.names.other });
+}
 export interface Suggestion {
   key: string;
   verdict: CallDeviceVerdict;
   /** What the card says, in Chinese (names are the user's own, shown on their own screen). */
   text: string;
+  /** The same as a fixed line and what goes in it, for the interface language (`now` null: the system's unnamed default). */
+  line: string;
+  names: { now: string | null; other: string };
   inputOrder: string[];
   outputOrder: string[];
 }
@@ -206,6 +259,12 @@ export const CALL_DEVICE_TEXT = {
   headsetMicNote: HEADSET_ONLY_NOTE,
   hintOff: '不再提醒',
   yes: '换', no: '不换', later: '以后再说',
+  /** The card: with headphones on, and with none (then nothing is said about them). */
+  ask: '现在系统用的麦克风是「{now}」。打电话时改用「{other}」，要换吗？',
+  askHeadphones: '现在系统用的麦克风是「{now}」。打电话时改用「{other}」，耳机就只用来听，她的声音保持清楚。要换吗？',
+  unnamed: '默认',
+  /** The card folded to one line (nothing was clicked). */
+  folded: '麦克风可以换一个', look: '看看',
 } as const;
 
 /**
@@ -215,10 +274,13 @@ export const CALL_DEVICE_TEXT = {
 export function suggestionFor(key: string, verdict: CallDeviceVerdict, reading: CallDeviceReading, current: readonly string[] | undefined): Suggestion | null {
   const first = verdict.inputOrder[0];
   if (!first || !reading.labelsKnown || verdict.headsetMicOnly) return null; // headsetMicOnly is a note (callNote), not a question
-  if (JSON.stringify(current ?? []) === JSON.stringify(verdict.inputOrder)) return null;
+  const now = (current ?? []).find(name => verdict.inputOrder.includes(name)); // the first entry of the user's list that is here
+  if (now === first) return null; // the list already picks it (it may also name devices that are not here today)
   if (!current?.length && first === reading.inputName) return null; // she already listens with it (today's behaviour)
-  const text = `现在系统用的麦克风是「${reading.inputName ?? '默认'}」。打电话时改用「${first}」，耳机就只用来听，她的声音保持清楚。要换吗？`;
-  return { key, verdict, text, inputOrder: verdict.inputOrder, outputOrder: verdict.outputOrder };
+  const line = reading.output === 'headphones' ? CALL_DEVICE_TEXT.askHeadphones : CALL_DEVICE_TEXT.ask;
+  const names = { now: reading.inputName, other: first };
+  const text = line.replace('{now}', () => names.now ?? CALL_DEVICE_TEXT.unnamed).replace('{other}', () => names.other);
+  return { key, verdict, text, line, names, inputOrder: verdict.inputOrder, outputOrder: verdict.outputOrder };
 }
 
 /** The speakers hint is due at most once a day, and never when the user turned it off or the names could not be read. */

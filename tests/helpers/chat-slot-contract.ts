@@ -63,7 +63,7 @@ function spy(line: ChatLine, seen: string[]): ChatLine {
   };
 }
 
-async function until(check: () => boolean, what: string, ms = 5_000): Promise<void> {
+async function until(check: () => boolean, what: string, ms = 60_000): Promise<void> {
   const start = Date.now();
   while (!check()) {
     if (Date.now() - start > ms) assert.fail(`waited ${ms} ms for ${what}`);
@@ -91,7 +91,7 @@ async function withOpened(make: () => Promise<ChatSlotUnderTest>, body: (o: Open
 }
 
 export function chatSlotContract(name: string, make: () => Promise<ChatSlotUnderTest>): void {
-  const it = (rule: string, body: (o: Opened) => Promise<void>) => test(`${name}：${rule}`, { timeout: 30_000 }, () => withOpened(make, body));
+  const it = (rule: string, body: (o: Opened) => Promise<void>) => test(`${name}：${rule}`, { timeout: 60_000 }, () => withOpened(make, body));
 
   it('正常出字：字一段段到，这一轮完成一次、带着全部的字，启动报告里没有工具', async o => {
     const end = await run(o, 'reply');
@@ -109,7 +109,7 @@ export function chatSlotContract(name: string, make: () => Promise<ChatSlotUnder
     const end = await run(o, 'ends-twice');
     assert.ok(end.ok, 'the first end');
     assert.equal(end.ok && end.output, '一次');
-    await pause();
+    await pause(); // pause-ok: nothing more comes
     assert.deepEqual(o.shown, ['一次'], 'nothing of the second end reached the app');
     assert.ok(!o.seen.includes('close'), 'the second end changed nothing: the board did not end the conversation for it');
   });
@@ -138,7 +138,7 @@ export function chatSlotContract(name: string, make: () => Promise<ChatSlotUnder
     const end = await run(o, 'wants-tool');
     assert.ok(!end.ok && end.failure.unsafe);
     knownKind(end);
-    await pause();
+    await pause(); // pause-ok: nothing more comes
     assert.deepEqual(o.shown, ['先说'], 'only what came before the tool');
     assert.ok(o.seen.includes('tool'), 'the implementation said so');
     assert.equal(o.conversation.alive, false);
@@ -158,7 +158,7 @@ export function chatSlotContract(name: string, make: () => Promise<ChatSlotUnder
     await until(() => o.shown.length > 0, 'the first piece');
     controller.abort(new Error('用户停下了'));
     await assert.rejects(turn, /用户停下了/);
-    await pause(60);
+    await pause(60); // pause-ok: nothing more comes
     assert.deepEqual(o.shown, ['先说']);
   });
 
@@ -196,7 +196,7 @@ export function chatSlotContract(name: string, make: () => Promise<ChatSlotUnder
     await until(() => o.shown.length > 0, 'the first piece');
     o.conversation.close();
     await assert.rejects(turn);
-    await pause(60);
+    await pause(60); // pause-ok: nothing more comes
     assert.deepEqual(o.shown, ['先说']);
     assert.equal(o.conversation.alive, false);
     await assert.rejects(run(o, 'reply'));

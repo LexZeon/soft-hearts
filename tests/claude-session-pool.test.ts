@@ -9,6 +9,7 @@ import { ClaudeSessionPool, capVictims, chatSessionKey, sessionSlotKey, type Cla
 import { PersistentClaudeChat, type ClaudeTimingInfo, type CompanionClaudeTask, type PersistentClaudeOptions } from '../electron/brain/claude-session';
 import { ClaudeTurnError, type ClaudeChatProcess } from '../electron/brain/claude-process';
 import { SESSION_POOL_KNOBS } from '../electron/brain/session-pool/knobs';
+import { until } from './helpers/until';
 
 class FakeProcess {
   alive = true; busy = false; turnsStarted = 0; lastUsage = null; folder = '.'; interrupted = 0; superseded = 0;
@@ -177,6 +178,39 @@ test('a model or connection change closes the processes of the old connection (t
   assert.equal(gene.served.alive, false);
   const again = await w.turnOf('gene', '换了模型');
   assert.equal(again.served.model, 'sonnet');
+});
+
+test('c650-14: another chat model alone: nobody keeps a process of the old one, and only one waits for the next line', async () => {
+  const w = world();
+  const one = await w.turnOf('one', '你好');
+  const gene = await w.turnOf('gene', '你好呀');
+  w.state.model = 'sonnet';
+  w.pool.close('context'); // same character, same connection (electron/wiring/brain-wiring.ts savedCompanionContext)
+  await until(() => w.processes.some(process => process.model === 'sonnet'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([one.served.alive, gene.served.alive], [false, false]);
+  assert.deepEqual(w.processes.filter(process => process.alive).map(process => process.model), ['sonnet'], 'one blank process, not one per slot of hers');
+  w.pool.holdWarm(true); // a call: the old model's slot starts nothing either
+  await new Promise(resolve => setImmediate(resolve));
+  w.pool.holdWarm(false);
+  await w.turnOf('gene', '换了模型');
+  await w.turnOf('one', '我也是');
+  await w.turnOf('gene', '还在吗');
+  assert.deepEqual(w.processes.filter(process => process.alive).map(process => process.model), ['sonnet', 'sonnet'], 'one each');
+});
+
+test('c650-14: a character still answering on the old model is not cut off by someone else\'s switch', async () => {
+  const w = world();
+  await w.turnOf('one', '你好');
+  const slow = w.say('讲个长的#slow');
+  await until(() => w.processes[0]!.busy);
+  w.state.model = 'sonnet';
+  w.switchTo('gene');
+  assert.equal(w.processes[0]!.alive, true);
+  w.processes[0]!.supersede();
+  await slow;
+  w.pool.close('context');
+  assert.equal(w.processes[0]!.alive, false, 'gone once she is done');
 });
 
 test('deleting a character\'s chats closes her process even when she is not on stage; another character is untouched', async () => {
@@ -360,7 +394,7 @@ test('the slot key names the character, the connection and the model; the chat k
   assert.equal(SESSION_POOL_KNOBS.maxWarm, 3);
 });
 
-test('two failures in a row switch every character to one process per message for the rest of the run', async () => {
+test('two failures in a row switch every character to one process per message until the rest is over', async () => {
   const perMessage: string[] = [];
   const w = world({ crash: true, pool: { perMessage: async (task, _signal, emit) => { perMessage.push(task.kind); emit('delta', '嗯'); } } });
   await assert.rejects(w.turnOf('one', '你好'));
@@ -396,7 +430,7 @@ test('a single character behaves exactly as today', async () => {
     await new Promise(resolve => setImmediate(resolve));
     for (const text of ["一", "二", "三", "四"]) await say(text); // the budget of 3 retires the first process
     const stop = new AbortController(), stopped = say('#slow 五', stop.signal);
-    for (let i = 0; i < 1000 && !processes.some(process => process.busy); i++) await new Promise(resolve => setImmediate(resolve));
+    await until(() => processes.some(process => process.busy));
     assert.ok(processes.some(process => process.busy), 'the slow turn is running');
     stop.abort();
     await stopped.catch(() => {});

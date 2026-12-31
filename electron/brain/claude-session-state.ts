@@ -2,6 +2,7 @@
 // its record, and a prepared replacement. Moved out of that file on 2026-11-27 (I-246 step 4) so it stays under its size pin; the
 // declarations are unchanged. Not part of the brain's public page.
 import type { ChatMessage } from '../../shared/foundation/chat';
+import type { CardLanguage } from '../../shared/foundation/character-card';
 import type { FirstCharReuse } from '../../shared/brain/journal-entries';
 import type { ClaudeChatProcess } from './claude-process';
 import type { SessionRestartEntry } from './long-chat/prewarm';
@@ -20,9 +21,13 @@ export interface Session {
   log: SessionLogTurn[];
   turns: number;
   chars: number;
+  /** Its last turn ended without a word: a second one in a row and the process is not trusted again. */
+  silent?: boolean;
+  /** The card's language as the newest turn said it (claude-session-log.ts SessionLog). */
+  language?: CardLanguage;
   /** Prewarm: the fixed parts of the latest turn's input, for a replacement's opening (I-139: and its layers, while the switch is on). */
   opening?: { basePersona: string; openingContext: string | null; openingKey?: string; openingNote: string | null; relaxed?: RelaxedChat | null; openingMemory?: OpeningMemory };
-  /** I-139: what this process has been told of the once-lines (key → its stable part); a new Session starts empty. */
+  /** I-139: what this process has been told of the once-lines (key → its stable part), and the date line it heard last; a new Session starts empty. */
   told?: Map<string, string>;
   /** Prewarm: a replacement for this session was prepared (or tried): at most once, so at most one hidden request per restart. */
   prepareTried?: boolean;
@@ -34,6 +39,8 @@ export interface Session {
   glances?: HeldGlances;
   /** The relationship tag (CompanionSessionInput.openingKey) whose lines this process heard last; a follow-up under another tag carries them once. */
   relationTag?: string;
+  /** I-257: the line the next message carries because this process thought a half sentence that was dropped (claude-session-early.ts). */
+  unsaid?: string;
 }
 
 /**

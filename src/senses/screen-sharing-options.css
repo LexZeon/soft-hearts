@@ -15,6 +15,12 @@
 }
 .screen-sharing-options[hidden],
 .screen-sharing-options [hidden] { display: none !important; }
+/* The small window's panel: its title and 「关闭面板」 stay in sight while the text under them scrolls (the look of 「一起听」, src/voice/AudioReadingToggles.css). */
+.screen-sharing-options-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 9px; margin: -11px -12px 0; padding: 9px 12px 6px; border-radius: var(--sh-radius-m) var(--sh-radius-m) 0 0; background: var(--sh-surface); }
+.screen-sharing-options-head > strong { font-size: 12px; }
+.screen-sharing-options-head > button { padding: 5px 9px; border: 1px solid var(--sh-line); border-radius: var(--sh-radius-s); color: var(--sh-text); background: var(--sh-raise); font-size: 11px; } /* small-ok: 小窗 */
+.screen-sharing-options-head > button:hover { border-color: var(--sh-line-strong); background: var(--sh-hover-solid); }
+.screen-sharing-options-head > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .screen-sharing-options-screen { display: grid; gap: 8px; min-width: 0; }
 .screen-sharing-options-toggle {
   display: flex;
@@ -50,7 +56,7 @@
 .pet-sharing-options { flex: 0 0 100%; width: 100%; min-width: 0; }
 .pet-sharing-options:has(.screen-sharing-options[hidden]) { display: none; }
 .pet-toolbar:has(.screen-sharing-options:not([hidden])) { flex-wrap: wrap; max-width: calc(100vw - 24px); }
-#vision-runtime-status { display: block; max-width: 100%; font-size: 11px; line-height: 1.45; white-space: normal; }
+#vision-runtime-status { display: block; max-width: 100%; font-size: 11px; line-height: 1.45; white-space: normal; } /* small-ok: 设置页在 readable.css 里放大 */
 #vision-runtime-status:empty { display: none; }
 /* I-036: the companion's camera button expands the two camera switches (src/senses/CameraSharingPanel.ts). */
 .pet-camera-panel[hidden], .camera-sharing-panel [hidden] { display: none !important; }

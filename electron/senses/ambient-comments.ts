@@ -24,6 +24,8 @@ interface CommentDependencies {
   /** I-178: the last few turns of her current conversation as a data block (electron/brain/proactive-chat.ts), '' when there is none. Absent: none. */
   recentChat?(): string;
   generate(prompt: string, signal: AbortSignal): Promise<string>;
+  /** Someone other than the user clearly sits there now: true, and this cue's turn goes back (OpeningHost.turnedAway). Absent: the user. */
+  turnedAway?(cueId: string): boolean;
   offer(comment: AmbientCommentOffer): void;
   gate: {
     readonly busy: boolean;
@@ -66,7 +68,7 @@ export class AmbientComments {
   private attempted = new Set<string>();
   private latest: { session: AmbientCommentSession; source: AmbientSpeechObservation; endedAt: number } | null = null;
   private generating: { controller: AbortController; session: AmbientCommentSession; lease: CommentLease } | null = null;
-  private pending: { offer: AmbientCommentOffer; session: AmbientCommentSession; until: number; lease: CommentLease } | null = null;
+  private pending: { offer: AmbientCommentOffer; session: AmbientCommentSession; cueId: string; until: number; lease: CommentLease } | null = null;
   private lastSpoken: { session: AmbientCommentSession; recordIds: string[]; until: number } | null = null;
   private revision = 0;
   private readonly now: () => number;
@@ -81,10 +83,11 @@ export class AmbientComments {
     const session = this.deps.currentSession();
     if (!session || record.sessionId !== session.sessionId || !record.text.trim()
       || (record.language.status !== 'detected' && record.language.status !== 'mixed')
-      || !Number.isFinite(record.endedAt) || record.endedAt < session.startedAt || record.endedAt > this.now()) return;
+      || !Number.isFinite(record.endedAt) || (record.endedAt < session.startedAt && session.startedAt <= this.now()) || record.endedAt > this.now()) return; // a session begun "after now": the clock was set back
     let source: AmbientSpeechObservation;
     try { source = validateAmbientSpeechObservation({ kind: 'ambient', sessionId: session.sessionId, observationId: record.id }); }
     catch { return; }
+    if (this.latest && this.latest.endedAt > this.now()) this.latest = null; // heard "after now": the clock was set back
     if (this.latest && same(this.latest.session, session) && this.latest.endedAt >= record.endedAt) return;
     this.latest = { session: structuredClone(session), source, endedAt: record.endedAt };
   }
@@ -94,7 +97,7 @@ export class AmbientComments {
     this.expirePending();
     const latest = this.latest, session = this.deps.currentSession(), now = this.now();
     if (!latest || !session || !same(latest.session, session) || this.attempted.has(this.observationKey(latest))
-      || session.captureReadyAt === null || now - session.captureReadyAt < 30_000 || now < latest.endedAt
+      || session.captureReadyAt === null || (now >= session.captureReadyAt && now - session.captureReadyAt < 30_000) || now < latest.endedAt
       || now - latest.endedAt > AMBIENT_AUDIO_LIMITS.recentMilliseconds
       || this.generating || this.pending || this.deps.gate.busy || !this.deps.canComment()) return undefined;
     return { ...latest.source };
@@ -105,7 +108,7 @@ export class AmbientComments {
   }
 
   private expirePending(): void {
-    if (this.pending && this.now() >= this.pending.until) { this.pending.lease.cancel(); this.pending = null; }
+    if (this.pending && (this.now() >= this.pending.until || this.pending.until - this.now() > 20_000)) { this.pending.lease.cancel(); this.pending = null; }
   }
 
   /** Draft input cancels a pending comment but keeps the actual spoken reference. */
@@ -130,12 +133,12 @@ export class AmbientComments {
     this.attempted.add(observationKey); this.handled.add(cue.id);
     if (this.attempted.size > 256) this.attempted.delete(this.attempted.values().next().value!);
     if (this.handled.size > 256) this.handled.delete(this.handled.values().next().value!);
-    if (this.generating || this.pending || !this.deps.canComment()
-      || session.captureReadyAt === null || this.now() - session.captureReadyAt < 30_000) return;
+    if (this.generating || this.pending || !this.deps.canComment() || this.deps.turnedAway?.(cue.id)
+      || session.captureReadyAt === null || (this.now() >= session.captureReadyAt && this.now() - session.captureReadyAt < 30_000)) return;
     const context = this.deps.store.context(session.scope, { sessionId: session.sessionId, now: this.now() });
     const index = context.findIndex(record => record.id === source.observationId);
     const target = context[index];
-    if (!target || target.endedAt < session.startedAt || target.endedAt > this.now()
+    if (!target || (target.endedAt < session.startedAt && session.startedAt <= this.now()) || target.endedAt > this.now()
       || this.now() - target.endedAt > AMBIENT_AUDIO_LIMITS.recentMilliseconds
       || (target.language.status !== 'detected' && target.language.status !== 'mixed')) return;
     // Freeze this exact observation and preceding context. A newer segment must
@@ -156,10 +159,10 @@ export class AmbientComments {
     void this.deps.generate(prompt, signal).then(value => {
       if (signal.aborted || revision !== this.revision || !same(session, this.deps.currentSession()) || !this.deps.canComment()) return;
       const text = parseAmbientComment(value);
-      if (!text) return;
+      if (!text || this.deps.turnedAway?.(cue.id)) return;
       const offer = { id: `ambient-${(this.deps.createId ?? randomUUID)()}`, sessionId: session.sessionId,
         text, recordIds: records.map(record => record.id) };
-      this.pending = { offer, session, until: this.now() + 20_000, lease };
+      this.pending = { offer, session, cueId: cue.id, until: this.now() + 20_000, lease };
       this.deps.offer({ ...offer, recordIds: [...offer.recordIds] });
     }).catch(() => { /* Silence is preferable to replay or an unverified observation. */ })
       .finally(() => {
@@ -172,7 +175,7 @@ export class AmbientComments {
   awaitingPresentation(owner: number, id: unknown): { offer: AmbientCommentOffer; signal: AbortSignal } | null {
     const pending = this.pending;
     if (!pending || typeof id !== 'string' || pending.offer.id !== id || owner !== pending.session.owner
-      || this.now() >= pending.until || !same(pending.session, this.deps.currentSession()) || !this.deps.canComment()) return null;
+      || this.now() >= pending.until || !same(pending.session, this.deps.currentSession()) || !this.deps.canComment() || this.deps.turnedAway?.(pending.cueId)) return null;
     return { offer: { ...pending.offer, recordIds: [...pending.offer.recordIds] }, signal: pending.lease.signal };
   }
 
@@ -180,7 +183,7 @@ export class AmbientComments {
   async acknowledge(owner: number, id: unknown): Promise<AmbientComment | null> {
     const pending = this.pending;
     if (!pending || typeof id !== 'string' || pending.offer.id !== id || owner !== pending.session.owner
-      || this.now() >= pending.until || !same(pending.session, this.deps.currentSession()) || !this.deps.canComment()) return null;
+      || this.now() >= pending.until || !same(pending.session, this.deps.currentSession()) || !this.deps.canComment() || this.deps.turnedAway?.(pending.cueId)) return null;
     this.pending = null;
     if (!pending.lease.commit()) return null;
     const { offer, session } = pending;

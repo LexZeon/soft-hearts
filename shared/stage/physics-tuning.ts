@@ -1,3 +1,4 @@
+import { normalizePartPicks, type PartPicks } from "./part-picks";
 /**
  * 物理调参台 (R01, docs/claude/2026-11-17-physics-lab.md): per-model physics overrides the user made in the lab. Saved by the host in
  * its own sidecar (physics-tuning.json in the profile), keyed by the model's content hash; never in the PMX, never in a portable
@@ -65,6 +66,8 @@ export interface ModelPhysicsTuning {
   jelly?: JellyTuning;
   /** I-238 + I-256 软层 (shared/stage/deform-tuning.ts); absent: off. Never part of the physics signature. */
   deform?: DeformTuning;
+  /** I-268: what the user pointed at on a model with odd bone names (shared/stage/part-picks.ts). Never part of the physics signature. */
+  parts?: PartPicks;
 }
 
 export const MAX_TUNED_GROUPS = 64;
@@ -146,6 +149,8 @@ export function normalizeModelPhysicsTuning(input: unknown): ModelPhysicsTuning 
   };
   if (jelly !== undefined && jelly !== null) out.jelly = normalizeJellyTuning(jelly);
   if (deform !== undefined && deform !== null) out.deform = normalizeDeformTuning(deform);
+  const parts = normalizePartPicks(own(input, "parts"));
+  if (parts) out.parts = parts;
   return out;
 }
 
@@ -158,9 +163,44 @@ export function isNeutralTuning(tuning: ModelPhysicsTuning | null | undefined): 
     && Object.entries(AMMO_TUNING_DEFAULT).every(([key, value]) => group.ammo[key as keyof AmmoGroupTuning] === value));
 }
 
+/** Nothing of how she moves or gives is set here. */
+export function tunesNothing(tuning: ModelPhysicsTuning | null | undefined): boolean {
+  return !tuning || (isNeutralTuning(tuning) && !tuning.jelly && !tuning.deform);
+}
+
+/** I-268: stored for the picks alone, which the lab does not call a saved tuning and 恢复原样 leaves in place. */
+export function onlyPicks(tuning: ModelPhysicsTuning | null | undefined): boolean {
+  return !!tuning?.parts && tunesNothing(tuning);
+}
+
+/**
+ * I-268: a model's tuning with these picks and everything else as it was (`rig` for a model that had none); null picks forget them, and
+ * with nothing else kept the answer is null (nothing is left to store).
+ */
+export function tuningWithPicks(tuning: ModelPhysicsTuning | null, rig: unknown, picks: unknown): ModelPhysicsTuning | null {
+  const parts = normalizePartPicks(picks);
+  if (!parts && tunesNothing(tuning)) return null;
+  const base = tuning ?? normalizeModelPhysicsTuning({ version: 1, rig });
+  if (!base) return null;
+  const { parts: _old, ...rest } = base;
+  return parts ? { ...rest, parts } : rest;
+}
+
+/**
+ * I-268: keeps (null picks: forgets) the picks pointed at on the model the lab shows (`shown`, its url), in the model in use now. False,
+ * and nothing written, when another model has been chosen since: the picks belong to the one on the lab's screen, and bone numbers alone
+ * would read as true on it.
+ */
+export async function keepModelPicks(store: { change(key: string, next: (current: ModelPhysicsTuning | null) => unknown): Promise<unknown> },
+  current: { readonly url: string; readonly key: string }, shown: unknown, rig: unknown, picks: unknown): Promise<boolean> {
+  if (current.url !== shown) return false;
+  await store.change(current.key, stored => tuningWithPicks(stored, rig, picks));
+  return true;
+}
+
 /** A stable string for "did the tuning change" (the stage rebuilds its worlds only then). */
 export function tuningSignature(tuning: ModelPhysicsTuning | null | undefined): string {
   if (!tuning || isNeutralTuning(tuning)) return "";
-  const { jelly: _jelly, deform: _deform, ...physics } = tuning; // the jelly and the soft layer never rebuild the physics worlds
+  const { jelly: _jelly, deform: _deform, parts: _parts, ...physics } = tuning; // the jelly and the soft layer never rebuild the physics worlds
   return JSON.stringify(physics);
 }

@@ -8,7 +8,12 @@ import { EDITION, type Edition } from '../../shared/foundation/edition.mjs';
 import { claudeChatSlot, slotChatEngine, type ChatEngine, type ChatEngineOptions, type ChatSlot } from '../brain/chat-slot';
 import { claudeChatEngine } from '../brain/chat-slot/claude-code/engine';
 import { reportTurnUsage } from '../brain/turn-usage';
+import { claudeLoginAddress } from '../brain/claude-login-address';
+import { provideLoginAddress } from '../brain/envelope-values';
+import { isRealProfileFolder } from '../profile';
 import { EDITION_CHAT_BLOCKS } from '../brain/edition-blocks';
+import { withStanding } from '../brain/standing-line';
+import { helpHere } from './help-here-wiring';
 
 /**
  * The implementations in this build, by the agent id each serves (a function: a wiring module runs nothing on import): the Claude Code
@@ -32,11 +37,21 @@ export function pluggedChatSlot(edition: Edition = EDITION, blocks: ReadonlyMap<
 
 /**
  * Her chat on the plugged block: the block's own engine when it has one (Claude Code: the session pool, unchanged), otherwise the
- * host's engine with the board around every turn (slotChatEngine). Each turn's usage also goes to the one outlet, as 'chat'.
+ * host's engine with the board around every turn (slotChatEngine). Every turn knows the numbers on the help card (help-here-wiring.ts). Each turn's usage also goes to the one outlet, as 'chat'.
  */
 export function pluggedChatEngine(options: ChatEngineOptions, edition: Edition = EDITION, blocks: ReadonlyMap<string, ChatSlot> = chatSlots()): ChatEngine {
   const slot = pluggedChatSlot(edition, blocks);
   const metered: ChatEngineOptions = { ...options, usage: usage => { reportTurnUsage('chat', usage); options.usage?.(usage); } };
   const own = slot.engine ? slot.engine.bind(slot) : chatEngines().get(slot);
-  return own ? own(metered) : slotChatEngine(slot, metered);
+  return withStanding(own ? own(metered) : slotChatEngine(slot, metered), helpHere);
+}
+
+/**
+ * The last gate of her replies (electron/brain/reply-envelope.ts) learns the login's address, so that only this one is taken for Claude
+ * Code's. Only where her chat is Claude Code, and only in the user's own profiles: a test profile starts no process for it (true: connected).
+ */
+export function connectLoginAddress(profile: string, edition: Edition = EDITION, reader: () => () => string | null | undefined = claudeLoginAddress): boolean {
+  if (edition.slots.chat !== claudeChatSlot.agent || !isRealProfileFolder(profile)) return false;
+  provideLoginAddress(reader());
+  return true;
 }

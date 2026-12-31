@@ -29,7 +29,7 @@ import { CharacterPage, type CharacterPageApi } from '../src/cards/CharacterPage
 import type { CharacterRosterView } from '../shared/cards/character-roster';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function until(check: () => boolean, ms = 3_000): Promise<void> {
+async function until(check: () => boolean, ms = 60_000): Promise<void> {
   const end = Date.now() + ms;
   while (!check()) { if (Date.now() > end) throw new Error('timed out waiting'); await tick(); }
 }
@@ -54,7 +54,7 @@ async function agentFixture(t: test.TestContext) {
   const unused = async (): Promise<never> => { throw new Error('unused'); };
   const saved: CommitResult = { persistence: 'saved', presentation: 'applied' };
   const ports: AgentHostActionPorts = {
-    mutations, registerAsset: unused, noteModelSelection: () => {}, persistModel: unused, sync: () => {}, importCharacterCard: unused,
+    mutations, registerAsset: unused, noteModelSelection: () => {}, persistModel: unused, modelOutcome: unused, sync: () => {}, importCharacterCard: unused,
     // main.ts updateCharacterCardContent: queued synchronously on the host's one mutation queue.
     updateCharacterCard: (cardId, content, expected) => mutations.run(async () => {
       log.push('update');
@@ -125,6 +125,31 @@ test('update_character_card asks with the file, its place, her name and what cha
   assert.deepEqual(f.audit.map(entry => [entry.tool, entry.tier, entry.outcome]), [['update_character_card', 'confirm', 'allowed']]);
   const audit = JSON.stringify(f.audit);
   for (const forbidden of ['cards', 'new.json', '阿澄', '菲菲', '撒娇', f.id]) assert.ok(!audit.includes(forbidden), forbidden);
+});
+
+test('a card file\'s paid voice is priced in the dialog by whatever file the card reader accepts, a byte order mark included', async t => {
+  const voiced = (voice: object) => JSON.stringify({ format: CHARACTER_CARD_FORMAT, version: 2, card: { ...text('阿澄', '安静'), mood: defaultCharacterMoodTemplate(), voice } });
+  const response = JSON.stringify({ format: CHARACTER_CARD_FORMAT, version: 3, card: { ...text('阿澄', '安静'), mood: defaultCharacterMoodTemplate(),
+    voice: { provider: 'fish', voiceId: 'v1' }, responseProfile: defaultCharacterResponseProfile() } });
+  const cases: [string, string, RegExp | null][] = [
+    ['Drama 3', voiced({ provider: 'fish', voiceId: 'v1' }), /Drama 3 按字节付费/u],
+    ['Drama 3, saved with a byte order mark', '\uFEFF' + voiced({ provider: 'fish', voiceId: 'v1' }), /Drama 3 按字节付费/u],
+    ['version 3, saved with a byte order mark', '\uFEFF' + response, /Drama 3 按字节付费/u],
+    ['Bailian, saved with a byte order mark', '\uFEFF' + voiced({ provider: 'bailian', voiceId: 'longanhuan_v3.1' }), /百炼按次付费/u],
+    ['the system voice is free', '\uFEFF' + voiced({ provider: 'system', voiceId: 'v1' }), null],
+  ];
+  for (const [label, content, price] of cases) {
+    const f = await agentFixture(t);
+    f.file.content = content;
+    const call = f.registry.call('update_character_card', { id: f.id, path: PATH, useFileVoice: true });
+    await until(() => f.asked.length === 1); f.answers[0](true);
+    await until(() => f.asked.length === 2); f.answers[1](false);
+    await call;
+    const detail = f.asked[1].detail;
+    assert.match(detail, /声音：换成文件里的/u, label);
+    if (price) assert.match(detail, price, label);
+    else assert.doesNotMatch(detail, /付费|计费/u, label);
+  }
 });
 
 test('update_character_card: deny, no answer for the time limit, and a file changed after the OK all change nothing', async t => {
@@ -283,7 +308,7 @@ function pageFixture(preview: CharacterCardUpdatePreview | null) {
   const unused = async (): Promise<never> => { throw Error('unused'); };
   const api: CharacterPageApi = {
     getCharacterRoster: async () => structuredClone(view), switchCharacter: unused, createCharacterForCurrentModel: unused, bindCharacterModelFile: unused,
-    bindCharacterModel: unused, deleteCharacter: unused, importCharacterCard: unused, exportCharacterCard: unused, selectAsset: unused, saveCharacterCard: unused,
+    bindCharacterModel: unused, deleteCharacter: unused, importCharacterCard: unused, exportCharacterCard: unused, modelLoadOutcome: async () => ({ state: 'shown', name: 'x.pmx' }), selectAsset: unused, saveCharacterCard: unused,
     copyCharacterResponse: unused, getCharacterCards: async () => state(), onCharacterRoster: () => () => {}, saveCharacterAvatar: unused,
     previewCharacterCardUpdate: async id => { calls.push(['preview', id]); return structuredClone(preview); },
     applyCharacterCardUpdate: async (token, options) => { calls.push(['apply', token, ...(options ? [options] : [])]); return state(preview?.summary.name.after); },

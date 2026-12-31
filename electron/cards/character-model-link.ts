@@ -2,12 +2,13 @@
 // The decision itself is pure (shared/cards/character-model.ts); paths here come only from the host's own model
 // selection (assets.register realpaths), never from the renderer.
 import { constants } from 'node:fs';
-import { copyFile, open, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, lstat, open, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { BUNDLED_CHARACTER_MODEL } from '../../shared/cards/character-cards';
 import {
-  characterNameForModel, decideCharacterForModel, readMmdModelNames, startupNeedsModelSplit, startupSplitDecision, uniqueCharacterName,
-  type CharacterModelDecision, type StartupSplitDecision,
+  characterNameForModel, decideCharacterForModel, readMmdModelNames, sameModelReference, startupNeedsModelSplit, startupSplitDecision, uniqueCharacterName,
+  type CharacterModelCard, type CharacterModelDecision, type StartupSplitDecision,
 } from '../../shared/cards/character-model';
 import type { CharacterCardStore, ModelAdoptionResult } from './character-cards';
 import { bundledModelName, isBundledModelKey } from '../../shared/cards/bundled-characters';
@@ -65,6 +66,22 @@ export function stageModelIdentity(modelPath: string, bundled: { directory: stri
   return readModelIdentity(modelPath, { bundled: bundled.factoryPath !== null && modelPath === bundled.factoryPath, bundledKey: bundledReferenceForPath(bundled.directory, modelPath) });
 }
 
+/**
+ * A new model file for the card that is with the user now (C2 「关联别的模型文件」, and the channel's load_model with a `character`): the same
+ * character goes on with her text, memories and voice, and no card is added. The card is linked first, so a card that cannot take the model
+ * (the preinstalled Gene) or is no longer the current one refuses before anything on stage changes; when the model then cannot be put on
+ * stage, the card gets its old link back. In the app every switch and every model change wait in one queue (MutationQueue), so nobody can come
+ * in between; the store's own write may still have waited behind a switch, so who is here is read again before the stage changes.
+ */
+export async function replaceCardModel(cards: Pick<CharacterCardStore, 'getActive' | 'bindModel'>, id: string, model: { reference: string; name: string }, putOnStage: () => Promise<unknown>): Promise<void> {
+  const before = cards.getActive();
+  const stillHere = () => { if (cards.getActive().id !== id) throw new Error('当前角色在确认之后换过了，模型没有换。'); };
+  stillHere();
+  await cards.bindModel(id, model.reference, model.name);
+  try { stillHere(); await putOnStage(); }
+  catch (error) { await cards.bindModel(id, before.modelPath ?? null, before.modelName).catch(() => undefined); throw error; }
+}
+
 export const MODEL_SPLIT_BACKUP = 'characters.before-model-split.json';
 
 /**
@@ -83,15 +100,59 @@ export async function backupCharactersOnce(directory: string): Promise<string | 
   return target;
 }
 
+const localFile = (file: string) => path.isAbsolute(file) && !/^[\\/]{2}/u.test(file);
+
+/** Only the selected file, never its textures. No digest without a stable reading. */
+export async function modelDigest(file: string): Promise<string | undefined> {
+  if (!localFile(file)) return undefined;
+  try {
+    const handle = await open(file, 'r');
+    try {
+      const before = await handle.stat();
+      if (!before.isFile() || !before.size) return undefined;
+      const hash = createHash('sha256');
+      for await (const bytes of handle.createReadStream({ autoClose: false })) hash.update(bytes);
+      const after = await stat(file);
+      if (before.dev === after.dev && before.ino === after.ino && before.size === after.size &&
+          before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs) return hash.digest('hex');
+    } finally { await handle.close(); }
+  } catch { /* no evidence of identity */ }
+  return undefined;
+}
+
+/** A dangling link, denied lookup or unavailable drive is not evidence of removal. */
+export async function absentModel(file: string, lookup: (file: string) => Promise<unknown> = lstat): Promise<boolean> {
+  if (!localFile(file)) return false;
+  try { await lookup(file); return false; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
+    return stat(path.parse(file).root).then(root => root.isDirectory(), () => false);
+  }
+}
+
+export async function movedCard(all: readonly CharacterModelCard[], digest?: string) {
+  if (!digest) return null;
+  const matches = all.filter(card => card.modelDigest === digest);
+  if (matches.length !== 1) return null;
+  const [card] = matches;
+  if (!card.modelPath || !await absentModel(card.modelPath)) return null;
+  if (all.some(other => other.id !== card.id && sameModelReference(other.modelPath, card.modelPath))) return null;
+  return { kind: 'bind' as const, id: card.id, movedFrom: card.modelPath };
+}
+
 /** What planning needs from the card store (electron/cards/character-cards.ts). */
 export type ModelCardSource = Pick<CharacterCardStore, 'modelCards' | 'publicState' | 'presetGeneId'>;
 
 /** A loaded model's card: null when the current card already goes with it, else the step to take. */
-export async function planCardForModel(cards: ModelCardSource, identity: ModelIdentity): Promise<CharacterModelDecision | null> {
-  const all = cards.modelCards();
+export async function planCardForModel(cards: ModelCardSource, identity: ModelIdentity, allowMove = true): Promise<CharacterModelDecision | null> {
+  const all = cards.modelCards(allowMove);
   // A new card never looks like an existing one ("Gene 2" for a copy of Gene's model).
   const decision = decideCharacterForModel({ cards: all, activeId: cards.publicState().activeId, presetGeneId: await cards.presetGeneId(),
     reference: identity.reference, names: identity.names, newName: uniqueCharacterName(identity.newName, all.map(card => card.name)) });
+  if (allowMove && (decision.kind === 'create' || decision.kind === 'bind') && all.some(card => card.modelDigest)) {
+    const moved = await movedCard(all, await modelDigest(identity.reference));
+    if (moved) return moved;
+  }
   return decision.kind === 'keep' ? null : decision;
 }
 
@@ -104,7 +165,7 @@ export async function planStartupSplit(cards: ModelCardSource, identity: ModelId
   const presetGeneId = await cards.presetGeneId(), activeId = cards.publicState().activeId;
   const active = cards.modelCards().find(card => card.id === activeId);
   if (!active || !startupNeedsModelSplit(active, presetGeneId, identity.reference)) return null;
-  const planned = await planCardForModel(cards, identity);
+  const planned = await planCardForModel(cards, identity, false);
   const decision = planned ? startupSplitDecision(planned) : null;
   return decision ? { decision, from: active.name } : null;
 }

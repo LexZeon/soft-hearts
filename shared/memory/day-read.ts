@@ -15,8 +15,8 @@
  *      late    the user writing to her in the small hours (the clock; always),
  *      rhythm  a run of very short, quick messages (counts and lengths only, never the text; always).
  *  - writes: nothing about her mood and nothing to any file. Only one private context line for her chat turn and for her own decision
- *    to speak first (inner loop), worded so that it shapes warmth and how much she says, never a lecture, never "go and talk to someone
- *    else", never a reason for the user to feel guilty or watched.
+ *    to speak first (inner loop). I-309: the line says what she sensed, from what, and that it may be wrong; what to
+ *    do about it is hers.
  */
 
 export const DAY_READS = ['tired', 'low', 'upbeat', 'busy', 'edgy'] as const;
@@ -81,7 +81,8 @@ export function rhythmSignal(recent: readonly { at: number; length: number }[], 
   return { read: 'busy', reason: 'rhythm', weight: 1, at };
 }
 
-export interface DayReadResult { read: DayRead; reason: DayReason; score: number }
+/** `lastNight`: everything it rests on was before midnight, so it is not "today". */
+export interface DayReadResult { read: DayRead; reason: DayReason; score: number; lastNight?: true }
 
 /** Score of one signal now: its weight, halved every half-life; nothing once it is too old (or from the future). */
 export function signalScore(signal: DaySignal, now: number): number {
@@ -106,31 +107,27 @@ export function dayRead(signals: readonly DaySignal[], now: number): DayReadResu
   if (ranked[1] && top[1] < ranked[1][1] * DAY_READ_LEAD) return null;
   let reason: DayReason = 'said', best = -1;
   for (const candidate of DAY_REASONS) { const value = byReason.get(`${top[0]}|${candidate}`) ?? 0; if (value > best) { best = value; reason = candidate; } }
-  return { read: top[0], reason, score: top[1] };
+  const today = new Date(now).toDateString();
+  const lastNight = !signals.some(s => s.read === top[0] && signalScore(s, now) > 0 && new Date(s.at).toDateString() === today);
+  return { read: top[0], reason, score: top[1], ...(lastNight ? { lastNight: true as const } : {}) };
 }
 
 const READ_WORDS: Readonly<Record<DayRead, string>> = {
   tired: '有点累', low: '情绪有点低', upbeat: '心情不错', busy: '像是在忙着别的事，顺手回你', edgy: '有点烦躁',
 };
 const REASON_WORDS: Readonly<Record<DayReason, string>> = {
-  voice: '从声音里', look: '从神情上', said: '从你们聊的话里', late: '这么晚了还醒着', rhythm: '从他回话的节奏上',
+  voice: '从声音里', look: '从神情上', said: '从你们聊的话里', late: '从用户这么晚还醒着', rhythm: '从用户回话的节奏上',
 };
-/** What each kind asks of her, as a lean and never a rule (principle 6: warmth, no lecture, no pushing him towards other people, no guilt). */
-const LEAN_WORDS: Readonly<Record<DayRead, string>> = {
-  tired: '语气放轻一点、少让他费劲，可以陪着，不要说教，不要催他去睡',
-  low: '多一点温柔和在场，不追问，也不急着替他想办法',
-  upbeat: '可以跟着轻快一点，玩笑多一点',
-  busy: '话短一点，别拉着他聊长的',
-  edgy: '别火上浇油，也别绕着他走，平常地待着就好',
-};
+/** What she sensed, from what, and that it may be wrong. */
+const sensed = (result: DayReadResult): string => `你隐约觉得用户${result.lastNight ? '昨晚' : '今天'}${READ_WORDS[result.read]}，${REASON_WORDS[result.reason]}感觉到的，可能不准`;
+const known = (result: DayReadResult | null | undefined): result is DayReadResult =>
+  !!result && Object.hasOwn(READ_WORDS, result.read) && Object.hasOwn(REASON_WORDS, result.reason);
 
 /** The private line for her turn ('' for none). Fixed words per closed value. */
 export function dayReadLine(result: DayReadResult | null | undefined): string {
-  if (!result || !Object.hasOwn(READ_WORDS, result.read) || !Object.hasOwn(REASON_WORDS, result.reason)) return '';
-  return `（你隐约觉得用户今天${READ_WORDS[result.read]}（${REASON_WORDS[result.reason]}感觉到的，可能不准）。${LEAN_WORDS[result.read]}；以他这轮的话为准，自然体现就好，不要说出这个判断，不要说你"检测""识别"到了什么，别让他觉得被盯着或有负担。）`;
+  return known(result) ? `（${sensed(result)}。）` : '';
 }
 /** The same read for her own decision to speak first (inner loop). */
 export function dayReadInnerLoopLine(result: DayReadResult | null | undefined): string {
-  if (!result || !Object.hasOwn(READ_WORDS, result.read)) return '';
-  return `你隐约觉得用户今天${READ_WORDS[result.read]}。只是参考：${LEAN_WORDS[result.read]}；不必说出来。`;
+  return known(result) ? `${sensed(result)}。` : '';
 }

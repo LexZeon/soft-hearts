@@ -1,10 +1,13 @@
 import type { fatigueSnapshot } from './fatigue';
+import type { BedPose } from '../behaviors/going-to-bed/night';
 
 /** Host state only; separate from the portable five-channel card and MoodSnapshot. */
 export type FatigueSnapshot = ReturnType<typeof fatigueSnapshot>;
 export type FatigueView = Readonly<FatigueSnapshot & {
   /** Remains false until the host supplies current chat/TTS/manual ownership. */
   sleepEntryReady: boolean;
+  /** I-308 「每晚换一种睡姿」: tonight's order of ways to sleep (electron/mood/sleep-night.ts); absent: its switch is off. */
+  bed?: readonly BedPose[];
   storageError?: string;
   /** I-022, developer mode only (electron/mood/mood.ts): the last time off screen counted as rest. Memory only. */
   rest?: FatigueRestNote;

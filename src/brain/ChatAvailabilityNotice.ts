@@ -25,6 +25,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '') => 
 };
 
 export class ChatAvailabilityNotice {
+  private readonly label = make('strong');
   private readonly title = make('span', 'chat-availability-reason');
   private readonly hint = make('p', 'chat-availability-hint');
   private readonly note = make('p', 'chat-availability-note');
@@ -33,6 +34,8 @@ export class ChatAvailabilityNotice {
   private latest = 0;
   private recoveredUntil = 0;
   private recoveredTimer: unknown = null;
+  /** Redraws the hint once the hour it names is there: nothing else changes at that moment, and it went on saying "back at 13:20". */
+  private resumeTimer: unknown = null;
   private retried = false;
   private readonly stop: () => void;
   private readonly timers: NonNullable<ChatAvailabilityPorts['timers']>;
@@ -40,9 +43,8 @@ export class ChatAvailabilityNotice {
   constructor(private readonly root: HTMLElement, private readonly ports: ChatAvailabilityPorts) {
     this.timers = ports.timers ?? { set: (callback, ms) => setTimeout(callback, ms), clear: handle => clearTimeout(handle as ReturnType<typeof setTimeout>) };
     const heading = make('div', 'chat-availability-title');
-    const label = make('strong');
-    label.textContent = uiText('需要处理');
-    heading.append(label, this.title);
+    this.label.textContent = uiText('需要处理');
+    heading.append(this.label, this.title);
     root.setAttribute('role', 'status');
     root.replaceChildren(heading, this.hint, this.note, this.actions);
     root.hidden = true;
@@ -55,6 +57,7 @@ export class ChatAvailabilityNotice {
     this.stop();
     if (this.recoveredTimer !== null) this.timers.clear(this.recoveredTimer);
     this.recoveredTimer = null;
+    this.clearResume();
     this.root.hidden = true;
     this.root.replaceChildren();
   }
@@ -64,6 +67,7 @@ export class ChatAvailabilityNotice {
   private show(view: ChatAvailabilityView, initial = false): void {
     if (!initial) this.latest++;
     this.view = view;
+    this.clearResume();
     if (view.state === 'ok') {
       if (view.recovered) this.showRecovered(view.recovered.line);
       // A plain "ok" after a recovery message must not cut it short.
@@ -71,6 +75,7 @@ export class ChatAvailabilityNotice {
       return;
     }
     this.clearRecovered();
+    this.label.hidden = false;
     const description = describeOutage(view, this.now());
     this.root.hidden = false;
     this.root.classList.remove('recovered');
@@ -79,14 +84,22 @@ export class ChatAvailabilityNotice {
     this.note.textContent = view.checking ? uiText('正在重试……') : this.retried ? uiText('还是不行，上面是最新的原因。') : '';
     this.note.hidden = !this.note.textContent;
     this.renderActions(description.actions, view);
+    const wait = (view.resumeAt ?? 0) - this.now();
+    if (wait > 0) this.resumeTimer = this.timers.set(() => { this.resumeTimer = null; if (this.view === view) this.show(view, true); }, wait);
+  }
+
+  private clearResume(): void {
+    if (this.resumeTimer !== null) this.timers.clear(this.resumeTimer);
+    this.resumeTimer = null;
   }
 
   private showRecovered(line: string | null): void {
     this.retried = false;
     this.root.hidden = false;
     this.root.classList.add('recovered');
+    this.label.hidden = true; // 「需要处理」 beside 「已经恢复」 would contradict it
     this.title.textContent = uiText('已经恢复，可以继续聊天了。');
-    this.hint.textContent = line ? `「${line}」` : '';
+    this.hint.textContent = line ? uiText('「{0}」', line) : '';
     this.hint.hidden = !line;
     this.note.textContent = '';
     this.note.hidden = true;

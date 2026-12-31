@@ -19,6 +19,7 @@ await build({
     "unbound-input-preload": "electron/unbound/input-preload.ts",
     // I-159 C: the card beside her (electron/unbound/window-options.ts UNBOUND_CARD_PRELOAD).
     "unbound-card-preload": "electron/unbound/card-preload.ts",
+    "unbound-help-card-preload": "electron/unbound/help-card-preload.ts",
     // R01 物理调参台: the developer lab window's preload (electron/stage/physics-lab-window.ts PHYSICS_LAB_PRELOAD).
     "physics-lab-preload": "electron/stage/physics-lab-preload.ts" },
   bundle: true,

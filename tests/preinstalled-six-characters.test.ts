@@ -12,7 +12,9 @@ import { PREINSTALLED_PRESETS, inspectGeneProfile } from '../electron/cards/gene
 import { bundledReferenceForPath, resolveBundledCharacterModel } from '../electron/cards/bundled-character-models';
 import { BUNDLED_CHARACTER_MODELS, bundledModelName, isBundledModelKey } from '../shared/cards/bundled-characters';
 import { sameModelReference } from '../shared/cards/character-model';
+import { buildCharacterRoster } from '../electron/cards/character-roster';
 import { cardLanguageOf } from '../shared/cards/character-cards';
+import { privateTermsFile } from '../scripts/lib/private-terms-file.mjs';
 
 const FISH = { gene: '395e6370541e49948220a7af1a60bfae', one: '44d485610c1f497c86f3fcdfd52310d7', mumi: '4ed45d53ee9245d9abf20db5221b19b2' };
 const WANT = [
@@ -77,7 +79,7 @@ test('an existing profile gets no One or Mumi, whatever the interface language',
 test('the presets carry no local path, no dated user words and none of the private markers', () => {
   const dir = path.resolve('shared/cards/presets');
   const files = ['one-card.json', 'one-english-card.json', 'mumi-card.json', 'mumi-english-card.json', 'gene-balanced-card.json', 'gene-english-card.json'];
-  const termsFile = process.env.SOFT_HEARTS_BANNED_TERMS ?? path.resolve('.local', 'release-banned-terms.txt');
+  const termsFile = privateTermsFile(path.resolve('.'));
   const terms = existsSync(termsFile) ? readFileSync(termsFile, 'utf8').split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#')) : [];
   for (const file of files) {
     const text = readFileSync(path.join(dir, file), 'utf8');
@@ -125,3 +127,37 @@ test('bundled keys: a key is its own reference, a path under the resource folder
   assert.equal(bundledReferenceForPath(dir, path.join(os.tmpdir(), 'mine.pmx')), path.join(os.tmpdir(), 'mine.pmx'));
   assert.equal(bundledReferenceForPath(dir, '/g/gene.pmx', '/g/gene.pmx'), 'bundled:gene');
 });
+
+test('the English Gene is the preinstalled Gene too: no other model, and unlinking leaves her with her own (DeepSeek review c638 item 2)', async () => withDirectory(async directory => {
+  const load = async () => { const store = new CharacterCardStore(directory, 'legacy'); await store.load({ preinstalledGene: true, freshProfile: true, uiLanguage: 'zh-CN' }); return store; };
+  let store = await load();
+  const id = (name: string) => store.publicState().cards.find(card => card.name === name)!.id;
+  const english = id('Gene (English)'), other = path.join(directory, 'someone-else.pmx');
+  await assert.rejects(store.bindModel(english, other, 'someone-else.pmx'), /预装 Gene/);
+  await store.bindModel(english, null);
+  assert.equal(store.getCard(english).modelPath, 'bundled:gene'); assert.equal(store.getCard(english).modelName, 'Gene');
+  await store.bindModel(id('One (English)'), null); assert.equal(store.getCard(id('One (English)')).modelPath, undefined, 'the other characters are free as before');
+  // A link an older version let the user make is theirs: it stays, may be put back, and goes on to no third model.
+  const file = await stored(directory); Object.assign(file.cards.find(card => card.id === english)!, { modelPath: other, modelName: 'someone-else.pmx' });
+  await writeFile(path.join(directory, 'characters.json'), JSON.stringify(file)); store = await load();
+  assert.equal(store.getCard(english).modelPath, other);
+  await store.bindModel(english, other, 'someone-else.pmx');
+  await assert.rejects(store.bindModel(english, path.join(directory, 'third.pmx')), /预装 Gene/);
+  assert.equal(store.getCard(english).modelPath, other, 'nothing moved');
+  await store.bindModel(english, null); assert.equal(store.getCard(english).modelPath, 'bundled:gene');
+  // Once she is deleted, her record protects nobody.
+  await store.remove(english);
+}));
+
+test('the character page greys out 「关联别的模型」 for the English Gene too, not after a whole file dialog', async () => withDirectory(async directory => {
+  const store = new CharacterCardStore(directory, 'legacy'); await store.load({ preinstalledGene: true, freshProfile: true, uiLanguage: 'zh-CN' });
+  const roster = async () => new Map((await buildCharacterRoster({ cards: () => store.rosterCards(), activeId: () => store.publicState().activeId, revision: () => 1,
+    presetGeneId: () => store.presetGeneId(), englishGeneId: () => store.presetGeneId(true), avatar: async () => null, previewImage: async () => null,
+    knownDay: async () => null, lastChatAt: () => null, pendingSwitchId: () => null })).entries.map(entry => [entry.name, entry.preset]));
+  assert.deepEqual([...await roster()].filter(([, preset]) => preset).map(([name]) => name).sort(), ['Gene', 'Gene (English)']);
+  // One an older version let the user link elsewhere keeps her buttons.
+  const id = store.publicState().cards.find(card => card.name === 'Gene (English)')!.id, file = await stored(directory);
+  Object.assign(file.cards.find(card => card.id === id)!, { modelPath: path.join(directory, 'someone-else.pmx'), modelName: 'someone-else.pmx' });
+  await writeFile(path.join(directory, 'characters.json'), JSON.stringify(file)); await store.load();
+  assert.equal((await roster()).get('Gene (English)'), false);
+}));

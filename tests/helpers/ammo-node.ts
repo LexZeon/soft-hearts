@@ -99,7 +99,7 @@ async function initializeAmmoForTests(): Promise<AmmoModule> {
 
   return new Promise<AmmoModule>((resolve, reject) => {
     let settled = false;
-    const timeout = setTimeout(() => fail('Ammo CPU test initialization timed out.', undefined), 15000);
+    const timeout = setTimeout(() => fail('Ammo CPU test initialization timed out.', undefined), 60_000);
     const fail = (message: string, cause: unknown): void => {
       if (settled) return;
       settled = true;

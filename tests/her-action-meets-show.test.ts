@@ -289,8 +289,8 @@ test('the stage\'s answer carries only a known word and a bounded number; the jo
   assert.equal(entry('played', 'free text about the chat', 5).how, undefined, 'a word outside the list is dropped');
   assert.equal(entry('played', undefined).how, undefined, 'direct: nothing written');
   const tr = (s: string, ...v: readonly unknown[]) => s.replace(/\{(\d)\}/g, (_, i) => String(v[Number(i)] ?? ''));
-  assert.match(describeJournalEntry(entry('played', 'waited', 2300), tr), /等演出结束后做的，2300 毫秒/);
-  assert.match(describeJournalEntry(entry('played', 'with-show'), tr), /和演出同时做的/);
+  assert.match(describeJournalEntry(entry('played', 'waited', 2300), tr), /等演出结束后开始的，2300 毫秒/);
+  assert.match(describeJournalEntry(entry('played', 'with-show'), tr), /和演出同时开始的/);
   assert.match(describeJournalEntry(entry('busy', 'timeout', 4001), tr), /等了最久也没轮到，没做，4001 毫秒/);
   const built = buildJournalEntry(herGestureInput('gene', 'nod', 'played', false, undefined, { how: 'waited', waitedMs: 1200 }), 1) as Extract<JournalEntry, { type: 'her-gesture' }>;
   assert.deepEqual([built.how, built.waitedMs], ['waited', 1200]);

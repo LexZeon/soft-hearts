@@ -5,6 +5,7 @@
 // registration, for the file read) never commits. A change that already ran stays (X-090,
 // semantics). No Electron import here.
 import type { AssetRef } from '../../../shared/foundation/settings';
+import type { ModelLoadOutcome } from '../../../shared/foundation/model-shown';
 import type { CharacterCardState } from '../../../shared/foundation/character-card';
 import type { CharacterCardUpdateOutcome } from '../../../shared/cards';
 import type { MutationQueue } from '../../foundation/mutation-queue';
@@ -18,11 +19,15 @@ type PetBooleanAction = 'pet.set-always-on-top' | 'pet.set-follow-mouse';
 export interface AgentHostActionPorts {
   mutations: MutationQueue;
   /** assets.register: resolves the file and only then grants the renderer its folder; `guard` runs just before that grant. */
-  registerAsset(file: string, guard: AgentCommitGuard): Promise<AssetRef>;
+  registerAsset(file: string, guard: AgentCommitGuard, retryUrl?: string): Promise<AssetRef>;
+  /** The model on stage came without some pictures: picking its file again loads it anew (as the pickers do). */
+  modelNeedingPictures?(): string | undefined;
   /** Same steps as selectAsset('model'): a new motion-selection generation ... */
   noteModelSelection(): void;
-  /** ... then the persisted model with motions cleared (runs inside the queue). */
-  persistModel(asset: AssetRef): Promise<void>;
+  /** ... then the persisted model with motions cleared (runs inside the queue); `forCharacter`: it is that card's new model file. */
+  persistModel(asset: AssetRef, forCharacter?: string): Promise<void>;
+  /** ... and, once her window said whether she stands there: its card, or the model before it again (electron/wiring/model-trial-wiring.ts). */
+  modelOutcome(url: string): Promise<ModelLoadOutcome>;
   sync(): void;
   /** main.ts importCharacterCardContent: queues its own change synchronously. */
   importCharacterCard(content: string): Promise<CharacterCardState>;
@@ -40,13 +45,13 @@ export function agentHostActions(ports: AgentHostActionPorts): AgentHostActions 
   const { mutations } = ports;
   return {
     admit: (guard, run) => mutations.guarded(guard, run),
-    loadModel: async (file, guard) => {
-      const asset = await ports.registerAsset(file, guard);
+    loadModel: async (file, guard, forCharacter) => {
+      const asset = await ports.registerAsset(file, guard, ports.modelNeedingPictures?.());
       guard();
       ports.noteModelSelection();
-      await mutations.run(() => ports.persistModel(asset), guard);
+      await mutations.run(() => ports.persistModel(asset, forCharacter), guard);
       ports.sync();
-      return asset;
+      return { ...asset, outcome: await ports.modelOutcome(asset.url) };
     },
     importCharacterCard: (content, guard) => mutations.guarded(guard, () => ports.importCharacterCard(content)),
     ...(ports.updateCharacterCard ? {

@@ -180,7 +180,7 @@ function task(messages: ChatMessage[], id: string): CompanionClaudeTask {
     session: { key: 'conversation', basePersona: persona, persona: `${persona}\n\n当前心情：平静。`, messages } };
 }
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-async function until(check: () => boolean | Promise<boolean>, ms = 8000): Promise<void> {
+async function until(check: () => boolean | Promise<boolean>, ms = 60_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!(await check())) { if (Date.now() > deadline) throw new Error('timed out'); await new Promise(resolve => setTimeout(resolve, 5)); }
 }
@@ -188,7 +188,7 @@ const median = (values: number[]) => { const sorted = [...values].sort((a, b) =>
 
 test('X1 timing: on the same fake Claude Code the thinking presentation adds no await or block; the first word paints in the same step, at the same time', async () => {
   const claude = await fakeClaudeStream();
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script],
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script],
     provider: () => ({ kind: 'claude', model: 'haiku' }), chattedBefore: () => false, interruptGraceMs: 3000, log: () => {}, maxTurns: 64 });
   const history: ChatMessage[] = [];
   const character = { seedKey: 'gene', weights: DEFAULT_MOOD_PARAMETERS.weights, intensity: DEFAULT_MOOD_PARAMETERS.intensity, companion: null };

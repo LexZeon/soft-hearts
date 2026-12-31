@@ -19,9 +19,14 @@
 .codex-task-state { display: block; margin-top: 12px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 .codex-task-approvals { display: grid; gap: 12px; }
 .codex-task-approval pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; font-size: 12px; }
-.codex-task-file-diff summary { cursor: pointer; overflow-wrap: anywhere; font-size: 12px; }
+.codex-task-approval pre.codex-task-whole { max-height: min(420px, 50vh); }
+.codex-task-file-diff summary { cursor: pointer; overflow-wrap: anywhere; font-size: 12px; unicode-bidi: isolate; }
+.codex-task-approval .codex-task-cut, .codex-task-approval .codex-task-more { font-weight: 600; }
+.codex-task-approval button.subtle { color: var(--text); border-color: var(--muted); }
+.codex-task-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.codex-task-pages [hidden], .codex-task-cut[hidden], .codex-task-more[hidden] { display: none; }
 .codex-task-transcript { display: grid; gap: 18px; min-height: 100px; max-height: 420px; padding: 16px; overflow: auto; border: 1px solid var(--sh-line); border-radius: var(--sh-radius-l); background: var(--sh-tint); }
-.codex-task-message strong { color: var(--muted); font-size: 11px; font-weight: 500; }
+.codex-task-message strong { color: var(--muted); font-size: 12px; font-weight: 500; }
 .codex-task-message-body { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.75; }
 .codex-task-message.user .codex-task-message-body { color: var(--accent); }
 @media (max-width: 700px) { .codex-task-folder { flex-wrap: wrap; } }

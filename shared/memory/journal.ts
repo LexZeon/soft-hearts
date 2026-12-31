@@ -54,7 +54,7 @@ export {
   READING_PROVIDERS, READING_RESULTS, READING_WHYS, SPEECH_FAILURE_LABEL, VOICE_CALL_END_BYS, VOICE_CALL_END_REASONS, VOICE_CALL_VIAS, VOICE_CAPTURE_ENDS, VOICE_DEVICES,
   VOICE_INPUT_FAILURE_LABEL, VOICE_TIME_ENGINES, VOICE_TIME_RESULTS,
 } from '../voice';
-export type { ReadingCancelBy, ReadingProvider, ReadingResult, ReadingWhy, TextFirst, VoiceCaptureEnd, VoiceTimeResult } from '../voice';
+export type { ReadingCancelBy, ReadingProvider, ReadingResult, ReadingWhy, OutputWhere, TextFirst, VoiceCaptureEnd, VoiceTimeResult } from '../voice';
 
 export const JOURNAL_VERSION = 1;
 /**
@@ -95,6 +95,8 @@ export const JOURNAL_TYPES = ['mood-event', 'mood-label', 'boredom', 'longing', 
   'hands',
   // I-088 her weekly and monthly look-backs: written, not enough yet, failed or unusable; week or month. Never a word of one.
   'period-review',
+  // I-287 her day: one batch of entries she wrote: where from, counts, the closed drop reasons. Numbers only.
+  'her-day',
   // I-085 she looks at you because she wants to: why (closed), which sense, and how it ended. Never what she saw.
   'self-look',
   // I-085 step 3, text first: per chat turn with 和她一起看 or 「发图片」 on, whether each went as a picture or as text, and why a picture went
@@ -103,6 +105,10 @@ export const JOURNAL_TYPES = ['mood-event', 'mood-label', 'boredom', 'longing', 
   'initiative',
   // I-188 one moment she recognised (a late night, the screen while watching together, a reminder, out of full screen, …): which, how it ended, why. Never a word.
   'moment',
+  // I-309 a sentence of the user's she keeps, let go, was crossed out, or made room (closed words), and how many there are. Never a word said.
+  'said-words',
+  // I-309 a reminder or an alarm of hers taken away: the old way and her mark side by side, as positions in a list. Never a word.
+  'cancel-compare',
   // I-098 one message's mood book: her tail or haiku after she spoke, how it went, the context and D/O/E/N/C numbers it gave. Never a word.
   'mood-book',
   // I-136 one merged touch (a click, a pull, a pinch): kind, part, place, count, the face she showed, the reaction, whether she spoke. Never a word.
@@ -119,6 +125,8 @@ export const JOURNAL_TYPES = ['mood-event', 'mood-label', 'boredom', 'longing', 
   'send-dropped',
   // 2026-11-22 free prewarm: one spare chat process spawned ahead of her first line, and why (a closed word). Nothing was sent to it.
   'spare-process',
+  // 2026-12-23 what she wrote was not surely her reply, so she was asked once more: how it went (closed word), ms. Never a word of it.
+  'reply-again',
   // 2026-11-23 I-202 the start gate for Claude Code processes: a reply failed because the login is gone (closed word login-lost). Never a failure text.
   'claude-gate',
   // 2026-11-22 显卡重置: the GPU process went away (how it ended, exit code) or WebGL went off for the run; counts in 10 minutes and this run
@@ -141,6 +149,10 @@ export const JOURNAL_TYPES = ['mood-event', 'mood-label', 'boredom', 'longing', 
   'close-beat',
   // 2026-12-01 every standalone emoji she wanted to send or you previewed: it showed, or why not (catalogue id, closed words, ms). Never a word.
   'emoji',
+  // 2026-12-05 I-279 a start that asked her body (walk, peek, kiss / hug, her reach, a game, an offer) and waited, made another give way, or did not happen this time, and why. Closed words only.
+  'body-start',
+  // 2026-12-21 a window's page ended (how, its exit code), came back (ms), or waits for the user; how many in 5 minutes. Closed words and numbers only.
+  'page-life',
   // 2026-11-25 the app was started from inside a Claude Code session: that session's endpoint and credential variable names left out of her processes, once per run. Never a value.
   'claude-env-dropped',
   // 2026-11-25 只有插话会打断她: a change that waited for her to finish (which kind, what she was doing). Closed words only.
@@ -150,7 +162,9 @@ export const JOURNAL_TYPES = ['mood-event', 'mood-label', 'boredom', 'longing', 
   // 2026-11-28 I-246: her chat may still be in the user's own agent's history (left: the deletion kept failing; unsure: not deleted). Closed words only, never an id or a word.
   'agent-history',
   // 2026-11-28 I-246 third batch: an edition's chat block changed her chat model by itself (which agent, from, to, why in a closed word). Never a failure text.
-  'chat-model-switched'] as const;
+  'chat-model-switched',
+  // 2026-12-23 Claude stopped a reply of this turn itself: answered when asked again or stayed refused, whether words were out, its category word. Never a word of the reply.
+  'reply-refused'] as const;
 export type JournalType = (typeof JOURNAL_TYPES)[number];
 
 /** What a caller hands to the writer (no time, no reason: the writer adds the time, this module the reason). */
@@ -217,9 +231,14 @@ export function buildJournalEntry(input: unknown, at: number): JournalEntry | nu
   return { v: JOURNAL_VERSION, at: Math.floor(at), time, ...body, ...('reason' in body ? { note } : { reason: note }) } as JournalEntry;
 }
 
+/**
+ * The longest line read back. Every line the writer makes must fit (its longest is a reading-segments row of READING_SEGMENTS_MAX sentences, about
+ * 6,000 characters; tests/c637-recall-app.test.ts builds it); anything longer is not one of ours.
+ */
+export const JOURNAL_LINE_MAX = 16_000;
 /** A line read back from a journal file: parsed, then rebuilt through the same whitelist (a damaged or foreign line is dropped). */
 export function readJournalLine(line: string): JournalEntry | null {
-  if (typeof line !== 'string' || !line.trim() || line.length > 4_000) return null;
+  if (typeof line !== 'string' || !line.trim() || line.length > JOURNAL_LINE_MAX) return null;
   try {
     const value = JSON.parse(line) as Record<string, unknown>;
     if (!value || typeof value !== 'object' || value.v !== JOURNAL_VERSION || !finite(value.at)) return null;

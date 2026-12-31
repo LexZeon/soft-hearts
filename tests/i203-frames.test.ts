@@ -52,7 +52,7 @@ function host() {
   const sequence = new CloseBeatSequence({ ...c.ports, capped: (kind, phase) => caps.push(`${kind}:${phase}`), contact: on => { contact.push(on); if (on) bubble.pause(); else bubble.resume(); }, cut: event => { cuts.push(event); return presented; } });
   let now = Date.UTC(2026, 10, 24, 3, 0, 0);
   const closePorts: CloseMomentPorts = { clock: () => now, random: () => 0.4, day: () => 'today', mood: () => ({ ...WARM }), view: () => null,
-    typing: () => false, playing: () => false, moment: () => true };
+    typing: () => false, moment: () => true };
   const sent: PeekCommand[] = [], told: string[] = [];
   const ports: PeekPorts = {
     clock: () => now, random: () => 0.4, idleSeconds: () => 0, asleep: () => false, inCall: () => false, userTalking: () => true,

@@ -12,4 +12,5 @@ export const ENGLISH_MOVING_MEMORY_UI_COPY: Readonly<Record<string, string>> = {
   '删掉这一件': 'Delete this one',
   '以前记着的': 'Held before',
   '找回这一件': 'Bring this one back',
+  '「允许记录」关着，先不显示。关掉它不删东西，没删过的打开就能看。': 'Profile recording is off, so this is not shown for now. Turning it off deletes nothing; turn it on to see whatever you have not deleted.', // also her page and the plans on the user profile page
 };

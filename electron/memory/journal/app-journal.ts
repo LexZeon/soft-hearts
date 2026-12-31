@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentSettingId, AgentSettingValue, SettingVia } from '../../../shared/safety';
 import type { AppStopCause, LastStop } from '../../../shared/foundation/app-session';
-import type { CharacterCardState } from '../../../shared/foundation/character-card';
+import { listedLanguage, type CharacterCardState } from '../../../shared/foundation/character-card';
 import type { InnerLoopDiagnostic } from '../../../shared/initiative';
 import { DANCE_TIERS, type JournalInput, type JournalView } from '../../../shared/memory/journal';
 import type { RpsJournalEntry } from '../../initiative';
@@ -61,7 +61,7 @@ export class AppJournal implements JournalSink {
   view(): JournalView {
     const status = this.writer.status();
     let characters: JournalView['characters'] = [];
-    try { characters = (this.options.characters()?.cards ?? []).map(card => ({ id: card.id, name: card.name, ...(card.language ? { language: card.language } : {}) })); } catch { characters = []; }
+    try { characters = (this.options.characters()?.cards ?? []).map(card => ({ id: card.id, name: card.name, ...listedLanguage(card) })); } catch { characters = []; }
     return { enabled: status.enabled, entries: this.writer.recent(), characters, failure: !!status.failure, truncatedToday: status.truncatedToday };
   }
 

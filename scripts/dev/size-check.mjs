@@ -13,10 +13,10 @@
 //   hotspots: pinned at their size, may only shrink (no slack). Same for the count of host(/scopedHost( registrations in electron/main.ts.
 //   pinned big files (over the limit when pinned): may grow by `slack` over the pin for ordinary feature work; beyond that: split first or re-pin.
 //   every other file: at most `limit` bytes (new files and small files that grow past it).
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { repoFiles } from './repo-files.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const DATA_FILE = 'scripts/dev/size-debt.json';
@@ -28,11 +28,9 @@ const NOTE = 'Size debt baseline (scripts/dev/size-check.mjs). Hotspots and the 
 
 /** Source files (tracked or new, not ignored, still on disk) with their byte sizes. */
 export function scanSizes(root = ROOT) {
-  const out = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '--', ...SOURCE_DIRS], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const files = new Map();
-  for (const raw of out.split('\0')) {
-    const f = raw.replace(/\\/g, '/');
-    if (!f || !SOURCE_EXT.test(f)) continue;
+  for (const f of repoFiles(root, SOURCE_DIRS)) {
+    if (!SOURCE_EXT.test(f)) continue;
     try { files.set(f, fs.statSync(path.join(root, f)).size); } catch { /* deleted but still listed */ }
   }
   return files;
@@ -61,6 +59,9 @@ export function checkSizes({ files, handlers, debt }) {
     if (now > pin.bytes) failures.push({ path: p, kind: 'hotspot', now, limit: pin.bytes, message: `${p} 是热点文件，只能变小：现在 ${now} 字节，钉住的是 ${pin.bytes}（${kb(now)} > ${kb(pin.bytes)}）。把新东西放进别的文件；确实要涨就 --repin 并写理由` });
     else if (now < pin.bytes) shrunk.push({ path: p, was: pin.bytes, now });
   }
+  // Nothing seen is not a pass (2026-12-25): no source file listed, or a handler count that could not be taken.
+  if (!files.size) failures.push({ path: '', kind: 'nothing', now: 0, limit, message: '一个源文件也没找到：什么都没检查（在仓库根目录跑了吗？）' });
+  else if (debt.handlers && typeof handlers !== 'number') failures.push({ path: debt.handlers.file, kind: 'handlers', now: null, limit: debt.handlers.count, message: `数不出 ${debt.handlers.file} 里的处理函数（文件读不到？）` });
   if (debt.handlers && typeof handlers === 'number') {
     if (handlers > debt.handlers.count) failures.push({ path: debt.handlers.file, kind: 'handlers', now: handlers, limit: debt.handlers.count, message: `${debt.handlers.file} 里 host(/scopedHost( 注册只能变少：现在 ${handlers}，钉住的是 ${debt.handlers.count}。新的处理函数放进各部分的接线文件` });
     else if (handlers < debt.handlers.count) shrunk.push({ path: `${debt.handlers.file}#handlers`, was: debt.handlers.count, now: handlers });
@@ -139,6 +140,7 @@ export function main(argv, root = ROOT) {
       else debt.pinned[p] = { bytes: now, reason: `${date} ${reason}` };
       console.log(`${p} 钉在 ${now} 字节：${reason}`);
     } else {
+      if (typeof handlers !== 'number') { console.error(`数不出 ${debt.handlers?.file} 里的处理函数`); return 2; }
       debt.handlers.count = handlers;
       debt.handlers.reason = `${date} ${reason}`;
       console.log(`处理函数个数钉在 ${handlers}：${reason}`);

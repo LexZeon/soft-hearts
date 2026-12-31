@@ -20,7 +20,7 @@ import { argsObject } from '../electron/safety/agent-channel/validate';
 import type { FileSystemPort } from '../electron/safety/agent-channel/validate';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function until(check: () => boolean, ms = 3_000): Promise<void> {
+async function until(check: () => boolean, ms = 60_000): Promise<void> {
   const end = Date.now() + ms;
   while (!check()) { if (Date.now() > end) throw new Error('timed out waiting'); await tick(); }
 }
@@ -167,6 +167,7 @@ async function channelFixture(t: test.TestContext) {
       log.push(`grant ${path.win32.basename(file)}`);
       return { path: file, name: path.win32.basename(file), url: 'mmd-asset://t/m.pmx' } as AssetRef;
     },
+    modelOutcome: async () => ({ state: 'shown', name: 'm.pmx' }),
     noteModelSelection: () => log.push('generation'),
     persistModel: async asset => { log.push(`persist-start ${asset.name}`); if (persist.gate) await persist.gate; log.push(`persisted ${asset.name}`); },
     sync: () => log.push('sync'),

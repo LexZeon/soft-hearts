@@ -8,6 +8,7 @@ import { MotionTrackCoverageControls } from './MotionTrackCoverage';
 import type { AppSettings, AssetRef } from "../../shared/foundation/settings";
 import { getMotionLayerAssets, type MotionLayer } from "../../shared/actions/motion-layers";
 import type { MotionFitView } from "./motion-retarget";
+import { showPath } from "../foundation/path-words";
 import type {
   CatalogMotion,
   MotionCatalog,
@@ -214,7 +215,11 @@ export class MotionLibraryControls {
     this.previewState = state;
     if (this.previewSummary) {
       this.previewSummary.dataset.phase = state.phase;
-      this.previewSummary.textContent = state.phase === "idle"
+      const hint = state.notice === 'empty' ? uiText('动作没有有效轨道。')
+        : state.notice === 'unbound' ? uiText('当前模型未匹配到对应轨道。')
+        : state.notice === 'unavailable' ? uiText('请等模型载入后重试。')
+        : state.notice ? uiTemplate`当前层没有轨道，请选「${uiText(layerNames[state.notice])}」。` : null;
+      this.previewSummary.textContent = hint ? uiTemplate`${state.requested ?? ""} · ${hint}` : state.phase === "idle"
         ? uiText("先选择目标通道，再选择动作试播；「启用动作」只保存该通道并同步桌宠。")
         : uiTemplate`${state.phase === "loading" ? uiText("正在准备预览") : uiText("预览中")}：${state.name ?? uiText("动作")} · ${uiText(layerNames[state.layer ?? "pose"])} · 仅控制窗口`;
     }
@@ -257,7 +262,7 @@ export class MotionLibraryControls {
     this.modelHint.id = "motion-library-model-hint";
     section.append(this.modelHint);
     section.append(this.renderLayers());
-    section.append(this.renderFilters(), this.trackCoverage.element);
+    section.append(this.renderFilters(), this.trackCoverage.folded());
     this.previewSummary = element("p", "motion-preview-summary");
     this.previewSummary.id = "motion-preview-summary";
     this.previewSummary.setAttribute("role", "status");
@@ -513,7 +518,7 @@ export class MotionLibraryControls {
       element(
         "p",
         "",
-        `${pack.license.id} · ${pack.modifications ?? uiText("文件按英文名称归档，VMD 内容未改写。")}`,
+        `${pack.license.id} · ${uiText(pack.modifications ?? "文件按英文名称归档，VMD 内容未改写。")}`,
       ),
     );
     details.append(element("code", "motion-pack-url", pack.license.url));
@@ -538,7 +543,7 @@ export class MotionLibraryControls {
           return;
         }
         await clipboard.writeText(
-          `${pack.license.attribution}\n${pack.license.id}: ${pack.license.url}\nSource: ${pack.sourceUrl}\nRevision: ${pack.revision}\n${pack.modifications ?? "VMD contents unchanged; English filenames."}`,
+          `${pack.license.attribution}\n${pack.license.id}: ${pack.license.url}\nSource: ${pack.sourceUrl}\nRevision: ${pack.revision}\n${pack.modifications ? uiText(pack.modifications) : "VMD contents unchanged; English filenames."}`,
         );
         if (!this.disposed) copy.textContent = uiText("已复制");
       } catch {
@@ -631,7 +636,7 @@ export class MotionLibraryControls {
       if (this.disposed || request !== this.statusRequest) return;
       this.status = status;
       this.statusError = false;
-      if (this.directory) this.directory.textContent = uiTemplate`素材目录：${status.directory}`;
+      if (this.directory) showPath(this.directory, status.directory, path => uiTemplate`素材目录：${path}`);
       this.refresh();
     } catch (error) {
       if (!this.disposed && request === this.statusRequest) {

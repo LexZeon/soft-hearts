@@ -88,7 +88,7 @@ export class RpsSpeech {
 export interface PetSayDeps {
   ui(): { showAnswer(text: string, streaming?: boolean, replyId?: string): unknown; finishAnswer(text?: string, replyId?: string, expectsSpeech?: boolean, preservePresentation?: boolean): void;
     endAnswerSpeech(id: string): void } | null | undefined;
-  speech: { speak(text: string, config: AppSettings['voice'], context?: SpeechRequestContext): Promise<void>; stop?(): void };
+  speech: { speak(text: string, config: AppSettings['voice'], context?: SpeechRequestContext): Promise<void>; stop?(why: 'superseded'): void };
   voice(): AppSettings['voice'];
   free(): boolean;
 }
@@ -102,6 +102,6 @@ export function petSayPorts(deps: PetSayDeps): RpsSayPorts {
     ended: id => { deps.ui()?.endAnswerSpeech(id); },
     // Only called while this line's own `speak` has not settled, so the playback it stops is this line's (a newer
     // playback would already have stopped it and settled it).
-    stop: () => { deps.speech.stop?.(); },
+    stop: () => { deps.speech.stop?.('superseded'); },
   };
 }

@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isOwnExecutable, isCodexProfilePath } from '../lib/app-identity.mjs';
 import { FAKE_CLAUDE_MARKER, FAKE_CLAUDE_REPLY } from '../lib/fake-claude.mjs';
 import { CLAUDE_PLACEHOLDER_TEXT, SMOKE_CLAUDE_MODEL, assertOwnedProfile, childEnvironment, installClaudeInterposer, rejectExternalSmokeFlags } from '../lib/smoke-isolation.mjs';
+import { makeTestHome } from '../lib/test-home.mjs';
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WIN = process.platform === 'win32';
@@ -178,11 +179,12 @@ async function oneRun(options, index, exe, log) {
   const root = await realpath(await mkdtemp(path.join(await realpath(os.tmpdir()), 'soft-hearts-smoke-baseline-')));
   const owned = { root, profile: path.join(root, 'profile'), codexHome: path.join(root, 'codex-home'), sentinel: path.join(root, 'must-not-exist-codex.exe'),
     claudeHome: path.join(root, 'claude-home'), claudePlaceholder: path.join(root, 'claude-placeholder.exe'), fakeLog: path.join(root, 'fake-claude'),
-    localAppData: path.join(root, 'local-app-data'), marker: JSON.stringify({ version: 1, nonce: randomUUID(), baseline: true }) };
+    localAppData: path.join(root, 'local-app-data'), home: path.join(root, 'home'), marker: JSON.stringify({ version: 1, nonce: randomUUID(), baseline: true }) };
   const result = { run: index + 1, error: null };
   let instance = null, mainPid = null;
   try {
     for (const directory of [owned.profile, owned.codexHome, owned.claudeHome, owned.fakeLog, owned.localAppData]) await mkdir(directory);
+    makeTestHome(owned.home);
     await writeFile(path.join(owned.profile, 'smoke-owner.json'), owned.marker, { flag: 'wx' });
     await writeFile(owned.claudePlaceholder, CLAUDE_PLACEHOLDER_TEXT, { flag: 'wx', mode: 0o700 });
     // Default settings except the chat connection (Claude, fixed alias): no companion.* keys, so the app's own defaults (FPS included) apply.

@@ -3,12 +3,15 @@
 // one host-written line per action with 「撤回」 where it applies, and the popup for anything that needs the user's yes.
 // Everything shown is set as textContent: nothing from the model or the host becomes markup.
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { uiHostLine } from '../foundation/host-line';
+import { currentUiLanguage } from '../../shared/foundation/ui-language';
+import { keyedChildren, placeChildren, writeText } from './keyed-children';
 import { RecentlyDeleted, type RecycleApi } from '../foundation/recently-deleted';
 import { stripEmphasis } from '../../shared/voice';
 import { RECYCLE_ASSISTANT_OWNER } from '../../shared/foundation/recycle-bin';
 import {
   ASSISTANT_EFFORTS, ASSISTANT_MODELS,
-  type AssistantAction, type AssistantConfirmView, type AssistantEvent, type AssistantMessage, type AssistantPart, type AssistantPrefs, type AssistantView,
+  type AssistantAction, type AssistantChoices, type AssistantConfirmView, type AssistantEvent, type AssistantMessage, type AssistantPart, type AssistantPrefs, type AssistantView,
 } from '../../shared/safety/assistant';
 import { CONVERSION_LEFT_OUT_REASON_LABELS, CONVERSION_STEP_LABELS, CONVERSION_TARGET_LABELS, leftOutAllFailures, type ConversionJobView } from '../../shared/cards';
 
@@ -38,10 +41,21 @@ export function assistantActionText(action: AssistantAction): string {
     case 'timeout': return uiTemplate`没有执行：${what}（没有确认，算作不允许）`;
     case 'stopped': return uiTemplate`没有执行：${what}（已停止）`;
     case 'busy': return uiTemplate`没有执行：${what}（另一个确认还开着）`;
-    default: return uiTemplate`没做成：${what}` + (action.message ? `（${action.message}）` : '');
+    default: {
+      const line = uiTemplate`没做成：${what}` + (action.message ? uiText('（{0}）', uiHostLine(action.message)) : '');
+      return action.undone ? uiTemplate`${line} · 已撤回` : line; // the part of it that was in
+    }
   }
 }
 
+// The panel shows text, not markup: the model's doubled emphasis markers ("**摸头**") are dropped, the words stay (T-252); the user's own words are shown as typed.
+const shownText = (text: string, role: AssistantMessage['role']) => role === 'user' ? text : stripEmphasis(text);
+
+// Only local startup messages. Leave the assistant's words and arbitrary provider errors alone.
+function failureLine(error?: string): string {
+  if (!error) return uiText('这次没能回完。');
+  return /^(?:未找到 |CLAUDE_PATH 指向的 |无法启动 )| 未登录或登录已失效。请在终端运行 claude 完成登录后重试。$/u.test(error) ? uiText(error) : error;
+}
 const SUGGESTIONS = ['怎么让她更常主动说话？', '声音能换成什么？', '帮我把朗读关掉'];
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
@@ -64,6 +78,9 @@ export class AssistantPanel {
   private readonly sendButton = element('button', 'primary assistant-send', uiText('发送'));
   private readonly overlay = element('div', 'assistant-confirm');
   private readonly unsubscribe: () => void;
+  /** What is on screen, by message and by part: a new chunk touches only what it changes (a screen reader and the keyboard keep their place). */
+  private readonly shown = keyedChildren();
+  private readonly jobs = new WeakMap<HTMLElement, string>();
   private recentlyDeleted: RecentlyDeleted | null = null;
 
   /** `overlayHost`: where the popup lives (document.body in the app, so it shows over any page). */
@@ -71,7 +88,7 @@ export class AssistantPanel {
     const heading = element('div', 'panel-heading assistant-heading');
     const title = element('div');
     title.append(element('h2', '', uiText('Claude 助手')),
-      element('p', '', uiText('你自己的 Claude，帮你用和调整 soft hearts。它不是她；这里的对话只存在这一页。')));
+      element('p', '', uiText('你自己的 Claude，帮你用和调整 soft hearts。它不是她；这里的对话只存在这一页，只留最近 80 条，更早的自动清掉。')));
     const pickers = element('div', 'assistant-pickers');
     const label = (text: string, select: HTMLSelectElement) => { const wrap = element('label', 'assistant-picker'); wrap.append(element('span', '', text), select); return wrap; };
     for (const item of ASSISTANT_MODELS) this.model.append(new Option(item.value === 'sonnet' ? uiTemplate`${item.label}（推荐）` : item.label, item.value));
@@ -107,7 +124,7 @@ export class AssistantPanel {
     const recycleBox = element('div');
     root.replaceChildren(heading, this.list, recycleBox, composer);
     if (ports.recycle) {
-      this.recentlyDeleted = new RecentlyDeleted(recycleBox, { api: ports.recycle, kinds: ['assistant-chat'], characterId: () => RECYCLE_ASSISTANT_OWNER,
+      this.recentlyDeleted = new RecentlyDeleted(recycleBox, { api: ports.recycle, kinds: ['assistant-chat'], characterId: () => RECYCLE_ASSISTANT_OWNER, fixedOwner: true,
         onRestored: () => this.run(() => this.ports.get()), onError: message => ports.error(message) });
       void this.recentlyDeleted.init();
     } else recycleBox.hidden = true;
@@ -176,51 +193,74 @@ export class AssistantPanel {
   private renderMessages(): void {
     const view = this.view;
     if (!view) return;
-    if (!view.messages.length) {
-      const welcome = element('div', 'welcome assistant-welcome');
-      welcome.append(element('h3', '', uiText('想调整什么？')),
-        element('p', '', uiText('问它软件怎么用，它会查手册再答；让它改设置，它会直接动手。要你同意的，会先弹窗问你。')));
-      const suggestions = element('div', 'suggestions');
-      for (const text of SUGGESTIONS) {
-        const button = element('button', '', uiText(text));
-        button.type = 'button';
-        button.onclick = () => { this.input.value = uiText(text); this.submit(); };
-        suggestions.append(button);
-      }
-      welcome.append(suggestions);
-      this.list.replaceChildren(welcome);
-      return;
-    }
+    // Busy while a reply is written, so it is read once it is whole; set before the first change and lifted after the last.
+    if (view.busy) this.list.setAttribute('aria-busy', 'true');
     const nearBottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 80;
-    this.list.replaceChildren(...view.messages.map((message, index) => this.renderMessage(message, index === view.messages.length - 1)));
-    if (nearBottom) this.list.scrollTop = this.list.scrollHeight;
+    const language = currentUiLanguage();
+    if (!view.messages.length) placeChildren(this.list, [this.shown(this.list, 'welcome', language, () => this.renderWelcome())]);
+    else {
+      placeChildren(this.list, view.messages.map((message, index) => {
+        const node = this.shown(this.list, message.id, language + message.role, () => element('div', `message ${message.role === 'user' ? 'user' : 'assistant-reply'}`));
+        this.fillMessage(node, message, index === view.messages.length - 1);
+        return node;
+      }));
+      if (nearBottom) this.list.scrollTop = this.list.scrollHeight;
+    }
+    if (!view.busy) this.list.setAttribute('aria-busy', 'false');
   }
 
-  private renderMessage(message: AssistantMessage, last: boolean): HTMLElement {
-    const node = element('div', `message ${message.role === 'user' ? 'user' : 'assistant-reply'}`);
-    node.append(element('div', 'message-label', message.role === 'user' ? uiText('你') : uiText('Claude 助手')));
+  private renderWelcome(): HTMLElement {
+    const welcome = element('div', 'welcome assistant-welcome');
+    welcome.append(element('h3', '', uiText('想调整什么？')),
+      element('p', '', uiText('问它软件怎么用，它会查手册再答；让它改设置，它会直接动手。要你同意的，会先弹窗问你。')));
+    const suggestions = element('div', 'suggestions');
+    for (const text of SUGGESTIONS) {
+      const button = element('button', '', uiText(text));
+      button.type = 'button';
+      button.onclick = () => { this.input.value = uiText(text); this.submit(); };
+      suggestions.append(button);
+    }
+    welcome.append(suggestions);
+    return welcome;
+  }
+
+  private fillMessage(node: HTMLElement, message: AssistantMessage, last: boolean): void {
+    const one = (key: string, sig: string, build: () => HTMLElement) => this.shown(node, key, sig, build);
+    const nodes = [one('label', '', () => element('div', 'message-label', message.role === 'user' ? uiText('你') : uiText('Claude 助手')))];
     // Buttons come last, under the words that explain them (the model often writes its answer after offering them).
-    for (const part of [...message.parts.filter(item => item.kind !== 'choices'), ...message.parts.filter(item => item.kind === 'choices')]) node.append(this.renderPart(part, last, message.role));
-    if (message.status === 'streaming' && (this.thinking || !message.parts.length)) node.append(element('div', 'assistant-thinking', uiText('思考中…')));
-    if (message.status === 'stopped') node.append(element('div', 'assistant-note', uiText('（已停止）')));
-    if (message.status === 'failed') node.append(element('div', 'message-error', message.error || uiText('这次没能回完。')));
-    return node;
+    const parts = message.parts.map((part, index) => ({ part, key: `${index} ${part.kind}` }));
+    for (const { part, key } of [...parts.filter(item => item.part.kind !== 'choices'), ...parts.filter(item => item.part.kind === 'choices')]) {
+      // Words grow in their own box; the other parts are rebuilt only when what they show changes.
+      const sig = part.kind === 'text' || part.kind === 'conversion' ? '' : JSON.stringify(part.kind === 'choices' ? [part.choices.id, part.choices.question, part.choices.options] : part);
+      const box = one(key, sig, () => part.kind === 'conversion' ? element('div') : this.renderPart(part));
+      if (part.kind === 'conversion') this.fillConversion(box, part.job);
+      if (part.kind === 'text') writeText(box, shownText(part.text, message.role));
+      if (part.kind === 'choices') this.markChoices(box, part.choices, last);
+      nodes.push(box);
+    }
+    if (message.status === 'streaming' && (this.thinking || !message.parts.length)) nodes.push(one('thinking', '', () => element('div', 'assistant-thinking', uiText('思考中…'))));
+    if (message.status === 'stopped') nodes.push(one('stopped', '', () => element('div', 'assistant-note', uiText('（已停止）'))));
+    if (message.status === 'failed') {
+      const line = failureLine(message.error);
+      nodes.push(one('failed', line, () => element('div', 'message-error', line)));
+    }
+    placeChildren(node, nodes);
   }
 
-  private renderPart(part: AssistantPart, last: boolean, role: AssistantMessage['role']): HTMLElement {
-    // The panel shows text, not markup: the model's doubled emphasis markers ("**摸头**") are dropped, the words stay (T-252); the user's own words are shown as typed.
-    if (part.kind === 'text') return element('div', 'message-body', role === 'user' ? part.text : stripEmphasis(part.text));
-    if (part.kind === 'conversion') return this.renderConversion(part.job);
+  private renderPart(part: AssistantPart): HTMLElement {
+    if (part.kind === 'text') return element('div', 'message-body'); // fillMessage writes the words
     // I-071 fix 5: a line the software itself wrote (the conversion intro), set as text.
+    if (part.kind === 'conversion') return this.renderConversion(part.job);
     if (part.kind === 'notice') return element('div', 'assistant-notice', part.text);
     if (part.kind === 'action') {
       const line = element('div', `assistant-action assistant-action-${part.action.outcome}`);
       line.append(element('span', '', assistantActionText(part.action)));
       const undoId = part.action.undoId;
-      if (part.action.outcome === 'done' && undoId && !part.action.undone) {
+      if (undoId && !part.action.undone) {
         const undo = element('button', 'subtle assistant-undo', uiText('撤回'));
         undo.type = 'button';
-        undo.onclick = () => { undo.disabled = true; this.run(() => this.ports.undo(undoId)); };
+        // The button stays the same node, so a refused press hands it back itself.
+        undo.onclick = () => { undo.disabled = true; this.run(() => this.ports.undo(undoId).catch((error: unknown) => { undo.disabled = false; throw error; })); };
         line.append(undo);
       }
       return line;
@@ -229,14 +269,33 @@ export class AssistantPanel {
     if (part.choices.question) box.append(element('div', 'assistant-choices-question', part.choices.question));
     const row = element('div', 'assistant-choices-row');
     for (const option of part.choices.options) {
-      const button = element('button', part.choices.answered === option ? 'assistant-choice chosen' : 'assistant-choice', option);
+      const button = element('button', 'assistant-choice', option);
       button.type = 'button';
-      button.disabled = !!part.choices.answered || !!this.view?.busy || !last;
       button.onclick = () => { button.disabled = true; this.run(() => this.ports.send(option, part.choices.id)); };
       row.append(button);
     }
     box.append(row);
     return box;
+  }
+
+  /** Which choice was taken and whether they can still be pressed, set on the buttons already there. */
+  private markChoices(box: HTMLElement, choices: AssistantChoices, last: boolean): void {
+    const buttons = Array.from(box.children[box.children.length - 1]!.children) as HTMLButtonElement[];
+    buttons.forEach((button, index) => {
+      button.className = choices.answered === choices.options[index] ? 'assistant-choice chosen' : 'assistant-choice';
+      button.disabled = !!choices.answered || !!this.view?.busy || !last;
+    });
+  }
+
+  /** A conversion's line brought up to date in its own box; 「取消转换」 stays the same button from step to step. */
+  private fillConversion(box: HTMLElement, job: ConversionJobView): void {
+    const json = JSON.stringify(job);
+    if (this.jobs.get(box) === json) return;
+    this.jobs.set(box, json);
+    const fresh = this.renderConversion(job), button = (node: Element) => node.tagName.toLowerCase() === 'button';
+    const kept = Array.from(box.children).find(button);
+    box.className = fresh.className;
+    placeChildren(box, Array.from(fresh.children as HTMLCollectionOf<HTMLElement>).map(child => kept && button(child) ? kept as HTMLElement : child));
   }
 
   /** A conversion's line: what, each step, then the result or 「取消」 (host-written values, set as text). */
@@ -260,7 +319,7 @@ export class AssistantPanel {
           ? uiTemplate`有 ${String(count)} 条记忆重问一次还是翻得不合格，没有带过去（新卡里没有它们，原角色里都还在）：`
           : uiTemplate`有 ${String(count)} 项没有完整带过去（原角色里都还在）：`));
         const list = element('ul', 'assistant-conversion-left-out-list');
-        for (const item of job.leftOut) list.append(element('li', '', `「${item.title}」：${item.reasons.map(reason => uiText(CONVERSION_LEFT_OUT_REASON_LABELS[reason])).join('、')}`));
+        for (const item of job.leftOut) list.append(element('li', '', uiText('「{0}」：{1}', item.title, item.reasons.map(reason => uiText(CONVERSION_LEFT_OUT_REASON_LABELS[reason])).join(uiText('、')))));
         if (count > job.leftOut.length) list.append(element('li', '', uiTemplate`还有 ${String(count - job.leftOut.length)} 条`));
         box.append(list);
       }
@@ -270,7 +329,7 @@ export class AssistantPanel {
     else if (job.cancellable && this.ports.cancelConversion) {
       const cancel = element('button', 'subtle assistant-undo', uiText('取消转换'));
       cancel.type = 'button';
-      cancel.onclick = () => { cancel.disabled = true; void this.ports.cancelConversion!(job.id).catch(error => this.ports.error(error instanceof Error ? error.message : String(error))); };
+      cancel.onclick = () => { cancel.disabled = true; void this.ports.cancelConversion!(job.id).catch(error => { cancel.disabled = false; this.ports.error(error instanceof Error ? error.message : String(error)); }); };
       box.append(cancel);
     }
     return box;

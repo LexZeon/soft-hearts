@@ -49,8 +49,8 @@ function runPowerShell(body: string, env: Record<string, string | undefined>): {
     const script = path.join(folder, 'driver.ps1');
     writeFileSync(script, "$ErrorActionPreference = 'Stop'\r\nSet-StrictMode -Version Latest\r\n" + claudeFunctions() + '\r\n' + body + '\r\n');
     const childEnv = overlay(baseEnvironment(), env);
-    const run = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { env: childEnv, encoding: 'utf8', windowsHide: true, timeout: 60_000 });
-    return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+    const run = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { env: childEnv, encoding: 'utf8', windowsHide: true, timeout: 300_000 });
+    return { status: run.status, stdout: run.stdout, stderr: `${run.stderr}${run.error ? `\n(${run.error.message})` : ''}` };
   } finally { rmSync(folder, { recursive: true, force: true }); }
 }
 
@@ -131,8 +131,8 @@ function checkOnly(env: Record<string, string>, prepare: (owned: string) => Reco
       SystemRoot: process.env.SystemRoot!, windir: process.env.windir ?? process.env.SystemRoot!, TEMP: owned, TMP: owned, ComSpec: process.env.ComSpec ?? `${process.env.SystemRoot}\\System32\\cmd.exe`,
       ...env, ...prepare(owned) });
     const run = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(project, 'scripts', 'setup.ps1'), '-CheckOnly'],
-      { env: childEnv, encoding: 'utf8', windowsHide: true, timeout: 90_000 });
-    assert.equal(run.status, 0, run.stdout + run.stderr);
+      { env: childEnv, encoding: 'utf8', windowsHide: true, timeout: 300_000 });
+    assert.equal(run.status, 0, `${run.error?.message ?? ''}\n${run.stdout}${run.stderr}`);
     return run.stdout + run.stderr;
   } finally { rmSync(owned, { recursive: true, force: true }); }
 }

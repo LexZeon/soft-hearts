@@ -18,6 +18,7 @@ import type { ReactionDispositionsView } from '../../../../shared/mood';
 import type { LocalAsrView } from '../../../../shared/senses';
 import type { PoseSensingView } from '../../../../shared/senses';
 import type { ModelPhysicsSettings } from '../../../../shared/stage';
+import type { RecoveryStep } from '../../../../shared/stage';
 import type { MusicSettings } from '../../../../shared/senses';
 import type { AgentRecyclePart, AgentRecycleSummary } from '../../../../shared/safety/agent-channel';
 import type { AgentCommitGuard } from '../registry';
@@ -73,6 +74,8 @@ export interface AgentAppBridge {
    * the active one just before); the host op is sent for that id, never for whichever card is active by then.
    */
   setSlowWarmUp?(value: boolean, guard: AgentCommitGuard, characterId?: string): Promise<unknown>;
+  /** I-287 step 1: the current character's 「她的一天」 own switch (the page's own call); false: it did not take (no page, no such character, 「允许记录」 off). */
+  setHerDay?(value: boolean, guard: AgentCommitGuard, characterId?: string): Promise<boolean>;
   /** F6: the active character card's "更真实的情绪" only (turning it on is a confirm-tier call: set_setting's tierFor). T-239: as above. */
   setRealerEmotions?(value: boolean, guard: AgentCommitGuard, characterId?: string, duration?: RealerDuration): Promise<unknown>;
   /** 体验记录: the switch "保留体验记录（只存本机）" (the same host operation as the control window's switch). */
@@ -80,8 +83,9 @@ export interface AgentAppBridge {
   /** 体验记录: a setting this channel (or a chat card, `via`) changed: its id, old and new value. Never throws to the caller. */
   settingChanged?(id: AgentSettingId, previous: AgentSettingValue | null, value: AgentSettingValue | null, via: 'agent' | 'chat'): void;
   setPetVisible(visible: boolean, guard: AgentCommitGuard): Promise<unknown>;
-  /** The control window's whole-settings save (validated, masked keys preserved by the host). */
-  saveSettings(next: AppSettings, guard: AgentCommitGuard): Promise<unknown>;
+  /** The control window's whole-settings save (validated, masked keys preserved by the host). `seen`: the settings `next` was made from; only what differs is changed (c638-7).
+   *  `cardStays`: her card does not follow what this changes with her model (electron/settings/save-steps.ts). */
+  saveSettings(next: AppSettings, guard: AgentCommitGuard, seen: AppSettings, cardStays?: boolean): Promise<unknown>;
   commitPetBoolean(value: boolean, actionId: 'pet.set-always-on-top' | 'pet.set-follow-mouse', guard: AgentCommitGuard): Promise<CommitResult>;
   commitReadoutVolume(percent: number, guard: AgentCommitGuard): Promise<CommitResult>;
   commitBreath(percent: number, guard: AgentCommitGuard): Promise<CommitResult>;
@@ -103,8 +107,10 @@ export interface AgentAppBridge {
   fishBudget?(): import('../../../../shared/voice').FishBudgetView | null;
   /** I-173: the 角色页's delete (card, and her memories when `forgetMemories`) into the recycle bin; never for good. */
   deleteCharacter?(id: string, forgetMemories: boolean, guard: AgentCommitGuard): Promise<CharacterCardState>;
-  /** The existing model-loading path (asset registration, settings, sync). */
-  loadModel(file: string, guard: AgentCommitGuard): Promise<{ name: string }>;
+  /** The existing model-loading path (asset registration, settings, sync); `forCharacter`: the current card's id, whose new model file it is.
+   * `outcome`: whether she really stands there with it (her window's word, electron/stage/model-trial.ts); never call a model loaded without it. */
+  loadModel(file: string, guard: AgentCommitGuard, forCharacter?: string): Promise<{ name: string; outcome: import('../../../../shared/foundation/model-shown').ModelLoadOutcome }>;
+  modelStage?(): import('../../../../shared/foundation/model-shown').ModelStageView;
   /** Sends a closed action to the control window; false when it cannot receive it. */
   rendererAction(action: AgentChannelRendererAction): boolean;
   diagnostics(): { replyLatency: LatencyNumbers[]; petWindow: { enabled: boolean; entries: number }; chatModel?: string | null };
@@ -115,6 +121,8 @@ export interface AgentAppBridge {
   /** I-014 感知: read and switch through the same host paths as the companion's own switches. */
   perception?(): PerceptionFacts;
   setPerception?(kind: PerceptionKind, enabled: boolean, purposes: readonly SystemAudioPurpose[], guard: AgentCommitGuard): Promise<unknown>;
+  /** What the device behind a switch that reads on really did (shared/foundation/sense-device.ts); null: this sense has no device of its own. */
+  perceptionDevice?(kind: PerceptionKind): import('../../../../shared/foundation/sense-device').SenseDeviceState | null;
   /** I-137: 认出是不是你's phase (is its component installed?); a sense card never offers it otherwise. */
   faceCheckPhase?(): import('../../../../shared/senses').FaceCheckPhase | null;
   /** I-091 像打语音电话一样和她聊天: whether a call is on, and starting / hanging up through the companion window's own call handler. */
@@ -135,6 +143,8 @@ export interface AgentAppBridge {
    * (electron/safety/agent-channel/bridge.ts AGENT_HOST_OPERATIONS).
    */
   hostSettings?(): HostSettingFacts;
+  /** I-307: one row of 「早开的新功能」 off or on again (the settings page's own call). */
+  setEarlyFeature?(id: string, on: boolean, guard: AgentCommitGuard): Promise<void>;
   /** Overhaul step 7: the units switched off alone, `<part>/<unit>` (get_status, get_diagnostics, 「复制诊断信息」). Absent: this build has none. */
   partsOff?(): string[];
   /** 看看她现在怎么样 (get_her_state): the mood view the control window already reads (getMood); words are made from it in shared/mood/her-state-words.ts. */
@@ -151,6 +161,8 @@ export interface AgentAppBridge {
   setMoodJudge?(enabled: boolean, guard: AgentCommitGuard): Promise<void>;
   /** I-006 第 1 步 「知道你是不是在忙」: the privacy page's own switch (electron/senses/user-activity.ts setEnabled). */
   setUserActivity?(enabled: boolean, guard: AgentCommitGuard): Promise<void>;
+  /** the privacy page's own switch (electron/senses/window-places/host.ts set). */
+  setWindowPlaces?(enabled: boolean, guard: AgentCommitGuard): Promise<void>;
   /**
    * 2026-11-23 全屏里她出来的位置: the full-screen panel's own 「设为默认位置」 (electron/unbound/place-keeper.ts). `true` keeps where she stands now
    * (false: she is not out, so nothing to keep); `false` clears it. Only two numbers are kept (across the screen, metres behind it).
@@ -163,7 +175,8 @@ export interface AgentAppBridge {
   downloadPose?(guard: AgentCommitGuard): Promise<void>;
   cancelPoseDownload?(guard: AgentCommitGuard): Promise<void>;
   removePose?(guard: AgentCommitGuard): Promise<void>;
-  recoverPet?(guard: AgentCommitGuard): Promise<void>;
+  /** What was wrong with her window, as closed steps (shared/stage/recovery.ts); none: she was fine. */
+  recoverPet?(guard: AgentCommitGuard): Promise<readonly RecoveryStep[]>;
   /** I-065: the control window on one page (the same move as her 「带我去」); navigation only. I-173: `focus` flashes one item there. */
   openControlPage?(page: TakeMeThereId, guard: AgentCommitGuard, focus?: TakeMeThereFocus): Promise<void>;
   useBundledModel?(guard: AgentCommitGuard): Promise<void>;
@@ -197,8 +210,14 @@ export interface HostSettingFacts {
   reactions?: boolean | null;
   /** I-006 第 1 步 「知道你是不是在忙」 (absent in older hosts: unknown). */
   userActivity?: boolean | null;
+  /** On or off only (never a place); null: this system has no reader. */
+  windowPlaces?: boolean | null;
   /** 2026-11-23: whether a default place is set for her in Unbound ('default') or not ('none'); null when unknown. */
   unboundDefaultPlace?: 'default' | 'none' | null;
   /** I-247 step 2: her own time's quota (off / small / medium / large); null when unknown. */
   ownTimeQuota?: 'off' | 'small' | 'medium' | 'large' | null;
+  /** I-287 step 1: the current character's 「她的一天」 own switch; null: not shown in this build, or unknown. */
+  herDay?: boolean | null;
+  /** I-307 早开的新功能; null: this run opens nothing early. */
+  early?: import('../../../../shared/foundation/early-features').EarlyFeaturesView | null;
 }

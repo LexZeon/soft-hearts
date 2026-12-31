@@ -32,12 +32,12 @@ export interface LongChatWindowInput {
   /** This scope's archive (any order). The current turn must not be in it. */
   messages: readonly LongChatSourceMessage[];
   /** The message being answered now; it gets its time marker like any other and is always kept. */
-  current?: { content: string; createdAt: number } | null;
+  current?: { content: string; createdAt: number; speaker?: 'visitor' } | null;
   now: number;
   knobs: Pick<LongChatKnobs, 'beforeDay' | 'dayStartHour' | 'windowMaxChars'>;
   /** I-139: the labels of her own lines and a visitor's while the switch is on. Absent: as before. */
   labels?: LongChatLabels | null;
-  /** The card's language (I-071, CardLanguage): an English card's replies are not judged by the English-run leak rule (history.ts isLeakedDraft). Absent: Chinese. */
+  /** The card's language (I-071, CardLanguage): the words a stage window names speakers with (stageLabels). Absent: Chinese. */
   language?: string | null;
   /** I-209 step 4: whose window it is (her card id): lines another one said read with that one's name. Absent: as before. */
   self?: string | null;
@@ -105,17 +105,21 @@ export function stageLabels(messages: readonly LongChatSourceMessage[], self: st
 
 export function buildLongChatWindow(input: LongChatWindowInput): LongChatWindow {
   const label = stageLabels(input.messages, input.self, input.language);
+  /** I-135: a visitor's line carries the mark in front, archived or the one being said now. */
+  const asSaid = (message: Pick<LongChatSourceMessage, 'role' | 'content' | 'speaker'>) => message.role === 'user' && message.speaker === 'visitor'
+    ? visitorContent(message.content, input.labels?.relaxed ? i139Text(VISITOR_MARK_RELAXED, input.labels.language) : undefined) : message.content;
   const sorted = input.messages
     .filter(message => (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string' && message.content.trim()
-      && Number.isFinite(message.createdAt) && !isLeakedDraft(message, { language: input.language }))
+      && Number.isFinite(message.createdAt) && !isLeakedDraft(message))
     .map((message, index) => ({ message, index }))
     .sort((a, b) => a.message.createdAt - b.message.createdAt || a.index - b.index)
     .map(({ message }) => (label && !message.origin ? label(message) : message))
     .map(message => ({ role: message.role, createdAt: message.createdAt,
       content: clampMessage(message.origin ? initiativeContent(message.origin, message.content, input.labels)
-      : message.role === 'user' && message.speaker === 'visitor' ? visitorContent(message.content, input.labels?.relaxed ? i139Text(VISITOR_MARK_RELAXED, input.labels.language) : undefined) : message.content) }));
-  const current = input.current && typeof input.current.content === 'string'
-    ? { role: 'user' as const, content: label ? label({ role: 'user', content: input.current.content, createdAt: input.current.createdAt }).content : input.current.content, createdAt: input.current.createdAt } : null;
+      : asSaid(message)) }));
+  const said = input.current && typeof input.current.content === 'string'
+    ? { role: 'user' as const, content: input.current.content, createdAt: input.current.createdAt, ...(input.current.speaker === 'visitor' ? { speaker: 'visitor' as const } : {}) } : null;
+  const current = said ? { role: 'user' as const, content: asSaid(label ? label(said) : said), createdAt: said.createdAt } : null;
   const marked = markTimes(current ? [...sorted, current] : sorted);
   const history = current ? marked.slice(0, -1) : marked;
   const markedCurrent = current ? marked.at(-1)! : null;

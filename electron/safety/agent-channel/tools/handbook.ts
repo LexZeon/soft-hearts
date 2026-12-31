@@ -7,7 +7,8 @@ import { handbookCategory, handbookIndex, isCapabilityCategory } from '../../../
 import { CAPABILITIES } from '../../../../shared/settings';
 import { takeMeThereItem } from '../../../../shared/initiative';
 import { HANDBOOK_DOC_KIND_LABEL, isHandbookDocIdShape, queryTerms, readDocPage, searchDocs, type HandbookDocId, type HandbookDocKind } from '../../../../shared/safety/handbook-docs';
-import { AgentToolError, type AgentToolDefinition } from '../registry';
+import { AGENT_MAX_RESULT_BYTES, AgentToolError, type AgentToolDefinition } from '../registry';
+import { bytesOf, fitLists, voiceRank } from './fit-result';
 import { argsObject } from '../validate';
 import { chatModelLabel } from '../../../../shared/brain';
 import { title, unavailable, type ToolContext } from './common';
@@ -52,6 +53,17 @@ export function handbookRequest(raw: unknown): HandbookRequest {
   return { kind: 'index' };
 }
 
+/** Review c624: with many characters one category is over the result limit; only the list of their voices is cut, and it says so. */
+function fittedCategory<T extends { items: { id: string; now: unknown }[] }>(category: T): T {
+  if (bytesOf(category) <= AGENT_MAX_RESULT_BYTES) return category;
+  const item = category.items.find(entry => entry.id === 'character_voice');
+  if (!item || !Array.isArray(item.now)) return category;
+  const rows = item.now as { active: boolean; paid: boolean }[];
+  const trimmed = ([kept]: unknown[][]): T => ({ ...category, items: category.items.map(entry => entry !== item ? entry
+    : { ...entry, now: { characters: kept, charactersInAll: rows.length, charactersNotListed: rows.length - kept.length } }) });
+  return trimmed(fitLists([{ rows, rank: voiceRank }], trimmed));
+}
+
 export function handbookTools(context: ToolContext): AgentToolDefinition<any, any>[] {
   const { bridge, options, interconnected, valueOf, readBudget, now } = context;
   /** I-025 手册: an entry's value as far as this channel may read it (on/off, names and numbers only; never chat text or keys). */
@@ -78,7 +90,7 @@ export function handbookTools(context: ToolContext): AgentToolDefinition<any, an
       case 'camera_images': return sensed()?.cameraImages;
       case 'camera_pose': return sensed()?.cameraPose;
       case 'face_check': return sensed()?.faceCheck;
-      case 'system_audio': return sensed()?.systemAudio;
+      case 'system_audio': { const facts = sensed(); return facts?.systemAudioRhythmOnly ? { ...facts.systemAudio, rhythmOnly: true } : facts?.systemAudio; }
       case 'interconnect': return interconnected();
       case 'click_through': return settings.pet.clickThrough;
       case 'chat_model': return chatModelLabel(settings.provider?.model ?? ''); // I-222: 'Opus' for an empty one
@@ -95,7 +107,7 @@ export function handbookTools(context: ToolContext): AgentToolDefinition<any, an
       run: async (request: HandbookRequest) => {
         const interconnect = interconnected();
         if (request.kind === 'category' && isCapabilityCategory(request.category))
-          return handbookCategory(request.category, { interconnect, value: handbookValue, goTo: entry => takeMeThereItem(entry)?.destination ?? null }); // I-173: goTo
+          return fittedCategory(handbookCategory(request.category, { interconnect, value: handbookValue, goTo: entry => takeMeThereItem(entry)?.destination ?? null })); // I-173: goTo
         // I-071 v2: the manuals that ship with the app, found by folder (17:3x: "所有手册（包括未来的）"); never a path.
         const docs = options.docs;
         const readDoc = async (id: HandbookDocId) => {

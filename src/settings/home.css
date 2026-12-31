@@ -12,7 +12,8 @@
 .panel-navigation ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .panel-nav-item { width: 100%; font-size: 14px; padding: var(--sh-space-3) var(--sh-space-4); }
 .panel-nav-item svg { width: 18px; height: 18px; flex: none; }
-.panel-nav-label { min-width: 0; overflow-wrap: anywhere; text-align: start; }
+/* A long name takes a second line: every button is one line by default (style.css), which cut the English names in the smallest window. */
+.panel-nav-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .panel-nav-item:focus-visible, .panel-chip:focus-visible, .home-chip:focus-visible, .home-card-button:focus-visible, .home-segment-button:focus-visible,
 .home-page-link:focus-visible, .home-result:focus-visible, .home-assistant-send:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; }
 
@@ -65,7 +66,7 @@
 .home-search::-webkit-search-cancel-button { appearance: none; width: 11px; height: 11px; cursor: pointer; background: var(--sh-muted); clip-path: polygon(14% 0, 0 14%, 36% 50%, 0 86%, 14% 100%, 50% 64%, 86% 100%, 100% 86%, 64% 50%, 100% 14%, 86% 0, 50% 36%); }
 .home-search-count { color: var(--sh-muted); font-size: 12px; margin-top: var(--sh-space-2) !important; min-height: 1em; }
 .home-results { list-style: none; margin: var(--sh-space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sh-space-1); }
-.home-result, .home-page-link { width: 100%; text-align: start; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; border: 1px solid var(--sh-line); background: var(--sh-surface); color: var(--sh-text); border-radius: var(--sh-radius-m); padding: var(--sh-space-3) var(--sh-space-4); cursor: pointer; }
+.home-result, .home-page-link { width: 100%; text-align: start; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; border: 1px solid var(--sh-line); background: var(--sh-surface); color: var(--sh-text); border-radius: var(--sh-radius-m); padding: var(--sh-space-3) var(--sh-space-4); cursor: pointer; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .home-result:hover, .home-page-link:hover { border-color: var(--sh-accent); }
 .home-result small, .home-page-link small { color: var(--sh-muted); font-size: 12px; line-height: 1.4; }
 .home-pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--sh-space-3); margin-top: var(--sh-space-3); }
@@ -85,7 +86,7 @@
 .content-card.strip-side > .tab-panel { flex: 1 1 0; min-width: 0; }
 .content-card.strip-side > .scroll-panel { padding-top: var(--sh-space-3); } /* a section whose first thing is a card does not touch the top edge */
 .panel-sections[data-layout="list"] .panel-chips { flex-direction: column; flex-wrap: nowrap; gap: var(--sh-space-1); }
-.panel-sections[data-layout="list"] .panel-chip { width: 100%; text-align: start; justify-content: flex-start; border-color: transparent; background: transparent; border-radius: var(--sh-radius-m); padding: var(--sh-space-2) var(--sh-space-3); overflow-wrap: anywhere; }
+.panel-sections[data-layout="list"] .panel-chip { width: 100%; text-align: start; justify-content: flex-start; border-color: transparent; background: transparent; border-radius: var(--sh-radius-m); padding: var(--sh-space-2) var(--sh-space-3); white-space: normal; overflow-wrap: anywhere; }
 .panel-sections[data-layout="list"] .panel-chip:hover { background: var(--sh-raise); }
 .panel-sections[data-layout="list"] .panel-chip.active { background: var(--sh-accent-soft); color: var(--sh-accent); }
 .panel-sections[data-layout="row"] .panel-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: var(--sh-space-1); }
@@ -106,7 +107,31 @@
 #tab-memory > #memory-panel .memory-panel { margin-top: var(--sh-space-6); padding-top: var(--sh-space-5); border-top: 1px solid var(--sh-line); }
 @media (max-width: 1100px) { #tab-memory > #memory-panel { padding-inline: 20px; } }
 /* The profile drawer starts below the header's buttons. */
-body:not(.pet-mode) .user-profile-panel { top: 92px; right: 32px; max-height: calc(100vh - 120px); } /* no-pet-ok: the existing class of the companion window */
+/* At the smallest window it used to cover the page's list of sections, so no other section could be clicked: its width stops short of that list. */
+body:not(.pet-mode) .user-profile-panel { top: 92px; right: 32px; max-height: calc(100vh - 120px); width: min(380px, max(260px, calc(100vw - 664px))); } /* no-pet-ok: the existing class of the companion window */
+
+/* The full preview's try-outs squeezed the model's name into "gene.p...": the buttons take their own row when both do not fit. */
+.workspace[data-preview="full"] .preview-lower .preview-bottom { flex-wrap: wrap; }
+.workspace[data-preview="full"] .preview-bottom > div:first-child { flex: 1 1 120px; }
+/* Up to the smallest window (960 wide) the pages about her body had about 235px left for their content beside the list of sections:
+   labels stood one character a line and rows ran off to the right. The preview gives up some width and the list is narrower. */
+@media (max-width: 1100px) {
+  .workspace[data-preview="full"] { grid-template-columns: minmax(258px, 0.45fr) minmax(360px, 1fr); }
+  .workspace[data-preview="full"] .stage { height: calc(100% - 196px); }
+  .content-card.strip-side > .panel-sections { width: 150px; }
+  /* 2026-12-22: no select box is cut at the smallest window (docs/claude/2026-12-22-control-window-leftovers.md). The boxes get more width
+     (a narrower preview and gutters), and rows that held a narrow box beside their label give it a line of its own. */
+  .workspace[data-preview="narrow"] { grid-template-columns: minmax(224px, 0.28fr) minmax(0, 1fr); }
+  body:not(.pet-mode) .settings-section, body:not(.pet-mode) .codex-tasks > :not(.panel-heading) { margin-left: 12px; margin-right: 12px; } /* no-pet-ok: the existing class of the companion window */
+  body:not(.pet-mode) .field.horizontal { flex-wrap: wrap; row-gap: 6px; } /* no-pet-ok: the existing class of the companion window */
+  body:not(.pet-mode) .field.horizontal select { width: auto; min-width: 165px; max-width: 100%; } /* no-pet-ok: the existing class of the companion window */
+  body:not(.pet-mode) .motion-target-label, body:not(.pet-mode) .motion-filters { grid-template-columns: minmax(0, 1fr); } /* no-pet-ok: the existing class of the companion window */
+  body:not(.pet-mode) .motion-filter-clear { justify-self: start; } /* no-pet-ok: the existing class of the companion window */
+  body:not(.pet-mode) .motion-track-coverage button { max-width: 100%; white-space: normal; } /* no-pet-ok: the existing class of the companion window */
+  body:not(.pet-mode) .motion-track-coverage select { width: 100%; font-size: 12px; padding: 7px 2px; } /* no-pet-ok: the existing class of the companion window */
+  body:not(.pet-mode) .pose-advanced .action-line { flex-wrap: wrap; } /* no-pet-ok: the existing class of the companion window */
+  body:not(.pet-mode) #character-cards select { font-size: 12px; padding-inline: 6px; } /* no-pet-ok: the existing class of the companion window */
+}
 
 /* One section at a time: the first thing shown has nothing above it to be divided from. */
 .content-card .settings-section:nth-child(1 of :not(.panel-off, [hidden])) { border-top: 0; }
@@ -126,3 +151,83 @@ body:not(.pet-mode) .user-profile-panel { top: 92px; right: 32px; max-height: ca
 /* The sidebar mark is the app icon itself (assets/icons/soft-hearts.svg, the same drawing as the app icon), drawn as a background so the markup keeps its one icon slot. */
 .sidebar .brand-mark { width: 38px; height: 38px; border: 0; padding: 0; background: url("../../assets/icons/soft-hearts.svg") center / contain no-repeat; }
 .sidebar .brand-mark svg { display: none; }
+
+/* Below 960px, short screens can cut off controls even with room across.
+   Keep their DOM order and let the window scroll down to the content. */
+@media (width < 960px) {
+  #app:has(> .sidebar) {
+    display: block;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    overflow-wrap: anywhere;
+  }
+  #app > .sidebar {
+    width: auto;
+    padding: 10px;
+    gap: 8px;
+    border: 0;
+    border-bottom: 1px solid var(--sh-line);
+  }
+  .sidebar .sidebar-label, .sidebar .panel-navigation { margin: 0; }
+  .sidebar .panel-navigation ul, .sidebar .sidebar-bottom {
+    flex-flow: row wrap;
+    align-items: center;
+    padding: 0;
+  }
+  .sidebar .panel-nav-item { gap: 4px; padding: 6px; }
+  .shell .topbar, .shell .statusbar { height: auto; flex-wrap: wrap; padding: 10px; gap: 8px; }
+  .shell .topbar { position: relative; }
+  .shell .top-status { margin-inline-start: auto; justify-content: flex-end; }
+  .shell .top-more { position: static; }
+  .shell .top-more-menu { right: 10px; top: 100%; }
+  .shell .top-status, .shell .panel-heading { flex-wrap: wrap; }
+  .shell .workspace { padding: 0 6px; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .shell .preview-card { display: flex; flex-direction: column; min-height: 0; padding: 8px; }
+  .preview-card .preview-heading, .preview-card .preview-lower { position: static; }
+  .preview-card .preview-empty { position: relative; inset: auto; padding: 10px 0; }
+  .preview-card .empty-orbit { width: 44px; height: 44px; }
+  .preview-card .preview-empty :is(h2, p, button) { margin-top: 6px; }
+  .shell .workspace .stage { position: relative; top: auto; height: 270px; }
+  .preview-card:has(.preview-empty:not(.hidden, [hidden])) .stage { height: 0; }
+  .preview-card .preview-lower .preview-bottom { margin: 0; padding: 6px; gap: 6px; }
+  .shell .content-card { display: block; }
+  .shell .content-card > .panel-sections { width: auto; padding: 6px; border: 0; }
+  .shell .panel-sections .panel-chips { flex-flow: row wrap; }
+  .shell .panel-sections .panel-chip { width: auto; padding: 6px 8px; }
+  .shell .tab-panel.active { height: auto; overflow: visible; }
+  .shell .settings-section { margin-inline: 12px; }
+  .shell .field.horizontal { flex-wrap: wrap; gap: 6px; }
+  .shell :is(button, input, textarea, select) { max-width: 100%; }
+  .shell button { white-space: normal; }
+  .shell .chat-panel .messages { min-height: 180px; max-height: 60vh; }
+  #app .sidebar :is(small, .sidebar-label, .local-badge, .version, b),
+  #app .shell :is(.eyebrow, .statusbar, .preview-heading, .preview-heading span, .preview-footnote, .preview-bottom span, .preview-empty p, .view-actions button, .preview-empty button, .welcome p, .panel-heading p, .composer-note, .assistant-picker, .assistant-select, .assistant-hint, .assistant-panel button, .assistant-panel p, .her-day-section h5, .connection-pill, .privacy-pill) { font-size: 12px; }
+  /* There is still room for the preview beside the form on a small laptop.
+     Keep the main menu and section buttons above, and scroll just the window. */
+  @media (min-width: 720px) {
+    #app > .sidebar { flex-flow: row wrap; align-items: center; justify-content: space-between; }
+    .sidebar .sidebar-bottom { margin: 0; }
+    .sidebar .version { margin: 0; padding: 0; border: 0; }
+    .shell .topbar { min-height: 0; }
+    .shell .workspace { grid-template-columns: minmax(248px, 33%) minmax(0, 1fr); align-items: start; }
+    .shell .preview-card .preview-empty { padding-block: 24px 12px; }
+  }
+}
+
+/* Short control windows still use the side-by-side preview at 960px.
+   While empty, let the try-outs and translated notes reserve their own
+   height below the import button. Keep the loaded stage untouched. */
+@media (960px <= width <= 1100px) and (max-height: 760px) {
+  .workspace[data-preview="full"] .preview-card:has(> .preview-empty:not(.hidden, [hidden])) {
+    display: flex;
+    flex-direction: column;
+    padding: 48px 0 8px;
+    & .preview-empty { position: static; flex: 1; padding: 16px 10px 12px; }
+    & .empty-orbit { width: 58px; height: 58px; }
+    & .preview-empty h2 { margin-top: 18px; }
+    & .preview-empty p { margin-top: 6px; line-height: 1.7; }
+    & .preview-empty button { margin-top: 12px; max-width: 100%; white-space: normal; }
+    & .preview-lower { position: static; }
+  }
+}

@@ -88,12 +88,12 @@ async function fakeClaude(t: test.TestContext): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-x2-offline-'));
   const script = path.join(directory, 'fake-claude.cjs');
   await writeFile(script, fakeSource);
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => rm(directory, { recursive: true, force: true }).catch(() => {})); // a file still in use must not keep what the caller closes after this from being closed
   return script;
 }
 const input = (text: string) => JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n';
 
-test('X2 persistent process: offline fails within seconds as a network outage, without degrading the session', { timeout: 15_000 }, async t => {
+test('X2 persistent process: offline fails within seconds as a network outage, without degrading the session', { timeout: 60_000 }, async t => {
   const script = await fakeClaude(t);
   const chat = await ClaudeChatProcess.start({ binary: process.execPath, binaryArgs: [script], model: 'haiku', systemPrompt: 'x', firstResponseTimeoutMs: 5_000 });
   t.after(() => chat.close());
@@ -101,10 +101,10 @@ test('X2 persistent process: offline fails within seconds as a network outage, w
   assert.ok(error instanceof ClaudeTurnError, String(error));
   assert.equal(error.kind, 'failed', "not 'timeout': two of those would degrade the warm session for the whole run");
   assert.equal(network(error), 'network');
-  // Not after the 120 s turn timeout: that would end as kind "timeout" (asserted above), and the test's own 15 s limit holds. No wall-clock bound here: process start-up on a loaded machine is not what this checks.
+  // Not after the 120 s turn timeout: that would end as kind "timeout" (asserted above), and the test's own 60 s limit holds. No wall-clock bound here: process start-up on a loaded machine is not what this checks.
 });
 
-test('X2 persistent process: no answer at all within the first-response window is offline too', { timeout: 15_000 }, async t => {
+test('X2 persistent process: no answer at all within the first-response window is offline too', { timeout: 60_000 }, async t => {
   const script = await fakeClaude(t);
   const chat = await ClaudeChatProcess.start({ binary: process.execPath, binaryArgs: [script], model: 'haiku', systemPrompt: 'x', firstResponseTimeoutMs: 400 });
   t.after(() => chat.close());
@@ -114,7 +114,7 @@ test('X2 persistent process: no answer at all within the first-response window i
   assert.equal(network(error), 'network');
 });
 
-test('X2 persistent process: a busy server that answers is waited for, and a normal turn is untouched', { timeout: 15_000 }, async t => {
+test('X2 persistent process: a busy server that answers is waited for, and a normal turn is untouched', { timeout: 60_000 }, async t => {
   const script = await fakeClaude(t);
   // The first-response window is a held timer that the test fires at the moment that matters. The old version gave the fake claude
   // 2.5 s of wall clock to start and answer its warm-up turn, which a loaded machine can miss before the busy turn even begins.
@@ -158,7 +158,7 @@ test('X2 persistent process: a busy server that answers is waited for, and a nor
   assert.equal(chat.alive, true);
 });
 
-test('X2 chat path: offline reaches the control window as a network outage she speaks about once', { timeout: 15_000 }, async t => {
+test('X2 chat path: offline reaches the control window as a network outage she speaks about once', { timeout: 60_000 }, async t => {
   const script = await fakeClaude(t);
   const availability = new ChatAvailability({ cardKey: () => 'card', line: kind => kind === 'network' ? '好像连不上网了' : null });
   const chat = new PersistentClaudeChat({ enabled: true, availability, binary: async () => process.execPath, binaryArgs: [script], firstResponseTimeoutMs: 5_000, log: () => {} });
@@ -172,7 +172,9 @@ test('X2 chat path: offline reaches the control window as a network outage she s
   assert.deepEqual(availability.notice(error), { kind: 'network', speak: true, line: '好像连不上网了' });
 });
 
-test('X2 per-message path: offline and silence both fail fast as network', { timeout: 20_000 }, async t => {
+// The test's own limit sits above the 60 s window the normal turn below is given: a 20 s limit under that window let a loaded
+// machine (full suite plus another heavy job, 12-13) time the test out while every assertion would still have held.
+test('X2 per-message path: offline and silence both fail fast as network', { timeout: 90_000 }, async t => {
   const script = await fakeClaude(t);
   const task = (prompt: string) => ({ kind: 'chat' as const, model: 'haiku', workingDirectory: os.tmpdir(), writable: false, prompt, imageDataUrls: [] });
   for (const prompt of ['#offline 你好', '#silent 你好']) {

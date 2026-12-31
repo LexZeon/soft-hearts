@@ -18,6 +18,7 @@ import { encodeWav } from '../src/senses/MediaInput';
 import { reportReadingDropped, speechDropWhy } from '../src/voice/reading-dropped';
 import { buildJournalEntry, type JournalEntry, type JournalInput } from '../shared/memory/journal';
 import { READING_CANCEL_BYS } from '../shared/voice';
+import { until as waitUntil } from './helpers/until';
 
 // ---------------------------------------------------------------- the journal side: a fake clock and a recording sink
 
@@ -156,7 +157,7 @@ async function hostWorld(options: { holdFirst?: boolean } = {}) {
     claude: { stream: async (_task, _signal, emit) => { emit('delta', '嗯嗯。'); if (gate) { const g = gate; gate = null; await g; } return { superseded: false, output: '嗯嗯。' }; } },
     languageProfile: () => null, chatDirectory: () => directory, tempDirectory: () => directory,
     transcribe: async () => asr.shift() ?? '', stopReading() {}, prepareSpeech() {},
-    reading: { expect: id => { ledger.push('expect'); void id; }, notHanded: by => { ledger.push(by); } },
+    reading: { expect: id => { ledger.push('expect'); void id; }, notHanded: by => { ledger.push(by); }, cancelled() {} },
   });
   const binding = host.open(77, 'controls');
   let seq = 0;
@@ -165,11 +166,11 @@ async function hostWorld(options: { holdFirst?: boolean } = {}) {
     host.pipeline.submit(77, { captureSessionId: binding.captureSessionId, captureSeq: ++seq, wav: encodeWav(new Float32Array(4096).fill(0.1)) });
     host.pipeline.finishSpeaking(77, binding.captureSessionId);
   };
-  const until = async (test: () => boolean) => { for (let i = 0; i < 600 && !test(); i++) await new Promise(resolve => setTimeout(resolve, 5)); };
+  const until = (test: () => unknown) => waitUntil(test);
   const say = async (text: string) => {
     utter(text);
-    for (let i = 0; i < 600 && !events.some(e => e.type === 'terminal'); i++) await new Promise(resolve => setTimeout(resolve, 5));
-    for (let i = 0; i < 600 && pending.size; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    await waitUntil(() => events.some(e => e.type === 'terminal'));
+    await waitUntil(() => !pending.size);
     await host.drain();
   };
   return { events, ledger, say, utter, until, letGo: () => letGo(), drain: () => host.drain(), pendingChats: () => pending.size, dispose: async () => { host.dispose(); await host.drain(); await service.flush(); await rm(directory, { recursive: true, force: true }); } };

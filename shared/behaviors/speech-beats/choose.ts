@@ -3,15 +3,19 @@
  * 词表的意思、提示词里那一句、流式过滤（把 ⟦词⟧ 从字里去掉并记成拍子）、只演不说时的灰色小字。不调用任何模型，不碰时钟。
  */
 import { SPEECH_BEAT_CONTACT, SPEECH_BEAT_KNOBS, type SpeechBeatKnobs } from './knobs';
-import { SPEECH_BEAT_CLOSE_WORDS, SPEECH_BEAT_FRAME_WORDS, SPEECH_BEAT_GO_WORDS, SPEECH_BEAT_HOWS, SPEECH_BEAT_PAUSE_LONG, SPEECH_BEAT_WORDS, type SpeechBeat, type SpeechBeatFrameWord, type SpeechBeatChannel, type SpeechBeatChunk, type SpeechBeatCloseWord, type SpeechBeatGoTo, type SpeechBeatGoWord, type SpeechBeatHow, type SpeechBeatShowcaseWord, type SpeechBeatSummary, type SpeechBeatWord } from './interface';
-import { BROKEN_SUFFIX, MARKERISH, goPending, goToOf, readGoTo } from './go-to';
+import { SPEECH_BEAT_BODY_WORDS, type SpeechBeatBodyWord, SPEECH_BEAT_CLOSE_WORDS, SPEECH_BEAT_FRAME_WORDS, SPEECH_BEAT_GO_WORDS, SPEECH_BEAT_HOWS, SPEECH_BEAT_PAUSE_LONG, SPEECH_BEAT_WORDS, type SpeechBeat, type SpeechBeatFrameWord, type SpeechBeatChannel, type SpeechBeatChunk, type SpeechBeatCloseWord, type SpeechBeatGoTo, type SpeechBeatGoWord, type SpeechBeatHow, type SpeechBeatShowcaseWord, type SpeechBeatSummary, type SpeechBeatWord } from './interface';
+import { MARK_ONLY_OPENERS, cutHiddenMark, closesInstead, readHiddenMark } from './hidden-marks';
+import { MarkWrap } from './mark-wrap';
+import { BROKEN_SUFFIX, MARKERISH, goPending, goToOf, readGoTo, readPointAt } from './go-to';
 
-const WORD_SET: ReadonlySet<string> = new Set<string>([...SPEECH_BEAT_WORDS, ...SPEECH_BEAT_GO_WORDS, ...SPEECH_BEAT_FRAME_WORDS]);
+const WORD_SET: ReadonlySet<string> = new Set<string>([...SPEECH_BEAT_WORDS, ...SPEECH_BEAT_GO_WORDS, ...SPEECH_BEAT_FRAME_WORDS, ...SPEECH_BEAT_BODY_WORDS]);
 export const isSpeechBeatWord = (value: string): value is SpeechBeatWord => WORD_SET.has(value);
 /** I-185: kiss or hug (the close-moment words: not showcase beats). */
 export const isCloseBeatWord = (value: unknown): value is SpeechBeatCloseWord => (SPEECH_BEAT_CLOSE_WORDS as readonly unknown[]).includes(value);
 /** I-193: the "go where" words (full-screen Unbound only: she walks; no showcase beat, no close moment). */
 export const isGoBeatWord = (value: unknown): value is SpeechBeatGoWord => (SPEECH_BEAT_GO_WORDS as readonly unknown[]).includes(value);
+/** I-128: spin, point: her own figure plays them (full-screen only). */
+export const isBodyBeatWord = (value: unknown): value is SpeechBeatBodyWord => (SPEECH_BEAT_BODY_WORDS as readonly unknown[]).includes(value);
 export const isSpeechBeatHow = (value: unknown): value is SpeechBeatHow => (SPEECH_BEAT_HOWS as readonly unknown[]).includes(value);
 /** I-203: a frame of a kiss or a hug (hug-held, pause, let-go): no showcase beat; full-screen Unbound plays it through its host. */
 export const isFrameBeatWord = (value: unknown): value is SpeechBeatFrameWord => (SPEECH_BEAT_FRAME_WORDS as readonly unknown[]).includes(value);
@@ -20,8 +24,12 @@ export const holdsWordsAt = (word: unknown): boolean => word === 'hug-held' || w
 /** A beat's "how" as kept: her once / line, or (I-203) the long of a pause; anything else is dropped. */
 export const beatHowOf = (word: unknown, how: unknown): SpeechBeat['how'] =>
   word === 'pause' ? (how === SPEECH_BEAT_PAUSE_LONG ? SPEECH_BEAT_PAUSE_LONG : undefined) : isSpeechBeatHow(how) ? how : undefined;
-/** I-193: a beat's target as kept: only `go` carries one (go-to.ts goToOf). */
-export const beatGoToOf = (word: unknown, goTo: unknown): SpeechBeatGoTo | undefined => (word === 'go' ? goToOf(goTo) : undefined);
+/** I-193: a beat's target as kept: only `go` (and, I-128, `point` with both percents) carries one (go-to.ts goToOf). */
+export const beatGoToOf = (word: unknown, goTo: unknown): SpeechBeatGoTo | undefined => {
+  if (word !== 'go' && word !== 'point') return undefined;
+  const kept = goToOf(goTo);
+  return word === 'point' && (kept?.percent === undefined || kept.down === undefined) ? undefined : kept;
+};
 /** The beat with its "how" (beatHowOf) and, for `go`, its target (I-193) as kept. */
 export const keptBeat = (beat: SpeechBeat, at = beat.at): SpeechBeat => {
   const how = beatHowOf(beat.word, beat.how), goTo = beatGoToOf(beat.word, beat.goTo);
@@ -40,6 +48,7 @@ export function readMarkerBody(body: string, own: boolean): { word: SpeechBeatWo
   const word = parts[0] ?? '';
   if (!isSpeechBeatWord(word)) return null;
   if (word === 'go') { const goTo = readGoTo(parts.slice(1)); return goTo ? { word, goTo } : null; }
+  if (word === 'point') { const goTo = readPointAt(parts.slice(1)); return goTo ? { word, goTo } : null; }
   if (parts.length === 1) return { word };
   // I-203: a pause takes only "long" (⟦pause long⟧); its own bracket with another suffix still pauses, the plain length.
   if (word === 'pause') return parts.length === 2 && parts[1] === SPEECH_BEAT_PAUSE_LONG ? { word, how: SPEECH_BEAT_PAUSE_LONG } : own ? { word } : null;
@@ -47,7 +56,11 @@ export function readMarkerBody(body: string, own: boolean): { word: SpeechBeatWo
   return own ? { word } : null;
 }
 
-/** 每个词：提示词里写的中文意思（zh）、灰色小字里怎么说（told）、舞台的哪条通道（channel）。 */
+/**
+ * 每个词：提示词里写的中文意思（zh）、灰色小字里怎么说（told）、舞台的哪条通道（channel）。
+ * 一只手腕一个主人第三轮（Codex T-1813）：灰色小字写在回复结束时，没有舞台的回执；手、亲、抱这些可能因为手被占着、没有手臂或窗口不演而
+ * 没做出来，所以写成想做（"想比个 V"），不写成做过了。
+ */
 export const SPEECH_BEAT_MEANINGS: Readonly<Record<SpeechBeatWord, { readonly zh: string; readonly told: string; readonly channel: SpeechBeatChannel }>> = Object.freeze({
   'look-you': { zh: '看你', told: '看着你', channel: 'gaze' },
   'look-away-left': { zh: '看向左边', told: '看向一边', channel: 'gaze' },
@@ -62,12 +75,12 @@ export const SPEECH_BEAT_MEANINGS: Readonly<Record<SpeechBeatWord, { readonly zh
   sly: { zh: '坏笑', told: '坏笑了一下', channel: 'expression' },
   content: { zh: '满足', told: '一脸满足', channel: 'expression' },
   tilt: { zh: '歪头', told: '歪了歪头', channel: 'body' },
-  'hand-cheek': { zh: '手放脸边', told: '手放到脸边', channel: 'body' },
-  v: { zh: '比V', told: '比了个 V', channel: 'body' },
+  'hand-cheek': { zh: '手放脸边', told: '想把手放到脸边', channel: 'body' },
+  v: { zh: '比V', told: '想比个 V', channel: 'body' },
   'lean-in': { zh: '凑近一点', told: '凑近了一点', channel: 'body' },
   'lean-back': { zh: '退开一点', told: '往后退了一点', channel: 'body' },
-  kiss: { zh: '亲你', told: '亲了你一下', channel: 'body' },
-  hug: { zh: '抱你', told: '抱了抱你', channel: 'body' },
+  kiss: { zh: '亲你', told: '想亲你一下', channel: 'body' },
+  hug: { zh: '抱你', told: '想抱抱你', channel: 'body' },
   'blink-slow': { zh: '慢慢眨眼', told: '慢慢眨了眨眼', channel: 'eyes' },
   // I-193: `told` only when the walk really happened (describeBeats' `walked`; 2026-11-24: never "走近了一些" when she did not move).
   'go-left': { zh: '去左边', told: '往左边走了', channel: 'body' },
@@ -79,9 +92,12 @@ export const SPEECH_BEAT_MEANINGS: Readonly<Record<SpeechBeatWord, { readonly zh
   'go-cursor': { zh: '到你鼠标旁边', told: '走到了鼠标旁边', channel: 'body' },
   go: { zh: '走到指定位置', told: '走了过去', channel: 'body' }, // I-193 numbers: ⟦go 30% 1.2m⟧ (the sentence's go clause says the format)
   // I-203 frames: what each one is (information only; the sentence's frames clause says how the words go with them).
-  'hug-held': { zh: '抱住了', told: '抱住了你', channel: 'body' },
+  'hug-held': { zh: '抱住了', told: '想抱住你', channel: 'body' },
   pause: { zh: '停一会', told: '停了一会', channel: 'body' },
   'let-go': { zh: '松开', told: '松开了', channel: 'body' },
+  // I-128: her own figure's words (grey line: wanted, not done: nothing confirms them back).
+  spin: { zh: '转一圈', told: '想转一圈给你看', channel: 'body' },
+  point: { zh: '指屏幕上的一处', told: '想指给你看', channel: 'body' },
 });
 
 /**
@@ -128,20 +144,21 @@ export const SPEECH_BEAT_CLOSE = '⟧';
  * `spoken`（通话里）：对方在听，每条回复都要说出话来，不写"整条只有标记"那一句（通话里没有"只演不说"：没有字的回复在通话里是一次失败的回复）。
  */
 export function speechBeatSentence(words: readonly SpeechBeatWord[] = SPEECH_BEAT_WORDS, spoken = false, language?: string | null): string {
-  const list = [...SPEECH_BEAT_WORDS, ...SPEECH_BEAT_GO_WORDS, ...SPEECH_BEAT_FRAME_WORDS].filter(word => words.includes(word)).map(word => word + SPEECH_BEAT_MEANINGS[word].zh).join('、');
+  const list = [...SPEECH_BEAT_WORDS, ...SPEECH_BEAT_GO_WORDS, ...SPEECH_BEAT_BODY_WORDS, ...SPEECH_BEAT_FRAME_WORDS].filter(word => words.includes(word)).map(word => word + SPEECH_BEAT_MEANINGS[word].zh).join('、');
   const frames = SPEECH_BEAT_FRAME_WORDS.some(word => words.includes(word)) ? speechBeatFramesClause(language) : '';
   // I-193 numbers: what `go` takes, in one short clause (what it is, never when to use it).
   const go = words.includes('go') ? 'go 后面写横向百分比和离用户的米数，形如⟦go 30% 1.2m⟧，两个数可以只写一个。' : '';
+  const point = words.includes('point') ? 'point 后面写屏幕上的位置：从左起、从上起的百分比，形如⟦point 80% 30%⟧。' : '';
   // after the real measurement (docs/claude/2026-11-20-speech-beats-measure.md): "回应可以有表情，也可以没有，也可以跨句子，
   // 也可以只有表情。让角色决定。" / "可以C。（可以减少规矩）" / "比如用户问你的事情要用话回答可以删掉". So it only says what she can do.
   return '像真人说话那样，你说话时可以带着表情和小动作，怎么带由你自己决定：可以每句都有，可以只有一两处，可以一个都没有；'
     + '一个表情可以从这一句一直带到后面几句，到你换下一个或说完为止；'
-    + (spoken ? '现在是通话，对方在听你说话：每条回复都要说出话来，不要整条只写标记。'
+    + (spoken ? '现在是通话，对方在听你说话：每条回复都要说出声来，哪怕只是一声“嗯”，不要整条只写标记。'
       : '有时候不说话、只用表情回应更自然，也可以整条只写标记、不写字。')
     // I-175 (kept to one short clause): how long, as a closed suffix.
     + '写法：在要开始的那句话前面写动作标记，形如⟦tilt⟧；后面加 once 只做一下、加 line 只带这一句，如⟦pout once⟧。'
     + "身体可以说出台词没说的那一半，比如嘴上说'才没有'，人却凑近一点。"
-    + `标记里只能是：${list}，不要写表外的词。` + go + '标记不会显示，也不会被念出来。' + frames;
+    + `标记里只能是：${list}，不要写表外的词。` + go + point + '标记不会显示，也不会被念出来。' + frames;
 }
 
 /**
@@ -169,12 +186,15 @@ export function speechBeatFramesClause(language?: string | null): string {
  * 另外几种是保险：她偶尔写成【词】、〖词〗、[词]、[[词]] 时，里面正好是词表里的词，也当标记去掉；不是的话照原样显示。
  */
 const BRACKETS: Readonly<Record<string, string>> = Object.freeze({ [SPEECH_BEAT_OPEN]: SPEECH_BEAT_CLOSE, '【': '】', '〖': '〗', '[': ']' });
-const isOpener = (char: string) => Object.hasOwn(BRACKETS, char);
+const isOpener = (char: string) => Object.hasOwn(BRACKETS, char) || MARK_ONLY_OPENERS.has(char);
 /** I-195: her alarm marker's brackets (the same characters as shared/behaviors/alarms/interface.ts; a test holds them equal), and how much of one is read. */
 const ALARM_MARK_OPEN = '⟪';
 const ALARM_MARK_CLOSE = '⟫';
 const ALARM_HOLD_MAX = 400;
 const ALARM_SWALLOW_MAX = 400;
+/** A keep mark may copy a long passage of the user's (I-309 `only=`): read whole. */
+const SAID_HOLD_MAX = 4000;
+const SAID_BODY = /^\s*⟪?\s*said\b/iu;
 const ALARM_MARKERS_MAX = 8;
 const WORDISH = /^[a-z -]*$/iu;
 const WORDISH_DOUBLE = /^[a-z -]*\]?$/iu;
@@ -189,20 +209,23 @@ type Verdict =
   | { readonly kind: 'text' };
 
 /** 从一个开括号起攒下的字，现在能不能判。final：后面不会再有字了。 */
-function judge(held: string, maxChars: number, final: boolean): Verdict {
+function judge(held: string, maxChars: number, final: boolean, backupBody: boolean): Verdict {
   const opener = held.charAt(0);
   const own = opener === SPEECH_BEAT_OPEN;
   const double = opener === '[' && held.charAt(1) === '[';
   const start = double ? 2 : 1;
-  const closer = double ? ']]' : BRACKETS[opener]!;
+  const closer = double ? ']]' : BRACKETS[opener];
+  if (closer === undefined) return { kind: 'text' }; // 《, （ … open only a hidden mark
   if (held.length >= start + closer.length && held.endsWith(closer)) {
-    const marker = readMarkerBody(held.slice(start, held.length - closer.length), own);
+    const read = readMarkerBody(held.slice(start, held.length - closer.length), own);
+    // I-128: her body words in a backup bracket count only in a turn that offers them; otherwise "[spin]" is ordinary text, shown as written.
+    const marker = read && !own && !backupBody && isBodyBeatWord(read.word) ? null : read;
     if (marker) return { kind: 'marker', word: marker.word, ...(marker.how ? { how: marker.how } : {}), ...(marker.goTo ? { goTo: marker.goTo } : {}) };
     return own ? { kind: 'drop', rest: '' } : { kind: 'text' };
   }
   const body = held.slice(start);
   // I-193: digits are held only while the body can still become ⟦go 30% 1.2m⟧ (go-to.ts); a chunk may end anywhere inside the number.
-  if (!final && Array.from(held).length <= maxChars && ((double ? WORDISH_DOUBLE : WORDISH).test(body) || goPending(body, double))) return { kind: 'pending' };
+  if (!final && Array.from(held).length <= maxChars && ((double ? WORDISH_DOUBLE : WORDISH).test(body) || goPending(body, double, own || backupBody))) return { kind: 'pending' };
   if (!own) return { kind: 'text' };
   const rest = held.slice(1).replace(BROKEN_SUFFIX.test(body) ? BROKEN_SUFFIX : ASCII_PREFIX, '');
   return { kind: 'drop', rest, ...(rest === '' && /\d/u.test(body) ? { tail: true } : {}) };
@@ -221,20 +244,28 @@ export class SpeechBeatFilter {
   private ended = false;
   /** I-195: the body of her alarm marker being read (between ⟪ and ⟫); null outside one. */
   private alarm: string | null = null;
+  /** The bracket that closes it (her ⟫, or the look-alike it was written in), and how many ⟪ are open inside it. */
+  private alarmClose = ALARM_MARK_CLOSE;
+  private alarmNest = 0;
+  private alarmTwice = false;
+  /** The second closer of a doubled mark, if it comes next. */
+  private closer = '';
+  private readonly wrap = new MarkWrap();
   /** I-195: characters still thrown away after an over-long alarm marker, until its ⟫ (0: not swallowing). */
   private swallow = 0;
   private readonly alarms: string[] = [];
   /** I-193: characters of a broken numbered marker still thrown away, up to its ⟧ (0: none). */
   private tail = 0;
 
-  constructor(private readonly knobs: SpeechBeatKnobs = SPEECH_BEAT_KNOBS) {}
+  /** `backupBody` (I-128): this turn offers her body words, so 【spin】 and [point 80% 30%] count too; her own ⟦⟧ is always read. */
+  constructor(private readonly knobs: SpeechBeatKnobs = SPEECH_BEAT_KNOBS, private readonly backupBody = false) {}
 
   push(chunk: string): SpeechBeatChunk { return this.run(typeof chunk === 'string' ? chunk : '', false); }
 
   /** 回复结束：留着的字判掉（没闭合的 ⟦ 和紧跟的英文丢掉，别的括号照原样放出）。之后 push 不再接受。 */
   end(): SpeechBeatChunk {
     const last = this.run('', true);
-    if (this.alarm !== null) { this.alarm = null; this.dropped += 1; } // never closed: gone, never shown
+    if (this.alarm !== null) { this.alarm = null; this.dropped += 1; } // never closed: gone, never shown (and what stood round it)
     this.ended = true;
     return last;
   }
@@ -253,17 +284,25 @@ export class SpeechBeatFilter {
     if (this.swallow > 0) { this.swallow = char === ALARM_MARK_CLOSE ? 0 : this.swallow - 1; return true; }
     if (this.alarm === null) {
       if (this.held || char !== ALARM_MARK_OPEN) return false;
-      this.alarm = '';
+      this.openMark('', ALARM_MARK_CLOSE);
       return true;
     }
-    if (char === ALARM_MARK_CLOSE) {
-      if (this.alarms.length < ALARM_MARKERS_MAX) this.alarms.push(this.alarm); else this.dropped += 1;
-      this.alarm = null;
-    } else {
+    if (char === ALARM_MARK_OPEN) this.alarmNest += 1;
+    if (char === ALARM_MARK_CLOSE && this.alarmNest > 0) { this.alarmNest -= 1; this.alarm += char; } // a ⟪ ⟫ inside what she will say
+    else if (char === this.alarmClose || char === ALARM_MARK_CLOSE || closesInstead(char, this.alarm)) { if (this.alarmTwice) this.closer = char; this.keepMark(); }
+    else {
       this.alarm += char;
-      if (this.alarm.length > ALARM_HOLD_MAX) { this.alarm = null; this.swallow = ALARM_SWALLOW_MAX; this.dropped += 1; }
+      if (this.alarm.length > (SAID_BODY.test(this.alarm) ? SAID_HOLD_MAX : ALARM_HOLD_MAX)) { this.alarm = null; this.swallow = ALARM_SWALLOW_MAX; this.dropped += 1; this.wrap.gone(); }
     }
     return true;
+  }
+
+  private openMark(body: string, close: string, twice = false): void { this.alarm = body; this.alarmClose = close; this.alarmNest = 0; this.alarmTwice = twice; }
+  private keepMark(): void {
+    // A keep mark's copied words stay letter for letter (its parser reads both bars itself).
+    if (this.alarms.length < ALARM_MARKERS_MAX) this.alarms.push((SAID_BODY.test(this.alarm!) ? this.alarm! : this.alarm!.replaceAll('｜', '|')).replace(/^\s*⟪(.*)⟫\s*$/su, '$1')); else this.dropped += 1;
+    this.alarm = null;
+    this.wrap.gone();
   }
 
   private run(input: string, final: boolean): SpeechBeatChunk {
@@ -275,6 +314,13 @@ export class SpeechBeatFilter {
       let verdict: Verdict;
       if (queue.length) {
         const char = queue.shift()!;
+        const closer = this.closer; this.closer = '';
+        if (closer && char === closer) continue;
+        if (this.alarm === null && !this.swallow && !this.held && !this.tail) {
+          const wrapped = this.wrap.char(char, char === ALARM_MARK_OPEN || isOpener(char));
+          out += wrapped.out;
+          if (wrapped.taken) continue;
+        }
         if (this.alarmChar(char)) continue;
         if (this.tail > 0 && !this.held) { // I-193: the rest of a broken numbered marker, up to its ⟧, goes with it
           if (char === SPEECH_BEAT_CLOSE) { this.tail = 0; continue; }
@@ -283,17 +329,27 @@ export class SpeechBeatFilter {
         }
         if (!this.held) { if (isOpener(char)) this.held = char; else out += char; continue; }
         this.held += char;
-        verdict = judge(this.held, this.knobs.markerMaxChars, false);
+        const hidden = readHiddenMark(this.held);
+        if (hidden.kind === 'mark') { // a mark in the wrong brackets: out of her words, and kept
+          this.held = '';
+          this.openMark(hidden.body, hidden.close, hidden.twice);
+          if (hidden.done) { if (hidden.twice) this.closer = hidden.close; this.keepMark(); }
+          continue;
+        }
+        if (hidden.kind === 'maybe' && (hidden.twice || MARK_ONLY_OPENERS.has(this.held.charAt(0)))) continue;
+        verdict = judge(this.held, this.knobs.markerMaxChars, false, this.backupBody);
       } else if (final && this.held) {
-        verdict = judge(this.held, this.knobs.markerMaxChars, true);
+        verdict = cutHiddenMark(this.held) ? { kind: 'drop', rest: '' } : judge(this.held, this.knobs.markerMaxChars, true, this.backupBody);
       } else break;
       if (verdict.kind === 'pending') continue;
       const held = this.held;
       this.held = '';
+      if (verdict.kind === 'text') out += this.wrap.plain(); else this.wrap.gone();
       if (verdict.kind === 'marker') this.addBeat(verdict.word, this.length + out.length, beats, verdict.how, verdict.goTo);
       else if (verdict.kind === 'drop') { this.dropped += 1; this.tail = verdict.tail ? this.knobs.markerMaxChars : 0; queue.unshift(...Array.from(verdict.rest)); }
       else { out += held.charAt(0); queue.unshift(...Array.from(held.slice(1))); }
     }
+    if (final && this.alarm === null) out += this.wrap.end();
     this.length += out.length;
     this.text += out;
     return { text: out, beats };

@@ -11,6 +11,8 @@
  * ray in 3D instead of projecting to the window).
  */
 import { Bone, Matrix4, Vector3, type Camera, type Object3D, type SkinnedMesh } from 'three';
+import { COVER, MIN_VERTICES, distanceToSegment, outermost } from './capsule-math';
+import { prepareOwnBoneCapsules } from './capsule-batches';
 
 /** One capsule on the window (CSS px); the same shape as shared/unbound/hit-test.ts Capsule2D (kept here: the foundation imports no part). */
 export interface Capsule2D { ax: number; ay: number; bx: number; by: number; r: number; bone?: number }
@@ -28,20 +30,22 @@ export interface BoneCapsule {
    * `bone` names the standard skeleton's; src/unbound/model/standard-capsules.ts). Absent: mesh.skeleton.bones[bone] (every MMD model).
    */
   place?: Object3D;
+  /** Her outermost points on this bone, every way round, in the same space (a skirt's or a sleeve's real edge, which the round capsule only comes near). */
+  reach?: Vector3[];
 }
 
-const MIN_VERTICES = 6;
-const COVER = 0.9;
-
-function distanceToSegment(p: Vector3, a: Vector3, b: Vector3): number {
-  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z, length2 = abx * abx + aby * aby + abz * abz;
-  const t = length2 > 1e-12 ? Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / length2)) : 0;
-  return Math.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby), p.z - (a.z + t * abz));
+function runToEnd<T>(steps: Generator<void, T>): T {
+  for (;;) { const step = steps.next(); if (step.done) return step.value; }
 }
 const quantile = (values: number[], q: number) => { values.sort((x, y) => x - y); return values[Math.min(values.length - 1, Math.floor(q * values.length))] ?? 0; };
 
 /** The capsules of a model at rest. Bones with fewer than six vertices of their own have none. */
 export function measureBoneCapsules(mesh: SkinnedMesh): BoneCapsule[] {
+  return runToEnd(prepareBoneCapsules(mesh));
+}
+
+/** The same bind-space fit in small steps for a loading window. */
+export function* prepareBoneCapsules(mesh: SkinnedMesh): Generator<void, BoneCapsule[]> {
   const geometry = mesh.geometry, position = geometry.getAttribute('position'), skinIndex = geometry.getAttribute('skinIndex'), skinWeight = geometry.getAttribute('skinWeight');
   if (!position || !skinIndex || !skinWeight) return [];
   const { bones, boneInverses } = mesh.skeleton;
@@ -51,6 +55,7 @@ export function measureBoneCapsules(mesh: SkinnedMesh): BoneCapsule[] {
   const groups = bones.map(() => [] as Vector3[]);
   const v = new Vector3();
   for (let i = 0; i < position.count; i++) {
+    if (i && !(i % 2048)) yield;
     let best = -1, weight = 0;
     for (let k = 0; k < skinIndex.itemSize; k++) {
       const w = skinWeight.getComponent(i, k);
@@ -61,20 +66,22 @@ export function measureBoneCapsules(mesh: SkinnedMesh): BoneCapsule[] {
     groups[best].push(v.clone());
   }
   const out: BoneCapsule[] = [];
-  bones.forEach((bone, index) => {
+  for (const [index, bone] of bones.entries()) {
     const points = groups[index];
-    if (points.length < MIN_VERTICES) return;
+    if (points.length < MIN_VERTICES) continue;
+    yield;
     const start = rest[index];
     const centre = points.reduce((sum, p) => sum.add(p), new Vector3()).multiplyScalar(1 / points.length);
     const ends = [centre, ...bone.children.filter((child): child is Bone => child instanceof Bone).map(child => rest[bones.indexOf(child)]).filter(Boolean)];
     let bestEnd = centre, bestRadius = Infinity;
     for (const end of ends) {
+      yield;
       const radius = quantile(points.map(p => distanceToSegment(p, start, end)), COVER);
       if (radius < bestRadius) { bestRadius = radius; bestEnd = end; }
     }
     const toBone = boneInverses[index];
-    out.push({ bone: index, a: start.clone().applyMatrix4(toBone), b: bestEnd.clone().applyMatrix4(toBone), r: Math.max(0.05, bestRadius) });
-  });
+    out.push({ bone: index, a: start.clone().applyMatrix4(toBone), b: bestEnd.clone().applyMatrix4(toBone), r: Math.max(0.05, bestRadius), reach: outermost(points).map(p => p.applyMatrix4(toBone)) });
+  }
   return out;
 }
 
@@ -100,49 +107,8 @@ export function measureBodyCapsules(mesh: SkinnedMesh): BoneCapsule[] {
  * the pose the meshes show now does not matter, and the bone's own matrixWorld places the ends in any pose. The radius is in `frame`'s
  * units (the bone's local units times the bone's scale in that frame).
  */
-export function measureOwnBoneCapsules(meshes: readonly SkinnedMesh[], frame: Object3D): { bone: Bone; a: Vector3; b: Vector3; r: number }[] {
-  const points = new Map<Bone, number[]>();
-  const v = new Vector3();
-  for (const mesh of meshes) {
-    const geometry = mesh.geometry, position = geometry.getAttribute('position'), skinIndex = geometry.getAttribute('skinIndex'), skinWeight = geometry.getAttribute('skinWeight');
-    const skeleton = mesh.skeleton;
-    if (!position || !skinIndex || !skinWeight || !skeleton) continue;
-    const bind = mesh.bindMatrix ?? new Matrix4();
-    const toLocal = skeleton.bones.map((_, k) => skeleton.boneInverses[k] ? new Matrix4().multiplyMatrices(skeleton.boneInverses[k], bind) : null);
-    for (let i = 0; i < position.count; i++) {
-      let best = -1, weight = 0;
-      for (let k = 0; k < skinIndex.itemSize; k++) {
-        const w = skinWeight.getComponent(i, k);
-        if (w > weight) { weight = w; best = skinIndex.getComponent(i, k); }
-      }
-      const bone = skeleton.bones[best], matrix = toLocal[best];
-      if (!bone || !matrix) continue;
-      v.fromBufferAttribute(position, i).applyMatrix4(matrix);
-      let list = points.get(bone);
-      if (!list) points.set(bone, list = []);
-      list.push(v.x, v.y, v.z);
-    }
-  }
-  frame.updateWorldMatrix(true, true);
-  const toFrame = new Matrix4().copy(frame.matrixWorld).invert(), relative = new Matrix4(), origin = new Vector3();
-  const out: { bone: Bone; a: Vector3; b: Vector3; r: number }[] = [];
-  for (const [bone, flat] of points) {
-    const count = flat.length / 3;
-    if (count < MIN_VERTICES) continue;
-    const list: Vector3[] = [];
-    for (let i = 0; i < flat.length; i += 3) list.push(new Vector3(flat[i], flat[i + 1], flat[i + 2]));
-    const centre = list.reduce((sum, p) => sum.add(p), new Vector3()).multiplyScalar(1 / count);
-    // A child joint sits at its own local position in this bone's space (joints do not slide).
-    const ends = [centre, ...bone.children.filter((child): child is Bone => child instanceof Bone).map(child => child.position.clone())];
-    let bestEnd = centre, bestRadius = Infinity;
-    for (const end of ends) {
-      const radius = quantile(list.map(p => distanceToSegment(p, origin, end)), COVER);
-      if (radius < bestRadius) { bestRadius = radius; bestEnd = end; }
-    }
-    const scale = relative.multiplyMatrices(toFrame, bone.matrixWorld).getMaxScaleOnAxis();
-    out.push({ bone, a: origin.clone(), b: bestEnd.clone(), r: Math.max(0.05, bestRadius * scale) });
-  }
-  return out;
+export function measureOwnBoneCapsules(meshes: readonly SkinnedMesh[], frame: Object3D): { bone: Bone; a: Vector3; b: Vector3; r: number; reach: Vector3[] }[] {
+  return runToEnd(prepareOwnBoneCapsules(meshes))(frame);
 }
 
 /** The capsules' ends in world space now (pairs: a0, b0, a1, b1, ...). The skeleton's world matrices must be current. */
@@ -170,11 +136,13 @@ export function capsuleDistance3D(point: Vector3, capsules: readonly BoneCapsule
  */
 export function projectCapsules(capsules: readonly BoneCapsule[], ends: readonly Vector3[], camera: Camera, width: number, height: number,
   pixelsPerUnit: (aheadUnits: number) => number, out: Capsule2D[] = []): Capsule2D[] {
-  const p = new Vector3(), eyeZ = camera.position.z;
+  const p = new Vector3(), { x: qx, y: qy, z: qz } = camera.quaternion, straight = qx === 0 && qy === 0 && qz === 0;
+  // The world camera looks down −z; a camera turned round her (I-271) looks along its own view.
+  const e = camera.matrixWorld.elements, eye = camera.position, aheadOf = (q: Vector3) => straight ? eye.z - q.z : (eye.x - q.x) * e[8] + (eye.y - q.y) * e[9] + (eye.z - q.z) * e[10];
   let n = 0;
   capsules.forEach((capsule, i) => {
     const a = ends[2 * i], b = ends[2 * i + 1];
-    const aheadA = eyeZ - a.z, aheadB = eyeZ - b.z;
+    const aheadA = aheadOf(a), aheadB = aheadOf(b);
     if (!(aheadA > 1e-3) || !(aheadB > 1e-3)) return;
     p.copy(a).project(camera); const ax = (p.x + 1) / 2 * width, ay = (1 - p.y) / 2 * height;
     p.copy(b).project(camera); const bx = (p.x + 1) / 2 * width, by = (1 - p.y) / 2 * height;

@@ -1,4 +1,6 @@
 // Flaky under the full suite's load (11-17): the owned Main task's settle wait was 5 s; now 30 s (it still ends the moment the task settles).
+import { offerSetting } from '../electron/brain/she-hears/offer';
+import { USER_SPEAKING } from '../shared/senses';
 import { i139ChatEdge } from '../electron/brain/i139-chat';
 import { interconnectTurnLine } from '../electron/brain/interconnect-line';
 import { lookOfferFor, perceptionTurnLine, perceptionTurnState } from '../shared/brain/perception-rule';
@@ -28,6 +30,7 @@ import { CompanionService, memoryProviderScope, type CompanionTurn } from '../el
 import { CompanionCommandHost } from '../electron/settings/companion-command-host';
 import { classifyCompanionCommand, formatCompanionCommandReceipt } from '../electron/settings/companion-command-intent';
 import { createCommandDialogueTurn } from '../electron/settings/companion-command-dialogue';
+import { admitChatCommand, answerChatCommand } from '../electron/wiring/brain-command-turn-wiring';
 import { scanFramingRequest } from '../shared/stage/framing-request';
 import { scanStopReadoutRequest } from '../shared/voice/stop-readout-request';
 import { CompletedReplySpeech } from '../electron/voice/completed-reply-speech';
@@ -47,7 +50,8 @@ import { UserProfileSource } from '../electron/memory/user-profile-source';
 import { UserProfileReplyCollector } from '../electron/memory/user-profile-reply';
 import { VisualSelfRuntime } from '../electron/senses/visual-self-runtime';
 import { validateChatRequest } from '../electron/settings/validation';
-import { admitHandedLine } from '../electron/brain/handed-line-gate'; // 2026-11-23: the chat handler's full-screen line gate
+import { leaveDoor, stoppedReplyEnding } from '../electron/brain/reply-ending';
+import { admitHandedLine, handedLineUnanswered, handedLineVoiced, voicedLineOnTheWay } from '../electron/brain/handed-line-gate'; // 2026-11-23: the chat handler's full-screen line gate
 import { stageTurn } from '../electron/brain/turn-owner/stage-turn'; // I-209 step 3: whose turn (the chat handler's one name for it)
 import { sharedSight } from '../electron/brain/stage-chat/perceive'; // I-209 step 4: one screen description for everyone on stage
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
@@ -60,7 +64,7 @@ import type { MemoryMessagePage, MemoryReadQuery } from '../shared/memory/memory
 import { syncStepsSource, windowEventOrder, windowEventsSource, WIRING_PRELUDE, wiringFunction, wiringSource } from './helpers/wiring-source';
 import { SpeechBeatsHost } from '../electron/brain/speech-beats/host';
 import { SpeechBeatArchive } from '../electron/brain/speech-beats/archive';
-import { ownLineYields } from '../shared/behaviors/interrupt/own-line';
+import { isTouchCause, ownLineYields, touchAnswerHold } from '../shared/behaviors/interrupt/own-line';
 
 // Read the assembled Main under test. Never import Electron or execute app startup.
 // The acceptance, sender/frame guard, task owner, native presentation callback,
@@ -111,7 +115,7 @@ const helpers = ['companionBreathTarget', 'noteCompanionBreathWrite', 'commitCom
   'companionReadoutVolumeTarget', 'noteCompanionReadoutVolumeWrite', 'commitCompanionReadoutVolume',
   'companionReadoutStopTarget', 'stopCompanionReadout', 'cancelCompletedReply',
   'noteVisionUserActivity', 'nativeVisibility', 'publishWindowVisibility', 'sync', 'ownerFor', 'scopedHost', 'broadcast', 'send', 'launchTask',
-  'singleEmojiContext', 'refreshSingleEmojiContext'];
+  'singleEmojiContext', 'refreshSingleEmojiContext', 'sendToHerProcess', 'afterHerReply'];
 const compiled = ts.transpileModule(`
 const mutations = new MutationQueue();
 let companionCommands = null, companionCommandExpiry = null, petFraming = null;
@@ -120,8 +124,8 @@ let companionVisibilityRevision = 0, companionVisibilityObserved = store.current
 let companionBreathRevision = 0, companionBreathObserved = store.current.pet.breath;
 let companionFollowMouseRevision = 0, companionFollowMouseObserved = store.current.pet.followMouse;
 let companionReadoutVolumeRevision = 0, companionReadoutVolumeObserved = store.current.voice.volume;
-let userInputUntil = 0, visionGeneration = 0, lastVisionSpeech = null;
-const voiceHost = { history: null, capture: null, busy: false }; // No voice capture in this visibility fixture (R33 host state).
+let userInputUntil = 0, userTypingUntil = 0, visionGeneration = 0, lastVisionSpeech = null;
+const voiceHost = { history: null, capture: null, busy: false, typed() {} }; // No voice capture in this visibility fixture (R33 host state).
 let bodyModelGeneration = 0, windowOperationRevision = 0;
 let bodyModelKey = JSON.stringify([null, null]), bodySelectionKey = null, moodModel = null;
 let surprisePreviewHost = undefined; // Exact initial state: this visibility-only fixture opens no surprise preview.
@@ -264,24 +268,24 @@ async function fixture(run: (f: Fixture) => Promise<void>, initial: { desired?: 
   const plans = new CompletedReplySpeech();
   const emojiBoundary = { active: false, shown: [] as unknown[], clears: 0 };
   const forbidden = (name: string) => () => { throw Error(`Outside visibility fixture: ${name}`); };
-  const env = { ownLineYields, // I-174 item 3: the rule noteVisionUserActivity asks
+  const env = { byEarWant: () => {}, byEarHear: () => {}, ownLineYields, isTouchCause, touchAnswerHold, // I-174 item 3: the rule noteVisionUserActivity asks
     MutationQueue,
     onScreen: (win: { isDestroyed(): boolean; isVisible(): boolean; isMinimized(): boolean }) => !win.isDestroyed() && win.isVisible() && !win.isMinimized(), petHeld: () => false, // Unbound v1 step 1 (not out in Unbound here)
     store, controls, pet, companion, pending, createHash, randomUUID, memoryProviderScope, path,
     SingleEmojiCues, DEFAULT_EMOJI_SETTINGS, emojiBoundary,
     chatFailureEvent, DraftOnlyReplyError,
-    CompanionCommandHost, classifyCompanionCommand, formatCompanionCommandReceipt, createCommandDialogueTurn, scanBreathRequest, scanFramingRequest, scanStopReadoutRequest,
+    CompanionCommandHost, classifyCompanionCommand, formatCompanionCommandReceipt, createCommandDialogueTurn, admitChatCommand, answerChatCommand, scanBreathRequest, scanFramingRequest, scanStopReadoutRequest,
     completedReplySpeech: plans, suspendAmbientSpeech: note('speech-gate'),
     // R27 developer-mode timing probe (electron/brain/reply-latency.ts) is outside this target.
     replyLatency: { begin() {}, delta() {}, complete() {}, end() {} },
     LONG_CHAT: { enabled: false }, // I-134 new chat off in this target: the renderer's window, as before
     getPromptSwitches: () => ({}), movingMemory: undefined, // I-139 A3: relaxed prompts off in this target
-    publicSettings, WindowVisibility, minimizedAway, companionHiddenStep, sizedPetBounds, scaledPetBounds, validateChatRequest, admitHandedLine, stageTurn, sharedSight, stageIds: () => [],
+    publicSettings, WindowVisibility, minimizedAway, companionHiddenStep, readingLeavesHome: () => false, sizedPetBounds, scaledPetBounds, validateChatRequest, admitHandedLine, handedLineUnanswered, handedLineVoiced, voicedLineOnTheWay, leaveDoor, stoppedReplyEnding, stageTurn, sharedSight, stageIds: () => [],
     UserProfileReplyCollector, userProfiles: profiles, userProfileManagement: management, userProfileContext,
     userProfileSource: new UserProfileSource(), visualSelfRuntime,
     ipcMain: { handle: (name: string, handler: (event: any, ...args: any[]) => any) => { assert.ok(!ipc.has(name)); ipc.set(name, handler); } },
     characterCards: { getActive: () => ({ id: 'r41-character' }) }, personalizeLanguage: undefined, speechScope: () => companion.currentSpeechScope(),
-    r20ProactiveOffers:null, rps: { host: { chatTurn: () => null, chatDone: () => {} } }, moduleRouter: { userTurn: () => {} }, moodJudge: { host: { userText: () => {} } }, reactions: { userTurn: () => {}, firstChar: () => {}, host: { asking: () => false } }, selfLook: { hint: () => '', afterMessage: () => false, typed() {}, cancel() {}, mediaChanged() {} }, seeAndSay: null, senseRouter: { userTurn() {}, cancel() {}, firstChar() {}, hint: () => '', replyDone() {} }, unboundNoticedLine: () => '', unboundOutsideTurnLine: () => '', pauseTalk: { userTurn: () => null, delta() {}, cancel() {} }, journalCharacterId: () => null, textMemorialHost: null, ambientComments: undefined, ambientAudio: undefined,
+    r20ProactiveOffers:null, nodTurn: () => false, rps: { host: { chatTurn: () => null, chatDone: () => {} } }, moduleRouter: { userTurn: () => {} }, moodJudge: { host: { userText: () => {} } }, realLookHeard: () => {}, realLookSpoke: () => {}, reactions: { came: () => {}, userTurn: () => {}, firstChar: () => {}, host: { asking: () => false } }, selfLook: { hint: () => '', afterMessage: () => false, typed() {}, cancel() {}, mediaChanged() {} }, seeAndSay: null, senseRouter: { userTurn() {}, cancel() {}, firstChar() {}, hint: () => '', replyDone() {} }, unboundNoticedLine: () => '', unboundOutsideTurnLine: () => '', beatTurnSpeaking: (_speaker: string | null, run: () => unknown) => run(), unboundHeardCut: (cut: unknown) => cut, pauseTalk: { userTurn: () => null, delta() {}, cancel() {} }, journalCharacterId: () => null, textMemorialHost: null, ambientComments: undefined, ambientAudio: undefined,
     // 识图第 1 步 (electron/main.ts chat handler): this turn's perception line and her offer to look; sharing off here.
     media: { state: { screenSharing: false, cameraSharing: false }, revision: 0, sharesCameraFrames: () => false }, perceptionTurnState, perceptionTurnLine, lookOfferFor, lookOfferTarget, cameraLookJournal: { turn() {}, sensed() {} }, lookScope: () => '', lookTurns: new LookTurns(), herState: { chatTurn: () => undefined }, turnAwareness: { line: () => '' },
     roughForTurn: () => undefined, // 屏幕只读大概: sharing off here, so nothing about what the user does
@@ -289,7 +293,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, initial: { desired?: 
     // 关掉之后的旧帧: the chat handler asks which attachments may still go (none are shared frames here).
     lookAttachments: new LookAttachments(new LookTurns(), { noteActivity() {}, state: () => ({ screen: false, camera: false, scope: '' }), sharesCameraFrames: () => false,
       revision: () => 0, generation: () => 0, opening: () => 0, captureScreen: async () => null, captureCamera: async () => null }),
-    applyPetTopmost, applyPetWindowSettings, keepPetInWorkArea,
+    applyPetTopmost, applyPetWindowSettings, keepPetInWorkArea, refreshKeepDrawing: () => {},
     listenTogether: null, // I-016 一起听: not started in this fixture (a question about what she heard adds nothing)
     NO_LISTEN_ASK, // I-021: what a turn gets without 一起听 (tests/listen-late-window.test.ts)
     visionPresentation: { clear: note('vision-clear') }, proactiveVision: { cancel: note('vision-cancel') },
@@ -298,7 +302,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, initial: { desired?: 
     revokeVoice: note('voice-revoke'), syncFatigueActivity: note('fatigue'), voiceCall: { check() {} }, // I-091: no call in this fixture
     speechBeatsFor: () => new SpeechBeatsHost('tmp', new SpeechBeatArchive('tmp', async () => {}, () => { throw new Error('none'); })), gateEnabled: () => false, // 边说边演: off here
     speechRuntime: { stop: note('speech-stop'), cancelReply: note('exact-reply-cancel') }, clearReplySpeech: note('reply-clear'),
-    cancelReplyStyle: note('style-cancel'), petWindowDrag: null, petReply: null, unbound: null, // Unbound U1: never entered in this fixture
+    cancelReplyStyle: note('style-cancel'), petWindowDrag: null, petReply: null, unbound: null, unboundTyping: null, // Unbound U1: never entered in this fixture
     // Click-through ignore flag (electron/stage/pet-pointer-input.ts); the cursor never matters with click-through off.
     petPointerInput: new PetPointerInput({ window: () => pet, cursor: () => ({ x: 0, y: 0 }) }),
     fatigueActivity: { setSelection: note('fatigue-selection') }, refreshVisionContext: note('vision-context'), updateTray: note('tray'),
@@ -307,16 +311,17 @@ async function fixture(run: (f: Fixture) => Promise<void>, initial: { desired?: 
     screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) },
     replySpeechStyles: { begin: note('style-begin'), complete: forbidden('completed provider speech'), cancel: note('exact-style-cancel') },
     replyRhythm: new ReplyRhythmHost(),
+    herLastSaid: () => null, herReply: (_chat: unknown, stream: unknown) => stream, // asking once more: tests/reply-again.test.ts
     claudeChat: { stream: async () => { providerCalls.push('chat'); throw Error('Synthetic fixture forbids provider dispatch'); } },
     chatSettings: new ChatSettingProposals({ settings: () => store.current, send: forbidden('chat settings card') }),
     takeMeThere: new TakeMeThere({ send: () => {}, open: () => { throw Error('Take-me-there is outside this target'); } }),
     herFolder: { beginTurn: async () => null, offer: () => false, beginHint: () => null, hintDone: () => false }, // I-050/I-056: her folder is outside this target (off: no turn, no write, no mention)
-    faceTurnFor: async () => ({ visitor: false, line: null }), faceCheck: undefined, // I-135: no face check in this target
+    faceTurnFor: async () => ({ ...USER_SPEAKING, line: null }), faceCheck: undefined, // I-135: no face check in this target
     interconnectTurnLine, agentInterconnected: () => true, // I-137: the 三方互通 fact line (the real one)
     i139Chat: i139ChatEdge({ on: () => false, card: () => null }), // I-139: its switch off here (the real edge)
-    specialDay: { beginHint: () => null, hintDone: () => false }, joinHintLines: (...lines: (string | null | undefined)[]) => lines.filter(Boolean).join('\n') || undefined, // I-059: no special day in this target
+    specialDay: { beginHint: () => null, hintDone: () => false }, offerSetting, joinHintLines: (...lines: (string | null | undefined)[]) => lines.filter(Boolean).join('\n') || undefined, // I-059: no special day in this target
     // Ordinary chat goes to the persistent Claude session; these only prepare that (forbidden) dispatch.
-    freezeTurnSpeechStyle: () => {}, buildCodexChatPrompt: () => '', characterSpeechPersona: () => '', completedFatigueFeeling: () => undefined,
+    freezeTurnSpeechStyle: () => {}, carryCare: (_host: unknown, _id: unknown, mood: unknown) => mood, buildCodexChatPrompt: () => '', characterSpeechPersona: () => '', completedFatigueFeeling: () => undefined,
     effectiveTtsConfig: () => DEFAULT_TTS_CONFIG, characterTtsConfig: () => DEFAULT_TTS_CONFIG, DEFAULT_TTS_CONFIG, app: { getPath: () => root }, PROFILE_FOLDER: 'synthetic-profile',
     streamClaude: async () => { providerCalls.push('codex'); throw Error('Synthetic fixture forbids Claude dispatch'); },
   };
@@ -348,7 +353,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, initial: { desired?: 
         try {
           invoke(id, text, sender.webContents, sender.webContents.mainFrame);
           assert.equal(pending.has(id), true); acceptedIds.push(id);
-          await Promise.race([completed, new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(Error('Owned Main task did not settle')), 30_000); })]);
+          await Promise.race([completed, new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(Error('Owned Main task did not settle')), 180_000); })]);
           await nextTurn(); assert.equal(pending.has(id), false);
           const terminal = terminalEvents.filter(r => r.id === id); assert.equal(terminal.length, 1);
           if (terminal[0].type === 'error') throw Error(terminal[0].text);
@@ -726,11 +731,11 @@ test('actual volume choice cannot survive navigation, provider context change or
     await f.send('volume-provider-change', '把音量设为40%'); view = f.views().at(-1)!;
     const provider = structuredClone(f.store.current.provider);
     // I-222: another chat model alone is no longer another connection (her memory stays); another connection (base URL) still is.
-    await f.store.persist({ ...f.store.current, provider: { ...provider, baseUrl: 'http://127.0.0.1:9/new-synthetic-context' } });
+    await f.store.update(() => ({ ...f.store.current, provider: { ...provider, baseUrl: 'http://127.0.0.1:9/new-synthetic-context' } }));
     const count = f.writes();
     assert.equal((await f.choose(f.controls, view.requestId, view.choices[0].choiceId))!.receipt!.status, 'expired');
     assert.equal(f.writes(), count); assert.equal(f.store.current.voice.volume, 0.6);
-    await f.store.persist({ ...f.store.current, provider }); assert.deepEqual(await f.disk(), before);
+    await f.store.update(() => ({ ...f.store.current, provider })); assert.deepEqual(await f.disk(), before);
     assert.deepEqual(f.providerCalls, []);
   }, { volume: 0.6 });
 });

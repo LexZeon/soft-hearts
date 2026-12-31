@@ -1,4 +1,5 @@
 import type { AgentCallOutcome, AgentExposedTier, AgentPolicyTier } from '../../../shared/safety/agent-channel';
+import { uiCopy as say, uiCopyIn } from '../../../shared/foundation/ui-language';
 import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
 
 export type AgentErrorCode =
@@ -63,12 +64,12 @@ export const AGENT_DIALOG_WORDS_LIMIT = 200;
 export const AGENT_SENSITIVE_WORDS_TOO_LONG = `这是敏感操作，用户的原话要在弹窗里完整给他看，最多 ${AGENT_DIALOG_WORDS_LIMIT} 字。这次的原话太长，什么都没做。`
   + '只把用户同意的那一句原样填进 userWords 再调用（不要改写，也不要替用户编）。';
 /** The words a sensitive call carried, as one plain line for the dialog (plainUserWords), whole. */
-export function dialogWordsLine(words: string, decline = '拒绝'): string {
+export function dialogWordsLine(words: string, decline = uiCopyIn('按钮', '拒绝')): string {
   const plain = plainUserWords(words), chars = [...plain];
   // Only reachable from a caller that skipped the length check: say plainly that the rest is missing instead of cutting silently.
   const shown = chars.length > AGENT_DIALOG_WORDS_LIMIT
-    ? `${chars.slice(0, AGENT_DIALOG_WORDS_LIMIT).join('')}……（后面还有 ${chars.length - AGENT_DIALOG_WORDS_LIMIT} 字没显示）` : plain;
-  return `你在 ${SLOT_AGENTS.channel.name} 里说：「${shown}」\n这句话是 ${SLOT_AGENTS.channel.name} 转过来的，soft hearts 没法核对；如果你没这么说过，请点「${decline}」。`;
+    ? say('{0}……（后面还有 {1} 字没显示）', chars.slice(0, AGENT_DIALOG_WORDS_LIMIT).join(''), chars.length - AGENT_DIALOG_WORDS_LIMIT) : plain;
+  return `${say('你在 {0} 里说：「{1}」', SLOT_AGENTS.channel.name, shown)}\n${say('这句话是 {0} 转过来的，soft hearts 没法核对；如果你没这么说过，请点「{1}」。', SLOT_AGENTS.channel.name, decline)}`;
 }
 
 /**
@@ -87,8 +88,15 @@ export interface AgentUndoOffer { label: string; run(guard: AgentCommitGuard): P
 export interface AgentCallContext {
   readonly signal: AbortSignal;
   readonly check: AgentCommitGuard;
-  /** Call after the change committed; the last offer of a successful call is kept (agent-channel/host.ts). */
+  /** Call after the change committed; the last offer is kept (agent-channel/host.ts), also when the call fails after it: then it takes back the part that is in. */
   readonly offerUndo: (offer: AgentUndoOffer) => void;
+  /**
+   * The call changed nothing: it only looked, showed or played something, or the value was already that. The way back of the change before it
+   * stays (host.ts noteCall). Not said = something may have changed, so a tool that forgets it is safe, never one that undoes the wrong thing.
+   */
+  readonly unchanged: () => void;
+  /** Part of the change is in and has no way back of its own: should the call fail now, the way back of the change before it goes, as after a whole one. */
+  readonly partly: () => void;
 }
 
 /**
@@ -183,8 +191,18 @@ export interface AgentCallSummary {
   tool: string; title: string; tier: AgentExposedTier; outcome: AgentCallOutcome; at: number;
   /** I-071: the definition's one short host-written line (noticeDetail), and a failure's code and fixed message. */
   detail?: string; code?: AgentErrorCode; message?: string;
+  /** The call said it changed nothing (AgentCallContext.unchanged). */
+  unchanged?: true;
+  /** A failed call of which something is in, or may still come in (AgentCallContext.partly, an answer too large, one that ran out of time). */
+  partly?: true;
 }
 
+/**
+ * The largest result one tool call may return. list_settings lists every setting with its words and was 48 839 bytes of the old 48 KB (I-298: one more
+ * setting made it "too large" and the user's Claude could not read the settings at all), so it is 60 KB now: still under the wire's 64 KB frame
+ * (scripts/agent-channel-wire.mjs MAX_FRAME_BYTES) with its envelope. tests/i298-call-hang-up.test.ts keeps list_settings under 90% of it.
+ */
+export const AGENT_MAX_RESULT_BYTES = 60 * 1024;
 export interface AgentRegistryOptions {
   /** Checked on every call; the channel is off unless the user turned it on. */
   enabled(): boolean;
@@ -208,12 +226,13 @@ export interface AgentRegistryOptions {
   /** I-025: a user-words call committed (体验记录: which item, to what, how long the words were; never the words). */
   wordsUsed?(use: AgentWordsUse): void;
   audit?(entry: AgentAuditEntry): void;
-  /** `undo`: the call's last undo offer, present only for a successful call that made one. */
+  /** `undo`: the call's last undo offer; from a call that failed halfway it takes back the half that is in. */
   called?(summary: AgentCallSummary, undo?: AgentUndoOffer): void;
   /** Shared with every other surface that can open a confirmation dialog; a private one by default. */
   confirmLock?: AgentConfirmLock;
   confirmTimeoutMs?: number;
   runTimeoutMs?: number;
+  /** Default AGENT_MAX_RESULT_BYTES. */
   maxResultBytes?: number;
   now?(): number;
 }
@@ -279,11 +298,15 @@ export class AgentToolRegistry {
     for (const controller of [...this.inflight]) controller.abort();
   }
 
-  async call(rawName: unknown, args: unknown): Promise<AgentCallResult> {
+  /** A call from outside the app. It takes no condition: a frame's further fields may never land where a guard is expected (callWhile). */
+  call(rawName: unknown, args: unknown): Promise<AgentCallResult> { return this.callWhile(rawName, args); }
+
+  /** `still`: the app's own condition for the change, held to at each commit beside the channel's (it throws where it no longer holds). */
+  async callWhile(rawName: unknown, args: unknown, still?: AgentCommitGuard): Promise<AgentCallResult> {
     const controller = new AbortController();
     this.inflight.add(controller);
     const work: { promise: Promise<unknown> | null } = { promise: null };
-    try { return await this.dispatch(rawName, args, controller.signal, work); }
+    try { return await this.dispatch(rawName, args, controller.signal, work, still); }
     finally {
       const release = () => { this.inflight.delete(controller); };
       // A call that timed out keeps its signal until its work ends: a later close still stops its commit.
@@ -291,7 +314,7 @@ export class AgentToolRegistry {
     }
   }
 
-  private async dispatch(rawName: unknown, args: unknown, signal: AbortSignal, work: { promise: Promise<unknown> | null }): Promise<AgentCallResult> {
+  private async dispatch(rawName: unknown, args: unknown, signal: AbortSignal, work: { promise: Promise<unknown> | null }, holds?: AgentCommitGuard): Promise<AgentCallResult> {
     const started = this.now();
     const found = typeof rawName === 'string' ? this.tools.get(rawName) : undefined;
     // An interconnect-only tool with 三方互通 off is not defined at all (the same answer as a name that never existed).
@@ -301,9 +324,11 @@ export class AgentToolRegistry {
     let approval: AgentAuditEntry['approval'];
     let words = 0;
     let undo: AgentUndoOffer | undefined;
+    let still = false; // the run said it changed nothing
+    let partly = false; // it failed, but something of it is in
     let detail: string | undefined;
     const live = () => !signal.aborted && this.isEnabled();
-    const check: AgentCommitGuard = () => { if (!live()) throw new AgentToolError('channel_off', AGENT_CHANNEL_CLOSED); };
+    const check: AgentCommitGuard = () => { if (!live()) throw new AgentToolError('channel_off', AGENT_CHANNEL_CLOSED); holds?.(); };
     const closed = () => finish('denied', failure('channel_off', AGENT_CHANNEL_CLOSED));
     const refused = (answer: 'deny' | 'timeout' | 'busy') => finish('denied', answer === 'timeout'
       ? failure('confirm_timeout', '用户没有在时限内确认，已视为拒绝。')
@@ -319,14 +344,14 @@ export class AgentToolRegistry {
       if (definition && tier !== 'none' && tier !== 'never')
         try {
           this.options.called?.({ tool, title: definition.title, tier, outcome, at: Date.now(), ...(detail ? { detail } : {}),
-            ...(result.ok ? {} : { code: result.error.code, message: result.error.message }) }, result.ok ? undo : undefined);
+            ...(result.ok ? {} : { code: result.error.code, message: result.error.message }), ...(result.ok && still && !undo ? { unchanged: true as const } : {}), ...(!result.ok && partly && !undo ? { partly: true as const } : {}) }, undo);
         } catch { /* Status only. */ }
       return result;
     };
     const notice = (_prepared: unknown) => {
       try { this.options.notice?.(definition!.name, definition!.title, detail); } catch { /* A missing window must not block the notice-less path. */ }
     };
-    if (!this.isEnabled()) return finish('denied', failure('channel_off', `soft hearts 的内部通道已关闭。请在控制窗口「隐私与设置」→「${SLOT_AGENTS.channel.name} 内部通道」打开“允许 ${SLOT_AGENTS.channel.name} 通过内部通道操作 soft hearts”。`));
+    if (!this.isEnabled()) return finish('denied', failure('channel_off', `soft hearts 的内部通道已关闭。请在控制窗口「更多」→「${SLOT_AGENTS.channel.name} 内部通道」打开“允许 ${SLOT_AGENTS.channel.name} 通过内部通道操作 soft hearts”。`));
     if (!definition) return finish('invalid', failure('unknown_tool', '没有这个工具。'));
     let prepared: unknown;
     let userWords = '';
@@ -357,7 +382,7 @@ export class AgentToolRegistry {
     if (sensitive && [...plainUserWords(userWords)].length > AGENT_DIALOG_WORDS_LIMIT) return finish('denied', failure('invalid_input', AGENT_SENSITIVE_WORDS_TOO_LONG));
     // The dialog text of a sensitive call carries the words it came with (one bounded plain line).
     const withWords = (text: AgentConfirmText): AgentConfirmText => sensitive
-      ? { ...text, detail: `${text.detail}\n\n${dialogWordsLine(userWords, text.buttons?.[0] ?? '拒绝')}` } : text;
+      ? { ...text, detail: `${text.detail}\n\n${dialogWordsLine(userWords, text.buttons?.[0])}` } : text;
     // 体验记录 of a sensitive call: the words' length and the user's answer in the dialog (never the words).
     const recordWords = (dialog: 'allowed' | 'declined') => {
       try {
@@ -404,9 +429,10 @@ export class AgentToolRegistry {
     try {
       check();
       const offerUndo =(offer: AgentUndoOffer) => { if (offer && typeof offer.run === 'function' && typeof offer.label === 'string') undo = offer; };
-      const running = Promise.resolve().then(() => definition.run(prepared, { signal, check, offerUndo }));
+      const running = Promise.resolve().then(() => definition.run(prepared, { signal, check, offerUndo, unchanged: () => { still = true; }, partly: () => { partly = true; } }));
       work.promise = running;
       const result = stripSecretFields(await this.withTimeout(running));
+      partly = !still;
       // Committed: the result stands even if the channel closed meanwhile (no rollback).
       if (sensitive) recordWords('allowed');
       if (direct) {
@@ -419,10 +445,11 @@ export class AgentToolRegistry {
         if (text) try { this.options.inform?.(text); } catch { /* Showing it never undoes the change. */ }
       }
       const size = Buffer.byteLength(JSON.stringify(result ?? null), 'utf8');
-      if (size > (this.options.maxResultBytes ?? 48 * 1024)) return finish('failed', failure('too_large', '结果太大，未返回。'));
+      if (size > (this.options.maxResultBytes ?? AGENT_MAX_RESULT_BYTES)) return finish('failed', failure('too_large', '结果太大，未返回。'));
       return finish('allowed', { ok: true, result: result ?? null });
     } catch (error) {
       if (error instanceof AgentToolError && error.code === 'channel_off') return closed();
+      if (error instanceof AgentToolError && error.code === 'timeout') partly = !still; // it may still come in
       if (error instanceof AgentToolError) return finish('failed', failure(error.code, error.message));
       // Host errors are fixed product messages (Chinese, no secrets); keep them short.
       const message = error instanceof Error && error.message ? error.message.slice(0, 300) : '操作失败。';

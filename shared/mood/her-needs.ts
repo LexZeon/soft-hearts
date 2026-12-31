@@ -751,10 +751,11 @@ export function serializeHerNeedState(state: HerNeedState): HerNeedSaved {
 }
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 1e12;
 const stamp = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+/** What was written always reads back: with the interaction balance (I-010) a day has no most, so neither has `used` here. */
 export function readHerNeedSaved(value: unknown): HerNeedSaved | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  if (typeof v.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(v.day) || !Array.isArray(v.used) || v.used.length > 16 || !v.used.every(isHerNeedId)
+  if (typeof v.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(v.day) || !Array.isArray(v.used) || !v.used.every(isHerNeedId)
     || (v.lastStartAt !== null && !stamp(v.lastStartAt))) return null;
   // The counts are optional (a file from before they existed) but never wrong.
   const interactions = v.interactions === undefined ? 0 : v.interactions, today = v.interactionsToday === undefined ? 0 : v.interactionsToday;

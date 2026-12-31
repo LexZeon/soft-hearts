@@ -10,22 +10,30 @@ import path from 'node:path';
 import type { StreamEvent } from '../../shared/contracts';
 import type { MediaOwner } from '../../shared/foundation/runtime-state';
 import { globalAccelerator, t } from '../../shared/foundation/ui-language';
-import { allowsClipboardWrite } from '../safety';
+import { allowsClipboardWrite, allowsSpeakerSelection } from '../safety';
+import { isOwnReload } from '../foundation/own-reload';
 import { trayImageSpec, type SystemAudioRuntime } from '../senses';
 import { rescueFromTray, type ClickThroughJournal, type SettingsStore } from '../settings';
-import type { UnboundHost } from '../unbound';
+import { waitingEvent, type UnboundHost } from '../unbound';
 import type { UnboundEntryHandle } from '../unbound/entry-wiring';
 import type { AppSessionHost } from '../memory/app-session/host';
 import { controlNavigateRequest } from '../../shared/initiative';
+import { earlyPageQuery } from '../../shared/foundation/early-features';
 import { closeIpcShells, openIpcShells, type PartIpc } from './ipc-wiring';
 import { IPC_SHELL_METHODS } from './ipc-shells-wiring';
 import { deferControlsLoad, lateControlsRequested } from './late-controls-wiring';
 import { partHealthTrayLine } from '../../shared/foundation/part-health';
 import { entryMenuItem } from '../unbound/entry';
 import { unboundEntryAllowed } from './channel-gates-wiring';
+import { UnboundCallEnd } from '../unbound/call-end-notice';
 import { answerOffUnits, partHealth } from './health-wiring';
 import { partRunner } from './parts-wiring';
 import { paintWindowBackground } from './theme-wiring';
+import { noteChatStream, watchPages } from './page-life-wiring';
+import { loadWindowAtStart } from './start-load-wiring';
+import { bringHer, companionSeen } from './stage-window-wiring';
+import { lockKnowsSnapshot } from './call-locked-wiring';
+import { modelStageView } from './model-trial-wiring';
 /** The tray's own words through the interface language (`{0}` filled in), for the one line about a part that is off. */
 const trayText = (source: string, ...values: readonly unknown[]): string => t(source, Object.fromEntries(values.map((value, index) => [String(index), String(value)])));
 
@@ -48,6 +56,8 @@ export interface ShellPorts {
 
 /** The tray: created once in the ready chain (createTray), read everywhere. The two windows stay electron/main.ts's (ShellPorts). */
 export let tray: Tray | null = null;
+/** The tray while it is there: at quit it is destroyed while windows still report what became of them, and touching it then throws. */
+export const liveTray = (): Tray | null => tray && !tray.isDestroyed() ? tray : null;
 
 let shellPorts: ShellPorts | null = null;
 /** electron/main.ts calls this once at start-up, before anything broadcasts. */
@@ -56,6 +66,9 @@ function shell(): ShellPorts {
   if (!shellPorts) throw new Error('The shell is not wired.');
   return shellPorts;
 }
+/** Out on the full screen, a call that ends by itself says why beside her (electron/unbound/call-end-notice.ts). */
+let callEnd: UnboundCallEnd | null = null;
+
 /** The companion window as it is now (electron/main.ts creates it in the ready chain). */
 export function petWindow(): BrowserWindow | null { return shell().pet; }
 
@@ -72,6 +85,7 @@ export function broadcast(channel: string, value: unknown, exclude?: number): vo
     if (win.webContents.id !== exclude) win.webContents.send(channel, value);
   unbound?.retracted(channel, value); // read-aloud: her line taken back is taken out of her Unbound bubble too
   unbound?.voiceReply?.(channel, value); // Unbound v1 step 3: her spoken reply (a call) shows in her bubble too
+  if (unbound) (callEnd ??= new UnboundCallEnd({ notice: text => shell().unbound?.notice?.(text) })).broadcast(channel, value);
   unbound?.mood?.(channel, value); // I-154 follow-up: her mood view reaches her full-screen face too (electron/unbound/mood-bridge.ts)
   try { broadcastTap?.(channel, value); } catch { /* a tap never stops a broadcast */ }
 }
@@ -80,10 +94,13 @@ let broadcastTap: ((channel: string, value: unknown) => void) | null = null;
 export function tapBroadcast(tap: ((channel: string, value: unknown) => void) | null): void { broadcastTap = tap; }
 export function send(owner: number, event: StreamEvent): void {
   const { unbound } = shell();
+  noteChatStream(event); // 2026-12-21: a page that is gone now hears it when it is back
   const recipients = event.kind === "chat" ? windows() : windows().filter(w => w.webContents.id === owner);
   for (const win of recipients) win.webContents.send("desk:stream", event);
   if (event.kind === "chat") unbound?.stream(event); // Unbound U1: her reply as a small bubble near her head
 }
+/** A typed line was accepted and her reply has no words yet: the three dots beside her in full screen (electron/unbound/reply-waiting.ts). */
+export function tellReplyWaiting(id: string): void { shell().unbound?.stream(waitingEvent(id)); }
 export function showControls(): void {
   const { controls } = shell();
   controls?.show();
@@ -97,15 +114,18 @@ export function ownerFor(sender: number): MediaOwner {
 let ownTimeTray: (() => { label: string; click(): void } | null) | null = null;
 export function setOwnTimeTray(item: typeof ownTimeTray): void { ownTimeTray = item; }
 function ownTimeTrayItems(): { label: string; click(): void }[] { try { const item = ownTimeTray?.() ?? null; return item ? [item] : []; } catch { return []; } }
+/** One line while the picked model could not be loaded, so an empty or old stage is explained somewhere she is not. */
+function modelTrayItems() { const view = modelStageView(); return view.state === 'failed' ? [{ label: trayText('模型「{0}」没能载入', view.name), enabled: false }, { type: 'separator' as const }] : []; }
 export function updateTray(): void {
   const { store, unbound, unboundEntry, appSession, togglePet, mutate, sync } = shell();
-  tray?.setContextMenu(
+  liveTray()?.setContextMenu(
     Menu.buildFromTemplate([
       // Overhaul step 7: one line while a part is off (shared/foundation/part-health.ts); nothing on the companion.
       ...(partHealthTrayLine(partHealth(), trayText) ? [{ label: partHealthTrayLine(partHealth(), trayText), enabled: false }, { type: 'separator' as const }] : []),
+      ...modelTrayItems(),
       { label: t("打开控制台"), click: showControls },
       {
-        label: store.current.pet.visible ? t("隐藏桌宠") : t("显示桌宠"),
+        label: companionSeen() ? t("隐藏桌宠") : t("显示桌宠"), // what the press does: she is hidden only when she can be seen
         click: () => void togglePet(),
       },
       // Unbound v1 step 1; 「让她出来」 is left out while the way in is off (stable's default until the user switches it on in settings); coming back is always there
@@ -117,7 +137,7 @@ export function updateTray(): void {
           void mutate(async () => {
             await rescueFromTray(store, shell().appJournal, shell().journalCharacterId()); // the user's explicit rescue: shown, click-through off (a journal row says how)
             sync();
-          }),
+          }).then(bringHer), // and seen: a dead page, a minimized window
       },
       { type: "separator" },
       { label: t("退出 soft hearts"), click: () => { appSession.noteCause('tray'); app.quit(); } },
@@ -149,10 +169,11 @@ export async function loadWindow(win: BrowserWindow, petMode: boolean): Promise<
   if (devUrl) {
     const url = new URL(devUrl);
     if (petMode) url.searchParams.set("pet", "1");
+    for (const [key, value] of Object.entries(earlyPageQuery())) url.searchParams.set(key, value);
     await win.loadURL(url.href);
   } else
     await win.loadFile(path.join(__dirname, "../dist/index.html"), {
-      query: { ...(petMode ? { pet: "1" } : {}), ...(["SOFT_HEARTS_STAGE_DIAGNOSTICS", "SOFT_HEARTS_PET_DIAGNOSTICS"].some(name => process.env[name] === "1") ? { stageDiagnostics: "1" } : {}), ...(process.env.SOFT_HEARTS_CALM_PACE === "1" ? { calmPace: "1" } : {}) }, // P1 舞台少画: src/stage/stage-pace.ts readStageFlags
+      query: { ...(petMode ? { pet: "1" } : {}), ...(["SOFT_HEARTS_STAGE_DIAGNOSTICS", "SOFT_HEARTS_PET_DIAGNOSTICS"].some(name => process.env[name] === "1") ? { stageDiagnostics: "1" } : {}), ...(process.env.SOFT_HEARTS_CALM_PACE === "1" ? { calmPace: "1" } : {}), ...earlyPageQuery() }, // I-307; P1 舞台少画: src/stage/stage-pace.ts readStageFlags
     });
 }
 
@@ -166,9 +187,11 @@ export async function loadWindow(win: BrowserWindow, petMode: boolean): Promise<
  */
 export function loadWindowsEarly(controls: BrowserWindow, pet: BrowserWindow): Promise<void> {
   openIpcShells(IPC_SHELL_METHODS);
+  pet.setMaxListeners(20); // one hide listener per part that follows her window (11 at start: T-1974); no-pet-ok: old name
   paintWindowBackground(controls); // I-264 the theme's own colour, so an opening control window does not flash another one
   const late = lateControlsRequested(process.env) ? deferControlsLoad(controls, () => loadWindow(controls, false)) : null;
-  const loaded = Promise.all([late ? null : loadWindow(controls, false), loadWindow(pet, true)]).then(() => undefined);
+  watchPages(controls, pet, loadWindow); // 2026-12-21: a page that dies comes back by itself
+  const loaded = Promise.all([late ? null : loadWindowAtStart(controls, 'control', () => loadWindow(controls, false)), loadWindowAtStart(pet, 'small', () => loadWindow(pet, true))]).then(() => undefined); // no-pet-ok: old name
   loaded.catch(() => undefined); // awaited later in the chain: a failed load fails it there, as before
   return loaded;
 }
@@ -199,7 +222,8 @@ export interface SessionGuardPorts {
   allowsOwnedMedia(owner: MediaOwner, kind: 'audio' | 'video', manualCamera?: boolean): boolean;
 }
 /** The session's display-media and permission handlers, unchanged; the camera switch is read at each check. */
-export function guardSession({ systemAudio, stopSystemAudio, allowsOwnedMedia }: SessionGuardPorts, cameraEnabled: () => boolean): void {
+export function guardSession({ systemAudio, stopSystemAudio, allowsOwnedMedia }: SessionGuardPorts, cameraPermission: () => boolean): void {
+  const cameraEnabled = lockKnowsSnapshot(cameraPermission); // 2026-12-28: a snapshot is the camera too
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     const currentPet = petWindow();
     if (!currentPet || currentPet.isDestroyed() || currentPet.webContents.isDestroyed()
@@ -209,8 +233,8 @@ export function guardSession({ systemAudio, stopSystemAudio, allowsOwnedMedia }:
     }
     const grant = systemAudio.displayStreams(currentPet.webContents.id, true, request.audioRequested);
     try {
-      // Chromium requires video when requested. Supply only this exact companion frame,
-      // which the client immediately stops; never enumerate a desktop source.
+      // The app's own ask is sound only (src/senses/SystemAudio.ts). Were a video asked for, supply only this exact companion
+      // frame, which the client immediately stops; never enumerate a desktop source.
       callback(grant ? { ...grant, ...(request.videoRequested ? { video: request.frame! } : {}) } : null);
     } catch {
       stopSystemAudio();
@@ -221,6 +245,9 @@ export function guardSession({ systemAudio, stopSystemAudio, allowsOwnedMedia }:
     (webContents, permission, _origin, details) => {
       // The app's own windows may write (never read) the clipboard: every 「复制」 button needs it.
       if (allowsClipboardWrite(permission, details.isMainFrame, !!webContents && windows().some((win) => win.webContents.id === webContents.id)))
+        return true;
+      // Her two windows may choose the output she speaks from. Only here: the request handler is never asked for it, and refuses it.
+      if (allowsSpeakerSelection(permission, details.isMainFrame, !!webContents && windows().some((win) => win.webContents.id === webContents.id)))
         return true;
       if (permission === "display-capture")
         return !!webContents && webContents.id === petWindow()?.webContents.id
@@ -284,9 +311,9 @@ export function releaseShell(): void {
   tray?.destroy();
 }
 
-/** The security half of secureWindow (electron/wiring/lifecycle-wiring.ts): no new windows, no navigation, no webviews. */
+/** The security half of secureWindow (electron/wiring/lifecycle-wiring.ts): no new windows, no navigation but its own reload, no webviews. */
 export function guardWindowNavigation(win: BrowserWindow): void {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  win.webContents.on("will-navigate", (event) => event.preventDefault());
+  win.webContents.on("will-navigate", (event) => { if (!isOwnReload(event.url, win.webContents.getURL())) event.preventDefault(); });
   win.webContents.on("will-attach-webview", (event) => event.preventDefault());
 }

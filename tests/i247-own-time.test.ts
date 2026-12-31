@@ -25,6 +25,7 @@ import { OwnTimeHost, type OwnTimeHostOptions } from '../electron/initiative/own
 import { ownTimeLiveReason } from '../electron/initiative/own-time/wiring';
 import { ownTimeChannelView, ownTimeQuotaNeedsConsent } from '../electron/safety/agent-channel/tools/own-time-setting';
 import { KEEPSAKE_FORMS } from '../shared/memory/keepsake';
+import { until } from './helpers/until';
 
 const temps: string[] = [];
 after(() => { for (const dir of temps) rmSync(dir, { recursive: true, force: true }); });
@@ -318,7 +319,7 @@ test('restart while she wrote: the piece is "unfinished", counted at its reserva
   await w.host.setQuota('small', 'confirmed');
   w.state.result = () => new Promise<KeepsakePieceResult>(() => {}); // never ends: the app "closes" while she writes
   void w.host.tick();
-  for (let i = 0; i < 50 && !w.makes.length; i++) await new Promise(resolve => setImmediate(resolve));
+  await until(() => w.makes.length);
   const again = new OwnTimeHost({ file: () => w.file, characterId: () => 'gene', language: () => 'zh-CN', folderReady: () => true, why: () => null,
     make: async () => ({ ok: true, name: 'x', disposition: 'private', usage: null }), subscription: () => null, personality: () => ({}), talkScale: () => 1,
     confirmRaise: async () => false, withdraw: async () => false, now: () => NOV27 });

@@ -26,6 +26,7 @@
  *  - Her owned windows (reply, emoji) share her style: they lose and regain it with her. A z-order call on an owned window
  *    (setAlwaysOnTop) drags her up with it; showInactive, hide and setBounds on them do not.
  */
+import { runMs } from '../../shared/foundation/run-clock';
 export type TopmostLevel = 'floating' | 'pop-up-menu';
 export function petTopmostLevel(platform: string = process.platform): TopmostLevel { return platform === 'win32' ? 'pop-up-menu' : 'floating'; }
 export const PET_TOPMOST_LEVEL: TopmostLevel = petTopmostLevel();
@@ -99,7 +100,7 @@ export class PetTopmostGuard {
   constructor(private readonly ports: TopmostGuardPorts, private readonly level: TopmostLevel = PET_TOPMOST_LEVEL,
     private readonly backoff: RepairBackoff = REPAIR_BACKOFF) {}
 
-  private now(): number { return this.ports.now?.() ?? Date.now(); }
+  private now(): number { return this.ports.now?.() ?? runMs(); }
   private shown(): TopmostWindow | null {
     const win = this.ports.window();
     if (!win || win.isDestroyed() || !this.ports.wanted()) return null;

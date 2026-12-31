@@ -1,4 +1,4 @@
-import { hideEndsReply, type AwayWindow } from '../../shared/foundation/step-away';
+import { hideEndsReply, minimizedAway, type AwayWindow } from '../../shared/foundation/step-away';
 
 /**
  * I-171 (docs/claude/2026-11-21-i171-minimize-keeps-her.md): what the companion window leaving the screen does, as steps the wiring hands in.
@@ -18,7 +18,7 @@ export interface CompanionHiddenPorts {
 }
 export function companionHiddenStep(win: AwayWindow, ports: CompanionHiddenPorts): void {
   if (win.isVisible() && !win.isMinimized()) { try { ports.restored?.(); } catch { /* watching's own steps never change the window's */ } return; }
-  if (win.isMinimized()) { try { ports.minimized?.(); } catch { /* the same */ } }
+  if (minimizedAway(win)) { try { ports.minimized?.(); } catch { /* the same */ } }
   if (!ports.onScreen(win)) ports.stopSystemAudio();
   if (hideEndsReply(win)) ports.cancelCompletedReply();
   ports.resetPointer();

@@ -31,11 +31,13 @@
  */
 import type { ModelProfile } from '../stage';
 import {
-  FINGER_JOINTS, FINGER_SLOTS, STANDARD_BONES, STANDARD_POSE, fingerSlotOfName, standardParents, structureDifferences,
+  FINGER_JOINTS, FINGER_SLOTS, STANDARD_BONES, STANDARD_POSE, fingerPartOfName, fingerSlotOfName, standardParents, structureDifferences,
   type FingerSlot, type MorphSlot, type SlotPolicy, type StandardBone, type StandardPoseFinger, type StructureDifference, type Vec3,
 } from '../foundation/universal-skeleton';
+import { orderedThumbSlots } from './retarget-ordered-thumb';
 import { COLLISION_PROXY_VERSION, acceptCollisionProxy, type CollisionProxy } from '../foundation/collision-proxy';
 import { handRestFramePairs, tipOf, type HandPart } from './hand-alignment';
+import { bindsByName, ownedFingerIndex } from './retarget-owned-finger';
 
 export const RETARGET_VERSION = 1;
 /**
@@ -148,6 +150,8 @@ export interface RetargetRig {
    * the target names them differently (RightIndex1, 右人指1 for 右人指１). Absent: finger tracks bind by exact name only.
    */
   fingers?: Partial<Record<FingerSlot, number>>;
+  /** Finger ownership round 4 (retarget-ordered-thumb.ts; Codex T-1950): a side whose thumb is numbered off the source's with no ordered joints: none of its tracks bind by name (they are lost). */
+  unorderedThumbs?: ('Left' | 'Right')[];
 }
 
 /** A finger track's joint (MMD numbering) from its name: the universal skeleton's reader (shared/foundation/universal-skeleton.ts). */
@@ -159,6 +163,7 @@ function rigCollision(proxy: CollisionProxy | null | undefined, slots: RetargetR
   return structuredClone(proxy);
 }
 
+// The ordered thumb slots (Codex T-1682; finger ownership round 4): retarget-ordered-thumb.ts.
 export function buildRetargetRig(input: { key: string; profile: ModelProfile; bones: readonly RigBone[]; morphNames: readonly string[] }): RetargetRig {
   const { profile } = input;
   const bones = input.bones.map(bone => ({ name: bone.name, parent: Number.isInteger(bone.parent) && bone.parent >= 0 && bone.parent < input.bones.length ? bone.parent : -1,
@@ -176,9 +181,10 @@ export function buildRetargetRig(input: { key: string; profile: ModelProfile; bo
     const entry = profile.bones.fingers?.[slot];
     if (entry && bones[entry.index]?.name === entry.name) fingers[slot] = entry.index;
   }
+  const unorderedThumbs = orderedThumbSlots(bones, profile, slots, fingers);
   const p = profile.proportions;
   return { key: input.key, bones, slots, height: p.height, legLength: p.legLength, armLength: p.armLength, shoulderWidth: p.shoulderWidth,
-    headSize: p.headSize, morphSlots, morphNames: [...input.morphNames], collision: rigCollision(profile.collision, slots), fingers };
+    headSize: p.headSize, morphSlots, morphNames: [...input.morphNames], collision: rigCollision(profile.collision, slots), fingers, ...(unorderedThumbs.length ? { unorderedThumbs } : {}) };
 }
 
 /** Plain JSON form of a source rig: only the standard bones (parent = nearest standard ancestor), rounded. */
@@ -611,7 +617,7 @@ export function lostByName(vmd: VmdLike, source: RetargetRig, target: RetargetRi
   const standard = new Set(Object.values(source.slots).map(index => source.bones[index!].name));
   const lost: string[] = [];
   for (const [name, keys] of groupBoneFrames(vmd.motions)) {
-    if (!(standard.has(name) || fingerSlotOfName(name)) || names.get(name) === 1 || !trackMoves(keys)) continue;
+    if (!(standard.has(name) || fingerSlotOfName(name)) || bindsByName(target, name, names.get(name)) || !trackMoves(keys)) continue;
     lost.push(name);
   }
   return lost;
@@ -664,16 +670,19 @@ export function retargetTracks(vmd: VmdLike, plan: RetargetPlan): RetargetedTrac
     if (slot && LEG_DRIVERS.includes(slot)) legDriven.add(slot);
     // Finger tracks land on the profile's joint (same table, any naming); a joint the profile left out still binds by its exact name.
     const fingerTarget = finger ? targetFingers[finger] : undefined;
+    // A finger name binds by name only to the bone of that name in its own hand (ownedFingerIndex), never to a helper of that name elsewhere.
+    const part = fingerPartOfName(name), shifted = part?.finger === 'thumb' && !!target.unorderedThumbs?.includes(part.side === 'left' ? 'Left' : 'Right');
+    const named = shifted ? undefined : part ? ownedFingerIndex(target, name) : targetByName.get(name);
     const route: BoneRoute = slot ? plan.routes[slot] ?? { kind: 'drop', reason: 'unmapped' }
       : fingerTarget !== undefined ? { kind: 'bone', target: fingerTarget }
-        : targetByName.has(name) && !targetSlotBones.has(targetByName.get(name)!) && !(finger && fingerBones.has(targetByName.get(name)!))
-          ? { kind: 'bone', target: targetByName.get(name)! }
-          : { kind: 'drop', reason: 'target has no such bone' };
+        : named !== undefined && !targetSlotBones.has(named) && !(finger && fingerBones.has(named))
+          ? { kind: 'bone', target: named }
+          : { kind: 'drop', reason: shifted ? 'thumb numbered off the source' : 'target has no such bone' };
     if (route.kind === 'bone') {
       if (direct.has(route.target)) { report.droppedBones.push(name); lose(name, keys); continue; }
       direct.set(route.target, keys);
       if (target.bones[route.target].name !== name) report.renamed++;
-      if ((targetNameCount.get(target.bones[route.target].name) ?? 0) > 1) lose(name, keys);
+      if (!bindsByName(target, target.bones[route.target].name, targetNameCount.get(target.bones[route.target].name))) lose(name, keys);
     } else if (route.kind === 'fold') { folds.push({ targets: route.targets, side: route.side, keys, name }); report.folded.push(`${name}→${route.targets.map(index => target.bones[index].name).join('+')}`); }
     else if (route.kind === 'ik') ik[route.side] = keys;
     else { report.droppedBones.push(name); lose(name, keys); }

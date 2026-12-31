@@ -213,6 +213,15 @@ function brain(options: { view?: () => MoodView; random?: number; attention?: bo
 
 const click = (at: number, part: 'shoulder' | 'head' | 'torso' = 'shoulder', where: 'pet' | 'unbound' = 'unbound') => ({ kind: 'click' as const, part, side: null, where, at });
 
+test('brain: the pokes and pulls of a moment ago in words, for her who waits for an answer (I-304); hers only, told or not, and gone after a moment', () => {
+  const { b, advance, at } = brain({ random: 0.99 });
+  b.touch(click(at())); advance(500); b.touch(click(at()));
+  const words = () => b.pokesAndPulls('gene').map(one => [one.kind, one.words]);
+  assert.deepEqual(words(), [['click', '点了你两下（肩膀）']]); assert.equal(b.pokesAndPulls('gene')[0]!.at, at());
+  b.chatWords([]); assert.equal(words().length, 1); assert.deepEqual(b.pokesAndPulls('mumi'), []);
+  advance(TOUCH_RESPONSE_KNOBS.recentMs + 1000); assert.deepEqual(words(), []);
+});
+
 test('brain: a click picks her face (published), asks for one reaction per merged touch, nudges her mood, and decides once', () => {
   const { b, calls, advance, at } = brain({ random: 0.99 });
   b.touch(click(at()));

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { CompanionService } from '../../electron/brain/companion';
 import { PersistentClaudeChat } from '../../electron/brain/claude-session';
 import { VoiceChatHost } from '../../electron/voice/voice-chat-host';
+import { CallEarlyThink, type EarlyJournalRow } from '../../electron/voice/voice-call/early-think';
 import { CallAddOn, type AddOnJournalRow } from '../../electron/voice/voice-call/add-on';
 import { encodeWav } from '../../src/senses/MediaInput';
 import { DEFAULT_SETTINGS } from '../../shared/foundation/defaults';
@@ -73,10 +74,14 @@ export interface CallWorld {
   advance(ms: number): void;
   blockGroups(gate: Promise<void> | null): void;
   /** Says one line in the call (clip + endpoint) and waits until it was heard as a row, or held (`expectHeld`). */
-  say(text: string, options?: { seconds?: number; expectHeld?: boolean }): Promise<void>;
+  say(text: string, options?: { seconds?: number; expectHeld?: boolean; /** What happens while the clip is being recognized. */ whileHeard?: () => void }): Promise<void>;
   voiced(replyId: string): void;
+  /** Her voice only begins: the window may still tell of words the user had begun by then (`addOn.onWay`). `voiced`: there were none. */
+  begins(replyId: string): void;
   /** The user starts talking (the window's verified speech-start; in the app: VoiceCallHost.heard). */
   speechStart(): void;
+  /** The window's word about words begun as her voice began; 'sure' / 'unsure': the next `say` is them (its clip carries the mark), while she says `herText`. */
+  onWay(value: boolean | 'sure' | 'unsure', herText?: string, more?: { alone?: true; over?: true; aside?: true }): void;
   /** A clip that comes back with no words (noise, a cough): the speech that started ends with nothing to add. */
   sayNoise(): Promise<void>;
   /** Her reading finished (her voice is quiet again). */
@@ -84,6 +89,9 @@ export interface CallWorld {
   starts(): string[]; text(replyId: string): string; terminal(replyId: string): Extract<VoiceConversationEvent, { type: 'terminal' }> | undefined;
   rows(): Extract<VoiceConversationEvent, { type: 'row' }>[];
   records(): any[];
+  /** I-257 (option `early`): what she thinks at a pause. `pause` is the window's clip at the user's first pause, heard as `text`; true: she was handed it. */
+  early: CallEarlyThink; earlyRows: EarlyJournalRow[]; earlyTimers: { ms: number; callback: () => void; cleared: boolean }[];
+  pause(text: string): Promise<boolean>;
 }
 
 /**
@@ -92,7 +100,14 @@ export interface CallWorld {
  * (recordReplyCut); `chatLog` / `timing` see the persistent chat's close lines and each turn's process kind; `turnNote` is the call's
  * private line for the next utterance (in the app VoiceCallHost.turnNote: the I-204 cut note after a barge-in).
  */
-export interface CallWorldOptions { longChat?: boolean; chatLog?: (line: string) => void; timing?: ClaudeTimingObserver; turnNote?: () => string; /** false: no longChatCurrent port (the build before 2026-12-01). */ lead?: boolean }
+export interface CallWorldOptions { longChat?: boolean; chatLog?: (line: string) => void; timing?: ClaudeTimingObserver; turnNote?: () => string; /** false: no longChatCurrent port (the build before 2026-12-01). */ lead?: boolean; /** I-135: who the face check says is at the computer, asked as each utterance begins. */ speaker?: () => 'visitor' | undefined;
+  /** The user's spoken words as her archive takes them, and the lines beside them (the app: electron/wiring/senses-voice-input-wiring.ts). */
+  words?: (id: string, said: string, visitor: boolean) => void; speechBeats?: ConstructorParameters<typeof VoiceChatHost>[0]['speechBeats'];
+  /** I-257: 「停顿时先想」 (what mayThinkEarly answers now) and the lines after the words that can differ between the pause and the end. */
+  early?: () => boolean; callStyle?: () => string; /** Which call it is now (another value: another call). */ call?: () => unknown;
+  /** All she has just said (the echo check of a clip her voice may be in). */ herLines?: () => string; /** What she is reading, for the echo check; a word or two held over her voice (the help card's reading). */ herText?: () => string; fragment?: (text: string, without?: readonly string[], went?: boolean) => void;
+  /** 2026-12-27: someone else on stage (tests/call-on-stage-whose.test.ts): ports of its own, over the world's (`first`: whether the call reads the first one's reply). */
+  ports?: (world: { host(): VoiceChatHost; addOn: CallAddOn; first(): boolean; pending: Map<string, unknown> }) => Partial<ConstructorParameters<typeof VoiceChatHost>[0]> }
 
 export async function callWorld(run: (w: CallWorld) => Promise<void>, options: CallWorldOptions = {}): Promise<void> {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-i197-call-'));
@@ -104,8 +119,8 @@ export async function callWorld(run: (w: CallWorld) => Promise<void>, options: C
   await service.context('fixture-character', settings.provider, '公开原创角色');
   const rewards: string[] = [], original = service.mood.event.bind(service.mood);
   service.mood.event = (...args) => { rewards.push(args[0].type); original(...args); };
-  const chatTimers = chatProcessTimers();
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script],
+  const chatTimers = chatProcessTimers(), earlyRows: EarlyJournalRow[] = [], earlyTimers: CallWorld['earlyTimers'] = [], pauses: string[] = [];
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script],
     provider: () => settings.provider, chattedBefore: () => false, interruptGraceMs: 3000, log: options.chatLog ?? (() => {}), timers: chatTimers.timers,
     ...(options.timing ? { timing: options.timing } : {}) });
   const events: VoiceConversationEvent[] = [], journal: AddOnJournalRow[] = [], held: { kind: HeldKind; overHer: boolean }[] = [], interrupts: InterruptBy[] = [];
@@ -116,7 +131,12 @@ export async function callWorld(run: (w: CallWorld) => Promise<void>, options: C
   let clock = 1000;
   const addOn = new CallAddOn({ now: () => clock, inCall: owner => owner === 'controls', journal: row => { journal.push(row); },
     timers: { set: (callback, ms) => { const timer = { ms, callback, cleared: false }; timers.push(timer); return timer; }, clear: handle => { (handle as { cleared: boolean }).cleared = true; } } });
-  const host = new VoiceChatHost({
+  const early: CallEarlyThink = new CallEarlyThink({ now: () => clock, allowed: () => options.early?.() ?? false, call: options.call ?? (() => 'call'), capture: owner => pending.size ? null : host.idle(owner),
+    timers: { set: (callback, ms) => { const timer = { ms, callback, cleared: false }; earlyTimers.push(timer); return timer; }, clear: handle => { (handle as { cleared: boolean }).cleared = true; } },
+    hear: async () => ({ text: pauses.shift()!, tone: null }), think: (id, words) => host.think(id, words), drop: id => { chat.dropThought(id); }, journal: row => { earlyRows.push(row); } });
+  if (options.early) chat.holdWarm(true);
+  const host: VoiceChatHost = new VoiceChatHost({
+    ...(options.early ? { early } : {}), ...(options.callStyle ? { callStyle: options.callStyle } : {}),
     broadcast: event => { events.push(event); },
     memoryChanged() {},
     windowVisible: sender => sender === 77,
@@ -124,7 +144,8 @@ export async function callWorld(run: (w: CallWorld) => Promise<void>, options: C
     turnOffVoiceInput: () => { media.voiceInput = false; },
     speechScope: () => 'fixture-scope',
     settings: () => settings,
-    companion: () => ({ beginVoiceGroup: async (...args: Parameters<CompanionService['beginVoiceGroup']>) => { if (gate) await gate; return service.beginVoiceGroup(...args); } }),
+    companion: () => ({ keepSealedVoice: service.keepSealedVoice.bind(service),
+      previewVoiceLeg: (text: string, persona: string) => service.previewVoiceLeg(text, persona), beginVoiceGroup: async (...[id, text, persona, given]: Parameters<CompanionService['beginVoiceGroup']>) => { if (gate) await gate; return service.beginVoiceGroup(id, text, persona, options.words ? { ...given, words: said => options.words!(id, said, !!given?.speaker) } : given); } }),
     ambient: () => ({ acceptUserTurn: async () => {} }),
     reserveChat: (replyId, controller) => { if (pending.size) return false; pending.set(replyId, controller); return true; },
     releaseChat: replyId => { pending.delete(replyId); },
@@ -132,10 +153,10 @@ export async function callWorld(run: (w: CallWorld) => Promise<void>, options: C
     claude: chat,
     languageProfile: () => null,
     chatDirectory: () => directory, tempDirectory: () => directory,
-    transcribe: async () => { const text = asr.shift(); assert.ok(text !== undefined); return text; },
+    transcribe: async () => { const text = asr.shift(); assert.ok(text !== undefined); whileHeard.shift()?.(); return text; },
     // The app's gate (electron/wiring/senses-voice-input-wiring.ts): outside the add-on window her voice is her reading, which counts as soon as
     // its text reached the plan (callStreamingSpeech.reading(), even before a sound) or once it sounds; inside it only her filler counts.
-    gate: { herVoice: () => addOn.herVoice(() => playing || holding !== null), herText: () => '', continuous: () => true,
+    gate: { herVoice: () => addOn.herVoice(() => playing || holding !== null), herText: () => marking ?? options.herText?.() ?? '', ...(options.herLines ? { herLines: options.herLines } : {}), continuous: () => true, unanswered: () => addOn.unanswered(), fragment: (_owner, text, without, went) => options.fragment?.(text, without, went),
       held: (kind, overHer) => { held.push({ kind, overHer }); }, interrupted: (_owner, by) => { interrupts.push(by); } },
     stopReading() { stops++; playing = false; holding = null; },
     prepareSpeech() {},
@@ -152,37 +173,46 @@ export async function callWorld(run: (w: CallWorld) => Promise<void>, options: C
       ...(options.lead === false ? {} : { longChatCurrent: (groupId: string, text: string) => { const scope = service.currentScope(); return longChatHistory({ knobs: { ...LONG_CHAT_KNOBS, enabled: true },
         archives: [service.cutMarkedWindow() ?? service.memory], scope, turnId: groupId, current: { content: text, createdAt: service.memory.turnStartedAt(scope, groupId) } })?.at(-1)?.content ?? null; } }),
     } : {}),
+    ...(options.speaker ? { speaker: options.speaker } : {}), ...(options.speechBeats ? { speechBeats: options.speechBeats } : {}),
     ...(options.turnNote ? { turnNote: options.turnNote } : {}),
+    ...options.ports?.({ host: () => host, addOn, first: () => playing || holding !== null, pending }),
   });
-  const asr: string[] = [];
+  const asr: string[] = [], whileHeard: ((() => void) | undefined)[] = [];
   const binding = host.open(77, 'controls');
-  let captureSeq = 0;
+  let marking: string | null = null; // what she is saying as the clip arrives
+  let captureSeq = 0, mark: { said: unknown; herText: string } | null = null;
   const rows = () => events.filter((event): event is Extract<VoiceConversationEvent, { type: 'row' }> => event.type === 'row');
   const w: CallWorld = {
+    early, earlyRows, earlyTimers,
+    pause: text => { pauses.push(text); return early.offer('controls', encodeWav(new Float32Array(16_000).fill(0.2))); },
     host, claude, service, addOn, events, rewards, journal, held, interrupts, read, cancelled, completed, timers,
     get stops() { return stops; },
     fire: () => { for (const timer of timers.splice(0)) if (!timer.cleared) timer.callback(); },
     advance: ms => { clock += ms; },
     blockGroups: value => { gate = value; },
     async say(text, options = {}) {
-      asr.push(text);
-      const heldBefore = held.length;
+      asr.push(text); whileHeard.push(options.whileHeard);
+      const told = () => events.filter(event => event.type === 'held').length; // also a sentence someone else on stage took
+      const heldBefore = held.length, toldBefore = told();
       const wav = encodeWav(new Float32Array(Math.round(16_000 * (options.seconds ?? 1))).fill(0.2));
-      const receipt = host.pipeline.submit(77, { captureSessionId: binding.captureSessionId, captureSeq: ++captureSeq, wav });
+      const way = mark; mark = null; marking = way?.herText ?? null;
+      const receipt = host.pipeline.submit(77, { captureSessionId: binding.captureSessionId, captureSeq: ++captureSeq, wav, ...(way ? { onWay: way.said as never } : {}) }); marking = null;
       assert.equal(receipt.state, 'queued');
       assert.equal(host.pipeline.endpoint(77, binding.captureSessionId), true);
       // Each clip ends one way: held, or a row; wait for whichever comes, then say whether it was the expected one (a wrong outcome
       // fails at once instead of waiting for the other).
-      const asRow = () => rows().some(row => row.text.split('\n').at(-1) === text), asHeld = () => held.length > heldBefore;
+      const asRow = () => rows().some(row => row.text.split('\n').at(-1) === text), asHeld = () => held.length > heldBefore || told() > toldBefore;
       await until(() => asHeld() || asRow(), 'the clip "' + text + '" heard');
       if (options.expectHeld) assert.ok(asHeld() && !asRow(), 'held: ' + text);
       else assert.ok(asRow(), 'a row: ' + text);
       await new Promise(resolve => setImmediate(resolve));
     },
-    voiced: replyId => { playing = true; addOn.voiced(replyId); },
+    voiced: replyId => { playing = true; addOn.voiced(replyId); addOn.onWay(false); },
+    begins: replyId => { playing = true; addOn.voiced(replyId); },
     speechStart: () => { addOn.speechStart(); },
+    onWay: (value, herText = '', more = {}) => { addOn.onWay(value); if (typeof value === 'string') mark = { said: { sure: value === 'sure', ...more }, herText }; },
     async sayNoise() {
-      asr.push('');
+      asr.push(''); whileHeard.push(undefined);
       const unheard = () => events.filter(event => event.type === 'unheard').length, before = unheard();
       const wav = encodeWav(new Float32Array(16_000).fill(0.2));
       assert.equal(host.pipeline.submit(77, { captureSessionId: binding.captureSessionId, captureSeq: ++captureSeq, wav }).state, 'queued');

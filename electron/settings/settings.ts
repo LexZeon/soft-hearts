@@ -1,4 +1,6 @@
-import { mkdir, readFile, rename } from "node:fs/promises";
+import { MovedMotions } from './stage-model';
+import { makeFolder } from '../foundation/at-once';
+import { readFile, rename } from 'node:fs/promises';
 import path from "node:path";
 import type {
   AppSettings,
@@ -6,18 +8,22 @@ import type {
   VoiceInputConfig,
 } from "../../shared/foundation/settings";
 import { DEFAULT_SETTINGS } from "../../shared/foundation/defaults";
+import { cleanInstrumentMigration } from "../../shared/foundation/instrument-migration";
+import { cleanCardVoiceChoices } from "../../shared/foundation/card-voice-choice";
 import { AssetRegistry } from "../foundation/assets";
 import { migrateStoredSettings, validateSettings } from "./validation";
-import { keepMemoryPin, storedMemoryPin, withStoredMemoryPin } from "./memory-pin";
+import { keepHostRecords, keepVoiceChoices } from "./host-records";
+import { storedMemoryPin, withStoredMemoryPin } from "./memory-pin";
 import { resolveTtsKey } from "../voice";
 import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-file';
 import { KeptFields, splitUnknownFields, type KnownFields } from '../foundation/unknown-fields';
-import { UNREADABLE_SETTINGS_SAVE_REFUSED, unreadableSettingsName, type UnreadableSettings } from './unreadable-settings';
+import { UNREADABLE_SETTINGS_SAVE_REFUSED, settingsWereSetAside, unreadableSettingsDefaults, unreadableSettingsName, type UnreadableSettings } from './unreadable-settings';
 
-import { headRhythmOf } from "../foundation/head-rhythm";
 import { KEY_SENTINEL } from "./key-sentinel";
+import { LockedKeys } from "./locked-keys";
+import { publicSettings } from "./public-settings";
 import { validateSettingsSave } from "./save-form";
-export { KEY_SENTINEL };
+export { KEY_SENTINEL, publicSettings };
 /**
  * Every settings.json field this version knows (docs/claude/2026-11-04-keep-unknown-fields.md); anything else a newer
  * version wrote is kept aside and written back, never used. A field listed here is read only by validateSettings and the
@@ -33,12 +39,14 @@ export const SETTINGS_KNOWN_FIELDS: KnownFields = {
   persona: true,
   pet: { visible: true, alwaysOnTop: true, clickThrough: true, followMouse: true, fps: true, breath: true, scale: true,
     size: { width: true, height: true } },
-  voice: { enabled: true, voiceURI: true, rate: true, volume: true, moodInfluence: true, firstChunk: true, pauseTalk: true },
+  voice: { enabled: true, voiceURI: true, rate: true, volume: true, moodInfluence: true, firstChunk: true, pauseTalk: true, instrumentStyle: true },
   voiceInput: { baseUrl: true, model: true, language: true, apiKey: true, engine: true },
   tts: { provider: true, apiHost: true, region: true, model: true, voice: true, instruction: true, emotion: true, rate: true,
-    apiKey: true, introduced: true, styleBindings: true, fishApiKey: true, fishVoiceId: true, fishMonthlyCapUsd: true },
+    apiKey: true, introduced: true, instrumentIntroduced: true, paidKeyFilled: true, styleBindings: true, fishApiKey: true, fishVoiceId: true, fishActingStyle: true, fishMonthlyCapUsd: true },
   agent: { workingDirectory: true, model: true, writable: true },
-  innerLoop: true, proactiveTalk: true, selfLook: true, experienceJournal: true, crisisRegion: true, appearance: true, headRhythm: true,
+  innerLoop: true, proactiveTalk: true, callHangUpMin: true, callEarlyThink: true, selfLook: true, smileEyesOnReturn: true, easyStand: true, groundShadow: true, deleteShotsOnShareOff: true, waitForAnswer: true, experienceJournal: true, crisisRegion: true, appearance: true, headRhythm: true,
+  instrumentVoiceMigration: true, // I-288: a whole value (its card voices are normalized by cleanInstrumentMigration)
+  cardVoiceChoices: true, // Codex T-1773/T-1775: host-owned, a whole value (cleanCardVoiceChoices)
   apiKeyEncrypted: true, voiceInputApiKeyEncrypted: true, ttsApiKeyEncrypted: true, ttsFishApiKeyEncrypted: true,
   // Retired: the oldest profiles' persona, read once into the first card (electron/cards/gene-preinstalled-card.ts).
   systemPrompt: true,
@@ -58,29 +66,22 @@ export interface SecretStorage {
   encryptString(value: string): Buffer;
   decryptString(value: Buffer): string;
 }
-export const publicSettings = (settings: AppSettings): AppSettings => ({
-  ...structuredClone(settings),
-  headRhythm: headRhythmOf(settings), // I-269: what is in force (the channel's default while nothing is chosen)
-  ...(settings.voiceInput
-    ? {
-        voiceInput: {
-          ...settings.voiceInput,
-          apiKey: settings.voiceInput.apiKey ? KEY_SENTINEL : "",
-        },
-      }
-    : {}),
-  ...(settings.tts ? { tts: {
-    ...structuredClone(settings.tts),
-    apiKey: settings.tts.apiKey ? KEY_SENTINEL : "",
-    // I-070: the Drama 3 key is redacted the same way; windows and the internal channel only learn that one is saved.
-    fishApiKey: settings.tts.fishApiKey && settings.tts.fishApiKey !== KEY_SENTINEL ? KEY_SENTINEL : "",
-  } } : {}),
-});
+export interface PersistOptions {
+  /** Only the settings save of the host: it may change the voice choices her cards have not dealt with (see persist). */
+  writesVoiceChoices?: boolean;
+  /** Only 恢复默认设置: a stored key goes with it, also one this run could not read. */
+  forgetsLockedKeys?: boolean;
+}
 
 export class SettingsStore {
-  current = structuredClone(DEFAULT_SETTINGS);
+  readonly movedMotions = new MovedMotions();
+  private value = structuredClone(DEFAULT_SETTINGS);
+  /** What is stored, to read. Nobody assigns it: `update` writes, `hold` changes it for this run only. */
+  get current(): AppSettings { return this.value; }
   /** Ciphertext of the retired chat-provider key, written back unchanged (see load()). */
   private retiredChatKey: string | undefined;
+  /** The voice keys' ciphertexts this run could not read: written back unchanged (locked-keys.ts, c638-5). */
+  private readonly locked = new LockedKeys();
   /** What a newer version wrote that this one does not know: written back by persist(), never read (unknown-fields.ts). */
   private kept = KeptFields.none;
   /**
@@ -100,14 +101,19 @@ export class SettingsStore {
     private readonly log?: (line: string) => void,
   ) {}
   async load(): Promise<void> {
-    await mkdir(this.directory, { recursive: true });
+    await makeFolder(this.directory);
     this.kept = KeptFields.none;
+    this.locked.forget();
     this.problem = null;
     const file = path.join(this.directory, "settings.json");
     let text: string;
     try { text = await readFile(file, "utf8"); }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return; // a new profile
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") { // a new profile, or one set aside with nothing saved since
+        if (await settingsWereSetAside(this.directory)) this.value = unreadableSettingsDefaults();
+        return;
+      }
+      this.value = unreadableSettingsDefaults();
       // L-02 #2: there but not readable now (locked, no access): left as it is; persist() refuses to write over it this run.
       this.problem = { kind: "kept-in-place" };
       this.log?.("settings.json: cannot be read; kept in place, nothing is saved this run");
@@ -120,6 +126,7 @@ export class SettingsStore {
     } catch {
       // L-02 #2: half written (a power cut, a killed write) or damaged. Read not, therefore not "no settings": set it aside.
       await this.setAside(file);
+      this.value = unreadableSettingsDefaults();
       return;
     }
     // The retired OpenAI-compatible/Ollama chat key: kept byte-for-byte, never decrypted or used.
@@ -128,6 +135,12 @@ export class SettingsStore {
       // R29f: a version-1 file on the old default 30 fps moves to 60 once (validation.ts).
       const persisted = migrateStoredSettings(raw) as unknown as AppSettings;
       const previous = structuredClone(DEFAULT_SETTINGS);
+      // I-288: the instrument voice move's record is the file's alone (a window's save never sets it): read here, carried by validateSettings.
+      const migration = cleanInstrumentMigration((persisted as { instrumentVoiceMigration?: unknown }).instrumentVoiceMigration);
+      if (migration) previous.instrumentVoiceMigration = migration;
+      // T-1773/T-1775: the voice choices her cards have not dealt with yet are the file's alone too (shared/foundation/card-voice-choice.ts).
+      const choices = cleanCardVoiceChoices((persisted as { cardVoiceChoices?: unknown }).cardVoiceChoices);
+      if (choices) previous.cardVoiceChoices = choices;
       // I-222: where her memory is filed: the stored pin, or (a file from before 0.2.0) the model it is filed under today (memory-pin.ts).
       const pin = storedMemoryPin(persisted.provider);
       previous.provider.memoryModel = pin.model;
@@ -155,42 +168,11 @@ export class SettingsStore {
           }
         }
       }
-      this.current = validateSettings(persisted, previous);
-      if (this.current.voiceInput) {
-        this.current.voiceInput.apiKey = "";
-        if (
-          typeof raw.voiceInputApiKeyEncrypted === "string" &&
-          this.secret.isEncryptionAvailable()
-        ) {
-          try {
-            this.current.voiceInput.apiKey = this.secret.decryptString(
-              Buffer.from(raw.voiceInputApiKeyEncrypted, "base64"),
-            );
-          } catch {
-            /* A moved profile can no longer decrypt its key. */
-          }
-        }
-      }
-      if (this.current.tts) {
-        // A legacy or manually edited plaintext field never becomes a fallback key.
-        this.current.tts.apiKey = "";
-        if (typeof raw.ttsApiKeyEncrypted === "string" && this.secret.isEncryptionAvailable()) {
-          try {
-            this.current.tts.apiKey = this.secret.decryptString(Buffer.from(raw.ttsApiKeyEncrypted, "base64"));
-          } catch {
-            /* A moved profile cannot decrypt its former machine's key. */
-          }
-        }
-        // I-070: the Drama 3 key has its own ciphertext; a plaintext field in the file is never used.
-        this.current.tts.fishApiKey = "";
-        if (typeof raw.ttsFishApiKeyEncrypted === "string" && this.secret.isEncryptionAvailable()) {
-          try {
-            this.current.tts.fishApiKey = this.secret.decryptString(Buffer.from(raw.ttsFishApiKeyEncrypted, "base64"));
-          } catch {
-            /* Same: a moved profile cannot decrypt it. */
-          }
-        }
-      }
+      this.value = validateSettings(persisted, previous);
+      // The three voice keys: only ever from their ciphertexts (a plaintext field in the file never becomes a key). One that cannot be
+      // read now (the system's secret storage is away, or the profile came from another computer) is held and written back as it is.
+      this.locked.load(raw, this.value, this.secret);
+      if (this.locked.size) this.log?.(`settings.json: ${this.locked.size} stored voice key(s) cannot be read now; kept as stored`);
       // Click-through keeps the saved choice across launches (穿透模式默认开启 — on by default, shared/foundation/defaults.ts).
       // Resuming it is safe: her body and the visible controls stay clickable (src/stage/pointer-passthrough.ts), and the tray and
       // Ctrl+Alt+P bring the window back. (It used to be forced off at every launch.)
@@ -205,8 +187,9 @@ export class SettingsStore {
         catch { this.log?.("settings.json: memory pin not written yet; the next save writes it"); }
       }
     } catch {
-      this.current = structuredClone(DEFAULT_SETTINGS);
+      this.value = unreadableSettingsDefaults();
       this.kept = KeptFields.none;
+      this.locked.forget(); // they stay in the file that is set aside
       // L-02 #2: parsed, but this version cannot use it: the defaults are used, the bytes are kept aside for the user.
       await this.setAside(file);
     }
@@ -224,9 +207,30 @@ export class SettingsStore {
       this.log?.("settings.json: unreadable and could not be set aside; kept in place, nothing is saved this run");
     }
   }
-  async persist(next: AppSettings): Promise<AppSettings> {
+  /** Every write of settings.json goes through this one line, in the order it was asked (DeepSeek c608 1.1: two writes in flight let the older snapshot land last). */
+  private writes: Promise<unknown> = Promise.resolve();
+  private enqueue<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.writes.then(job, job);
+    this.writes = run.catch(() => undefined);
+    return run;
+  }
+  /**
+   * The one way to write settings.json: `change` gets the settings as they are when its turn comes and gives back what to store, so no caller can
+   * put back an older copy it held while another write was on its way (review c641 5; there is no "write this whole value"). What the change
+   * does not touch it takes from `current`. A change that throws writes nothing. Only the settings save of the host (`writesVoiceChoices`) may
+   * change the voice choices her cards have not dealt with (cardVoiceChoices).
+   */
+  update(change: (current: AppSettings) => AppSettings, options: PersistOptions = {}): Promise<AppSettings> {
+    return this.enqueue(() => this.persistNow(change(this.value), options));
+  }
+  /** The same for this run only: nothing is written (the next write carries it). */
+  hold(change: (current: AppSettings) => AppSettings): Promise<void> {
+    return this.enqueue(async () => { this.value = change(this.value); });
+  }
+  private async persistNow(next: AppSettings, options: PersistOptions): Promise<AppSettings> {
     if (this.problem?.kind === "kept-in-place") throw new Error(UNREADABLE_SETTINGS_SAVE_REFUSED); // L-02 #2
-    next = keepMemoryPin(next, this.current); // I-222: no save moves her memory (memory-pin.ts)
+    if (!options.writesVoiceChoices) next = keepVoiceChoices(next, this.current);
+    next = keepHostRecords(next, this.current); // what is the host's own (where her memory is filed, the voice move's record) no save takes away
     const data = structuredClone(next) as AppSettings & {
       apiKeyEncrypted?: string;
       voiceInputApiKeyEncrypted?: string;
@@ -262,21 +266,21 @@ export class SettingsStore {
       data.ttsFishApiKeyEncrypted = this.secret.encryptString(fishKey).toString("base64");
     }
     if (next.tts && next.tts.fishApiKey === KEY_SENTINEL) next = { ...next, tts: { ...next.tts, fishApiKey: fishKey ?? "" } };
+    if (!options.forgetsLockedKeys) this.locked.writeInto(data, next);
     const file = path.join(this.directory, "settings.json");
     // A save (from any window or the internal channel) can never add an unknown field: validateSettings drops them; only
     // the ones the file itself had come back.
     await this.writeAtomic(file, JSON.stringify(this.kept.writeInto(data), null, 2));
-    this.current = next;
+    this.locked.written(data); // a key typed now, or one whose service moved to another address, replaced the one held
+    this.value = next;
     return publicSettings(next);
   }
-  async save(value: unknown): Promise<AppSettings> {
-    const next = validateSettingsSave(value, this.current); // L-04: a malformed field keeps the stored value (save-form.ts)
-    if (next.voiceInput)
-      next.voiceInput = resolveVoiceInputKey(
-        next.voiceInput,
-        this.current.voiceInput,
-      );
-    if (next.tts) next.tts = resolveTtsKey(next.tts, this.current.tts);
-    return this.persist(next);
+  save(value: unknown): Promise<AppSettings> {
+    return this.update(current => {
+      const next = validateSettingsSave(value, current); // L-04: a malformed field keeps the stored value (save-form.ts)
+      if (next.voiceInput) next.voiceInput = resolveVoiceInputKey(next.voiceInput, current.voiceInput);
+      if (next.tts) next.tts = resolveTtsKey(next.tts, current.tts);
+      return next;
+    });
   }
 }

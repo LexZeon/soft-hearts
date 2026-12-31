@@ -43,6 +43,8 @@ export interface UnboundSensePorts {
   poseSensing(): boolean;
   /** 2026-11-24: the user's music settings now (MusicSettings), or null before they are loaded. */
   musicSettings?(): unknown;
+  /** I-107: the places she may look at, in her window's units (electron/stage/real-looking.ts); null: none. */
+  sights?(): unknown;
 }
 export interface SenseBridgeHost<W> {
   /** The window she is shown in now (null while entering, leaving or at home). */
@@ -58,6 +60,7 @@ export class UnboundSenseBridge<W> {
   constructor(private readonly ports: () => UnboundSensePorts | null | undefined, private readonly host: SenseBridgeHost<W>) {}
 
   register(handle: Handle<W>): void {
+    handle(UNBOUND_REQUESTS.sights, win => this.sights(win));
     handle(UNBOUND_REQUESTS.herFact, (win, kind, value) => {
       if (!this.takesFact(win, kind)) return false;
       const ports = this.ports();
@@ -65,6 +68,9 @@ export class UnboundSenseBridge<W> {
       try { return ports.fact(kind as HerFactKind, value) === true; } catch { return false; }
     });
   }
+
+  /** I-107: only the window she is shown in is told anything. */
+  private sights(win: W): unknown { if (win === null || this.host.shown() !== win) return null; try { return this.ports()?.sights?.() ?? null; } catch { return null; } }
 
   /** Whether a fact of `kind` from `win` is taken (exported for the test of each rule): the closed kinds, from the window she is shown in. */
   takesFact(win: W, kind: unknown): boolean {

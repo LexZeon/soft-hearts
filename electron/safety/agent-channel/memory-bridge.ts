@@ -21,6 +21,8 @@ export interface RecoverableMemoryWiring {
   profileExtras?(): RecoverableForgetPorts['profileExtras'];
   /** L-01: the chats' notes, keywords, plans, marks, moving memory and merged names ride in the chat entry (electron/memory/recycle/chat-part-wiring.ts). */
   chatExtras?(): RecoverableForgetPorts['chatExtras'];
+  /** 「允许记录」 now (off: what is kept under it waits in the bin). */
+  recording?(): boolean;
   /** I-144: an entry of another kind (a deleted character, one note) is found back through the recycle host (electron/memory/recycle-wiring.ts). */
   restoreOther?(entryId: string): Promise<{ restored: AgentRecycleSummary; failed: readonly string[]; replaced: AgentRecycleSummary | null; said?: readonly string[] }>;
   /** 2026-11-26: whether she has a look-back, a diary day or a note of this character (told once after chat memory was deleted). */
@@ -36,7 +38,7 @@ export function missingMessage(failed: readonly string[]): string {
 }
 
 export function createMemoryBridge(bin: MemoryRecycleBin, wiring: RecoverableMemoryWiring): AgentMemoryBridge {
-  const ports = (): RecoverableForgetPorts => ({ providerScopes: () => wiring.providerScopes(), chat: wiring.chat(), profiles: wiring.profiles(), bin, watch: wiring.watch?.(), beats: wiring.beats?.(), profileExtras: wiring.profileExtras?.(), chatExtras: wiring.chatExtras?.(), herWriting: wiring.herWriting });
+  const ports = (): RecoverableForgetPorts => ({ providerScopes: () => wiring.providerScopes(), chat: wiring.chat(), profiles: wiring.profiles(), bin, watch: wiring.watch?.(), beats: wiring.beats?.(), profileExtras: wiring.profileExtras?.(), recording: () => wiring.recording?.() !== false, chatExtras: wiring.chatExtras?.(), herWriting: wiring.herWriting });
   return {
     forget: (characterId, characterName, parts, guard) =>
       wiring.change(characterId, parts, 'forget', guard, () => { guard(); return forgetRecoverably(characterId, characterName, parts, ports()); }),

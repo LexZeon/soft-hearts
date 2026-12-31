@@ -4,7 +4,7 @@
  * see the brain); a touch she just spoke about makes the next one less likely. Only when she decides to speak does the brain start a
  * proactive turn (one Claude call through the inner loop).
  *
- * chance = base[kind] + mood (hormones against the baseline, B boredom, M longing) + character lean + repeats + pull / pinch strength
+ * chance = base[kind] + mood (hormones against the baseline, tension takes away; B boredom, M longing) + character lean + repeats + pull / pinch strength
  *          − sleepy − recently spoke about a touch, clamped to [0, max]. Asleep: never.
  */
 import { MOOD_CHANNELS, moodLevel, type MoodChannel } from '../../foundation/mood';
@@ -19,12 +19,18 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
 export function touchSpeechChance(input: TouchSpeechInput, knobs: Pick<TouchResponseKnobs, 'speak'> = TOUCH_RESPONSE_KNOBS): TouchSpeechDecision['parts'] & { chance: number } {
   const k = knobs.speak;
   const base = finite(k.base[input.kind as keyof typeof k.base]) ? k.base[input.kind as keyof typeof k.base] : 0;
+  /** How far one of the five is from her usual, in points of the level. */
+  const over = (channel: MoodChannel): number => {
+    const value = input.values?.[channel], baseline = input.baseline?.[channel] ?? 50;
+    if (!finite(value)) return 0;
+    return (finite(baseline) && baseline > 0 && baseline < 100 ? moodLevel(value, baseline, finite(input.evidence) ? input.evidence : 1) : value) - 50;
+  };
+  // Tense (C above her usual, and it is no hurt): it takes away, and being alert (N) counts the less for it, so tense she never speaks more.
+  const tense = input.hurt ? 0 : Math.max(0, over('C'));
   let mood = 0;
   for (const channel of MOOD_CHANNELS) {
-    const perPoint = k.mood[channel as MoodChannel], value = input.values?.[channel], baseline = input.baseline?.[channel] ?? 50;
-    if (!finite(perPoint) || !finite(value)) continue;
-    const level = finite(baseline) && baseline > 0 && baseline < 100 ? moodLevel(value, baseline, finite(input.evidence) ? input.evidence : 1) : value;
-    mood += perPoint * (level - 50);
+    const perPoint = channel === 'C' && tense > 0 ? k.tense.perC : k.mood[channel], by = over(channel);
+    if (finite(perPoint)) mood += perPoint * by * (channel === 'N' && by > 0 ? Math.max(0, 1 - tense / k.tense.alertUntil) : 1);
   }
   if (finite(k.mood.B) && finite(input.boredom)) mood += k.mood.B * Math.min(100, Math.max(0, input.boredom));
   if (finite(k.mood.M) && finite(input.longing)) mood += k.mood.M * Math.min(100, Math.max(0, input.longing));

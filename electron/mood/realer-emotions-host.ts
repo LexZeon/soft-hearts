@@ -2,6 +2,7 @@
 // what she will do and what never changes, and (I-112 B) how long it stays on; only one of the accept buttons saves. Turning it
 // off saves at once. No Electron import: electron/main.ts passes the native dialog, tests pass their own.
 import type { CharacterCardState } from '../../shared/foundation/character-card';
+import { t } from '../../shared/foundation/ui-language';
 import { REALER_EMOTIONS_CONSENT } from '../../shared/mood/realer-emotions';
 import { DEFAULT_REALER_DURATION, REALER_DURATIONS, REALER_DURATION_LABELS, type RealerDuration } from '../../shared/mood/realer-duration';
 
@@ -11,9 +12,9 @@ export const REALER_DIALOG_DURATIONS: readonly RealerDuration[] = REALER_DURATIO
 /** The native dialog's options (electron.MessageBoxOptions shape): button 0 declines (also the safe default), buttons 1..4 are the durations. */
 export function realerEmotionsDialogOptions(name: string) {
   return {
-    type: 'question' as const, title: REALER_EMOTIONS_CONSENT.title, message: REALER_EMOTIONS_CONSENT.message(name),
-    detail: `${REALER_EMOTIONS_CONSENT.detail}\n\n${REALER_EMOTIONS_CONSENT.durationAsk}`,
-    buttons: [REALER_EMOTIONS_CONSENT.decline, ...REALER_DIALOG_DURATIONS.map(duration => REALER_EMOTIONS_CONSENT.durationButtons[duration])],
+    type: 'question' as const, title: t(REALER_EMOTIONS_CONSENT.title), message: t('要给「{name}」打开“更真实的情绪”吗？', { name }),
+    detail: `${t(REALER_EMOTIONS_CONSENT.detail)}\n\n${t(REALER_EMOTIONS_CONSENT.durationAsk)}`,
+    buttons: [t(REALER_EMOTIONS_CONSENT.decline), ...REALER_DIALOG_DURATIONS.map(duration => t(REALER_EMOTIONS_CONSENT.durationButtons[duration]))],
     defaultId: 0, cancelId: 0, noLink: true,
   };
 }
@@ -26,8 +27,9 @@ export function realerDurationLine(duration: RealerDuration = DEFAULT_REALER_DUR
 /** I-014: the same explanation as an information box with one button, shown once after it turned on; nothing waits for it. */
 export function realerEmotionsInfoOptions(name: string, duration: RealerDuration = DEFAULT_REALER_DURATION) {
   return {
-    type: 'info' as const, title: REALER_EMOTIONS_CONSENT.title, message: `已给「${name}」打开“更真实的情绪”`,
-    detail: `${REALER_EMOTIONS_CONSENT.detail}\n\n${realerDurationLine(duration)}`, buttons: ['知道了'], defaultId: 0, cancelId: 0, noLink: true,
+    type: 'info' as const, title: t(REALER_EMOTIONS_CONSENT.title), message: t('已给「{name}」打开“更真实的情绪”', { name }),
+    // realerDurationLine stays as written for the agent channel's dialogs; here the line is in the interface language.
+    detail: `${t(REALER_EMOTIONS_CONSENT.detail)}\n\n${t(realerDurationLine(duration))}`, buttons: [t('知道了')], defaultId: 0, cancelId: 0, noLink: true,
   };
 }
 

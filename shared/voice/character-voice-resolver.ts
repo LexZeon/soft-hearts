@@ -4,8 +4,8 @@
 //
 // The rules (the brief's "Do" 2):
 // - Her default voice (card.voice: provider + voice id + pace + 声音描述) speaks when its provider can speak and the voice is usable.
-// - Otherwise another provider, in this order: the default provider for new characters (the old global one) if it can speak, then the free
-//   system voice. With another provider the 声音描述 picks the closest voice there (Bailian: its known voices by gender, age and timbre) and
+// - Otherwise another provider, in this order: the default provider for new characters (the old global one) if it can speak, then her free
+//   instrument voice (I-288, what stood in was the system voice; now the system voice speaks only when it is chosen). With another provider the 声音描述 picks the closest voice there (Bailian: its known voices by gender, age and timbre) and
 //   Bailian takes it as its instruction (a separate request field) when nothing else is set.
 // - Drama 3 never gets the 声音描述 as its acting style (2026-11-20): Drama 3's direction is written inline, in square brackets in front of
 //   the words, and a long description is partly read aloud (One's 208-character description: "切，是鼻子里干干的出气" spoken in every reply,
@@ -17,7 +17,9 @@
 import type { CharacterTextDraft } from '../foundation/character-card';
 import { normalizeCharacterVoice, type CharacterVoice } from '../foundation/character-voice';
 import type { TtsConfig, TtsProvider, VoicePlan } from '../foundation/tts-config';
-import { DEFAULT_TTS_CONFIG, TTS_EMOTIONS, effectiveTtsConfig, resolveStyleBinding, ttsProviderReady } from './tts';
+import { DEFAULT_TTS_CONFIG, TTS_EMOTIONS, effectiveTtsConfig, isCloudTtsProvider, resolveStyleBinding, ttsProviderReady } from './tts';
+import { melodyClassOfCard } from './instrument-melody-class';
+import { instrumentVoiceOf } from './instrument-pitch';
 import { readingFor } from './reading-map';
 import { bailianVoiceGender, cardVoiceText, closestBailianVoice, voiceTraits, type VoiceTraits } from './voice-traits';
 
@@ -28,7 +30,7 @@ export interface VoiceSettings {
   model?: { path?: string } | null;
 }
 /** What it reads from the card (the host's active card and a window's public card both fit). */
-export type VoiceSubject = { id: string; voice?: CharacterVoice } & Partial<Pick<CharacterTextDraft, 'name' | 'description' | 'personality' | 'scenario' | 'systemPrompt'>>
+export type VoiceSubject = { id: string; voice?: CharacterVoice; /** I-299: the numbers her melody class is read from (a full card has them). */ mood?: { parameters?: { baseline?: unknown; weights?: unknown } } } & Partial<Pick<CharacterTextDraft, 'name' | 'description' | 'personality' | 'scenario' | 'systemPrompt'>>
   & { understandingNotes?: string };
 
 const ttsOf = (settings: VoiceSettings): TtsConfig => settings.tts ?? (DEFAULT_TTS_CONFIG as TtsConfig);
@@ -41,7 +43,7 @@ const ttsOf = (settings: VoiceSettings): TtsConfig => settings.tts ?? (DEFAULT_T
 export function chosenVoiceIdentity(settings: VoiceSettings, characterId: string, modelPath: string): { provider: TtsProvider; voiceId: string } {
   const tts = ttsOf(settings), binding = characterId ? resolveStyleBinding(tts, characterId, modelPath) : undefined;
   const provider = binding?.provider ?? tts.provider;
-  const voiceId = provider === 'system' ? settings.voice?.voiceURI ?? ''
+  const voiceId = provider === 'instrument' ? '' : provider === 'system' ? settings.voice?.voiceURI ?? ''
     : provider === 'bailian' ? binding?.voice ?? tts.voice : binding?.fishVoiceId ?? tts.fishVoiceId ?? '';
   return { provider, voiceId };
 }
@@ -49,18 +51,28 @@ export function chosenVoiceIdentity(settings: VoiceSettings, characterId: string
 /** The default voice for new characters: the old global choice (no character's own binding). */
 export function newCharacterVoice(settings: VoiceSettings): CharacterVoice {
   const { provider, voiceId } = chosenVoiceIdentity(settings, '', '');
-  return normalizeCharacterVoice({ provider, voiceId }) ?? { provider: 'system', voiceId: '' };
+  return normalizeCharacterVoice({ provider, voiceId }) ?? { provider: 'instrument', voiceId: '' };
 }
+
+/** The pace a paid voice reads this character at where her card names none: kept with her model, else the one for everyone. The character page shows it. */
+export const inheritedPace = (settings: VoiceSettings, characterId: string, modelPath: string): number => (resolveStyleBinding(ttsOf(settings), characterId, modelPath) ?? ttsOf(settings)).rate;
 
 /** The migration's capture: her current effective choice, with her pace when a paid voice reads her (the system voice keeps the global pace). */
 export function capturedCharacterVoice(settings: VoiceSettings, characterId: string, modelPath: string): CharacterVoice {
-  const tts = ttsOf(settings), { provider, voiceId } = chosenVoiceIdentity(settings, characterId, modelPath);
-  const rate = provider === 'system' ? undefined : resolveStyleBinding(tts, characterId, modelPath)?.rate ?? tts.rate;
-  return normalizeCharacterVoice({ provider, voiceId, ...(rate !== undefined ? { rate } : {}) }) ?? { provider: 'system', voiceId: '' };
+  const { provider, voiceId } = chosenVoiceIdentity(settings, characterId, modelPath), rate = isCloudTtsProvider(provider) ? inheritedPace(settings, characterId, modelPath) : 1;
+  return normalizeCharacterVoice({ provider, voiceId, ...(rate !== 1 ? { rate } : {}) }) ?? { provider: 'instrument', voiceId: '' };
 }
 
-const PROVIDER_LABEL: Readonly<Record<TtsProvider, string>> = { system: '系统声音', bailian: '百炼', fish: 'Drama 3' };
-const PROVIDER_LABEL_EN: Readonly<Record<TtsProvider, string>> = { system: 'the system voice', bailian: 'Bailian', fish: 'Drama 3' };
+/**
+ * The provider that will read her once the panel is saved: her own card's choice when she has one (even when it is the same provider as the
+ * default), else the default. characterTtsConfig's `wanted` is the same rule; the voice panel's save-and-listen label names this (T-1635, T-1638).
+ */
+export function wantedProvider(ownCardVoice: Pick<CharacterVoice, 'provider' | 'voiceId'> | null | undefined, defaultProvider: TtsProvider): TtsProvider {
+  return normalizeCharacterVoice(ownCardVoice)?.provider ?? defaultProvider;
+}
+
+const PROVIDER_LABEL: Readonly<Record<TtsProvider, string>> = { instrument: '她自己的乐器声', system: '系统声音', bailian: '百炼', fish: 'Drama 3' };
+const PROVIDER_LABEL_EN: Readonly<Record<TtsProvider, string>> = { instrument: 'her own instrument voice', system: 'the system voice', bailian: 'Bailian', fish: 'Drama 3' };
 /** The one line when her own voice cannot speak: Chinese, and the same line in English (the window picks by the interface language; step 2). */
 function noticeFor(name: string, wanted: TtsProvider, used: TtsProvider, gender: VoiceTraits['gender'], fallback: NonNullable<VoicePlan['fallback']>): { zh: string; en: string } {
   const who = name ? `「${name}」` : '她', hers = name ? `"${name}"'s` : 'Her';
@@ -105,9 +117,13 @@ export function characterTtsConfig(settings: VoiceSettings, card: VoiceSubject |
       ...(notice ? { notice: notice.zh, noticeEn: notice.en } : {}),
       ...(hersSystem && wanted.rate ? { rate: wanted.rate } : {}), ...(hersSystem && wanted.pitch ? { pitch: wanted.pitch } : {}),
       ...(reading.length ? { reading } : {}) };
+    // I-288: her instrument and its pitch, whoever speaks: the instrument voice is what any fallback (here or in the window) speaks with.
+    const instrument = instrumentVoiceOf(own, traits);
+    config.voicePlan.instrument = instrument.instrument; config.voicePlan.instrumentPitch = instrument.pitch;
+    config.voicePlan.melody = { classId: melodyClassOfCard(card), seed: id }; // I-299: her tunes follow her card's numbers, her motif her id
     return config;
   };
-  const order = [...new Set<TtsProvider>([wanted.provider, tts.provider, 'system'])];
+  const order = [...new Set<TtsProvider>([wanted.provider, tts.provider, 'instrument'])];
   for (const provider of order) {
     const isWanted = provider === wanted.provider;
     if (!ttsProviderReady(tts, provider)) { if (isWanted) fallback = 'no-key'; continue; }
@@ -134,8 +150,10 @@ export function characterTtsConfig(settings: VoiceSettings, card: VoiceSubject |
       if (description && !instructionOf(style).trim() && (!usable || !isWanted)) { config.emotion = 'custom'; config.instruction = description; }
       return finish(config, 'bailian');
     }
+    // I-288: her instrument voice is always there (made in the window, free); the instrument and pitch are on the plan (finish).
+    if (provider === 'instrument') return finish({ ...style, provider: 'instrument' }, 'instrument');
     // The system voice is always there; the window picks the voice itself (her own voiceURI when it is her choice, else one of her gender).
     return finish({ ...style, provider: 'system' }, 'system', isWanted ? wanted.voiceId : '');
   }
-  return finish({ ...style, provider: 'system' }, 'system');
+  return finish({ ...style, provider: 'instrument' }, 'instrument');
 }

@@ -35,6 +35,8 @@ import type { MoodInput, MoodView } from '../shared/mood/mood-runtime';
 import { buildJournalEntry, describeJournalEntry } from '../shared/memory/journal';
 import { ENGLISH_JOURNAL_UI_COPY as JOURNAL_EN } from '../shared/foundation/ui-copy.journal.en';
 import { HerOutTouch } from '../src/unbound/her/out-touch';
+import { until } from './helpers/until';
+import { stamped } from './helpers/stamped';
 
 // ---------------------------------------------------------------- the closed number, the ruler and the steps
 
@@ -450,7 +452,7 @@ async function fullScreen(t: TestContext, strengthOf: () => number | null) {
   // The host's clock follows the page's, and each input is sent before the next one (the queue is asynchronous).
   const pointer = async (type: string, x: number, y: number, when: number, buttons = 0) => {
     at = when;
-    surface.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerId: 1, button: 0, buttons, pointerType: 'mouse', isPrimary: true }));
+    surface.dispatchEvent(Object.assign(stamped(new Event(type, { cancelable: true }), at), { clientX: x, clientY: y, pointerId: 1, button: 0, buttons, pointerType: 'mouse', isPrimary: true }));
     await settle();
   };
   return { host, brain: brainPorts, sent, pointer };
@@ -461,7 +463,8 @@ for (const [name, strength] of [['a hard pull', 1], ['no soft pinch', null], ['a
     const f = await fullScreen(t, () => strength);
     await f.pointer('pointermove', 670, 245, 11_000); await f.pointer('pointerdown', 670, 245, 11_010, 1);
     for (let i = 1; i <= 6; i++) await f.pointer('pointermove', 670 + i * 5, 245 + i, 11_010 + i * 60, 1);
-    await new Promise(resolve => setTimeout(resolve, 250)); // the touch input looks at the held pull's strength on its own clock (every 100 ms; a step at most every 250 ms)
+    if (strength === 1) await until(() => f.sent.some(input => input.type === 'cheek-step'));
+    await new Promise(resolve => setTimeout(resolve, 250)); // pause-ok: no step of a soft pull, no second one (the touch input looks every 100 ms; a step at most every 250 ms)
     await settle();
     const steps = f.sent.filter(input => input.type === 'cheek-step');
     assert.deepEqual(steps.map(input => (input as { step?: number }).step), strength === 1 ? [2] : [], 'a step told once, only when the pull is strong');

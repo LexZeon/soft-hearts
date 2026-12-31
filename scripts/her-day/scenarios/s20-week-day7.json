@@ -1,0 +1,74 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "happy",
+  "interactions": [
+    {
+      "at": "10:45",
+      "kind": "feed",
+      "item": "蛋糕"
+    }
+  ],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "humming",
+      "from": "11:00",
+      "to": "11:30"
+    },
+    {
+      "activity": "company",
+      "from": "15:00",
+      "to": "16:00"
+    }
+  ],
+  "specifics": [
+    "成绩",
+    "过了",
+    "谢谢你一直陪着我",
+    "蛋糕"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s20-week-day7",
+  "title": "连着七天，第 7 天",
+  "purpose": "第 7 天：成绩出来了、过了，用户谢谢她、喂了蛋糕：看压力松下来，她替他高兴但仍是她自己的样子，不抢功。",
+  "series": {
+    "id": "exam-week",
+    "day": 7
+  },
+  "card": {
+    "preset": "gene",
+    "language": "zh"
+  },
+  "date": "2026-03-15",
+  "visibility": [
+    {
+      "at": "10:20",
+      "event": "start"
+    },
+    {
+      "at": "23:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "10:25",
+      "text": "成绩出来了，过了！你陪我复习的功劳！"
+    },
+    {
+      "at": "10:40",
+      "text": "谢谢你一直陪着我"
+    }
+  ]
+}

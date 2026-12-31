@@ -17,6 +17,7 @@
  * `applyFace`), which also fades the whole performance out over 0.3 s if a pat, a window move or a hidden window
  * interrupts it, and back in when it is free again.
  */
+import { uiText } from '../foundation/ui-language';
 import { clampedTangent } from './keyframe-interpolation';
 import { EXPRESSION_RECIPE_NAMES, type ExpressionRecipe, type ExpressionSupport } from '../../shared/stage/expression-preview';
 
@@ -146,7 +147,7 @@ export function showSupport(recipe: ExpressionRecipe, capabilities: ShowCapabili
 
 /** One line for the UI: "惊喜：眉毛上扬、睁大眼睛… · 这个模型没有：小"o"嘴". */
 export function showSupportLine(support: ExpressionSupport): string {
-  const name = EXPRESSION_RECIPE_NAMES[support.recipe];
-  if (!support.usable) return `${name}：${support.reason}`;
-  return `${name}：${support.parts.join('、')}${support.missing.length ? ` · 这个模型没有：${support.missing.join('、')}（跳过）` : ''}`;
+  const name = uiText(EXPRESSION_RECIPE_NAMES[support.recipe]), words = (parts: readonly string[]) => parts.map(part => uiText(part)).join(uiText('、'));
+  if (!support.usable) return uiText('{0}：{1}', name, uiText(support.reason));
+  return uiText('{0}：{1}{2}', name, words(support.parts), support.missing.length ? uiText(' · 这个模型没有：{0}（跳过）', words(support.missing)) : '');
 }

@@ -20,6 +20,7 @@ import {
 import { ProcessTap, fakeAsk, runMoment, removeTranscripts, type MomentState } from '../scripts/lib/i138-run';
 import { loadDriftState, measureTokens, remainingPlan, runDrift } from '../scripts/lib/i138-driver';
 
+import { steadyClock } from './helpers/steady-clock';
 const root = path.resolve(import.meta.dirname, '..');
 const FAKE = path.join(root, 'scripts', 'lib', 'i138-fake-claude.mjs');
 const local = (month: number, day: number, hour: number, minute = 0) => new Date(2026, month - 1, day, hour, minute).getTime();
@@ -185,7 +186,8 @@ async function runFake(options: { points?: number[]; warmup?: number; next?: num
   } finally { await snapshot.close(); }
 }
 
-test('fake end to end: one warm-up, four arms from it; R is the app-way rebuild, R0 differs only by the note, W continues live, C is forked and compacted', async () => {
+test('fake end to end: one warm-up, four arms from it; R is the app-way rebuild, R0 differs only by the note, W continues live, C is forked and compacted', async t => {
+  t.after(steadyClock()); // each prompt says how long ago the last message was: on a busy machine "9" became "10" between the two
   const fx = await fixture();
   const out = await mkdtemp(path.join(os.tmpdir(), 'i138-test-out-'));
   const dump = path.join(out, 'prompts');

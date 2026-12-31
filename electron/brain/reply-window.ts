@@ -1,8 +1,10 @@
 import { BrowserWindow, ipcMain, screen, type IpcMainEvent } from 'electron';
-import { minimizedAway } from '../../shared/foundation/step-away';
+import { hideMeansGone, minimizedAway } from '../../shared/foundation/step-away';
 import {CompletedPrefixProof, type CompletedPrefixBody} from '../voice';
 import { PET_TOPMOST_LEVEL } from '../stage';
 import path from 'node:path';
+import { watchPage, type PageHostWindow } from '../foundation/page-life/host';
+import { PAGE_LIFE_KNOBS, type PageLife, type PageLifeRow } from '../foundation/page-life/plan';
 import { headFromLips } from '../../shared/stage';
 import type { ReplyAnchor, ReplyBounds, ReplyLayout, ReplySide } from './reply-layout';
 import { ReplyPlacementKeeper } from './reply-keeper';
@@ -19,6 +21,8 @@ import type { PetReplyLingerAnswer, ReplyLingerBubble } from '../../shared/behav
 /** Developer timing only: told when reply text reaches and is painted by the native bubble. No authority. */
 export interface ReplySurfaceObserver { rendered(text: string): void; painted(text: string): void }
 
+/** What the app adds to the watch on the bubble's page (electron/wiring/page-life-wiring.ts watchBubblePage). */
+export interface ReplyPagePorts { closing(): boolean; record(row: PageLifeRow): void }
 const REPLY_URL = `data:text/html;charset=utf-8,${encodeURIComponent(REPLY_HTML)}#soft-hearts-reply`;
 interface NextPresentationWaiter {
   expectedText: string;
@@ -53,13 +57,61 @@ export class PetReplyWindow {
   private observer: ReplySurfaceObserver | null = null;
   private interactionOpacity = 1;
   /**
+   * 2026-12-24 (docs/claude/2026-12-24-bubble-page-comes-back.md): the bubble's own page comes back as her window's does
+   * (electron/foundation/page-life/). `ends`: when it ended lately; `stoppedAt`: when it ended too often and was left alone (undefined: it comes back by itself).
+   */
+  private life: PageLife | null = null;
+  private stoppedAt: number | undefined;
+  private readonly ends = { ends: [] as number[] };
+  private pages: ReplyPagePorts = { closing: () => false, record: () => {} };
+  setPagePorts(ports: ReplyPagePorts): void { this.pages = ports; }
+  /** The user asks to see her: a bubble that stopped coming back is tried again, earlier endings forgiven. */
+  retryPage(): void { if (this.disposed || this.stoppedAt === undefined) return; this.stoppedAt = undefined; void this.life?.bring(); }
+  /**
    * B06: bumped when a pat/feed fade
    * starts and when it ends. The fade invalidates the paint receipt (a faded
    * bubble proves nothing); the fade-in mints a fresh one for the same text, and
    * the prefix proof sees a new revision, so a sentence waiting for its proof
-   * resumes instead of failing and cancelling the rest of the readout.
+   * resumes instead of failing and cancelling the rest of the readout. A page that died moves it too (surfaceLost).
    */
   private fadeRevision = 0;
+  /**
+   * The click on her bubble (docs/claude/2026-12-21-long-reply-pace.md). `more`: there is text of this reply the bubble does not show
+   * yet. `opened`: the user clicked, so the bubble can be scrolled while it stays. `hovered`: the pointer is over the bubble itself.
+   * The window stays click-through except while (more || opened) and hovered.
+   */
+  private more = false;
+  private opened = false;
+  private hovered = false;
+  private caught = '';
+  private readonly pointer = (event: IpcMainEvent, over: unknown) => {
+    if (!this.fromBubble(event) || typeof over !== 'boolean' || over === this.hovered) return;
+    this.hovered = over && this.catchable();
+    this.applyCatch(); this.trackSight();
+  };
+  private readonly open = (event: IpcMainEvent) => {
+    if (!this.fromBubble(event) || !this.catchable() || !this.more || this.owner.isDestroyed()) return;
+    this.opened = true;
+    this.owner.webContents.send('desk:reply-reveal');
+    this.sync();
+  };
+  private fromBubble(event: IpcMainEvent): boolean {
+    const win = this.window;
+    return !!win && !win.isDestroyed() && !win.webContents.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
+      && event.senderFrame?.url === REPLY_URL && win.webContents.getURL() === REPLY_URL;
+  }
+  private catchable(): boolean { return (this.more || this.opened) && this.interactionOpacity > 0 && (this.waiting || !!this.text.trim()); }
+  /** The mouse passes through, always but when the pointer is on a bubble that has something to give. */
+  private applyCatch(): void {
+    const win = this.window;
+    if (!win || win.isDestroyed()) return;
+    const catchable = this.catchable();
+    if (!catchable) this.hovered = false;
+    const next = `${catchable}:${this.hovered}`;
+    if (next === this.caught) return;
+    this.caught = next;
+    if (catchable) win.setIgnoreMouseEvents(!this.hovered, { forward: true }); else win.setIgnoreMouseEvents(true);
+  }
   private sentText: string | undefined;
   private anchor: ReplyAnchor = { x: 0, y: 0, visible: false };
   private side?: ReplySide;
@@ -72,6 +124,9 @@ export class PetReplyWindow {
   /** Host-only planned AND still-visible native bounds, for a separate glyph
    * surface. Neither renderer can place a window or move the other surface. */
   setEmojiLayoutListener(listener: () => void): void { this.emojiLayoutListener = listener; }
+  private windowListener: ((win: BrowserWindow) => void) | null = null;
+  /** The bubble's window, each time it is made (at the first line; again only once it was closed: a dead page is loaded again in the same window). */
+  setWindowListener(listener: (win: BrowserWindow) => void): void { this.windowListener = listener; }
   emojiExclusions(): Array<{ x: number; y: number; width: number; height: number }> {
     const bounds = [];
     const planned = this.currentLayout()?.bounds;
@@ -92,13 +147,16 @@ export class PetReplyWindow {
   private readonly completedPrefixProof=new CompletedPrefixProof({
     snapshot:()=>{
       const win=this.window;
+      if(this.pageGone())return {text:'',revision:this.contentRevision+this.fadeRevision,ownerCurrent:true,ready:false};
+      // c642: her face out of the picture for a moment hides the bubble; that is waited for (proofWaitMs), not the end of the reading.
       const ownerCurrent=(!this.disposed&&!this.owner.isDestroyed()&&this.owner.isVisible()&&!this.owner.isMinimized()&&this.owner.getOpacity()>0
-        &&(!win||!this.ready||this.waiting||!this.text.trim()||(!win.isDestroyed()&&win.isVisible()&&!win.isMinimized()
+        &&(!win||!this.ready||this.waiting||!this.text.trim()||(!win.isDestroyed()&&(!this.anchor.visible||win.isVisible())&&!win.isMinimized()
           &&win.webContents.getURL()===REPLY_URL&&win.webContents.mainFrame.url===REPLY_URL)))||this.ownerAway();
       return {text:this.text,revision:this.contentRevision+this.fadeRevision,ownerCurrent,
         ready:ownerCurrent&&this.ready&&!this.waiting&&!this.segmented&&!!this.currentLayout()&&this.interactionOpacity>0&&this.actuallyVisible()};
     },
     following:()=>this.followingText(),
+    lost:()=>this.bubbleLost(),
     current:text=>this.isCompletedPrefixCurrent(text),
     waitExact:async(text,signal)=>{
       const shown=await this.waitForPresentation(text,signal),proof=this.lastConfirmed;
@@ -108,16 +166,39 @@ export class PetReplyWindow {
   });
   private readonly lifetime = new ReplyLifetime(() => this.clear());
   private readonly move = () => this.sync();
-  private readonly hidden = () => this.clear();
+  /** She goes out to the full screen while she reads this (electron/unbound/read-on.ts): the bubble keeps its words for when she is home. */
+  private leaving: () => boolean = () => false;
+  setLeaving(leaving: () => boolean): void { this.leaving = leaving; }
+  /** What this bubble holds, in sight or not. */
+  get words(): string { return this.text; }
+  /** Put away: her words go. Only out of sight on a Mac (minimized, or covered by another window): kept, and up again when she shows. */
+  private readonly hidden = () => {
+    if (hideMeansGone(this.owner, process.platform === 'darwin') && !this.leaving()) { this.outOfSight = false; this.clear(); return; }
+    this.outOfSight = true; this.minimized();
+  };
+  private outOfSight = false;
+  private readonly shown = () => { if (this.outOfSight && !this.owner.isMinimized()) this.restored(); };
   /**
    * I-171: a minimize is a step away, not a hide (docs/claude/2026-11-21-i171-minimize-keeps-her.md). Her words and the reply's
    * place in its lifetime are kept; the bubble's native window goes with its owner and its countdown waits (trackSight), and the
    * paint proofs of the reply are void until it is shown again. A hide to the tray still clears (`hidden`).
    */
   private readonly minimized = () => { this.invalidatePresentation(); this.trackSight(); };
+  /**
+   * 2026-12-21: the companion page, which alone fills this bubble, is dead: no bubble will come up for this reply, so her voice waits for
+   * none (what it reads is in the chat). A page that is back fills it again (electron/foundation/page-life/), and is waited for as ever.
+   */
+  private pageGone(): boolean { try { return !this.disposed && !this.owner.isDestroyed() && this.owner.webContents.isCrashed(); } catch { return false; } }
+  /** Her page died under this reply: the page that comes back does not put a finished reply up again. Until there are new words. */
+  private died = false;
+  private readonly pageDied = () => { this.died = true; this.completedPrefixProof.changed(); };
+  bubbleLost(): boolean { return !this.disposed && (this.died || this.pageGone() || (this.stoppedAt !== undefined && this.ownerShown())); }
+  /** A bubble that stopped coming back is not waited for only while she is in sight (or minimized): from the tray nothing is read, as ever. */
+  private ownerShown(): boolean { return this.ownerAway() || (!this.owner.isDestroyed() && this.owner.isVisible() && !this.owner.isMinimized() && this.owner.getOpacity() > 0); }
   /** I-174 item 9 (user: she finishes saying and reading): her window only minimized, this reply's words kept for its return. */
   private ownerAway(): boolean { return !this.disposed && minimizedAway(this.owner); }
   private readonly restored = () => {
+    this.outOfSight = false;
     if (this.hasContent()) this.returned(); else this.clear(); // I-171: what she was saying is still there; nothing to keep: as before
     const win = this.window;
     // Windows restores owned HWNDs after the parent's restore event, without a
@@ -144,9 +225,12 @@ export class PetReplyWindow {
    */
   constructor(private readonly owner: BrowserWindow, private readonly linger: (bubble: ReplyLingerBubble) => number = replyLingerWithoutMood) {
     owner.on('move', this.move); owner.on('resize', this.move);
-    owner.on('hide', this.hidden); owner.on('minimize', this.minimized); owner.on('restore', this.restored);
+    owner.on('hide', this.hidden); owner.on('minimize', this.minimized); owner.on('restore', this.restored); owner.on('show', this.shown);
     owner.on('closed', this.closed);
+    owner.webContents?.on?.('render-process-gone', this.pageDied);
     ipcMain.on('desk:reply-presented', this.presented);
+    ipcMain.on('desk:reply-pointer', this.pointer);
+    ipcMain.on('desk:reply-open', this.open);
   }
   /**
    * Returns this reply's lifetime when `value` completes it, and while a completed reply is kept, how long it still stays
@@ -166,7 +250,11 @@ export class PetReplyWindow {
     if (patch.anchor) this.anchor = { ...patch.anchor };
     if (patch.anchor && Object.keys(patch).length === 1 && !this.hasContent()) { this.emojiLayoutListener?.(); return; } // 2026-11-30: no bubble on screen: only where her head is
     if (patch.state === 'hidden') { this.clear(); return; }
+    if (patch.state === 'waiting' || patch.text) this.died = false;
     if (patch.state === 'waiting') { this.cancelNextPresentation(); if (!this.waiting) this.keeper.release(); }
+    if (patch.state === 'waiting') { this.opened = false; this.more = false; } // a new reply
+    if (patch.more !== undefined) this.more = patch.more;
+    if (patch.opened) this.opened = true;
     const wasFaded = this.interactionOpacity <= 0;
     if (patch.interactionOpacity !== undefined) this.interactionOpacity = patch.interactionOpacity;
     const fadeEnded = wasFaded && this.interactionOpacity > 0;
@@ -195,7 +283,7 @@ export class PetReplyWindow {
     const pieces = this.pieces ? { mode: this.pieces.mode, ends: [...this.pieces.ends] } : null;
     try { return safeLingerMs(this.linger({ text: this.text, pieces, segmented: this.segmented })); } catch { return safeLingerMs(NaN); }
   }
-  clear(): void { this.keeper.release(); this.completedPrefixProof.cancel();this.completedPrefixPaint=null;this.cancelNextPresentation(); this.lifetime.cancel(); this.lastConfirmed = null; this.presentation.clear(); this.text = ''; this.pieces = null; this.waiting = false; this.segmented = false; this.interactionOpacity = 1; if (this.window && !this.window.isDestroyed()) this.window.hide(); }
+  clear(): void { this.keeper.release(); this.completedPrefixProof.cancel();this.completedPrefixPaint=null;this.cancelNextPresentation(); this.lifetime.cancel(); this.lastConfirmed = null; this.presentation.clear(); this.text = ''; this.pieces = null; this.waiting = false; this.segmented = false; this.interactionOpacity = 1; this.more = this.opened = this.hovered = false; this.applyCatch(); if (this.window && !this.window.isDestroyed()) this.window.hide(); }
   /** The latency probe only (electron/brain/reply-latency.ts: developer mode, and the journal's first-character number); replaces any previous observer. */
   setObserver(observer: ReplySurfaceObserver | null): void { this.observer = observer; }
   private notify(kind: keyof ReplySurfaceObserver): void {
@@ -213,6 +301,7 @@ export class PetReplyWindow {
    * of it, painted or not (no paint receipt is waited for: the voice starts on its own and the bubble follows); null when it cannot be seen.
    */
   followingText():string|null{
+    if(this.pageGone()||this.stoppedAt!==undefined)return ''; // 2026-12-21; 2026-12-24: the bubble stopped coming back
     if(this.ownerAway())return this.text||(this.waiting?'':null); // I-174 item 9: minimized, her voice goes on; the bubble shows it on restore
     if(this.holdCurrent())return '';
     try{return !this.disposed&&!!this.text&&!this.owner.isDestroyed()&&this.owner.isVisible()&&!this.owner.isMinimized()&&this.owner.getOpacity()>0
@@ -316,18 +405,26 @@ export class PetReplyWindow {
     return !!win && !win.isDestroyed() && this.ready && !this.waiting && !!this.text.trim()
       && win.isVisible() && !win.isMinimized() && win.getOpacity() > 0 && win.getParentWindow() === this.owner && !!this.currentLayout();
   }
-  private trackSight(): void { if (!this.disposed) this.lifetime.visible(this.canBeSeen()); }
+  private trackSight(): void { if (!this.disposed) this.lifetime.visible(this.canBeSeen() && !(this.opened && this.hovered)); } // she waits while you read what you opened
   sync(): void {
     this.place();
     this.trackSight();
   }
+  /** Minimized while she reads on: its page keeps up with her words, so the first frame after a restore is the sentence she is at, not where she was. */
+  private keepWords(win: BrowserWindow): void {
+    if (!this.placed || !this.ready || this.waiting || !this.ownerAway()) return;
+    win.webContents.send('desk:reply-render', { text: this.text, waiting: false, segmented: this.segmented, pieces: this.pieces, layout: this.placed,
+      interactionOpacity: this.interactionOpacity, presentationToken: null, catch: false, opened: this.opened });
+  }
+  private placed: ReplyLayout | null = null;
   private place(): void {
     // Re-evaluate the other surface before moving/showing this reply. The
     // planned geometry is already current even while its native paint is late.
     this.emojiLayoutListener?.();
     if (!this.window || this.window.isDestroyed() || this.owner.isDestroyed()) return;
     const layout = this.currentLayout();
-    if (!layout) { this.invalidatePresentation(); this.window.hide(); return; }
+    if (!layout) { this.invalidatePresentation(); this.window.hide(); this.keepWords(this.window); return; }
+    this.placed = layout;
     if (this.interactionOpacity <= 0) this.invalidatePresentation();
     if (!this.ready) { if (this.window.isVisible()) this.window.hide(); return; }
     this.side = this.keeper.side ?? layout.side;
@@ -336,19 +433,56 @@ export class PetReplyWindow {
     if (this.window.isAlwaysOnTop() !== this.owner.isAlwaysOnTop()) this.window.setAlwaysOnTop(this.owner.isAlwaysOnTop(), PET_TOPMOST_LEVEL);
     const current = this.window.getBounds();
     if (Object.entries(layout.bounds).some(([key, value]) => current[key as keyof typeof current] !== value)) this.window.setBounds(layout.bounds);
+    this.applyCatch();
     const textChanged = this.text !== this.sentText;
     this.window.webContents.send('desk:reply-render', { ...(textChanged ? { text: this.text } : {}), waiting: this.waiting, segmented: this.segmented,
       pieces: this.waiting ? null : this.pieces, layout, interactionOpacity: this.interactionOpacity,
-      presentationToken: this.waiting ? null : this.presentation.currentToken(this.window.webContents) });
+      presentationToken: this.waiting ? null : this.presentation.currentToken(this.window.webContents),
+      catch: this.catchable(), opened: this.opened });
     this.sentText = this.text;
     if (textChanged) this.notify('rendered');
     if (!this.window.isVisible()) this.window.showInactive();
     this.completedPrefixProof.changed();
   }
+  /**
+   * Its page is gone (crashed, killed, out of memory, did not load). What it holds stays here and goes up again on the page that comes back.
+   * The revision moves first, so a sentence waiting for its proof waits for that page: neither failed nor read twice.
+   */
+  private surfaceLost(win: BrowserWindow): void {
+    this.fadeRevision++; this.ready = false; this.sentText = undefined; this.caught = ''; this.hovered = false;
+    this.invalidatePresentation(); win.hide(); this.trackSight();
+  }
+  /** The page is loaded again: the same words, to be painted anew; what is left of a finished reply's time runs from when it shows. */
+  private surfaceBack(win: BrowserWindow): void {
+    if (this.disposed || this.window !== win || win.isDestroyed()) return;
+    this.ready = true;
+    if (!this.waiting && this.text.trim() && !this.presentation.currentToken(win.webContents)) this.presentation.begin(this.text, win.webContents);
+    this.sync();
+  }
+  /** After the window's own listeners: what the dead page held is let go of before it is loaded again. */
+  private watchSurface(win: BrowserWindow): void {
+    const life = this.life = watchPage(win as unknown as PageHostWindow, {
+      closing: () => this.disposed || this.pages.closing(),
+      load: () => win.loadURL(REPLY_URL),
+      record: row => this.pages.record(row),
+      lost: () => {},
+      loaded: () => this.surfaceBack(win),
+      back: () => {},
+      stopped: () => { this.stoppedAt = Date.now(); this.completedPrefixProof.changed(); }, // no notice in her window: her voice and the chat still have the words
+      history: this.ends,
+    });
+    win.webContents.on('did-finish-load', () => life.stage(false)); // nothing to load after the document
+  }
   private ensureWindow(): void {
-    if (this.window && !this.window.isDestroyed()) return;
+    if (this.window && !this.window.isDestroyed()) {
+      // Left alone for as long as those endings are counted: with new words it is tried again.
+      if (this.stoppedAt !== undefined && Date.now() - this.stoppedAt >= PAGE_LIFE_KNOBS.recentMs) this.retryPage();
+      return;
+    }
+    this.stoppedAt = undefined;
     this.ready = false;
     this.sentText = undefined;
+    this.caught = ''; this.hovered = false;
     const win = this.window = new BrowserWindow({
       parent: this.owner, width: 1, height: 1, show: false, transparent: true,
       backgroundColor: '#00000000', frame: false, resizable: false, movable: false,
@@ -356,6 +490,7 @@ export class PetReplyWindow {
       webPreferences: { preload: path.join(__dirname, 'reply-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, backgroundThrottling: true },
     });
     win.setIgnoreMouseEvents(true);
+    this.windowListener?.(win);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', event => event.preventDefault());
     win.webContents.on('will-attach-webview', event => event.preventDefault());
@@ -363,22 +498,28 @@ export class PetReplyWindow {
     win.on('show', () => { if (!this.currentLayout()) { this.invalidatePresentation(); win.hide(); } this.trackSight(); });
     win.on('hide', () => { if (this.window === win) { this.invalidatePresentation(); this.trackSight(); } });
     win.on('minimize', () => { if (this.window === win) { this.invalidatePresentation(); this.trackSight(); } });
-    win.on('closed', () => { if (this.window === win) { this.completedPrefixProof.cancel();this.completedPrefixPaint=null;this.cancelNextPresentation(); this.lastConfirmed = null; this.presentation.clear(); this.window = null; this.ready = false; this.trackSight(); } });
-    win.webContents.on('did-fail-load', () => { if (this.window === win) { this.invalidatePresentation(); this.ready = false; win.hide(); } });
-    win.webContents.on('render-process-gone', () => { if (this.window === win) { this.invalidatePresentation(); this.ready = false; win.hide(); } });
+    win.on('closed', () => { if (this.window === win) { this.completedPrefixProof.cancel();this.completedPrefixPaint=null;this.cancelNextPresentation(); this.lastConfirmed = null; this.presentation.clear(); this.window = null; this.life?.dispose(); this.life = null; this.ready = false; this.trackSight(); } });
+    win.webContents.on('did-fail-load', () => { if (this.window === win) this.surfaceLost(win); });
+    win.webContents.on('render-process-gone', () => { if (this.window === win) this.surfaceLost(win); });
     win.webContents.on('did-start-loading', () => { if (this.window === win && this.ready) { this.invalidatePresentation(); this.ready = false; win.hide(); } });
     win.webContents.on('destroyed', () => { if (this.window === win) { this.invalidatePresentation(); this.ready = false; this.trackSight(); } });
+    this.watchSurface(win);
     void win.loadURL(REPLY_URL).then(() => {
       if (this.disposed || this.window !== win || win.isDestroyed()) return;
       this.ready = true; this.sync();
-    }).catch(error => { if (!this.disposed && this.window === win) { this.invalidatePresentation(); this.ready = false; console.error('回答气泡无法打开：', error); } });
+    }).catch(error => {
+      if (this.disposed || this.window !== win) return;
+      console.error('回答气泡无法打开：', error);
+      this.surfaceLost(win); this.life?.gone('load-failed', (error as { errno?: unknown } | null)?.errno); // the watch only counts a failed load after one that worked
+    });
   }
   dispose(): void {
     if (this.disposed) return;
-    this.disposed = true; this.clear();
-    this.presentation.dispose(); ipcMain.removeListener('desk:reply-presented', this.presented);
+    this.disposed = true; this.clear(); this.life?.dispose(); this.life = null;
+    this.presentation.dispose(); ipcMain.removeListener('desk:reply-presented', this.presented); ipcMain.removeListener('desk:reply-pointer', this.pointer); ipcMain.removeListener('desk:reply-open', this.open);
     this.owner.removeListener('move', this.move); this.owner.removeListener('resize', this.move);
-    this.owner.removeListener('hide', this.hidden); this.owner.removeListener('minimize', this.minimized); this.owner.removeListener('restore', this.restored); this.owner.removeListener('closed', this.closed);
+    this.owner.removeListener('hide', this.hidden); this.owner.removeListener('minimize', this.minimized); this.owner.removeListener('restore', this.restored); this.owner.removeListener('show', this.shown); this.owner.removeListener('closed', this.closed);
+    if (!this.owner.isDestroyed()) this.owner.webContents?.removeListener?.('render-process-gone', this.pageDied);
     if (this.window && !this.window.isDestroyed()) this.window.destroy();
     this.window = null;
   }

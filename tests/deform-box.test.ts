@@ -199,8 +199,8 @@ function harness(format: 'mmd' | 'vrm', fps: number, knobs: DeformKnobs | null =
 const hooked = (model: DeformModel) => model.meshes.flatMap(mesh => list(mesh.material)).map(m => Object.hasOwn(m, 'onBeforeCompile'));
 const NAMES = ['Turn', 'Move', 'Crown', 'Twist', 'Shoulder', 'Chest'];
 
-test('the box is the last tool of the list, off by default, under the small limit; a model without a head has none; without a rib cage her head still has', () => {
-  assert.equal(TOOLS.at(-1), BOX_KIND);
+test('the box comes after the pinch, puff and pull (the press after it, then the tools made later), off by default, under the small limit; a model without a head has none; without a rib cage her head still has', () => {
+  assert.equal(TOOLS[TOOLS.indexOf(BOX_KIND) + 1]?.name ?? null, 'press');
   assert.equal(defaultDeformSettings().tools.box.enabled, false);
   assert.ok(deformOff({ ...defaultDeformSettings(), enabled: true, tools: { ...defaultDeformSettings().tools, grab: { ...defaultDeformSettings().tools.grab, enabled: false } } }));
   const { context } = boxed('mmd');

@@ -1,5 +1,6 @@
 import { uiText } from '../foundation/ui-language';
 import { icon } from '../foundation/icons';
+import { LOOK_BUTTON_MESSAGE, LOOK_ME_MESSAGE } from '../../shared/foundation/app-written-lines';
 
 /**
  * 识图分三档 · 第 1 步「细看」(docs/claude/2026-11-03-image-depth-step1.md): the "给她看看屏幕" button, in the companion's chat and in the
@@ -9,15 +10,14 @@ import { icon } from '../foundation/icons';
  * words ("你看看这个") does the same without the button; this one always works.
  */
 export const LOOK_BUTTON_LABEL = '给她看看屏幕';
-/** Sent when the box is empty. */
-export const LOOK_BUTTON_MESSAGE = '你看看我的屏幕。';
+/** Sent when the box is empty (the words are in shared/foundation/app-written-lines.ts: the app wrote them, not the user). */
+export { LOOK_BUTTON_MESSAGE, LOOK_ME_MESSAGE };
 /**
  * I-084 beside it, only while 「发图片」 is on. It sends what is typed — or
  * "你看看我。" — with one clear camera picture taken right then (preload `sharedAttachments({ lookAtMe: true })`), exactly like saying
  * "看看我" (it also lifts a "别看", as those words do). Nothing is captured while 「发图片」 is off: the host checks again.
  */
 export const LOOK_ME_LABEL = '让她看看我';
-export const LOOK_ME_MESSAGE = '你看看我。';
 export type LookButtonKind = 'screen' | 'me';
 
 /** The text the button sends: what the user typed, or the default ask. */

@@ -34,7 +34,7 @@ export function sightOnScreenM(head: V3, heading: number, yaw: number, pitch: nu
 }
 
 /** One frame of the page's readout: `owner` keys the view (the page's developer overlay). */
-export function herGazeDebug(owner: object, dt: number, figure: UnboundFigure, gaze: HerOutGaze, camera: Camera, pointer: { x: number; y: number; inside: boolean }, width: number, height: number): void {
+export function herGazeDebug(owner: object, dt: number, figure: UnboundFigure, gaze: Pick<HerOutGaze, 'readout'>, camera: Camera, pointer: { x: number; y: number; inside: boolean }, width: number, height: number): void {
   const view = gazeDebug(owner, true);
   if (!view) return;
   try {

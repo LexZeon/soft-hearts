@@ -25,6 +25,8 @@ export interface BoxFace {
   readonly stress: number;
   /** A hand pats her head. */
   readonly pat: number;
+  /** The beat of a song she moves to (-1..1, + pressed down on it; src/stage/music-body/); absent: none. */
+  readonly beat?: number;
 }
 export interface BoxInput extends BoxFace {
   /** How far her hop has her off the ground (world units; below standing: negative). */
@@ -52,6 +54,8 @@ const DEEP = 1.5, BREATH_MOST = 1.6;
 const SLUMP = { shoulder: [0, -0.024, 0.01], chest: [0, -0.006, -0.012], move: [0, -0.01, 0.004] } as const;
 const STRETCH = { shoulder: [0, 0.02, -0.002], chest: [0, 0.004, 0.008], move: [0, 0.016, 0], crown: [0, 0.008, 0] } as const;
 const SHAKE = { hz: 4.6, shoulder: 0.009, chest: 0.006, move: 0.003 };
+/** A song's beat: head, crown, shoulders and chest give a little on it and stretch back between two. */
+const BEAT = { move: -0.007, crown: -0.007, shoulder: -0.007, chest: -0.004 };
 const BOUNCE = { move: 0.01, crown: 0.006 }, PRESS = { crown: -0.022, move: -0.004 };
 /** A landing: the soft parts go on a little (at most this), head, crown and shoulders. */
 const LANDING = { limit: 0.016, share: 0.5, crown: 0.5 };
@@ -134,7 +138,7 @@ export class BoxDrive {
   readonly chest = new LagSpring();
   private readonly amount = new Eased(); private readonly breathing = new Eased(); private readonly shape = new Eased();
   private readonly sad = new Eased(); private readonly surprise = new Eased(); private readonly joy = new Eased();
-  private readonly laugh = new Eased(); private readonly stress = new Eased(); private readonly pat = new Eased(); private readonly land = new Eased();
+  private readonly laugh = new Eased(); private readonly stress = new Eased(); private readonly pat = new Eased(); private readonly beat = new Eased(); private readonly land = new Eased();
   /** What the lag is drawn as: eased once more, so a very quick turn does not flip the rim from one side to the other in a frame or two. */
   private readonly drawn = [0, 1, 2, 3, 4, 5, 6].map(() => new Eased());
   private phase = 0;
@@ -151,7 +155,7 @@ export class BoxDrive {
 
   /** A hard cut: what was moving is forgotten (no impulse); what is a shape stays where it is. `drop`: a trial too. */
   cut(drop: boolean): void {
-    for (const part of [this.head, this.chest, this.stress, this.pat, this.land, this.laugh, ...this.drawn]) part.zero();
+    for (const part of [this.head, this.chest, this.stress, this.pat, this.beat, this.land, this.laugh, ...this.drawn]) part.zero();
     this.lift = null;
     if (drop) this.trial = -1;
   }
@@ -161,7 +165,7 @@ export class BoxDrive {
     const off = !sizes, amount = this.amount.step(dt, sizes?.amount ?? 0, SPRINGS.knob), wide = this.breathing.step(dt, sizes?.breath ?? 0, SPRINGS.knob), shape = this.shape.step(dt, sizes?.mood ?? 0, SPRINGS.knob) * amount;
     if (this.trial >= 0) { this.trial += dt; if (off || (this.trial >= TRIAL_SECONDS && !this.keep)) this.trial = -1; else if (this.trial >= TRIAL_SECONDS) this.trial = TRIAL.turnS; }
     const sad = this.sad.step(dt, face.sad, SPRINGS.mood), surprise = this.surprise.step(dt, face.surprise, SPRINGS.quick), joy = Math.min(1, Math.max(0, this.joy.step(dt, face.joy, SPRINGS.mood)));
-    const laugh = this.laugh.step(dt, face.laugh, SPRINGS.quick), stress = this.stress.step(dt, face.stress, SPRINGS.bounce), pat = this.pat.step(dt, face.pat, SPRINGS.press);
+    const laugh = this.laugh.step(dt, face.laugh, SPRINGS.quick), stress = this.stress.step(dt, face.stress, SPRINGS.bounce), pat = this.pat.step(dt, face.pat, SPRINGS.press), beat = this.beat.step(dt, Math.min(1, Math.max(-1, face.beat ?? 0)), SPRINGS.press) * shape;
     // Her hop, as a lag behind how high she is (the first frame with a hop's height starts from there: no impulse).
     const at = Number.isFinite(lift) ? lift : 0, from = this.lift ?? at;
     if (dt > 0) { [this.land.x, this.land.v] = springTo(this.land.x, this.land.v, 0, at - from, SPRINGS.land, dt); this.land.x -= at - from; }
@@ -177,14 +181,14 @@ export class BoxDrive {
     const s = this.shown, put = (out: number[], ...parts: readonly (readonly [number, readonly number[]])[]) => { for (let i = 0; i < 3; i++) { out[i] = 0; for (const [k, way] of parts) out[i] += k * way[i]; } };
     const room = (LIMIT_FLOOR + (1 - LIMIT_FLOOR) * Math.min(1, amount)) * (amount > 0 ? 1 : 0), turn = this.head.shown(LAG_GAIN * give, TURN_LIMIT * room), twist = this.chest.shown(LAG_GAIN * give, TWIST_LIMIT * room);
     for (let i = 0; i < 3; i++) { s.turn[i] = this.drawn[i].step(dt, turn[i], SPRINGS.silk); s.twist[i] = this.drawn[i + 3].step(dt, twist[i], SPRINGS.silk); }
-    put(s.move, [sad * shape, SLUMP.move], [surprise * shape, STRETCH.move], [1, [0, shake * SHAKE.move + stress * shape * BOUNCE.move + pat * shape * PRESS.move + land, 0]]);
-    put(s.crown, [surprise * shape, STRETCH.crown], [1, [0, stress * shape * BOUNCE.crown + pat * shape * PRESS.crown + land * LANDING.crown, 0]]);
-    put(s.shoulder, [sad * shape, SLUMP.shoulder], [surprise * shape, STRETCH.shoulder], [this.breath, BREATH_SHOULDER], [1, [0, shake * SHAKE.shoulder + land, 0]]);
-    put(s.chest, [sad * shape, SLUMP.chest], [surprise * shape, STRETCH.chest], [this.breath, BREATH_CHEST], [1, [0, shake * SHAKE.chest, 0]]);
+    put(s.move, [sad * shape, SLUMP.move], [surprise * shape, STRETCH.move], [1, [0, shake * SHAKE.move + stress * shape * BOUNCE.move + pat * shape * PRESS.move + land + beat * BEAT.move, 0]]);
+    put(s.crown, [surprise * shape, STRETCH.crown], [1, [0, stress * shape * BOUNCE.crown + pat * shape * PRESS.crown + land * LANDING.crown + beat * BEAT.crown, 0]]);
+    put(s.shoulder, [sad * shape, SLUMP.shoulder], [surprise * shape, STRETCH.shoulder], [this.breath, BREATH_SHOULDER], [1, [0, shake * SHAKE.shoulder + land + beat * BEAT.shoulder, 0]]);
+    put(s.chest, [sad * shape, SLUMP.chest], [surprise * shape, STRETCH.chest], [this.breath, BREATH_CHEST], [1, [0, shake * SHAKE.chest + beat * BEAT.chest, 0]]);
   }
 
   state(): Record<string, number> {
     return { headLag: Math.hypot(...this.shown.turn), bodyLag: Math.hypot(...this.shown.twist), pulled: Math.hypot(...this.shown.turn) / TURN_LIMIT, breath: this.breath, sad: this.sad.x, surprise: this.surprise.x, joy: this.joy.x,
-      laugh: this.laugh.x, stress: this.stress.x, pat: this.pat.x, land: this.land.x, trial: this.trial, amount: this.amount.x };
+      laugh: this.laugh.x, stress: this.stress.x, pat: this.pat.x, land: this.land.x, beat: this.beat.x, trial: this.trial, amount: this.amount.x };
   }
 }

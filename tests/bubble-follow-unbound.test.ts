@@ -19,7 +19,7 @@ function world(options: { follows?: boolean } = {}) {
   const hold = new UnboundBubbleHold({
     emit: event => {
       emitted.push(event);
-      // What electron/unbound/host.ts sendBubble does with each piece: the proof records what the page was given.
+      // What electron/unbound/her-bubble.ts send does with each piece: the proof records what the page was given.
       if (event.type === 'hold') proof.hold(event.id); else if (event.type === 'delta') proof.sent(event.id, event.text);
     },
     now: () => now, setTimer: (fn, ms) => { const id = ++next; timers.set(id, { at: now + ms, fn }); return id; }, clearTimer: id => { timers.delete(id as number); },

@@ -35,7 +35,7 @@ export interface SayAckPorts {
   addressee?(): string | null;
 }
 
-interface Pending { sentAt: number; giveUp: unknown; waiter: ((heard: SayHeard | null) => void) | null; later: (heard: SayHeard) => void }
+interface Pending { sentAt: number; giveUp: unknown; waiter: ((heard: SayHeard | null) => void) | null; later: (heard: SayHeard) => void; unanswered?: () => void }
 
 /** How many taken-back lines are remembered (a later request for one is refused; an unknown number is refused too). */
 const TAKEN_BACK_KEEP = 64;
@@ -46,11 +46,13 @@ export class UnboundSayAcks implements HandedLineGate {
   private readonly takenBack = new Map<number, number>();
   constructor(private readonly ports: SayAckPorts, private readonly knobs: { unboundAckGiveUpMs: number } = SEND_DROP_KNOBS) {}
 
-  /** A line goes out: its number and the time of its submit. `later`: how it ended, when nobody waits any more (a drop, or a late 'sent'). */
-  start(later: (heard: SayHeard) => void): { line: number; sentAt: number } {
+  /** A line goes out: its number and the time of its submit. `later`: how it ended, when nobody waits any more (a drop, or a late 'sent'). `unanswered`: it was sent, and her turn ended without a word. */
+  start(later: (heard: SayHeard) => void, unanswered?: () => void, voiced = false): { line: number; sentAt: number } {
     const line = ++this.last, sentAt = this.ports.now();
+    if (voiced) this.voicedLines.add(line);
+    while (this.voicedLines.size > TAKEN_BACK_KEEP) this.voicedLines.delete(this.voicedLines.values().next().value!);
     const giveUp = this.ports.setTimer(() => this.settle(line, { dropped: 'no-ack' }), this.knobs.unboundAckGiveUpMs);
-    this.lines.set(line, { sentAt, giveUp, waiter: null, later });
+    this.lines.set(line, { sentAt, giveUp, waiter: null, later, unanswered });
     if (this.lines.size === 1) this.wake(true);
     return { line, sentAt };
   }
@@ -92,6 +94,13 @@ export class UnboundSayAcks implements HandedLineGate {
   /** Its request was accepted (HandedLineGate): the line is sent. */
   sent(line: number): void { this.settle(line, 'sent'); }
 
+  /** Her turn ended without a word (HandedLineGate): its box hears it, once. */
+  unanswered(line: number): void {
+    const later = this.sentLines.get(line);
+    if (later && this.sentLines.delete(line)) { try { later(); } catch { /* a closing window */ } }
+  }
+  private readonly sentLines = new Map<number, () => void>();
+
   /** I-209 step 3 ("点谁和谁说"): this line was typed into the box of `owner` (null: the first one's). Kept for the last TAKEN_BACK_KEEP lines. */
   own(line: number, owner: string | null): void {
     if (!owner) { this.owners.delete(line); return; }
@@ -103,6 +112,10 @@ export class UnboundSayAcks implements HandedLineGate {
   /** HandedLineGate: a line without a number (voice input) goes to the one you clicked last while several are on stage. */
   addressee(): string | null { try { return this.ports.addressee?.() ?? null; } catch { return null; } }
   private readonly owners = new Map<number, string>();
+  /** HandedLineGate: the lines that were heard, not typed (electron/voice/spoken-to-stage.ts). */
+  private readonly voicedLines = new Set<number>();
+  voiced(line: number): boolean { return this.voicedLines.has(line); }
+  voicedPending(): boolean { return [...this.lines.keys()].some(line => this.voicedLines.has(line)); }
 
   /** Lines still on their way (tests, diagnostics). */
   get pending(): number { return this.lines.size; }
@@ -113,7 +126,8 @@ export class UnboundSayAcks implements HandedLineGate {
     this.lines.delete(line);
     this.ports.clearTimer(p.giveUp);
     if (!this.lines.size) this.wake(false);
-    if (heard !== 'sent') {
+    if (heard === 'sent') { if (p.unanswered) this.sentLines.set(line, p.unanswered); while (this.sentLines.size > TAKEN_BACK_KEEP) this.sentLines.delete(this.sentLines.keys().next().value!); }
+    else {
       if (heard.dropped === 'no-ack') { this.takenBack.set(line, p.sentAt); while (this.takenBack.size > TAKEN_BACK_KEEP) this.takenBack.delete(this.takenBack.keys().next().value!); }
       this.note(heard.dropped, p.sentAt);
     }

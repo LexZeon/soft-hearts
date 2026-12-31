@@ -1,9 +1,10 @@
 import type { AppSettings } from '../../shared/foundation/settings';
 import { CUE_TEXT, FEED_CUE_KINDS, FEED_CUE_MAX_BYTES, FEED_SOUND_IDS, type CueKind, type FeedCueClip } from '../../shared/initiative/feed-cue';
 import type { TtsConfig } from '../../shared/foundation/tts-config';
-import { SharedAudioOutput, defaultAudioTimers, type AudioOutputTimers } from '../voice';
+import { SHORT_SOUND_KEY_PREFIX, type SpeechFaceCue } from '../../shared/voice';
+import { SharedAudioOutput, defaultAudioTimers, instrumentSentence, instrumentSpecOf, shortSoundCues, type AudioOutputTimers, type InstrumentSound } from '../voice';
 import type { FeedCuePort, FeedCueStarted } from './feed-speech-pause';
-import { fallbackUtteranceLang, pickSystemVoice } from '../voice';
+import { clearSystemEngine, deliverAsHers, fallbackUtteranceLang, handToSystemEngine, onlyInSystemEngine, pickSystemVoice, systemEngineBusy } from '../voice';
 
 export interface FeedCueApi { synthesizeFeedCue?(kind: CueKind): Promise<FeedCueClip | null> }
 export interface FeedCuePlayerOptions {
@@ -24,6 +25,8 @@ export interface FeedCuePlayerOptions {
    * ("啊～""嗯～") for the feeding player, or `kinds` when given. #32's other sounds are fetched only once she is being fed.
    */
   prefetchKinds?: readonly CueKind[];
+  /** I-288: a cue in her instrument voice moves her lips by its own score (the snack's mouth still has priority, src/unbound/mouth.ts); where a reply's facts go. Other voices: nothing. */
+  speechFace?(cue: SpeechFaceCue): void;
 }
 
 /** Chromium can drop an utterance spoken in the same task as cancel(). */
@@ -36,6 +39,8 @@ const MAX_FETCHING = 2;
 const RETRY_MS = 60_000;
 /** A cue never holds anything longer than this, even if the engine never reports its end. */
 const MAX_CUE_MS = 3000;
+/** One number per cue of any player: each is its own turn for her mouth (a random first one: the other window counts its own). */
+let shortSounds = Math.floor(Math.random() * 1e9);
 /** System cues are a touch brighter than the reply voice. */
 const SYSTEM_CUE_PITCH = 1.12;
 
@@ -96,7 +101,7 @@ export class FeedCuePlayer implements FeedCuePort {
   ready(kind: CueKind): boolean {
     const config = this.config();
     if (this.disposed || !config || !this.voice().enabled) return false;
-    if (config.provider === 'system') return true;
+    if (config.provider === 'system' || config.provider === 'instrument') return true; // I-288 batch 2: her instrument voice makes it here, at once
     return config.provider === 'bailian' && this.clips.has(this.identity(config) + kind);
   }
 
@@ -111,6 +116,10 @@ export class FeedCuePlayer implements FeedCuePort {
       return this.playClip(samples, voice.volume, token, startedAt, deadlineMs);
     }
     if (config.provider === 'system') return this.speak(kind, voice, token, startedAt, deadlineMs);
+    if (config.provider === 'instrument') { // I-288 batch 2: the cue in her own instrument (a few ms to make), played like a Bailian clip
+      const sound = instrumentSentence(CUE_TEXT[kind], instrumentSpecOf(config), () => this.now());
+      return this.playClip(sound.pcm, voice.volume, token, startedAt, deadlineMs, sound.sampleRate, sound);
+    }
     return null;
   }
 
@@ -126,14 +135,14 @@ export class FeedCuePlayer implements FeedCuePort {
     if (this.ownsAudio) this.audio.dispose();
   }
 
-  private async playClip(samples: Float32Array, volume: number, token: number, startedAt: number, deadlineMs: number): Promise<FeedCueStarted | null> {
+  private async playClip(samples: Float32Array, volume: number, token: number, startedAt: number, deadlineMs: number, sampleRate = 24000, made?: InstrumentSound): Promise<FeedCueStarted | null> {
     const lease = await this.within(this.audio.acquire().catch(() => null), deadlineMs - (this.now() - startedAt));
     if (!lease) return null;
     if (token !== this.token || this.now() - startedAt > deadlineMs) { lease.release(); return null; }
     const context = lease.context;
     let source: AudioBufferSourceNode, gain: GainNode;
     try {
-      const buffer = context.createBuffer(1, samples.length, 24000);
+      const buffer = context.createBuffer(1, samples.length, sampleRate);
       buffer.getChannelData(0).set(samples);
       gain = context.createGain(); gain.gain.value = Math.max(0, Math.min(1, volume)); gain.connect(context.destination);
       source = context.createBufferSource(); source.buffer = buffer; source.connect(gain);
@@ -141,8 +150,11 @@ export class FeedCuePlayer implements FeedCuePort {
     let finish!: () => void;
     const ended = new Promise<void>(resolve => { finish = resolve; });
     let done = false;
+    const key = `${SHORT_SOUND_KEY_PREFIX}${made ? ++shortSounds : 0}#0`;
+    const tell = (cue: SpeechFaceCue) => { if (made) try { this.options.speechFace?.(cue); } catch { /* presentation only */ } };
     const end = () => {
       if (done) return; done = true;
+      tell({ kind: 'stop', key });
       try { source.disconnect(); gain.disconnect(); } catch { /* Already detached. */ }
       lease.release(); finish();
       if (this.current === handle) this.current = null;
@@ -150,9 +162,10 @@ export class FeedCuePlayer implements FeedCuePort {
     const handle = { stop: () => { try { source.stop(); } catch { /* Not started. */ } end(); } };
     source.onended = end;
     source.start(context.currentTime + 0.01);
+    if (made) for (const cue of shortSoundCues(key, made, (0.01 + (context.baseLatency || 0) + (context.outputLatency || 0)) * 1000)) tell(cue);
     this.current = handle;
     // A device that never reports the end cannot hold the reply.
-    const guard = this.timers.set(end, Math.ceil(samples.length / 24) + 500);
+    const guard = this.timers.set(end, Math.ceil(samples.length / (sampleRate / 1000)) + 500);
     void ended.then(() => this.timers.clear(guard));
     return { ended };
   }
@@ -164,11 +177,12 @@ export class FeedCuePlayer implements FeedCuePort {
     if (token !== this.token) return null;
     let utterance: SpeechSynthesisUtterance;
     try {
+      if (systemEngineBusy()) return null; // her words (or another sound) are in the queue: skipped, never queued behind them
       utterance = new SpeechSynthesisUtterance(CUE_TEXT[kind]);
       const voices = speechSynthesis.getVoices();
       utterance.voice = pickSystemVoice(voices, voice.voiceURI);
       utterance.lang = utterance.voice?.lang ?? fallbackUtteranceLang();
-      utterance.rate = voice.rate; utterance.pitch = SYSTEM_CUE_PITCH; utterance.volume = voice.volume;
+      deliverAsHers(utterance, voice.rate, SYSTEM_CUE_PITCH); utterance.volume = voice.volume;
     } catch { return null; }
     let finish!: () => void, begin!: (started: boolean) => void;
     const ended = new Promise<void>(resolve => { finish = resolve; });
@@ -177,15 +191,16 @@ export class FeedCuePlayer implements FeedCuePort {
     const end = () => { if (state === 'done') return; state = 'done'; begin(false); finish(); if (this.current === handle) this.current = null; };
     const handle = { stop: () => {
       if (state === 'done') return;
-      // Only our own cue is still with the engine: the paused reply released it.
-      try { speechSynthesis.cancel(); } catch { /* Best effort. */ }
+      // cancel() empties the whole queue: only when it can hold nothing but this cue. Otherwise the cue is left (her sentence
+      // interrupts it itself, src/voice/speech.ts), never her words with it.
+      try { if (onlyInSystemEngine(utterance)) clearSystemEngine(); } catch { /* Best effort. */ }
       end();
     } };
     utterance.onstart = () => { if (state === 'queued') { state = 'speaking'; begin(true); } };
     utterance.onend = end;
     utterance.onerror = end;
     this.current = handle;
-    try { speechSynthesis.speak(utterance); } catch { end(); return null; }
+    try { handToSystemEngine(utterance); } catch { end(); return null; }
     const timer = this.timers.set(() => begin(false), Math.max(0, deadlineMs - (this.now() - startedAt)));
     const ok = await started;
     this.timers.clear(timer);
@@ -238,14 +253,15 @@ export class FeedCuePlayer implements FeedCuePort {
     });
   }
 
+  /** Not her pace: the clips made for a voice stay hers at any (electron/senses/feed-cue.ts), so a change of it asks for none. */
   private identity(config: TtsConfig): string {
-    return JSON.stringify([config.provider, config.apiHost, config.region, config.model, config.voice, config.rate]) + '\u0000';
+    return JSON.stringify([config.provider, config.apiHost, config.region, config.model, config.voice]) + '\u0000';
   }
   private config(): TtsConfig | null { try { return this.options.getTtsConfig(); } catch { return null; } }
-  /** The Bailian config cues may be fetched for: read-aloud on, not disposed. */
+  /** The Bailian config cues may be fetched for: read-aloud on and loud enough to be heard (nothing is paid for that nobody hears), not disposed. */
   private cueConfig(): TtsConfig | null {
     const config = this.config();
-    return !this.disposed && config && this.voice().enabled && config.provider === 'bailian' ? config : null;
+    return !this.disposed && config && this.voice().enabled && !(this.voice().volume <= 0) && config.provider === 'bailian' ? config : null;
   }
   private voice(): AppSettings['voice'] { return this.options.getVoiceConfig(); }
   private get timers(): AudioOutputTimers { return this.options.timers ?? defaultAudioTimers; }

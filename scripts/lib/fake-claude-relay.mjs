@@ -9,7 +9,7 @@
 import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { verifyArguments } from './fake-claude.mjs';
+import { takeLead, verifyArguments } from './fake-claude.mjs';
 
 export const FAKE_CLAUDE_RELAY_MARKER = '--soft-hearts-fake-claude-relay';
 /** The file next to the spawn logs that names the runner's pipe. */
@@ -66,6 +66,7 @@ export function createRelayFakeClaude({ args, output, relay, log = () => {}, idl
       if (!raw.trim()) return;
       let message;
       try { message = JSON.parse(raw); } catch { log({ event: 'unexpected', type: 'not-json' }); return; }
+      if (takeLead(message, send)) return;
       if (message?.type === 'control_request') {
         const subtype = message.request?.subtype;
         send({ type: 'control_response', response: { subtype: subtype === 'interrupt' ? 'success' : 'error', request_id: message.request_id, ...(subtype === 'interrupt' ? {} : { error: 'unsupported' }) } });

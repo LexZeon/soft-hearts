@@ -95,16 +95,16 @@ test('the window: her ⟦kiss⟧ / ⟦hug⟧ and frames become no beat, no event
 test('full-screen: the same reply keeps its kiss and hug, and the grey line tells them', () => {
   const only = runTurn(FULL, ['⟦hu', 'g⟧']);
   assert.deepEqual(only.beatWords, ['hug']);
-  assert.deepEqual(only.events.at(-1)?.final, { performanceOnly: true, line: '（抱了抱你）', history: '⟦hug⟧' });
+  assert.deepEqual(only.events.at(-1)?.final, { performanceOnly: true, line: '（想抱抱你）', history: '⟦hug⟧' });
   const both = runTurn(FULL, ['⟦kiss⟧⟦shy⟧']);
-  assert.equal(both.outcome.line, '（亲了你一下，害羞地笑了）');
-  assert.equal(runTurn(null, ['⟦kiss⟧']).outcome.line, '（亲了你一下）', 'an unknown surface: as it was');
+  assert.equal(both.outcome.line, '（想亲你一下，害羞地笑了）');
+  assert.equal(runTurn(null, ['⟦kiss⟧']).outcome.line, '（想亲你一下）', 'an unknown surface: as it was');
 });
 
 test('the knob on: the window keeps and offers them again', () => {
   const on = runTurn(WINDOW, ['⟦kiss⟧⟦hug⟧'], true);
   assert.deepEqual(on.beatWords, ['kiss', 'hug']);
-  assert.equal(on.outcome.line, '（亲了你一下，抱了抱你）');
+  assert.equal(on.outcome.line, '（想亲你一下，想抱抱你）');
   assert.equal(new SpeechBeatTurn(true, () => {}, WINDOW, null, null, true).sentence(), speechBeatSentence(), 'the whole list, as before');
   assert.equal(new SpeechBeatTurn(true, () => {}, { ...WINDOW, armsHeld: true }, null, null, true).sentence().split('\n')[1], '这一轮用不了：hand-cheek、v、hug。');
 });

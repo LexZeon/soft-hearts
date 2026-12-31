@@ -22,8 +22,10 @@ export abstract class WindowStageGames extends WindowStageMusic {
   get handInput(): S['handInput'] { return this.games.hands.input; }
   /** G1 猜拳: the host's game view (null when it is over); her arm and face ease in and out by themselves. */
   setRps(view: Parameters<S['setRps']>[0]): void { this.games.setRps(view ?? null); }
-  /** I-086: an offer; `onOutcome` hears taken / not-taken / interrupted once (the overlay answers the host with it). */
-  startGive(cue: Parameters<S['startGive']>[0], onOutcome?: Parameters<S['startGive']>[1]): void { this.games.startGive(cue, onOutcome); }
+  /** Which hand the game shows on her body now (read by the buttons each time they draw: src/initiative/rps-hand.ts). */
+  rpsHand(): ReturnType<S['rpsHand']> { return this.games.rpsHand(); }
+  /** I-086: an offer; `onOutcome` hears taken / not-taken / interrupted once (the overlay answers the host with it); false: no hand can hold it. */
+  startGive(cue: Parameters<S['startGive']>[0], onOutcome?: Parameters<S['startGive']>[1]): boolean { return this.games.startGive(cue, onOutcome); }
   takeGive(): boolean { return this.games.takeGive(); }
   withdrawGive(outcome: Parameters<S['withdrawGive']>[0] = 'interrupted'): void { this.games.withdrawGive(outcome); }
   giveAnchor(): ReturnType<S['giveAnchor']> { const v = this.gameView(); return this.games.giveAnchor(v.camera, v.width, v.height); }

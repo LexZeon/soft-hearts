@@ -23,6 +23,7 @@ export const PART_SWITCH_ELEMENTS: Readonly<Record<string, readonly string[]>> =
   'senses/pose-sensing': ['pose-sensing'],
   'senses/local-asr': ['local-asr'],
   'senses/user-activity': ['user-activity'],
+  'senses/window-places': ['window-places'],
   'initiative/her-folder': ['her-folder'],
   'memory/memory-notes': ['people-things'],
   'memory/moving-memory': ['moving-memory'],

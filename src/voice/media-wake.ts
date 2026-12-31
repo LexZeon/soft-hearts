@@ -27,10 +27,17 @@ export interface MediaWakePorts {
   now(): number;
   timers: { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void };
   readyLimitMs?: number;
+  /** 2026-12-22: an output ('' = the system default) went from asked to playing in `ms`, a wait behind another one of this window taken off (./output-hold/output-pace.ts). */
+  opened?(id: string, ms: number): void;
 }
 
-/** After this long without `playing` the first context is built anyway (never leave her without a voice). */
-export const MEDIA_WAKE_READY_LIMIT_MS = 30_000;
+/** 2026-12-21: longest one device may take to wake before the voice stays where it is (13.4 s measured on sleeping laptop speakers, 37 s once while they were being closed). */
+export const DEVICE_WAKE_LIMIT_MS = 60_000;
+/**
+ * After this long without `playing` a context is built anyway (never leave her without a voice); refused (not merely slow), at once.
+ * 2026-12-21: 30 s was too short: laptop speakers in deep sleep took 58 s, and the build that did not wait for the rest held the window for 28 s.
+ */
+export const MEDIA_WAKE_READY_LIMIT_MS = 120_000;
 const POLL_MS = 100;
 const MOVED_S = 0.02;
 
@@ -40,6 +47,9 @@ export class MediaWake {
   private ready: Promise<boolean> | null = null;
   private up = false;
   private sink = '';
+  /** Openings under way, for each output, and when each output last came up: one that waited behind another (the browser has one audio thread) is only charged with its own time. */
+  private readonly opening = new Map<string, number>();
+  private readonly cameUp = new Map<string, number>();
   /** Times it came up and gave up (tests, diagnostics). */
   ups = 0;
   gaveUp = 0;
@@ -75,39 +85,99 @@ export class MediaWake {
     if (element?.setSinkId) { try { void Promise.resolve(element.setSinkId(id)).catch(() => {}); } catch { /* unsupported */ } }
   }
 
+  /**
+   * 2026-12-21: wake one output device ('' = the system default) with an element of its own, before a context is moved there (./output-sink.ts):
+   * the element's `setSinkId` and `play` are asynchronous (a sleeping device took 13.4 s, the page never stalled), the context's own `setSinkId` is not.
+   * null: this shell has no element to play. A device that is gone, refused or does not come up in time: `awake` false. Never rejects.
+   */
+  wakeDevice(id: string, limitMs: number = DEVICE_WAKE_LIMIT_MS): Promise<{ awake: boolean; release(): void }> | null {
+    if (!this.supported) return null;
+    let element: MediaWakeElement | null = null;
+    try { element = this.ports.create(); } catch { element = null; }
+    const release = () => { try { element?.pause(); } catch { /* gone */ } element = null; };
+    if (!element) return Promise.resolve({ awake: false, release });
+    return this.bring(element, id, limitMs, true, () => element !== null).then(awake => { if (!awake) release(); return { awake, release }; });
+  }
+
+  /**
+   * 2026-12-21: before a context is built. The system default has to be awake whatever the 「听」 list says: 2026-12-22, measured: every audio graph a page
+   * makes asks the browser for the DEFAULT output's format, on the page's own thread, also one that is told to open somewhere else (`sinkId`, even
+   * `none`), and a sleeping device answers after 13 s. `id`: the output the context is for; it is woken first (a quick one is up before the slow one is
+   * asked), and `at` says where the context may open: there, or on the default when it did not come up.
+   */
+  wakeForBuild(id = ''): Promise<{ awake: boolean; at: string; release(): void }> | null {
+    if (!id) return this.wakeDefault('');
+    const own = this.wakeDevice(id);
+    if (!own) return null;
+    return own.then(async chosen => {
+      const base = await this.wakeDefault(chosen.awake ? id : '');
+      return { awake: base?.awake === true, at: base?.at ?? '', release: () => { base?.release(); chosen.release(); } };
+    });
+  }
+  private wakeDefault(at: string): Promise<{ awake: boolean; at: string; release(): void }> | null {
+    return this.wakeDevice('', this.ports.readyLimitMs ?? MEDIA_WAKE_READY_LIMIT_MS)?.then(device => { if (device.awake) this.ups++; else this.gaveUp++; return { ...device, at }; }) ?? null;
+  }
+
   private begin(): Promise<boolean> {
     let element: MediaWakeElement | null = null;
     try { element = this.ports.create(); } catch { element = null; }
     if (!element) return Promise.resolve(false);
     this.element = element;
-    const started = this.ports.now();
-    const limit = this.ports.readyLimitMs ?? MEDIA_WAKE_READY_LIMIT_MS;
+    const held = () => this.element === element;
+    return this.bring(element, this.sink, this.ports.readyLimitMs ?? MEDIA_WAKE_READY_LIMIT_MS, false, held).then(ok => {
+      if (!held()) return false; // let go of while it opened
+      if (ok) { this.up = true; this.ups++; } else { this.gaveUp++; }
+      return ok;
+    });
+  }
+
+  /**
+   * `element` on `sink`, playing, its clock seen going. `exact`: on that device or not at all (else a refused device leaves it on the default). `held`: somebody still wants
+   * it. The device can take half a minute to answer `setSinkId`; let go of meanwhile, the element is not started after it (2026-12-23: nobody was left to stop it).
+   */
+  private bring(element: MediaWakeElement, sink: string, limit: number, exact: boolean, held: () => boolean): Promise<boolean> {
+    const started = this.ports.now(), alone = !this.opening.get(sink);
+    this.opening.set(sink, (this.opening.get(sink) ?? 0) + 1);
     return new Promise<boolean>(resolve => {
       let done = false, timer: unknown = null, poll: unknown = null;
       const finish = (ok: boolean) => {
         if (done) return; done = true;
         if (timer !== null) this.ports.timers.clear(timer);
         if (poll !== null) this.ports.timers.clear(poll);
-        if (ok) { this.up = true; this.ups++; } else { this.gaveUp++; }
+        this.opening.set(sink, this.opening.get(sink)! - 1);
+        const now = this.ports.now(), behind = [...this.cameUp].reduce((last, [other, at]) => other === sink ? last : Math.max(last, at), started);
+        if (ok) this.cameUp.set(sink, now);
+        if (ok && alone) { try { this.ports.opened?.(sink, now - behind); } catch { /* a measurement never holds the sound */ } }
         resolve(ok);
       };
       timer = this.ports.timers.set(() => { timer = null; finish(false); }, limit);
-      if (this.sink && element!.setSinkId) { try { void Promise.resolve(element!.setSinkId(this.sink)).catch(() => {}); } catch { /* unsupported */ } }
       let first: number | null = null;
       const watch = () => {
         poll = null;
         if (done) return;
+        if (!held()) { finish(false); return; }
         let time = 0;
         try { time = element!.currentTime; } catch { finish(false); return; }
+        // Moved either way: it is a 1 s loop, and a page busy at its start (the model loading) first looks when a lap has just ended. From there the
+        // clock only ever reads less, and waiting for more held her first words back for the whole limit (measured on a first start, 2026-12-12).
         if (first === null) first = time;
-        else if (time > first + MOVED_S) { finish(true); return; }
+        else if (Math.abs(time - first) > MOVED_S) { finish(true); return; }
         if (this.ports.now() - started >= limit) { finish(false); return; }
         poll = this.ports.timers.set(watch, POLL_MS);
       };
-      let played: Promise<void>;
-      try { played = Promise.resolve(element!.play()); } catch { finish(false); return; }
-      // Refused (no gesture allowed, a bad source): the old way.
-      played.then(() => { if (!done) watch(); }, () => finish(false));
+      const play = () => {
+        if (!held()) { finish(false); return; }
+        let played: Promise<void>;
+        try { played = Promise.resolve(element!.play()); } catch { finish(false); return; }
+        // Refused (no gesture allowed, a bad source): the old way.
+        played.then(() => { if (!done) watch(); }, () => finish(false));
+      };
+      if (!sink) { play(); return; }
+      if (!element.setSinkId) { if (exact) finish(false); else play(); return; }
+      // On its device first, then play: played before, it would come up on another device and say nothing about this one.
+      let set: Promise<void>;
+      try { set = Promise.resolve(element.setSinkId(sink)); } catch { set = Promise.reject(new Error('sink')); }
+      set.then(() => { if (!done) play(); }, () => { if (exact) finish(false); else if (!done) play(); });
     });
   }
 }

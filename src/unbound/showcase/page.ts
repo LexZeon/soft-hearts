@@ -6,6 +6,7 @@
  */
 import { AmbientLight, CanvasTexture, DirectionalLight, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry, SRGBColorSpace, Scene, Vector3, WebGLRenderer } from 'three';
 import { fileOrderRenderer } from '../../foundation/draw-order';
+import { wholeRenderer } from '../../stage';
 import './api';
 import { addStageLights } from '../../stage/model-loading';
 import { StageModelProfile } from '../../stage/model-profile';
@@ -38,7 +39,7 @@ setLivelierQuiet(new URLSearchParams(location.search).get('quietOld') !== '1');
 setStillWindows(new URLSearchParams(location.search).get('stillOld') !== '1');
 // Development (round 15): blushOld=1 plays the old blush (the shy expression's onset, 2x), for a before/after comparison.
 setSlowBlush(new URLSearchParams(location.search).get('blushOld') !== '1');
-const renderer = fileOrderRenderer(new WebGLRenderer({ alpha: !opaque, antialias: true, preserveDrawingBuffer: true }));
+const renderer = wholeRenderer(fileOrderRenderer(new WebGLRenderer({ alpha: !opaque, antialias: true, preserveDrawingBuffer: true })));
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.setClearColor(0x000000, 0);

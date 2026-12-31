@@ -19,7 +19,11 @@ export const PROACTIVE_CHAT_KNOBS = Object.freeze({
 });
 
 /** A row of the host's chat source (electron/memory/memory.ts chatWindowSource). Text only: a picture never comes with it. */
-export interface ProactiveChatRow { role: 'user' | 'assistant'; content: string; createdAt: number; speaker?: 'visitor' }
+interface ChatParty { characterId: string; name: string }
+export interface ProactiveChatRow {
+  role: 'user' | 'assistant'; content: string; createdAt: number; speaker?: 'visitor';
+  by?: ChatParty; to?: ChatParty;
+}
 /** The rows belong to one character: `characterId` is whose conversation they were read from. */
 export interface ProactiveChatSource { characterId: string; rows: readonly ProactiveChatRow[] }
 
@@ -55,6 +59,8 @@ export function proactiveChatBlock(source: ProactiveChatSource | null | undefine
   const judge = audience === 'judge';
   if (judge) language = 'zh-CN';
   const K = PROACTIVE_CHAT_KNOBS, who = judge ? { ...WHO.zh, her: '她' } : language === 'en' ? WHO.en : WHO.zh;
+  const en = language === 'en';
+  const name = (party: ChatParty) => cut(tidy(party.name), 40) || (en ? 'Another character' : '另一位角色');
   const picked: string[] = [];
   let budget = K.maxChars;
   const rows = source.rows.filter(row => (row.role === 'user' || row.role === 'assistant') && typeof row.content === 'string' && Number.isFinite(row.createdAt)
@@ -64,10 +70,22 @@ export function proactiveChatBlock(source: ProactiveChatSource | null | undefine
     if (!text) continue;
     const shown = cut(text, Math.min(K.perMessageChars, budget));
     budget -= Array.from(shown).length;
-    picked.push(`${chatAgo(now - Math.min(now, row.createdAt), language)} ${row.role === 'assistant' ? who.her : row.speaker === 'visitor' ? who.visitor : who.user}${language === 'en' ? ': ' : '：'}${shown}`);
+    const from = row.role === 'assistant'
+      ? row.by && row.by.characterId !== activeCharacterId ? name(row.by) : who.her
+      : row.speaker === 'visitor' ? who.visitor : who.user;
+    const to = row.role === 'user' && row.to ? (en ? ` (to ${name(row.to)})` : `（对${name(row.to)}说）`) : '';
+    picked.push(`${chatAgo(now - Math.min(now, row.createdAt), language)} ${from}${to}${en ? ': ' : '：'}${shown}`);
   }
   if (!picked.length) return '';
   return `${judge ? JUDGE_INTRO : i139Text(INTRO, language)}\n<recent-chat-data>\n${picked.reverse().join('\n')}\n</recent-chat-data>`;
+}
+
+/** The judges' block `chat` with `rows` in it as well, in front, unless it shows them already (they may be too long ago for it, or not kept yet). */
+export function withRows(chat: string, rows: readonly ProactiveChatRow[], now: number): string {
+  const missing = rows.filter(row => tidy(row.content) && !chat.includes(`：${tidy(row.content)}\n`));
+  if (!missing.length) return chat;
+  const lines = missing.map(row => `${chatAgo(now - row.createdAt)} ${row.role === 'assistant' ? '她' : row.speaker === 'visitor' ? WHO.zh.visitor : WHO.zh.user}：${tidy(row.content)}`).join('\n');
+  return chat ? chat.replace('<recent-chat-data>\n', open => `${open}${lines}\n`) : `${JUDGE_INTRO}\n<recent-chat-data>\n${lines}\n</recent-chat-data>`;
 }
 
 /** The chat's "only what you say out loud" sentence, in the card's language (the exact TECH_NOTES wording). */

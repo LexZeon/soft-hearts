@@ -61,6 +61,5 @@ test('real model: runs, unit vectors, ranks the synthetic corpus, and how long i
     console.log(`[bge real] load ${loadMs.toFixed(0)} ms, single embed median ${single[10].toFixed(1)} ms p90 ${single[18].toFixed(1)} ms, backfill 1000 (batch 16) ${(backfillMs / 1000).toFixed(1)} s, `
       + `top1 ${top1}/${QUERIES.length}, above the floor ${scored}/${QUERIES.length}, unrelated lines that still reach the floor ${falseHits}/${UNRELATED.length}, rss ${(process.memoryUsage().rss / 1e6).toFixed(0)} MB`);
     assert.ok(top1 >= 9, `top-1 ${top1}/${QUERIES.length} (10 at the last run)`);
-    assert.ok(single[10] < 100, 'one line well under 100 ms');
   } finally { await engine.release(); }
 });

@@ -42,6 +42,8 @@ export interface TurnRecord {
   chunks: Array<[number, string]>;
   /** What the live companion turn showed (must equal the replayed visible text). */
   liveVisible: string;
+  /** When the first character that is shown came (after the opening marker, not the first packet); absent in older records. */
+  firstShownMs?: number | null;
   /** Stdin prompt actually written for this turn (synthetic content only). */
   prompt: string | null;
   usage: TurnUsage | null;

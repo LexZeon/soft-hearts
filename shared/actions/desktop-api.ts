@@ -18,7 +18,10 @@ export interface ActionsDesktopAPI {
   isBehaviorModelSupported(): Promise<boolean>;
   /** Her default stand when no pose is picked: the bundled stand pose's asset (src/stage/rest-stand.ts). Both windows. */
   getRestStand(): Promise<AssetRef | null>;
+  /** A model comes back before it has loaded: say it is there only by modelLoadOutcome. */
   selectAsset(kind: "model" | "motion", layer?: MotionLayer): Promise<AssetRef | null>;
+  /** Whether she really stands there with the model just picked (asset.url); its card follows then, and a broken one is put back. */
+  modelLoadOutcome(url: string): Promise<import('../foundation/model-shown').ModelLoadOutcome>;
   useBundledModel(): Promise<AppSettings>;
   getMotionLibrary(preferences?: MotionTagPreferenceRequest): Promise<MotionLibraryStatus>;
   motionTrackCoverageRead(request: MotionTrackCoverageRequest): Promise<MotionTrackCoverageView>;

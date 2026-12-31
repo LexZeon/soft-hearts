@@ -38,11 +38,32 @@ export function usualBedtime(nights: BedNights, tonight: string, knobs: MomentKn
   return { minute: Math.round(Math.min(k.latestBedMinute, Math.max(k.earliestBedMinute, fromEvening(median)))), nights: values.length };
 }
 
-/** Records tonight's last active minute (only night minutes count); keeps the newest `keepNights` nights. Returns a new object or the same. */
+/** Nobody at the computer for this long can be a night's sleep. */
+const SLEPT_MINUTES = 180;
+/** Back from that at this evening minute (02:00; later for someone who usually goes to bed later) is waking up, not coming home. */
+const WOKE_EVENING = 840;
+
+/**
+ * At the computer at this minute of the night after having slept (woken for a moment, or up early), as far as the computer can tell: nobody there for
+ * SLEPT_MINUTES, and either it is WOKE_EVENING by now or they were last seen about when they usually go to bed. Nobody seen all evening and then somebody
+ * that late is an early morning too. An evening out (gone long before bedtime, home before that hour) is still an evening.
+ */
+export function wokeAgain(nights: BedNights, tonight: string, localMinute: number, knobs: MomentKnobs = MOMENT_KNOBS): boolean {
+  const e = eveningMinute(localMinute), last = nights[tonight], bed = 720 + usualBedtime(nights, tonight, knobs).minute;
+  if (last !== undefined && e - last < SLEPT_MINUTES) return false;
+  return e >= Math.max(WOKE_EVENING, bed) || (last !== undefined && last >= bed - 60);
+}
+
+/** Last night ran an hour or more past the usual bedtime and is over. `evening`: this minute on that same night's clock (absent: another day's): still up is not "went to bed late". */
+export function sleptLate(last: number | undefined, bedMinute: number, evening?: number): boolean {
+  return typeof last === 'number' && fromEvening(last) >= bedMinute + 60 && !(evening !== undefined && evening - last < SLEPT_MINUTES);
+}
+
+/** Records tonight's last active minute (only night minutes count, and only of having stayed up: wokeAgain); keeps the newest `keepNights` nights. Returns a new object or the same. */
 export function noteNightActivity(nights: BedNights, tonight: string, localMinute: number, knobs: MomentKnobs = MOMENT_KNOBS): BedNights {
   if (!isNightMinute(localMinute)) return nights;
   const e = eveningMinute(localMinute);
-  if ((nights[tonight] ?? -1) >= e) return nights;
+  if ((nights[tonight] ?? -1) >= e || wokeAgain(nights, tonight, localMinute, knobs)) return nights;
   const next: Record<string, number> = { ...nights, [tonight]: e };
   const keys = Object.keys(next).sort();
   while (keys.length > Math.max(1, knobs.lateNight.keepNights)) delete next[keys.shift()!];

@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { createContext, runInContext, type Context } from 'node:vm';
 
 // Dynamic URL keeps this test independent of JS declaration generation.
+import { testHomeEnvironment } from '../scripts/lib/test-home.mjs';
+
 const helper = await import(new URL('../scripts/lib/smoke-isolation.mjs', import.meta.url).href);
 const invoke = (context: Context, fn: Function, args = '') => runInContext(`(${fn.toString()})(${args})`, context);
 const fixture = helper.fixtureProvider();
@@ -24,12 +26,14 @@ test('OS whitelist never even reads excluded values; owned Codex, Claude Code an
   const environment: Record<string, string> = { Path: 'synthetic-bin', SystemRoot: 'synthetic-system', LocalAppData: 'foreign-local', CODEX_HOME: 'foreign', CODEX_PATH: 'foreign', MMD_DESK_USER_DATA: 'foreign' };
   for (const name of ['API_KEY', 'HTTP_PROXY', 'NODE_OPTIONS', 'NODE_PATH', 'CODEX_AUTH_TOKEN', 'CODEX_PLUGINS', 'ELECTRON_RUN_AS_NODE', 'CLAUDE_PATH', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDECODE'])
     Object.defineProperty(environment, name, { enumerable: true, get() { throw Error('Excluded environment was read.'); } });
-  const owned = { codexHome: 'owned-home', sentinel: 'owned-missing', claudeHome: 'owned-claude-home', claudePlaceholder: 'owned-placeholder', profile: 'owned-profile', localAppData: 'owned-local' };
+  const owned = { codexHome: 'owned-home', sentinel: 'owned-missing', claudeHome: 'owned-claude-home', claudePlaceholder: 'owned-placeholder', profile: 'owned-profile', localAppData: 'owned-local', home: 'owned-home-folder' };
   const child = helper.childEnvironment(environment, owned);
   // LOCALAPPDATA too: the pose components live under it, and the smoke must never touch the user's (2026-11-03).
   assert.deepEqual(child, { PATH: 'synthetic-bin', SYSTEMROOT: 'synthetic-system', LOCALAPPDATA: 'owned-local', CODEX_HOME: 'owned-home', CODEX_PATH: 'owned-missing', CLAUDE_PATH: 'owned-placeholder',
     CLAUDE_CONFIG_DIR: 'owned-claude-home', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'soft-hearts-smoke-decoy', MMD_DESK_USER_DATA: 'owned-profile',
-    SOFT_HEARTS_TEST_PET_CORNER: 'top-left' });
+    SOFT_HEARTS_TEST_PET_CORNER: 'top-left',
+    // And a user folder of its own (test-home.mjs): none of the user's is read or written.
+    ...testHomeEnvironment({}, 'owned-home-folder', { localAppData: 'owned-local' }) });
   for (const key of Object.keys(owned)) assert.throws(() => helper.childEnvironment({}, { ...owned, [key]: undefined }), /Owned child path required/);
 });
 

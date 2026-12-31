@@ -4,15 +4,21 @@
  * and her small-action path. Data only: an id, a closed kind and a level.
  */
 import { REACTION_LEVELS, type ReactionLevel } from './knobs';
+import { readTasteFaceCue, type TasteFaceCue } from '../taste-face/interface';
+import { readSecretSignalCue, type SecretSignalCue } from '../secret-signal/interface';
 
 export const REACTION_STAGE_KINDS = ['shy'] as const;
 export type ReactionStageKind = typeof REACTION_STAGE_KINDS[number];
-export interface ReactionStageCue { readonly id: string; readonly kind: ReactionStageKind; readonly level: ReactionLevel }
+export interface ShyStageCue { readonly id: string; readonly kind: ReactionStageKind; readonly level: ReactionLevel }
+/** The shy show, how she shows the taste of what she was fed (shared/behaviors/taste-face/), or her answer to your signal (shared/behaviors/secret-signal/). */
+export type ReactionStageCue = ShyStageCue | TasteFaceCue | SecretSignalCue;
 
 /** A cue from the host (or null when it is anything else). */
 export function readReactionStageCue(value: unknown): ReactionStageCue | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
+  if (v.kind === 'taste') return readTasteFaceCue(value);
+  if (v.kind === 'secret') return readSecretSignalCue(value);
   if (Object.keys(v).sort().join(',') !== 'id,kind,level') return null;
   if (typeof v.id !== 'string' || !/^[A-Za-z0-9._:-]{1,160}$/u.test(v.id)) return null;
   if (!(REACTION_STAGE_KINDS as readonly string[]).includes(v.kind as string) || !(REACTION_LEVELS as readonly string[]).includes(v.level as string)) return null;

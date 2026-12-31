@@ -16,7 +16,11 @@ import { KeepsakeHost } from '../../electron/initiative/her-folder/keepsake';
 import { HandsStore } from '../../electron/initiative/hands/store';
 import { OurThingsStore } from '../../electron/initiative/give/store';
 import { HerNoteStore } from '../../electron/memory/her-note/store';
+import { HerDayStore, herDayFiles } from '../../electron/memory/her-day/store';
+import { serializeDay } from '../../shared/memory/her-day/storage';
+import { world as herWorldFixture } from '../her-day-support';
 import { characterKey } from '../../electron/memory/memory-keywords/store';
+import { seedSharedFiles } from './i144-shared-files';
 import { MemoryStore } from '../../electron/memory/memory';
 import { MemoryNotes } from '../../electron/memory/memory-notes/host';
 import { MemoryRecycleBin } from '../../electron/memory/memory-recycle-bin';
@@ -160,6 +164,16 @@ export async function world(directory: string): Promise<World> {
     assert.equal(await movingStore.add(scope(id), { date: '2026-11-14', text: `${id} 的那件事`, quoteRef: { at: 1, role: 'user' }, chosenAt: 1 }), true);
   }
 
+  // I-287 her day: a day with one entry, her world page and the ledger of when she was seen, for each of them.
+  const herDay = new HerDayStore(directory, { recording: () => true });
+  for (const id of [kept, doomed]) {
+    assert.equal(await herDay.putDays(id, [{ date: '2026-11-14', blocks: [{ kind: 'unseen', id: 'u2200', from: 1, to: 2, reason: 'closed' }], next: ['明天去河边'],
+      entries: [{ id: 'e1', block: 'u2200', at: 3, text: id + ' 昨晚的一件小事', source: 'return', keep: false, tell: 'private', uses: [] }] }], herWorldFixture()), true);
+    assert.equal(await herDay.putLedger(id, { changes: [{ at: 1, seen: false, reason: 'hidden' }, { at: 5, seen: true }], closed: [{ from: 6, to: 9, reason: 'closed' }], interactions: [{ at: 7, kind: 'chat' }], unrecorded: [], writtenUntil: 9 }), true);
+    assert.equal(await herDay.noteWorldTry(id, '2026-11-14', 4), 'stored'); // her settings file (step 1i): her own switch, the world page's tries
+    await writeFile(path.join(directory, herDayFiles(id).find(rel => rel.endsWith('.earlier.jsonl'))!), `${serializeDay({ date: '2026-10-01', blocks: [], next: [], entries: [] })}\n`); // a day past the ones she reads
+  }
+
   const rps = new RpsStore({ file: () => path.join(directory, 'rps.json') }); await rps.load();
   const feeding = new FeedRecognitionStore({ file: () => path.join(directory, 'feed-recognition.json') }); await feeding.load();
   for (const id of [kept, doomed, byName('小葵')]) {
@@ -208,17 +222,19 @@ export async function world(directory: string): Promise<World> {
     await put(`character-avatars/${id}.png`, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), picture]));
   }
 
+  await seedSharedFiles(directory, [kept, doomed].map(id => cards.getCard(id)));
+
   const bin = new MemoryRecycleBin(directory); await bin.load();
   // Each has an earlier entry (Claude deleted a chat before): hers rides along and comes back as it was.
   for (const id of [kept, doomed]) await bin.put({ characterId: id, characterName: id === doomed ? '阿澄' : '小桃', part: 'chat', count: 1, label: '聊天记忆 1 段' },
     { kind: 'chat', providerScope, records: [{ id: `old-${id}` }] });
 
   const stores: RecycleStores = { profileDirectory: directory, bin, memory, textInvitations, notes, keywords: watch.keywords, semantic: null, profiles,
-    speechBeats, upcoming: { marks } as never, herNote, movingMemory: { store: movingStore, view: (shown: MemoryScope | null) => { const current = shown ? movingStore.current(shown) : null;
+    speechBeats, upcoming: { marks } as never, herNote, herDay, movingMemory: { store: movingStore, view: (shown: MemoryScope | null) => { const current = shown ? movingStore.current(shown) : null;
       return { active: true, versions: current ? [{ date: current.date, text: current.text, why: null, chosenAt: current.chosenAt, current: true }] : [] }; } } as never, relationship: service.relationship,
     rps, feeding, songs, listen, watch, hands, ourThings, keepsakes, specialDay, ambient, cards, responses, avatars: null };
   const flush = async () => {
-    await memory.flush(); await speechBeats.flush(); await textInvitations.flush(); await notes.core.flush(); await marks.flush(); await upcomingStore.settled(); await reviews.settled();
+    await memory.flush(); await speechBeats.flush(); await textInvitations.flush(); await notes.core.flush(); await marks.flush(); await profiles.settled(); await upcomingStore.settled(); await reviews.settled();
     await service.relationship.flush?.(); await rps.flush(); await feeding.flush(); await listen.core.flush(); await ambient.flush(); await specialDay.idle(); await keepsakes.idle();
     await hands.settled(); await settle();
     // The keyword index runs its own queue (a chat's keywords go when its note goes): a read waits for every write queued before it, so a
@@ -259,12 +275,18 @@ export function differences(before: Map<string, Buffer>, after: Map<string, Buff
   return out.sort();
 }
 
+/** A row that is exchanged in one step of its store (recycle/one-step.ts): it says it wrote the bin's copy and did not. */
+function doesNothingBack(port: unknown): object {
+  const exchange = (port as { exchange?: (target: unknown, expected: unknown, put: unknown) => Promise<unknown> } | null)?.exchange;
+  return exchange ? { exchange: async (target: unknown, expected: unknown, put: unknown) => put === null ? exchange(target, expected, put) : { done: true, now: put } } : {};
+}
+
 export async function roundTrip(directory: string, mutate?: RecycleId): Promise<{ world: World; before: Map<string, Buffer>; afterDelete: Map<string, Buffer>; after: Map<string, Buffer>;
   journalsBefore: unknown; journalsAfter: unknown; failed: RecycleId[]; binAfterDelete: [string, string, boolean | undefined][] }> {
   const w = await world(directory);
   const before = await snapshot(directory), journalsBefore = await w.journals();
   let registry = recycleRegistry(w.stores);
-  if (mutate) registry = { ...registry, [mutate]: { ...registry[mutate]!, restore: async () => {} } } as RecycleRegistry;
+  if (mutate) registry = { ...registry, [mutate]: { ...registry[mutate]!, restore: async () => {}, ...doesNothingBack(registry[mutate]) } } as RecycleRegistry;
   const { entry, failed: removeFailed } = await recycleCharacter(w.doomed, w.doomedName, true, w.ports(registry));
   assert.deepEqual(removeFailed, []);
   await w.flush();

@@ -9,7 +9,8 @@
 import { uiText, uiTemplate } from '../foundation/ui-language';
 import type { RuntimeState } from '../../shared/foundation/runtime-state';
 import { HOVER_REVEAL_MARGIN, HoverVisibility, nearHoverZone } from './HoverVisibility';
-import { cameraWords } from '../senses';
+import { CAMERA_LOCKED, cameraWords } from '../senses';
+import { listenButtonLook, type ListenButtonLook } from '../../shared/senses';
 import { ToolbarSources, type ToolbarSourcePorts } from './toolbar-sources';
 
 // no-pet-ok: the existing file and function names
@@ -36,6 +37,8 @@ interface ToolbarState {
   runtime: RuntimeState | null;
   systemAudio: { active: boolean; status: string };
   dance: { active: boolean; status: string };
+  /** 「和她一起听」 as the switch in its panel shows it. */
+  listen: ListenButtonLook;
   pin: { on: boolean; pending: boolean; available: boolean };
   adjusting: boolean;
   editing: boolean;
@@ -54,9 +57,16 @@ export class CompanionToolbar {
   readonly visibility: HoverVisibility;
   readonly sources: ToolbarSources;
   private near = false;
+  private voiceFailure = '';
+  voiceStartFailed(line: string): void { this.voiceFailure = line; this.render(); }
   private collapsed = false;
+  /** The button whose tooltip is showing. */
+  private tipFor: HTMLElement | null = null;
+  /** The last thing pressed was Tab: only then is a focus the user's way to a button (Esc closing a panel leaves or gives focus too). */
+  private tabbed = false;
+  private readonly keyDown = (event: KeyboardEvent) => { this.tabbed = event.key === 'Tab'; if (event.key === 'Escape') this.hideTooltip(); };
   private readonly state: ToolbarState = {
-    runtime: null, systemAudio: { active: false, status: '' }, dance: { active: false, status: '' },
+    runtime: null, systemAudio: { active: false, status: '' }, dance: { active: false, status: '' }, listen: listenButtonLook(null, false),
     pin: { on: false, pending: false, available: false }, adjusting: false, editing: false, developer: false, busy: new Set(),
   };
   private readonly focusIn = (event: FocusEvent) => this.visibility.focus((event.target as HTMLElement).matches(':focus-visible'));
@@ -71,16 +81,17 @@ export class CompanionToolbar {
       this.element.classList.toggle('is-visible', visible);
       if (!visible) { this.hideTooltip(); this.sources?.close(); }
     });
-    this.sources = new ToolbarSources(document, { held: open => this.visibility.hold(open || this.state.adjusting), error: message => ports.error(message) });
+    this.sources = new ToolbarSources(document, { held: open => this.visibility.hold(open, 'sources'), error: message => ports.error(message) });
     this.element.addEventListener('focusin', this.focusIn);
     this.element.addEventListener('focusout', this.focusOut);
+    document.addEventListener('keydown', this.keyDown, true);
     for (const button of document.querySelectorAll<HTMLButtonElement>(BUTTONS)) {
       button.dataset.tooltip = button.title;
       button.removeAttribute('title');
       button.addEventListener('pointerenter', () => this.showTooltip(button));
       button.addEventListener('pointerleave', () => this.hideTooltip());
       // Keyboard focus only: a mouse click focuses the button too, and that used to bring the tooltip straight back after the press hid it.
-      button.addEventListener('focus', () => { if (button.matches(':focus-visible')) this.showTooltip(button); });
+      button.addEventListener('focus', () => { if (this.tabbed && button.matches(':focus-visible')) this.showTooltip(button); });
       button.addEventListener('blur', () => this.hideTooltip());
       button.addEventListener('pointerdown', () => this.hideTooltip());
     }
@@ -107,6 +118,7 @@ export class CompanionToolbar {
   applyRuntime(next: RuntimeState): void {
     const before = this.state.runtime;
     for (const feature of [...this.state.busy]) if (before && before[feature] !== next[feature]) this.state.busy.delete(feature);
+    if (next.voiceInput && !before?.voiceInput) this.voiceFailure = '';
     this.state.runtime = { ...next };
     this.render();
   }
@@ -115,9 +127,10 @@ export class CompanionToolbar {
     this.render();
   }
   setDance(active: boolean, status: string): void { this.state.dance = { active, status }; this.render(); }
+  setListen(look: ListenButtonLook): void { this.state.listen = look; this.render(); }
   setPin(on: boolean, available: boolean): void { this.state.pin = { ...this.state.pin, on, available }; this.render(); }
   setPinPending(pending: boolean): void { this.state.pin = { ...this.state.pin, pending }; this.render(); }
-  setAdjusting(on: boolean): void { this.state.adjusting = on; this.visibility.hold(on || this.sources.isOpen); this.render(); }
+  setAdjusting(on: boolean): void { this.state.adjusting = on; this.visibility.hold(on, 'adjusting'); this.render(); }
   setEditing(on: boolean): void { this.state.editing = on; this.render(); }
   setDeveloper(on: boolean): void { this.state.developer = on; this.render(); }
   setSystemAudioExpanded(expanded: boolean): void { document.getElementById(IDS.listen)!.setAttribute('aria-expanded', String(expanded)); }
@@ -131,19 +144,19 @@ export class CompanionToolbar {
       if (pressed !== null) button.setAttribute('aria-pressed', String(pressed));
       if (busy) { button.setAttribute('aria-busy', 'true'); button.dataset.pending = 'true'; } else { button.removeAttribute('aria-busy'); delete button.dataset.pending; }
       button.dataset.tooltip = tooltip;
-      if (button.matches(':hover, :focus-visible')) this.showTooltip(button);
+      if (button === this.tipFor || button.matches(':hover')) this.showTooltip(button); // the one showing gets the new words; focus alone brings none back
     };
     for (const [id, feature, title] of SWITCHES) {
       const on = runtime?.[feature] === true, busy = s.busy.has(feature);
       const words = busy ? uiText(on ? '正在关掉…' : '正在打开…')
-        : feature === 'voiceInput' ? (on ? uiText('已开启，按住 T 说话；点击关闭') : uiText('已关闭，点击开启（开启后按住 T 说话）')) // hold T to talk (2026-11-07)
+        : feature === 'voiceInput' && !on && this.voiceFailure ? this.voiceFailure
+        : feature === 'voiceInput' && on && runtime?.voiceOwner === 'controls' ? uiText('已开启，请回到控制窗口按住 T 说话，松开发送；点击关闭')
+        : feature === 'voiceInput' ? (on ? uiText('已开启，按住 T 说话，松开发送；点击关闭') : uiText('已关闭，点击开启（开启后按住 T 说话）'))
         : on ? uiText('已开启，点击关闭') : uiText('已关闭，点击开启');
-      set(id, on, `${uiText(title)}：${words}`, busy);
+      set(id, on, uiText('{0}：{1}', uiText(title), words), busy);
     }
-    if (runtime) set(IDS.camera, runtime.cameraSharing, `${uiText('摄像头共享')}：${cameraWords(runtime)}`);
-    const listening = s.systemAudio.active || s.dance.active;
-    set(IDS.listen, listening, listening ? uiText('和她一起听：开着，点击可以关掉')
-      : s.systemAudio.status || s.dance.status ? uiText('和她一起听：正在连接') : uiText('和她一起听：点击打开'));
+    if (runtime) set(IDS.camera, runtime.cameraSharing, uiText('{0}：{1}', uiText('摄像头共享'), cameraWords(runtime)));
+    set(IDS.listen, s.listen.on, uiText(s.listen.tooltip));
     const pin = document.getElementById(IDS.pin) as HTMLButtonElement | null;
     if (pin) pin.disabled = s.pin.pending || !s.pin.available;
     set(IDS.pin, s.pin.on, uiTemplate`始终置顶：${s.pin.on ? uiText('已开启，点击关闭') : uiText('已关闭，点击开启')}`);
@@ -155,7 +168,7 @@ export class CompanionToolbar {
 
   private renderIndicator(): void {
     const s = this.state, runtime = s.runtime;
-    const active = runtime ? [runtime.voiceInput ? uiText('语音输入') : '', runtime.screenSharing ? uiText('屏幕共享') : '', runtime.cameraSharing ? uiText('摄像头共享') : ''].filter(Boolean) : [];
+    const active = runtime ? [runtime.voiceInput ? uiText('语音输入') : '', runtime.screenSharing ? uiText('屏幕共享') : '', runtime.cameraSharing ? runtime.locked ? uiText(CAMERA_LOCKED) : uiText('摄像头共享') : ''].filter(Boolean) : [];
     if (s.systemAudio.active || s.systemAudio.status) active.push(s.systemAudio.status || uiText('系统声音采集 · 当前已选用途'));
     if (s.dance.status) active.push(s.dance.status);
     const indicator = document.getElementById(IDS.indicator)!;
@@ -212,6 +225,7 @@ export class CompanionToolbar {
 
   showTooltip(button: HTMLElement): void {
     const tip = document.getElementById(IDS.tooltip)!;
+    this.tipFor = button;
     tip.textContent = button.dataset.tooltip ?? button.getAttribute('aria-label');
     tip.classList.remove('hidden');
     const rect = button.getBoundingClientRect();
@@ -222,6 +236,7 @@ export class CompanionToolbar {
     button.setAttribute('aria-describedby', IDS.tooltip);
   }
   hideTooltip(): void {
+    this.tipFor = null;
     document.getElementById(IDS.tooltip)!.classList.add('hidden');
     document.querySelectorAll(`[aria-describedby="${IDS.tooltip}"]`).forEach(element => element.removeAttribute('aria-describedby'));
   }
@@ -230,5 +245,6 @@ export class CompanionToolbar {
     this.sources.dispose();
     this.element.removeEventListener('focusin', this.focusIn);
     this.element.removeEventListener('focusout', this.focusOut);
+    document.removeEventListener('keydown', this.keyDown, true);
   }
 }

@@ -14,6 +14,8 @@ export interface MovingMemoryVersionView {
 export interface MovingMemoryView {
   /** I-139 is on and a character is active; off: the panel shows nothing. */
   active: boolean;
+  /** 「允许记录」 is off: whether she holds one is not said, and none is shown (the panel says why). */
+  recordingOff?: true;
   /** Newest first. A version's `chosenAt` is what delete and restore take. */
   versions: MovingMemoryVersionView[];
 }

@@ -11,6 +11,7 @@
 //     prewarmed replacement, an app restart, a crash) the first real turn says every line again, so she never takes a sense she was
 //     not told about as off, nor one she was told about as on after it changed (a "she cannot see the screen" line said on every turn).
 import { COMPANION_CARE, PERCEPTION_RELAXED, STRANGER_LINE, SYSTEM_OPENING, TECH_NOTES, i139Text, openingLayerOne, openingLayerTwo, type I139Language } from '../../shared/foundation/i139-texts';
+import { withWish } from '../../shared/foundation/wants-wish';
 import { cardLanguageOf, type CardLanguage } from '../../shared/foundation/character-card';
 import { COMPANION_REFUSAL_RULES } from '../../shared/brain/companion-refusal-rules';
 import { perceptionTurnLine, type PerceptionTurn } from '../../shared/brain/perception-rule';
@@ -36,7 +37,7 @@ export function relaxedSystemPrompt(options: { language?: I139Language | null; r
   const language = options.language ?? null;
   return [
     i139Text(SYSTEM_OPENING, language),
-    i139Text(COMPANION_CARE, language),
+    withWish(i139Text(COMPANION_CARE, language), language === 'en' ? 'en' : 'zh'),
     options.refusal ? options.refusalText ?? COMPANION_REFUSAL_RULES : '',
     i139Text(PERCEPTION_RELAXED, language),
     options.settingsCatalog ?? '',
@@ -126,27 +127,29 @@ export function applyOnceSwaps(context: string, swaps: readonly OnceSwap[]): str
  * with the active card's name and language, the window's labels, layer 2's value, the stranger line, the perception once-line.
  * Every reader is guarded: a failing card read keeps the switch's texts with no name (layer 1 is then left out, never invented).
  */
+/** The card of the one whose turn it is (c636: someone else on stage has her own name and language); absent: the active card. */
+type EdgeCard = { name?: unknown; language?: unknown } | null | undefined;
 export interface I139ChatEdge {
-  relaxed(): RelaxedChat | null;
-  labels(): { relaxed: true; language: I139Language | null } | null;
+  relaxed(of?: EdgeCard): RelaxedChat | null;
+  labels(of?: EdgeCard): { relaxed: true; language: I139Language | null } | null;
   /** The active card's language whatever the switch (I-071; 'zh-CN' when the card cannot be read): the chat window's leak rule (long-chat/history.ts). */
-  cardLanguage(): CardLanguage;
+  cardLanguage(of?: EdgeCard): CardLanguage;
   openingMemory(scope: unknown): OpeningMemory;
   stranger(chat: RelaxedChat | null | undefined): string | undefined;
   perceptionOnce: typeof perceptionOnceLine;
 }
-export function i139ChatEdge(ports: { on(): boolean; card(): { name?: unknown; language?: unknown } | null | undefined; openingMemory?(scope: unknown): OpeningMemory }): I139ChatEdge {
-  const relaxed = (): RelaxedChat | null => {
+export function i139ChatEdge(ports: { on(): boolean; card(): EdgeCard; openingMemory?(scope: unknown): OpeningMemory }): I139ChatEdge {
+  const relaxed = (of?: EdgeCard): RelaxedChat | null => {
     let on = false;
     try { on = ports.on() === true; } catch { on = false; }
     if (!on) return null;
-    try { const card = ports.card(); return { name: typeof card?.name === 'string' ? card.name : '', language: cardLanguageOf(card) }; }
+    try { const card = of ?? ports.card(); return { name: typeof card?.name === 'string' ? card.name : '', language: cardLanguageOf(card) }; }
     catch { return { name: '', language: null }; }
   };
   return {
     relaxed,
-    labels: () => { const chat = relaxed(); return chat ? { relaxed: true, language: chat.language ?? null } : null; },
-    cardLanguage: () => { try { return cardLanguageOf(ports.card()); } catch { return 'zh-CN'; } },
+    labels: of => { const chat = relaxed(of); return chat ? { relaxed: true, language: chat.language ?? null } : null; },
+    cardLanguage: of => { try { return cardLanguageOf(of ?? ports.card()); } catch { return 'zh-CN'; } },
     openingMemory: scope => { try { return ports.openingMemory?.(scope) ?? null; } catch { return null; } },
     stranger: chat => chat ? i139Text(STRANGER_LINE, chat.language) : undefined,
     perceptionOnce: perceptionOnceLine,

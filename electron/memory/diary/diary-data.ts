@@ -1,5 +1,5 @@
 import type { ChatMessage } from '../../../shared/foundation/chat';
-import { PRIVATE_LITERAL } from '../../foundation/private-literal';
+import { PRIVATE_LITERAL, STORED_PRIVATE_LITERAL } from '../../foundation/private-literal';
 import { MEME_CONTEXT_NOTE } from '../../../shared/memory/relationship';
 import { isDateKey, recentDiaryDates, shiftDate } from './diary-dates';
 
@@ -27,8 +27,10 @@ export const DIARY_LIMITS = Object.freeze({
   attempts: 64,
   /** A written entry is asked for in ≤150 characters; anything past this is treated as malformed. */
   writtenChars: 300,
+  /** An English entry counts characters too and needs about 2.5 times as many, within what a stored one may hold (an older version refuses a longer one). */
+  englishScale: 2.5,
   editedChars: 500,
-  /** First try plus two retries for one day; then that day is left unwritten. */
+  /** First try plus two retries for one day (answers that arrived; a failed call is not one); then that day is left unwritten. */
   attemptsPerDay: 3,
   backfillDays: 3,
   materialChars: 6000,
@@ -40,6 +42,12 @@ export const DIARY_LIMITS = Object.freeze({
   memeDays: 30,
   memePoints: 2,
 });
+
+/** How long an entry and its small thing may be, as she writes them, for her language. */
+export function diaryCaps(english: boolean): { entry: number; meme: number } {
+  const { writtenChars, editedChars, memeChars, memeStoredChars, englishScale } = DIARY_LIMITS;
+  return english ? { entry: Math.min(editedChars, writtenChars * englishScale), meme: Math.min(memeStoredChars, memeChars * englishScale) } : { entry: writtenChars, meme: memeChars };
+}
 
 /** The note that rides with the diary points inside `<private-user-profile-data>`. */
 export const DIARY_CONTEXT_NOTE = '以下是你自己最近几天写的日记（新到旧）。这是你自己写的日记，至多自然提起其中一件，不要背诵，不要每次都提；这次对话用不上就不提。';
@@ -59,12 +67,15 @@ function whole(value: unknown): number {
 }
 
 /** Trimmed text with one newline style, or null when it is empty, too long, binary or carries a credential/path. */
-export function diaryText(value: unknown, limit: number): string | null {
+export function diaryText(value: unknown, limit: number, refused: RegExp = PRIVATE_LITERAL): string | null {
   if (typeof value !== 'string') return null;
   const text = value.replace(/\r\n?/gu, '\n').trim();
-  if (!text || length(text) > limit || control.test(text) || PRIVATE_LITERAL.test(text)) return null;
+  if (!text || length(text) > limit || control.test(text) || refused.test(text)) return null;
   return text;
 }
+
+/** A text as a file may already hold it: judged by the rule it was saved under (foundation/private-literal.ts). */
+export const storedText = (value: unknown, limit: number): string | null => diaryText(value, limit, STORED_PRIVATE_LITERAL);
 
 /** Throws on anything the store must not accept from disk. Missing keys are an older (diary-free) profile. */
 export function validateDiaryFields(value: Record<string, unknown>): void {
@@ -74,8 +85,8 @@ export function validateDiaryFields(value: Record<string, unknown>): void {
   const dates = new Set<string>();
   for (const entry of diary) {
     plain(entry, ['date', 'text', 'writtenAt', 'editedAt', 'meme']);
-    if (!isDateKey(entry.date) || dates.has(entry.date) || diaryText(entry.text, DIARY_LIMITS.editedChars) !== entry.text) throw Error('日记条目不正确。');
-    if (entry.meme !== undefined && diaryText(entry.meme, DIARY_LIMITS.memeStoredChars) !== entry.meme) throw Error('日记条目不正确。');
+    if (!isDateKey(entry.date) || dates.has(entry.date) || storedText(entry.text, DIARY_LIMITS.editedChars) !== entry.text) throw Error('日记条目不正确。');
+    if (entry.meme !== undefined && storedText(entry.meme, DIARY_LIMITS.memeStoredChars) !== entry.meme) throw Error('日记条目不正确。');
     whole(entry.writtenAt); if (entry.editedAt !== undefined) whole(entry.editedAt);
     dates.add(entry.date);
   }
@@ -108,7 +119,7 @@ export function dueDiaryDates(state: DiaryState, dates: readonly string[]): stri
     && (state.diaryAttempts.find(attempt => attempt.date === date)?.count ?? 0) < DIARY_LIMITS.attemptsPerDay);
 }
 
-/** Counted before the model call, so a crash or quit mid-call still uses up the attempt. */
+/** Counted when an answer arrived. A crash or quit mid-call is held by the day's count of calls (diary-calls.ts). */
 export function withAttempt(state: DiaryState, date: string, at: number, today: string): DiaryState {
   const horizon = shiftDate(today, -14);
   const attempts = state.diaryAttempts.filter(attempt => attempt.date >= horizon && attempt.date !== date);

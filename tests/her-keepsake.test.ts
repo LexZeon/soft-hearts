@@ -378,7 +378,7 @@ test('I-247: writeOwn (her own time) writes one, at most one in flight; a stale 
   const r = await rig('own-inflight', { recording: [], answer: () => new Promise<string>(resolve => { release = () => resolve(GIFT('慢慢写.md', '')); }) });
   const guard = { current: () => true, signal: new AbortController().signal, maxChars: 12_000 };
   const first = r.keep.writeOwn('gene', guard);
-  for (const until = Date.now() + 5_000; release === null && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 5));
+  for (const until = Date.now() + 60_000; release === null && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 5));
   assert.ok(release, 'the slow call started');
   assert.deepEqual(await r.keep.writeOwn('gene', guard), { ok: false, why: 'stale', usage: null, asked: false }, 'one at a time (nothing asked, nothing charged)');
   (release as () => void)();

@@ -8,6 +8,7 @@
 import type { VisionInitiative, VisionInitiativeEvent } from '../../shared/senses';
 import { readSenseLineMessage, type AmbientComment, type SenseLineMessage } from '../../shared/senses';
 import type { SpeechRequestContext } from '../../shared/voice';
+import { readingOwnLine } from '../voice';
 
 export interface HeldAmbientOffer { id: string; sessionId: string; text: string; held?: true }
 export interface HeldLinePorts {
@@ -16,7 +17,8 @@ export interface HeldLinePorts {
   /** Nothing else of hers is under way in this window (no reply streaming). */
   free(): boolean;
   voiceOn(): boolean;
-  speak(text: string, context: SpeechRequestContext): Promise<void>;
+  /** `soft`: this one line is read quietly (shared/behaviors/touch-response/night.ts). */
+  speak(text: string, context: SpeechRequestContext, soft?: boolean): Promise<void>;
   /** Stops whatever this window reads now. */
   stop(): void;
   /** The reading of `id` ended (or never started). */
@@ -43,11 +45,11 @@ export class HeldLines {
     if (!event || typeof event !== 'object') return false;
     if (event.type === 'cancel') { this.cancel(event.id); return false; } // the companion's own handling still runs for its own lines
     if (event.type !== 'offer' || event.held !== true) return false;
-    const message = event.message, silent = event.silent === true;
+    const message = event.message, silent = event.silent === true, soft = event.soft === true, unbilled = event.unbilled === true;
     void this.run(message.id, 'vision', async generation => {
       if (!await this.ports.ackVision(message.id) || generation !== this.generation) return null;
       this.ports.rememberVision(message);
-      return silent ? null : { text: message.text, context: { replyId: message.id } };
+      return silent ? null : { text: message.text, context: { replyId: message.id }, soft, unbilled };
     });
     return true;
   }
@@ -98,18 +100,18 @@ export class HeldLines {
     try { this.ports.stop(); } catch { /* nothing was playing */ }
   }
 
-  private async run(id: string, kind: 'vision' | 'ambient', accept: (generation: number) => Promise<{ text: string; context: SpeechRequestContext } | null>): Promise<void> {
+  private async run(id: string, kind: 'vision' | 'ambient', accept: (generation: number) => Promise<{ text: string; context: SpeechRequestContext; soft?: boolean; unbilled?: boolean } | null>): Promise<void> {
     let free = false;
     try { free = this.ports.free() === true; } catch { free = false; }
     if (!free) return; // the host's acknowledgement window runs out; the line is not delivered
     const generation = ++this.generation;
     this.current = id;
     try { this.ports.stop(); } catch { /* a new line of hers replaces what this window was reading */ }
-    let reading: { text: string; context: SpeechRequestContext } | null = null;
+    let reading: { text: string; context: SpeechRequestContext; soft?: boolean; unbilled?: boolean } | null = null;
     try { reading = await accept(generation); } catch { reading = null; }
     if (generation !== this.generation) return;
     if (!reading || !this.ports.voiceOn()) { this.current = null; this.ports.ended(id, kind); return; }
-    try { await this.ports.speak(reading.text, reading.context); } catch { /* a refused or failed reading ends like a finished one */ }
+    try { const { text, context, soft, unbilled } = reading; await readingOwnLine(unbilled === true, () => this.ports.speak(text, context, soft)); /* a line worded here is read without paying */ } catch { /* a refused or failed reading ends like a finished one */ }
     if (generation === this.generation) this.current = null;
     this.ports.ended(id, kind);
   }

@@ -80,7 +80,8 @@ export class PanelView {
   openSection(id: string, target?: string): void {
     const entry = sectionById(id);
     if (!entry) return;
-    const wanted = target ?? ownedIds(entry)[0] ?? entry.show[0] ?? '';
+    // The first one on show: a line kept hidden until it has something to say (the mood that started over) is not where a person is taken.
+    const owned = ownedIds(entry), wanted = target ?? owned.find(id => !this.doc.getElementById(id)?.hidden) ?? owned[0] ?? entry.show[0] ?? '';
     const leaves = legacyLeaves();
     const known = leaves.some(leaf => leaf.page === entry.tab && leaf.target === wanted);
     if (!(known && this.deps.navigate(entry.tab, wanted))) this.deps.show({ page: entry.tab, target: wanted, leafId: '' });
@@ -116,7 +117,9 @@ export class PanelView {
       const panel = this.doc.getElementById(`tab-${location.page}`);
       if (panel) focusSection(this.world(), panel as unknown as FocusElement, entry, PANEL_SECTIONS);
       this.title(pageById(entry.page).title);
-      this.deps.reveal?.(this.doc.getElementById(location.target));
+      const place = this.doc.getElementById(location.target);
+      for (let node = place?.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') (node as HTMLDetailsElement).open = true; // a folded group opens for what is asked for
+      this.deps.reveal?.(place);
     } else this.clearFocus();
     this.render();
     this.emit();
@@ -162,6 +165,8 @@ export class PanelView {
     this.doc.querySelector('.workspace')?.setAttribute('data-preview', FULL_PREVIEW_PAGES.includes(this.page) ? 'full' : 'narrow');
     const chips = entries.map(entry => `<button type="button" class="panel-chip${entry === this.section ? ' active' : ''}" data-panel-section="${escape(entry.id)}"${entry === this.section ? ' aria-current="true"' : ''}>${escape(uiText(entry.title))}</button>`);
     if (inHome) chips.unshift(`<button type="button" class="panel-chip panel-chip-back" data-panel-section="home">${escape(uiText('首页'))}</button>`);
+    const held = strip.contains?.(this.doc.activeElement) ? (this.doc.activeElement as HTMLElement).dataset.panelSection : undefined; // drawn anew below: the focus stays on its chip
     strip.innerHTML = `<div class="panel-chips" role="group" aria-label="${escape(uiText(pageById(this.page).title))}">${chips.join('')}</div>`;
+    if (held) strip.querySelector<HTMLElement>(`[data-panel-section="${held}"]`)?.focus({ preventScroll: true });
   }
 }

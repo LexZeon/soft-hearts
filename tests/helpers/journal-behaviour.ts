@@ -132,6 +132,7 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
       process: 'warm', turn: 3, deltaMs: 800, inputChars: 120, sessionChars: 5000, reuse: 'warm', image: false },
     { type: 'first-char', characterId: null, ms: 2000, pauseTalk: false, carried: false, process: 'cold', reuse: 'diverged-user', image: true },
     { type: 'first-char', characterId: C, ms: 1959, pauseTalk: false, carried: false, endedBy: 'settle-timeout' },
+    { type: 'first-char', characterId: C, ms: 1600, pauseTalk: false, carried: false, sentenceMs: 11_300.4, shownMs: 11_500 },
   ],
   'listen-tally': [{ type: 'listen-tally', characterId: C, received: 12, skippedPaused: 1, withText: 8, empty: 2, failed: 1 }],
   'watch-tally': [{ type: 'watch-tally', characterId: C, described: 9, skipped: 3, failed: 1, late: 0, summaries: 2, heard: 4, haikuCalls: 5, haikuMs: 12_345, keywordHits: 1, cacheFiles: 7, cacheKb: 812 }],
@@ -145,6 +146,7 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
     { type: 'reading-time', characterId: C, firstAudioMs: 500, waitMs: 30, chars: 40, provider: 'system', result: 'partial', why: 'cancelled', firstSinceStart: false, cancelBy: 'interrupt' },
     { type: 'reading-time', characterId: C, firstAudioMs: null, waitMs: 30, chars: 19, provider: 'fish', result: 'unread', why: 'failed', firstSinceStart: false, afterRetry: true, reply: 7 },
     { type: 'reading-time', characterId: C, firstAudioMs: null, waitMs: 30, chars: 11, provider: 'fish', result: 'unread', why: 'cancelled', firstSinceStart: false, cancelBy: 'unlogged', reply: 6 },
+    { type: 'reading-time', characterId: C, firstAudioMs: 500, waitMs: 30, chars: 40, provider: 'system', result: 'played', why: null, firstSinceStart: false, stuckAt: 'handed', stuckSeconds: 15, stuckSegment: 9 },
   ],
   'reading-segments': [
     { type: 'reading-segments', characterId: C, reply: 7, segments: [{ synthMs: 420, silenceMs: null, provider: 'fish', outcome: 'ended' }, { synthMs: 9399.4, silenceMs: 8100, provider: 'fish', outcome: 'ended' },
@@ -199,10 +201,17 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
   'default-place': [{ type: 'default-place', characterId: C, action: 'keep', outcome: 'done' }, { type: 'default-place', characterId: null, action: 'clear', outcome: 'not-out' }],
   'emoji': [{ type: 'emoji', characterId: C, emoji: 'heart', by: 'reply', where: 'small', outcome: 'shown', why: null, way: 'opened', ms: 312.4 },
     { type: 'emoji', characterId: null, emoji: 'laugh', by: 'preview', where: 'full', outcome: 'missed', why: 'paint', way: null, ms: 2600 }],
+  'body-start': [{ type: 'body-start', characterId: C, start: 'hands', source: 'own', verdict: 'refuse', why: 'walking' }, // I-279 (2026-12-05)
+    { type: 'body-start', characterId: null, start: 'walk', source: 'reply', verdict: 'yield', why: 'hands' }, { type: 'body-start', characterId: C, start: 'hands', source: 'user', verdict: 'wait', why: 'walking' }],
   'gpu-start': [{ type: 'gpu-start', characterId: null, kind: 'hardware', vendor: 'nvidia', secondChip: 'no', asked: true, fellBack: false },
     { type: 'gpu-start', characterId: C, kind: 'software', vendor: 'other', secondChip: 'yes', asked: true, fellBack: true }],
   'frame-time': [{ type: 'frame-time', characterId: C, tier: 'high', onStage: 3, withYou: false, fps: 30.04, medianMs: 33.34, p95Ms: 34.9, frames: 1802, idlePct: 97 },
     { type: 'frame-time', characterId: null, tier: 'low', onStage: 1, withYou: true, fps: 60, medianMs: 16.7, p95Ms: 17, frames: 3600, idlePct: 0 }],
+  'page-life': [
+    { type: 'page-life', characterId: C, window: 'small', event: 'gone', ended: 'crashed', exitCode: -1073741819, recent: 1, ms: null },
+    { type: 'page-life', characterId: null, window: 'control', event: 'stopped', ended: 'hung', exitCode: null, recent: 4, ms: null },
+    { type: 'page-life', characterId: C, window: 'small', event: 'back', ended: null, exitCode: null, recent: 1, ms: 1840 },
+  ],
   'gpu-reset': [
     { type: 'gpu-reset', characterId: C, event: 'gone', ended: 'crashed', exitCode: -1073741819, recent: 3, total: 3 },
     { type: 'gpu-reset', characterId: null, event: 'software', ended: null, exitCode: null, recent: 4, total: 4 },
@@ -292,6 +301,7 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
     { type: 'hands', characterId: C, use: 'high-five', outcome: 'not-taken', why: [] },
   ],
   'period-review': [{ type: 'period-review', characterId: C, kind: 'week', event: 'written' }],
+  'her-day': [{ type: 'her-day', characterId: C, source: 'return', kept: 2, dropped: { 'note-like': 1, duplicate: 2 }, worldItems: 5 }],
   'self-look': [{ type: 'self-look', characterId: C, why: 'miss', sense: 'camera', result: 'looked' }],
   'look-turn': [
     { type: 'look-turn', characterId: C, screen: 'frame', camera: 'text', why: 'curious' },
@@ -306,6 +316,10 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
     { type: 'spare-process', characterId: C, why: 'start' },
     { type: 'spare-process', characterId: C, why: 'fullscreen' },
   ],
+  'reply-again': [
+    { type: 'reply-again', characterId: C, outcome: 'taken', ms: 3_210 },
+    { type: 'reply-again', characterId: null, outcome: 'no-process', ms: 0 },
+  ],
   'claude-gate': [
     { type: 'claude-gate', characterId: C, event: 'login-lost' },
     { type: 'claude-gate', characterId: null, event: 'login-lost' },
@@ -313,6 +327,10 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
   'claude-stream-kind': [
     { type: 'claude-stream-kind', characterId: C, event: 'user' },
     { type: 'claude-stream-kind', characterId: null, event: 'system', subtype: 'status' },
+  ],
+  'reply-refused': [
+    { type: 'reply-refused', characterId: C, outcome: 'answered', shown: true },
+    { type: 'reply-refused', characterId: null, outcome: 'refused', shown: false, category: 'cyber' },
   ],
   'claude-env-dropped': [
     { type: 'claude-env-dropped', characterId: C, names: ['ANTHROPIC_BASE_URL'] },
@@ -350,6 +368,15 @@ export const BASES: Record<string, Record<string, unknown>[]> = {
     { type: 'moment', characterId: C, kind: 'screen', outcome: 'skipped', why: 'cooldown', screen: 'error' },
     { type: 'moment', characterId: C, kind: 'reminder', outcome: 'expired', why: 'late' },
     { type: 'moment', characterId: C, kind: 'sitting', outcome: 'spoke' }, // I-189
+  ],
+  'said-words': [ // I-309
+    { type: 'said-words', characterId: C, event: 'kept', count: 1, ask: true },
+    { type: 'said-words', characterId: C, event: 'done', count: 0 },
+    { type: 'said-words', characterId: C, event: 'struck', count: 0 },
+  ],
+  'cancel-compare': [ // I-309: the old way of taking a reminder away and her mark, as positions only
+    { type: 'cancel-compare', characterId: C, what: 'reminder', old: [1], hers: [1], same: true },
+    { type: 'cancel-compare', characterId: C, what: 'alarm', old: [], hers: [1, 2], same: false },
   ],
   // I-189: a local pose use did something (closed words and seconds only).
   'pose-use': [
@@ -471,7 +498,7 @@ export function lineCases(api: JournalApi): { line: string; read: string }[] {
     JSON.stringify({ ...parsed, v: 2 }), JSON.stringify({ ...parsed, v: '1' }), JSON.stringify({ ...parsed, at: -1 }), JSON.stringify({ ...parsed, at: '1' }),
     JSON.stringify({ ...parsed, at: 8.7e15 }), JSON.stringify({ ...parsed, at: AT + 0.9 }), JSON.stringify({ ...parsed, reason: '别的话' }), JSON.stringify({ ...parsed, time: 'x' }),
     JSON.stringify({ ...parsed, message: '用户的话' }), JSON.stringify({ ...parsed, type: 'bogus' }), JSON.stringify({ ...parsed, characterId: 'a/b' }),
-    JSON.stringify({ ...parsed, pad: 'x'.repeat(4_000 - good.length - 10) }), JSON.stringify({ ...parsed, pad: 'x'.repeat(4_001 - good.length) }),
+    JSON.stringify({ ...parsed, pad: 'x'.repeat(16_000 - good.length - 10) }), JSON.stringify({ ...parsed, pad: 'x'.repeat(16_001 - good.length) }),
     ...Object.values(BASES).flat().map(input => JSON.stringify({ v: 1, at: AT, ...input })),
   ];
   return lines.map(line => {

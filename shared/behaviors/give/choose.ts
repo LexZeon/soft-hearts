@@ -4,8 +4,8 @@
  *  - giveLean：从心情读"想不想递"——O（亲近）、M（想念）高 → 更想递；N、C（紧张、压力）高 → 少递，先顾自己；D 高 → 俏皮。
  *    结果是"她想找你说话"里"递给你点东西"这一项分量的一个倍数和几句理由（shared/behaviors/opening-choice/）。
  *  - pickGiveItem：从她自己困不困（A）和你的状态（深夜、刚说累、很久没动）选递什么；有你喂过她的点心图时，点心可以就是那张图。
- *  - giveAllowed / noteGiveOffer：一天最多几次、两次之间隔多久（按角色记在存档里，见 electron/initiative/give/store.ts）。
- *  - pictureMoment / pictureAllowed：特别的时候才留一张图，一天最多一次。
+ *  - giveFeelsLike / noteGiveOffer：刚递过、今天递过几次以后她有多想再递（软的；按角色记在存档里，见 electron/initiative/give/store.ts）。
+ *  - pictureMoment：特别的时候才问她要不要留一张图；留不留、一天几张由她定（picture-choice.ts，I-309 B20）。pictureAllowed 只防失控。
  * 全部只读数和标签，不读任何对话、画面或声音内容。
  */
 import { moodLevel, type MoodValues } from '../../foundation/mood';
@@ -125,8 +125,15 @@ export function pickSnackPicture(pictures: readonly FedSnackPicture[], now: numb
 
 // ------------------------------------------------------------------ how often (per character, kept in the store)
 
-export interface GiveLedger { readonly day: string; readonly offers: number; readonly lastAt: number | null; readonly pictureDay: string | null }
-export const EMPTY_GIVE_LEDGER: GiveLedger = Object.freeze({ day: '', offers: 0, lastAt: null, pictureDay: null });
+/**
+ * `bar`: how willing she has to be before the next one, drawn anew with each offer. `pictureDay`, `pictures`, `pictureAt`: the day of her last
+ * picture, how many that day and when the last one was (she is told these; a file from before I-309 has only the day).
+ */
+export interface GiveLedger {
+  readonly day: string; readonly offers: number; readonly lastAt: number | null; readonly bar: number;
+  readonly pictureDay: string | null; readonly pictures: number; readonly pictureAt: number | null;
+}
+export const EMPTY_GIVE_LEDGER: GiveLedger = Object.freeze({ day: '', offers: 0, lastAt: null, bar: 0, pictureDay: null, pictures: 0, pictureAt: null });
 
 export function giveDay(now: number): string {
   const d = new Date(now);
@@ -137,23 +144,44 @@ export function readGiveLedger(value: unknown): GiveLedger {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return EMPTY_GIVE_LEDGER;
   const v = value as Record<string, unknown>;
   const text = (x: unknown) => typeof x === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/u.test(x) ? x : null;
+  // A file from before the soft limit has no bar: the middle of the range.
   return { day: text(v.day) ?? '', offers: Number.isSafeInteger(v.offers) && (v.offers as number) >= 0 ? Math.min(99, v.offers as number) : 0,
-    lastAt: Number.isSafeInteger(v.lastAt) && (v.lastAt as number) >= 0 ? v.lastAt as number : null, pictureDay: text(v.pictureDay) };
+    lastAt: Number.isSafeInteger(v.lastAt) && (v.lastAt as number) >= 0 ? v.lastAt as number : null,
+    bar: clamp(finite(v.bar, 0.5), 0, GIVE_KNOBS.willing.bar.high), pictureDay: text(v.pictureDay),
+    pictures: Number.isSafeInteger(v.pictures) && (v.pictures as number) > 0 ? Math.min(99, v.pictures as number) : text(v.pictureDay) ? 1 : 0,
+    pictureAt: Number.isSafeInteger(v.pictureAt) && (v.pictureAt as number) >= 0 ? v.pictureAt as number : null };
 }
 
-/** 现在还能递吗：今天还没到上限，离上次够久（时钟往回跳也不算"够久"之外的漏洞：上次在将来就当刚递过）。 */
-export function giveAllowed(ledger: GiveLedger, now: number, knobs: { perDay: number; minGapMs: number } = GIVE_KNOBS): boolean {
-  if (!Number.isFinite(now)) return false;
-  const today = giveDay(now), count = ledger.day === today ? ledger.offers : 0;
-  if (count >= knobs.perDay) return false;
-  if (ledger.lastAt !== null && now - ledger.lastAt < knobs.minGapMs && ledger.lastAt - now < 86_400_000) return false;
-  return true;
+/** Time since her last offer. A clock that jumped back a little counts as "just now"; more than a day back, as long ago. */
+function sinceLastGive(ledger: GiveLedger, now: number): number {
+  if (ledger.lastAt === null || ledger.lastAt - now >= 86_400_000) return Infinity;
+  return Math.max(0, now - ledger.lastAt);
 }
 
-/** 真递出去了一次（她那句话说出来了，舞台开始递）：记一次。 */
-export function noteGiveOffer(ledger: GiveLedger, now: number): GiveLedger {
-  const today = giveDay(now);
-  return { ...ledger, day: today, offers: (ledger.day === today ? ledger.offers : 0) + 1, lastAt: Math.floor(now) };
+/**
+ * How willing she is to hand something over of her own accord, 0–1: 1 on a fresh day, lower with each offer today, back with time;
+ * `lean` (giveLean's factor: her mood and closeness) moves how much she takes before she loses the urge. Never a fixed count.
+ * Only her own idea is weighed by this: what the user asks for or does never is.
+ */
+export function giveWillingness(ledger: GiveLedger, now: number, lean: number, knobs = GIVE_KNOBS.willing): number {
+  if (!Number.isFinite(now)) return 0;
+  const since = sinceLastGive(ledger, now), today = ledger.day === giveDay(now) ? ledger.offers : 0;
+  const c = knobs.closeness, enough = knobs.enough * clamp(Math.max(0, finite(lean, 1)) ** c.power, c.floor, c.ceil);
+  const load = Math.max(0, today - since / knobs.fadeMs);
+  const t = clamp(since / knobs.restMs, 0, 1), rested = (t * t * (3 - 2 * t)) ** 2;
+  return clamp(rested / (1 + (load / enough) ** knobs.steep), 0, 1);
+}
+
+/** Does she feel like it now: willing past the bar drawn with her last offer. The same answer however often it is asked. */
+export function giveFeelsLike(ledger: GiveLedger, now: number, lean: number): boolean {
+  return giveWillingness(ledger, now, lean) > (ledger.lastAt === null ? 0 : ledger.bar);
+}
+
+/** 真递出去了一次（她那句话说出来了，舞台开始递）：记一次，抽下一次的那道线。 */
+export function noteGiveOffer(ledger: GiveLedger, now: number, random: () => number, knobs = GIVE_KNOBS.willing): GiveLedger {
+  const today = giveDay(now), { low, high } = knobs.bar;
+  return { ...ledger, day: today, offers: (ledger.day === today ? ledger.offers : 0) + 1, lastAt: Math.floor(now),
+    bar: round(low + clamp(finite(random(), 0.5), 0, 1) * (high - low)) };
 }
 
 // ------------------------------------------------------------------ a picture, only on special moments
@@ -161,7 +189,7 @@ export function noteGiveOffer(ledger: GiveLedger, now: number): GiveLedger {
 export const PICTURE_REASONS = ['late', 'miss', 'special-day'] as const;
 export type PictureReason = (typeof PICTURE_REASONS)[number];
 
-/** 此刻算不算特别的时候：你熬到很晚、她很想你、你告诉过她的特别的日子。都不算 = null。 */
+/** 此刻算不算特别的时候（算才问她要不要留）：你熬到很晚、她很想你、你告诉过她的特别的日子。都不算 = null。 */
 export function pictureMoment(input: { localMinute: number; longing: number; specialDay: boolean }, knobs = GIVE_KNOBS.picture): PictureReason | null {
   if (input.specialDay === true) return 'special-day';
   if (finite(input.longing, 0) >= knobs.missM) return 'miss';
@@ -169,10 +197,16 @@ export function pictureMoment(input: { localMinute: number; longing: number; spe
   return null;
 }
 
-export function pictureAllowed(ledger: GiveLedger, now: number): boolean {
-  return Number.isFinite(now) && ledger.pictureDay !== giveDay(now);
+/** How many pictures she left today. */
+export const picturesToday = (ledger: GiveLedger, now: number): number => Number.isFinite(now) && ledger.pictureDay === giveDay(now) ? ledger.pictures : 0;
+
+/** 只防失控（出了错一直存）：不是"一天该几张"，那由她定。 */
+export function pictureAllowed(ledger: GiveLedger, now: number, knobs = GIVE_KNOBS.picture): boolean {
+  return Number.isFinite(now) && picturesToday(ledger, now) < knobs.runawayPerDay;
 }
 
-export function notePicture(ledger: GiveLedger, now: number): GiveLedger { return { ...ledger, pictureDay: giveDay(now) }; }
+export function notePicture(ledger: GiveLedger, now: number): GiveLedger {
+  return { ...ledger, pictureDay: giveDay(now), pictures: picturesToday(ledger, now) + 1, pictureAt: Math.floor(now) };
+}
 
 const round = (value: number) => Math.round(value * 100) / 100;

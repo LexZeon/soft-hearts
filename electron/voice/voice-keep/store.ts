@@ -43,9 +43,10 @@ export class VoiceKeepStore {
   get root(): string { return path.join(this.profileDirectory, VOICE_KEEP_FOLDER); }
 
   /** Writes the sentence's .wav and .json; returns the bytes written. A name taken already gets a counter. */
-  async keep(entry: KeptSentence, pcm: Buffer): Promise<number> {
+  async keep(entry: KeptSentence, pcm: Buffer, still?: () => boolean): Promise<number> {
     const day = path.join(this.root, dayKey(entry.at));
     await mkdir(day, { recursive: true });
+    if (still && !still()) return 0; // switched off while the folder was being made: nothing is written
     const base = `${clock(entry.replyAt)}_${safe(entry.replyId, 24)}_${entry.sentenceIndex === null ? 'xx' : two(entry.sentenceIndex)}`;
     const wav = pcmToWav(pcm);
     for (let attempt = 0; attempt < 50; attempt++) {

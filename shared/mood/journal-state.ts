@@ -1,17 +1,21 @@
 // 体验记录 I-179: the rest of her mood state beside D/O/E/N/C, for the mood
 // part's journal lines: A (adenosine) and F (how tired) with the sleepiness phase, the two mood values B (boredom) and M (longing), the
-// turn a chat-caused change belongs to, and the 'mood-snapshot' line written every few minutes. Numbers, closed words and one id only:
+// turn a chat-caused change belongs to, H (I-263, the grievance; its kind, never its cause), and the 'mood-snapshot' line written every few minutes. Numbers, closed words and one id only:
 // never a word of the chat (the id is the request id of the turn; it only lines changes up with each other). Every field is optional so
 // lines written before this still read; a field that does not fit is dropped, not the line.
 import { FATIGUE_PHASES, finite, has, id, level, round, unit, type JournalTranslate } from '../foundation/journal-fields';
 import { MOOD_CHANNELS, MOOD_LABEL_IDS, type MoodLabel, type MoodValues } from '../foundation/mood';
+import type { HurtKind } from '../foundation/mood-hurt';
+import { WANTS_KINDS, type WantsKind } from '../foundation/mood-wants';
 import { HER_LIFE_ACTIVITIES, type HerLifeActivity } from '../stage';
 
 export type JournalFatiguePhase = (typeof FATIGUE_PHASES)[number];
 /** What a mood-event / mood-judge line carries beside D/O/E/N/C: B and M before and after, A, F and the phase at that time. */
-export interface MoodAux { A?: number; F?: number; phase?: JournalFatiguePhase; B?: { before: number; after: number }; M?: { before: number; after: number } }
+export interface MoodAux { A?: number; F?: number; phase?: JournalFatiguePhase; B?: { before: number; after: number }; M?: { before: number; after: number }; H?: { before: number; after: number; kind: HurtKind };
+  /** I-312 her wish (jealous / curious, never why): how much of it, before and after. */
+  W?: { before: number; after: number; kind: WantsKind } }
 /** Everything of her mood at one moment (a mood-book line's `now`, a snapshot's body). */
-export interface MoodNow { values: MoodValues; label: MoodLabel; A?: number; F?: number; phase?: JournalFatiguePhase; B: number; M: number }
+export interface MoodNow { values: MoodValues; label: MoodLabel; A?: number; F?: number; phase?: JournalFatiguePhase; B: number; M: number; H?: number; hurt?: HurtKind }
 export const MOOD_SNAPSHOT_WHENS = ['start', 'switch', 'tick'] as const;
 export type MoodSnapshotWhen = (typeof MOOD_SNAPSHOT_WHENS)[number];
 export interface MoodSnapshotInput extends MoodNow { type: 'mood-snapshot'; characterId: string; when: MoodSnapshotWhen; activity?: HerLifeActivity }
@@ -21,6 +25,7 @@ const pair = (value: unknown): { before: number; after: number } | undefined => 
   const v = record(value);
   return v && finite(v.before) && finite(v.after) ? { before: level(v.before), after: level(v.after) } : undefined;
 };
+const HURT_KINDS: readonly HurtKind[] = ['cross', 'sad'];
 /** The turn id of a chat-caused change, or nothing (a value that is not a plain id is dropped). */
 export const turnOf = (value: unknown): { turn?: string } => { const turn = id(value); return turn ? { turn } : {}; };
 
@@ -34,7 +39,8 @@ function bodyOf(v: Record<string, unknown>): Pick<MoodAux, 'A' | 'F' | 'phase'> 
 export function moodAuxOf(value: unknown): { aux?: MoodAux } {
   const v = record(value);
   if (!v) return {};
-  const B = pair(v.B), M = pair(v.M), aux: MoodAux = { ...bodyOf(v), ...(B ? { B } : {}), ...(M ? { M } : {}) };
+  const B = pair(v.B), M = pair(v.M), h = record(v.H), H = pair(h), w = record(v.W), W = pair(w);
+  const aux: MoodAux = { ...bodyOf(v), ...(B ? { B } : {}), ...(M ? { M } : {}), ...(H && has(HURT_KINDS, h?.kind) ? { H: { ...H, kind: h.kind } } : {}), ...(W && has(WANTS_KINDS, w?.kind) ? { W: { ...W, kind: w.kind } } : {}) };
   return Object.keys(aux).length ? { aux } : {};
 }
 
@@ -44,7 +50,8 @@ export function moodNowOf(value: unknown): MoodNow | null {
   if (!v || !values || !has(MOOD_LABEL_IDS, v.label) || !finite(v.B) || !finite(v.M)) return null;
   const out = {} as MoodValues;
   for (const channel of MOOD_CHANNELS) { if (!finite(values[channel])) return null; out[channel] = level(values[channel]); }
-  return { values: out, label: v.label, ...bodyOf(v), B: level(v.B), M: level(v.M) };
+  return { values: out, label: v.label, ...bodyOf(v), B: level(v.B), M: level(v.M),
+    ...(finite(v.H) && has(HURT_KINDS, v.hurt) ? { H: level(v.H), hurt: v.hurt } : {}) };
 }
 
 /** The 'mood-snapshot' line (shared/mood/journal-entries.ts hands its case here). */

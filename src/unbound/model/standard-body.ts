@@ -9,7 +9,7 @@
  */
 import { Box3, Vector3, type Bone, type SkinnedMesh } from 'three';
 import { VrmSpringPhysics, setSoftModel, softModelPosed, type LoadedModel } from '../../stage';
-import type { ModelPhysicsSettings } from '../../../shared/stage';
+import { EYES_SPREAD, type ModelPhysicsSettings } from '../../../shared/stage';
 import type { MorphSlot, StandardBone } from '../../../shared/foundation/universal-skeleton';
 import type { VmdDataTransform } from '../../foundation/vmd';
 import { BodyTransfer } from './body-transfer';
@@ -18,6 +18,9 @@ import { standardMesh, standardMorphSpec, standardSkeletonSpec, type StandardBon
 import { StandardMotionRetarget, standardRetargetRig } from './standard-retarget';
 import { setBodyCapsuleSource, type BoneCapsule } from '../../foundation/body-capsules';
 import { measureStandardCapsules } from './standard-capsules';
+import { setFaceGeometrySource } from './face-geometry';
+import { standardFaceMesh } from './standard-face';
+import { smileSplit, withSmileSplit } from './smile-split'; // a model whose only smile is the whole face: its eyes and the rest apart
 
 export class StandardBody {
   readonly mesh: SkinnedMesh;
@@ -31,6 +34,7 @@ export class StandardBody {
    */
   readonly springs: VrmSpringPhysics | null;
   private disposed = false;
+  private preparedFit: (() => BoneCapsule[]) | null = null;
   private capsuleCache: BoneCapsule[] | null = null;
   private static readonly byMesh = new WeakMap<SkinnedMesh, StandardBody>();
   /** The standard body whose skeleton this mesh is (full-screen's physics setting finds a VRM's springs by her figure's mesh). */
@@ -41,7 +45,12 @@ export class StandardBody {
     model.object.position.set(0, 0, 0);
     model.object.updateMatrixWorld(true);
     this.specs = standardSkeletonSpec(model);
-    this.morphs = standardMorphSpec(slot => model.expression(slot).length > 0, shape => (model.faceShape?.(shape).length ?? 0) > 0); // I-164: her face actions' shapes too
+    // C-480: a slot (or named shape) whose binds all have a non-positive weight can never show: the transfer starts each target
+    // at 0 and clamps to [0, 1]. Offering it made the check-up, the window's face rig and the fallback card say "有" while the
+    // stage wrote 0. A slot with at least one positive bind stays, and keeps every bind (a negative one still cancels).
+    const spread = model.eyesSpread?.() ?? [], faces = standardMorphSpec(slot => model.expression(slot).some(bind => bind.weight > 0),
+      shape => (model.faceShape?.(shape) ?? []).some(bind => bind.weight > 0)); // I-164: her face actions' shapes too
+    this.morphs = withSmileSplit(spread.length ? [...faces, { name: EYES_SPREAD, slot: null, binds: spread }] : faces, smileSplit(model));
     this.mesh = standardMesh(this.specs, this.morphs);
     this.mesh.add(model.object);
     this.mesh.updateMatrixWorld(true);
@@ -49,7 +58,9 @@ export class StandardBody {
     this.transfer.eyeRoom = vrmEyeRoomGain(model, this.mesh); // I-164: her eyes turn no further than her own lids leave room for
     this.retarget = new StandardMotionRetarget(standardRetargetRig(this.specs, this.morphs, restHeight(model)));
     setBodyCapsuleSource(this.mesh, () => this.capsules()); // I-164 interaction: whoever measures her capsules gets the model's own
+    setFaceGeometrySource(this.mesh, () => standardFaceMesh(this).geometry ?? null); // I-280: her lid rule reads the model's own face
     this.springs = VrmSpringPhysics.of(model); // built at rest: the body colliders are measured from it
+    if (this.springs) this.springs.surfaceOwner = this.mesh; // what she sleeps on (the desk, the pillow) holds her hair
     StandardBody.byMesh.set(this.mesh, this);
     setSoftModel(this.mesh, model); // the soft layer draws on the model's own meshes
   }
@@ -63,7 +74,18 @@ export class StandardBody {
    * I-164 interaction (standard-capsules.ts): her body capsules from the model's own meshes, placed by its own bones and named by the
    * standard skeleton's; measured once. measureBodyCapsules(body.mesh) returns these.
    */
-  capsules(): BoneCapsule[] { return this.capsuleCache ??= measureStandardCapsules(this.mesh, this.specs, this.model); }
+  capsules(): BoneCapsule[] {
+    if (this.capsuleCache) return this.capsuleCache;
+    const prepared = this.preparedFit;
+    const result = prepared ? prepared() : measureStandardCapsules(this.mesh, this.specs, this.model);
+    this.preparedFit = null; // release point blocks on first use
+    return this.capsuleCache = result;
+  }
+
+  /** Window only: fitting is finished in the pose of first use, just as for the direct measurement. */
+  prepareFit(fit: () => BoneCapsule[]): void {
+    if (!this.disposed && !this.capsuleCache) this.preparedFit = fit;
+  }
 
   /** The standard body for a loaded model; throws (in English, for the log) when the model lacks a humanoid part. */
   static of(model: LoadedModel): StandardBody { return new StandardBody(model); }
@@ -110,8 +132,10 @@ export class StandardBody {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.preparedFit = null;
     setBodyCapsuleSource(this.mesh, null);
     setSoftModel(this.mesh, null);
+    setFaceGeometrySource(this.mesh, null);
     StandardBody.byMesh.delete(this.mesh);
     this.springs?.dispose();
     this.transfer.reset();

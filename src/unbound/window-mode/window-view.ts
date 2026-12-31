@@ -6,8 +6,9 @@
  * game buttons) and the head region (pats; since batch 3 also the cheeks for the pinch). Three.js only, no WebGL: the stage owns the
  * renderer and asks this for the camera.
  */
-import { MathUtils, PerspectiveCamera, Vector3, type Bone } from 'three';
+import { Box3, Frustum, MathUtils, Matrix4, PerspectiveCamera, Vector3, type Bone } from 'three';
 import { cameraBasis, clamp, framingCamera, framingTopBand, isUnframedCamera, normalizeCamera, type StageOptions, type StageSurface } from '../../stage';
+import { raisedHandOnScreen } from '../../initiative';
 import { headRegion, type HeadAt, type HeadContact } from '../her/head-region';
 import type { CameraConfig } from '../../../shared/foundation/settings';
 
@@ -60,16 +61,30 @@ export class WindowView {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
-  /** The companion's framing (full body / portrait) for these bounds; the camera is set and saved. */
-  frame(preset: 'full' | 'portrait', fov: number): CameraConfig {
+  /**
+   * The companion's framing (full body / portrait) for these bounds; the camera is set and saved. `asIn`: framed as a window of that
+   * width to height with no toolbar would (the control window's preview; window-load-framing.ts), set and not saved. `keep`: save it.
+   */
+  frame(preset: 'full' | 'portrait', fov: number, asIn?: number, keep = !asIn): CameraConfig {
     let reserved = 0;
-    try { reserved = this.options.framingTop?.() ?? 0; } catch { reserved = 0; }
-    const next = framingCamera(preset, this.bounds, { aspect: this.camera.aspect || 1, fov, topBand: framingTopBand(this.container.clientHeight, reserved) });
+    try { reserved = asIn ? 0 : this.options.framingTop?.() ?? 0; } catch { reserved = 0; }
+    const next = framingCamera(preset, this.bounds, { aspect: asIn || this.camera.aspect || 1, fov, topBand: framingTopBand(this.container.clientHeight, reserved) });
     this.setCamera(next);
-    this.options.onCameraChange?.(structuredClone(this.framingConfig!));
+    if (keep) this.save();
     return structuredClone(this.framingConfig!);
   }
+  /** Saves the camera in use, the usual way. */
+  save(): void { this.options.onCameraChange?.(structuredClone(this.config)); }
   unframed(): boolean { return !!this.options.frameUnframed && !!this.framingConfig && isUnframedCamera(this.framingConfig); }
+  /** Nothing of her is in the picture: a character change keeps the camera, and it was set for a far larger body. A crop that shows any of her is left alone. */
+  outOfFrame(): boolean {
+    if (!this.options.frameUnframed || !this.framingConfig) return false;
+    const { height, width, centerX, baseY } = this.bounds, y = baseY + this.lift, half = width / 2;
+    const box = new Box3(new Vector3(centerX - half, y, -half), new Vector3(centerX + half, y + height, half));
+    this.camera.updateMatrixWorld();
+    const clip = new Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    return !new Frustum().setFromProjectionMatrix(clip).intersectsBox(box);
+  }
   framingView(state: { modelGeneration: number; modelUrl: string; ready: boolean }): ReturnType<S['getFramingView']> {
     return { modelGeneration: state.modelGeneration, cameraRevision: this.framingRevision, modelUrl: state.modelUrl, ready: state.ready,
       camera: structuredClone(this.framingConfig ?? DEFAULT_CAMERA) };
@@ -85,8 +100,12 @@ export class WindowView {
     return Number.isFinite(sum.x) && Number.isFinite(sum.y) ? { x: sum.x, y: sum.y } : null;
   }
 
-  /** The companion's face anchor (bubble, game buttons): a point near her lips, at most every 100 ms. */
-  reportFaceAnchor(now: number, head: Bone | null): void {
+  /**
+   * The companion's face anchor (bubble, game buttons): a point near her lips, at most every 100 ms. `raisedArm`: the game's raised arm
+   * (WindowGames.rpsRaisedArm) while she plays 猜拳, so the buttons sit below it as on the old stage (2026-12-14: the window had stopped
+   * reporting it when it moved to Unbound's engine, so they sat by her face over the raised arm).
+   */
+  reportFaceAnchor(now: number, head: Bone | null, raisedArm?: () => { elbow: Vector3; wrist: Vector3 } | null): void {
     if (!this.options.onFaceAnchor || now - this.lastAnchor < FACE_ANCHOR_MS || !head) return;
     this.lastAnchor = now;
     const h = this.bounds.height, width = this.container.clientWidth, height = this.container.clientHeight;
@@ -95,7 +114,8 @@ export class WindowView {
     const radius = clamp(h * 0.09 * height / (2 * Math.tan(MathUtils.degToRad(this.camera.fov) / 2) * distance), 20, width * 0.48);
     point.project(this.camera);
     const visible = Number.isFinite(point.x) && Number.isFinite(point.y) && point.z >= -1 && point.z <= 1 && Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1;
-    this.options.onFaceAnchor({ x: visible ? (point.x + 1) * width / 2 : 0, y: visible ? (1 - point.y) * height / 2 : 0, visible, radius });
+    const raisedHand = visible ? raisedHandOnScreen(raisedArm?.() ?? null, this.camera, width, height) : undefined;
+    this.options.onFaceAnchor({ x: visible ? (point.x + 1) * width / 2 : 0, y: visible ? (1 - point.y) * height / 2 : 0, visible, radius, ...(raisedHand ? { raisedHand } : {}) });
   }
 
   /** The head region the companion's touch input reads (the scalp for pats, the mouth for feeding, the cheeks for the pinch): the shared projection (../her/head-region.ts). */

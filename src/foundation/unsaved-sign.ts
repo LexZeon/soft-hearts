@@ -17,6 +17,8 @@ export interface UnsavedSignOptions {
   title?: HTMLElement | null | (() => HTMLElement | null | undefined);
   /** The save button's name in the pointer line when its own text changes (e.g. "保存中…"); default: its current text. */
   label?: () => string;
+  /** What is still missing when the save button cannot be pressed: the line says this instead of pointing at the button (null: point at it). */
+  blocked?: () => string | null;
 }
 export interface UnsavedSign {
   /** Report the page state. `fields`: the field rows that changed (each gets a small "未保存" badge); none is fine. */
@@ -65,7 +67,8 @@ export function attachUnsavedSign(options: UnsavedSignOptions): UnsavedSign {
       if (!dirty) entry.announced = false;
       if (dirty) place();
       line.hidden = !dirty;
-      line.textContent = dirty ? uiTemplate`未保存 · 改完点这一页下面的「${(options.label?.() ?? saveButton.textContent ?? '').trim()}」才生效` : '';
+      const blocked = dirty ? options.blocked?.() ?? null : null;
+      line.textContent = !dirty ? '' : blocked ? uiTemplate`未保存 · ${blocked}` : uiTemplate`未保存 · 改完点这一页下面的「${(options.label?.() ?? saveButton.textContent ?? '').trim()}」才生效`;
       lit(dirty);
       if (dirty) saveButton.setAttribute?.('data-unsaved', 'true'); else saveButton.removeAttribute?.('data-unsaved');
       sync(fields);

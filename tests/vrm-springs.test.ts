@@ -47,7 +47,7 @@ test('the rig: 1.0 hair swings two bones (the last joint is its tail), 0.x three
       assert.ok(skirts.every(chain => chain.joints.length === (version === '1.0' ? 4 : 5)), `${version}: skirt joints`);
       assert.equal(rig.bodyColliders, 5, `${version}: hips, two thighs, two shins`);
       assert.ok(skirts.every(chain => chain.colliderIndices.filter(index => rig.colliders[index].added).length === 5), 'every skirt chain keeps out of her legs');
-      assert.ok(!hair.colliderIndices.some(index => rig.colliders[index].added), 'hair keeps only the file\'s colliders');
+      assert.ok(!hair.colliderIndices.some(index => rig.colliders[index].added && rig.colliders[index].bone.name.includes('Leg')), 'no leg capsules for hair (its own places are vrm-hair-through.test.ts)');
       assert.ok(rig.chains.every(chain => chain.part === 'hair'), 'no bust chains: everything is the hair switch\'s');
       // Leg capsules from her mesh (synthetic-vrm-body.ts: thigh tube 6.5 cm, shin 4.5 cm).
       const thigh = rig.colliders.find(collider => collider.added && collider.bone === body.model.bone('legLeft'))!;
@@ -184,10 +184,11 @@ test('hidden: no work; shown again the chain is carried (no fling from the time 
     for (let i = 0; i < 120; i++) step(1 / 60);
     assert.equal(springs.sleeping, true, 'still for a while: asleep');
     step(1 / 60);
-    assert.equal(springs.lastMs < 1, true);
+    assert.equal(springs.lastSubsteps, 0, 'asleep: nothing is simulated');
     body.mesh.position.x += 0.05 * 12.5;
     step(1 / 60);
     assert.equal(springs.sleeping, false, 'she moved: awake');
+    assert.ok(springs.lastSubsteps > 0, 'and simulated again');
     const tip = hairTip(springs), before = tip.bone.quaternion.clone();
     springs.setVisible(false);
     body.mesh.position.x += 0.3 * 12.5;

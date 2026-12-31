@@ -156,8 +156,8 @@ export function composeMouthExpression(expression: number, speechOwner: number, 
  * unchanged; the result is continuous in both inputs. Writes into `out`.
  */
 export function composeBrows(sad: number, angry: number, out: { sad: number; angry: number }): { sad: number; angry: number } {
-  const s = clamp01(sad), a = clamp01(angry), total = s + a;
-  out.sad = a > 0 ? s * s / total : s;
-  out.angry = s > 0 ? a * a / total : a;
+  const s = clamp01(sad), a = clamp01(angry), share = s > 0 && a > 0 ? Math.max(s, a) / (s + a) : 1;
+  out.sad = s * share;
+  out.angry = a * share;
   return out;
 }

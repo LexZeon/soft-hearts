@@ -16,15 +16,22 @@
 //   the run) and when a test starts catching it the run fails with FIXED until the field is removed.
 // A mutation file written with LF is also tried with CRLF (electron/main.ts and src/main.ts have mixed line endings).
 //
-// Result per mutation: CAUGHT (a test failed), SURVIVED (all tests passed: a gap), STALE (find missing or ambiguous, file or test
-// missing: refresh the list). A test file that runs past the time limit counts as CAUGHT but is marked "timeout" (a hang is a
-// failure, but check by hand that it was the mutation and not a slow machine). Exit code 1 on SURVIVED or STALE.
+// Result per mutation. Only CAUGHT is proof: a listed test ran, FAILED AN ASSERTION with the mutation, and ran green without it (that
+// second run is made once per test file, only for a file that did fail). Every other way a run can go has its own name, none counts:
+//   SURVIVED all tests ran and passed (a gap)        STALE    find missing or ambiguous, file or test missing: refresh the list
+//   NOBUILD  the mutated file does not compile       BROKEN   it names something that is not there (ReferenceError, missing module)
+//   NOLOAD   the test file cannot be loaded          NOTESTS  no test ran          REDBASE  not green without the mutation
+//   THREW    failed, but with no assertion           NOASSERT error exit although no test failed
+//   TIMEOUT  past the time limit, or tests left waiting          KILLED   the process was killed or left half way
+// Exit code 0 only when everything is CAUGHT (or a written-down knownGap survived).
 // Safety: the original bytes go to .local/mutate/pending.json before each edit and back after it (also on an exception); if the
 // process is killed in between, the next run restores them first. `git diff` is empty when it ends.
-import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { endGroup, endTree, runTestFile, syntaxError } from './mutate-run.mjs';
+
+export { endGroup, endTree, runTestFile };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LIST_DIR = 'scripts/dev/mutations';
@@ -36,9 +43,20 @@ export function listFiles(root = ROOT) {
   try { return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().map((f) => f.slice(0, -5)); } catch { return []; }
 }
 
+/**
+ * Ids written in a list that reading it loses. JSON takes an object with the same key twice and keeps the last one, so two rows stuck
+ * together by a merge read as one and the first is never run again.
+ */
+export function stuckRows(text) {
+  const read = new Set(JSON.parse(text).map((m) => m.id));
+  return [...text.matchAll(/"id"\s*:\s*("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1])).filter((id) => !read.has(id));
+}
+
 export function loadList(root, part) {
-  const list = JSON.parse(fs.readFileSync(path.join(root, LIST_DIR, `${part}.json`), 'utf8'));
+  const text = fs.readFileSync(path.join(root, LIST_DIR, `${part}.json`), 'utf8'), list = JSON.parse(text);
   if (!Array.isArray(list)) throw new Error(`${LIST_DIR}/${part}.json must be an array`);
+  const stuck = stuckRows(text);
+  if (stuck.length) throw new Error(`${LIST_DIR}/${part}.json: two rows are stuck together, so these are never run: ${stuck.join(', ')}`);
   return list;
 }
 
@@ -65,11 +83,26 @@ export function locate(text, m) {
 }
 
 /**
+ * What a write gets while something holds the file for a moment. The repository lives in a synced folder: the sync client picks a file up
+ * right after the mutation was written into it, and the write-back a few seconds later can be refused. It is tried again for about seven
+ * seconds before giving up (12-04: refused twice in one evening, UNKNOWN on open, while a candidate build kept the machine busy; each time
+ * the file stayed mutated until the next run).
+ */
+const HELD = new Set(['UNKNOWN', 'EBUSY', 'EPERM', 'EACCES']);
+export const RESTORE_TRIES = 8;
+const pause = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
+/**
  * Write the original bytes back and read them again to check. Throws (and the caller keeps the pending copy) when the write fails
  * or what is on disk is not the original: a file held by a sync client once stayed in the mutated state with no copy left.
  */
 export function restoreBytes(abs, original, io = fs) {
-  io.writeFileSync(abs, original);
+  for (let attempt = 1; ; attempt++) {
+    try { io.writeFileSync(abs, original); break; } catch (error) {
+      if (attempt >= RESTORE_TRIES || !HELD.has(error?.code)) throw error;
+      (io.pause ?? pause)(250 * attempt);
+    }
+  }
   const back = io.readFileSync(abs);
   if (!Buffer.from(back).equals(Buffer.from(original))) throw new Error('written back, but the bytes read again are not the original');
 }
@@ -119,29 +152,6 @@ export function applyMutation(root, m, io = fs) {
   };
 }
 
-function runnerArgs(root, file) {
-  const tsx = path.join(root, 'node_modules/tsx/dist/cli.mjs');
-  return fs.existsSync(tsx) ? [tsx, '--test', file] : ['--test', file];
-}
-
-/** Run one test file with a time limit; resolves { status: 'pass'|'fail'|'timeout', seconds }. */
-export function runTestFile(root, file, timeoutSeconds) {
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const env = { ...process.env }; delete env.NODE_TEST_CONTEXT; // when the runner itself runs inside a test, the child must not report to that parent
-    const child = spawn(process.execPath, runnerArgs(root, file), { cwd: root, env, stdio: 'ignore', windowsHide: true });
-    let done = false;
-    const finish = (status) => { if (done) return; done = true; clearTimeout(timer); resolve({ status, seconds: Math.round((Date.now() - started) / 100) / 10 }); };
-    const timer = setTimeout(() => {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-      else { try { child.kill('SIGKILL'); } catch { /* gone */ } }
-      finish('timeout');
-    }, timeoutSeconds * 1000);
-    child.on('error', () => finish('fail'));
-    child.on('exit', (code) => finish(code === 0 ? 'pass' : 'fail'));
-  });
-}
-
 /** Tests for a mutation: its own list, else the part's owned tests. */
 export function testsFor(root, m) {
   return Array.isArray(m.tests) && m.tests.length ? m.tests.map(norm) : ownedTests(root, m.part);
@@ -163,26 +173,58 @@ export function checkMutation(root, m) {
   return null;
 }
 
-/** Run one mutation: { status: 'CAUGHT'|'SURVIVED'|'STALE', by?, note?, reason?, seconds }. */
-export async function runMutation(root, m, timeoutSeconds) {
+const STATUS = { load: 'NOLOAD', broken: 'BROKEN', threw: 'THREW', noassert: 'NOASSERT', notests: 'NOTESTS', timeout: 'TIMEOUT', unfinished: 'TIMEOUT', killed: 'KILLED' };
+
+/**
+ * Run one mutation: { status: 'CAUGHT'|'SURVIVED'|one of the others at the top of this file, by?, reason?, seconds }.
+ * The listed tests are tried in order until one proves it; when none does and one of them could not prove anything, the first such
+ * reason is the result. `cache` keeps the runs without the mutation (the tree must not change between calls that share it).
+ */
+export async function runMutation(root, m, timeoutSeconds, { cache = new Map() } = {}) {
   const stale = checkMutation(root, m);
   if (stale) return { status: 'STALE', reason: stale, seconds: 0 };
-  const applied = applyMutation(root, m);
-  if (!applied.ok) return { status: 'STALE', reason: applied.reason, seconds: 0 };
   const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 100) / 10;
+  let applied = null, problem = null;
+  const put = () => {
+    applied = applyMutation(root, m);
+    return applied.ok;
+  };
+  const back = () => { const a = applied; applied = null; a?.restore(); };
   try {
+    const before = fs.readFileSync(path.join(root, m.file), 'utf8');
+    if (!put()) return { status: 'STALE', reason: applied.reason, seconds: 0 };
+    const syntax = syntaxError(m.file, fs.readFileSync(path.join(root, m.file), 'utf8'));
+    if (syntax && !syntaxError(m.file, before)) return { status: 'NOBUILD', reason: `改坏后的 ${m.file} 编译不过：${syntax}`, seconds: seconds() };
     for (const test of testsFor(root, m)) {
+      if (!applied && !put()) return { status: 'STALE', reason: applied.reason, seconds: seconds() };
       const r = await runTestFile(root, test, timeoutSeconds);
-      if (r.status !== 'pass') return { status: 'CAUGHT', by: test, note: r.status === 'timeout' ? 'timeout' : '', seconds: Math.round((Date.now() - started) / 100) / 10 };
+      if (r.status === 'pass') continue;
+      if (r.status === 'assert') {
+        back();
+        if (!cache.has(test)) cache.set(test, await runTestFile(root, test, timeoutSeconds));
+        const base = cache.get(test);
+        if (base.status === 'pass') return { status: 'CAUGHT', by: test, seconds: seconds() };
+        problem ??= { status: 'REDBASE', reason: `${test} 没改坏时就不是绿的：${base.status} ${base.detail}` };
+      } else problem ??= { status: STATUS[r.status], reason: `${test}：${r.detail}` };
     }
-    return { status: 'SURVIVED', seconds: Math.round((Date.now() - started) / 100) / 10 };
+    return { ...(problem ?? { status: 'SURVIVED' }), seconds: seconds() };
   } finally {
-    applied.restore();
+    back();
   }
 }
 
+/** A message when the work folder cannot run its tests at all (a new worktree without its node_modules link), else null. */
+export function missingDependencies(root) {
+  let wanted;
+  try { wanted = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')); } catch { return null; }
+  const names = ['tsx', 'typescript'].filter((n) => wanted.devDependencies?.[n] || wanted.dependencies?.[n]);
+  const missing = names.filter((n) => !fs.existsSync(path.join(root, 'node_modules', n)));
+  return missing.length ? `这个工作区没有 ${missing.join('、')}（node_modules 没连上？）：测试根本跑不起来，一条也没跑` : null;
+}
+
 function parseArgs(argv) {
-  const a = { part: null, ids: null, list: false, check: false, all: false, timeout: 180 };
+  const a = { part: null, ids: null, list: false, check: false, all: false, timeout: 180, unknown: [] };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     if (x === '--part') a.part = argv[++i];
@@ -191,12 +233,15 @@ function parseArgs(argv) {
     else if (x === '--check') a.check = true;
     else if (x === '--all') a.all = true;
     else if (x === '--timeout-seconds') a.timeout = Number(argv[++i]);
+    else a.unknown.push(x);
   }
   return a;
 }
 
 export async function main(argv, root = ROOT) {
   const args = parseArgs(argv);
+  if (args.unknown.length) { console.error(`不认识的参数 ${args.unknown.join(' ')}`); return 2; }
+  if (!(args.timeout > 0)) { console.error('--timeout-seconds 要是一个正数'); return 2; }
   let pending = null;
   if (!args.list) {
     try { pending = recoverPending(root); } catch (error) { console.error(error.message); return 4; }
@@ -224,7 +269,11 @@ export async function main(argv, root = ROOT) {
     }
     return 0;
   }
+  if (!mutations.length) { console.error('清单里一个变异也没有：什么都没查'); return 1; }
+  const cannot = args.check ? null : missingDependencies(root);
+  if (cannot) { console.error(cannot); return 2; }
   const tally = { CAUGHT: 0, SURVIVED: 0, STALE: 0, KNOWN: 0 };
+  const cache = new Map();
   const bad = [];
   for (const m of mutations) {
     if (args.check) {
@@ -236,19 +285,22 @@ export async function main(argv, root = ROOT) {
     }
     let r;
     // A failed restore stops the whole run at once: running more mutations on a file in an unknown state would only make it worse.
-    try { r = await runMutation(root, m, args.timeout); } catch (error) { console.error(error.message); return 4; }
+    try { r = await runMutation(root, m, args.timeout, { cache }); } catch (error) { console.error(error.message); return 4; }
     // knownGap: a gap found and written down on purpose (no test notices it yet). Still survived: listed, does not fail the run.
     // Caught now: the list is out of date, remove the field (fails the run so it does not stay forever).
     if (m.knownGap && r.status === 'SURVIVED') r.status = 'KNOWN';
     else if (m.knownGap && r.status === 'CAUGHT') r.status = 'FIXED';
     tally[r.status] = (tally[r.status] ?? 0) + 1;
-    const detail = r.status === 'CAUGHT' ? `${r.by}${r.note ? ` (${r.note})` : ''}` : r.status === 'STALE' ? r.reason : r.status === 'FIXED' ? `${r.by}：现在有测试抓住了，删掉清单里的 knownGap` : r.status === 'KNOWN' ? `已知缺口：${m.knownGap}` : m.what;
+    const detail = r.status === 'CAUGHT' ? r.by : r.status === 'FIXED' ? `${r.by}：现在有测试抓住了，删掉清单里的 knownGap` : r.status === 'KNOWN' ? `已知缺口：${m.knownGap}` : r.reason ?? m.what;
     console.log(`${r.status.padEnd(8)} ${m.id}  ${detail}  ${r.seconds}s`);
     if (r.status === 'FIXED') bad.push(`FIXED ${m.id}：删掉 knownGap`);
-    else if (r.status !== 'CAUGHT' && r.status !== 'KNOWN') bad.push(`${r.status} ${m.id}：${r.status === 'STALE' ? r.reason : m.what}`);
+    else if (r.status !== 'CAUGHT' && r.status !== 'KNOWN') bad.push(`${r.status} ${m.id}：${r.reason ? `${m.what}（${r.reason}）` : m.what}`);
   }
   if (args.check) console.log(`检查了 ${mutations.length} 个：${tally.STALE} 个对不上（find 要正好出现 1 次，测试文件要在）`);
-  else console.log(`共 ${mutations.length} 个：被抓住 ${tally.CAUGHT}，已知缺口 ${tally.KNOWN}，没被抓住 ${tally.SURVIVED}，对不上 ${tally.STALE}${tally.FIXED ? `，已补上还挂着 knownGap ${tally.FIXED}` : ''}`);
+  else {
+    const unproven = Object.entries(tally).filter(([k, n]) => n && !['CAUGHT', 'KNOWN', 'SURVIVED', 'STALE', 'FIXED'].includes(k)).map(([k, n]) => `${k} ${n}`).join('、');
+    console.log(`共 ${mutations.length} 个：被抓住 ${tally.CAUGHT}，已知缺口 ${tally.KNOWN}，没被抓住 ${tally.SURVIVED}，对不上 ${tally.STALE}${unproven ? `，没能证明 ${unproven}` : ''}${tally.FIXED ? `，已补上还挂着 knownGap ${tally.FIXED}` : ''}`);
+  }
   if (bad.length) { console.log('\n要处理的：'); for (const b of bad) console.log(`  ${b}`); }
   return bad.length ? 1 : 0;
 }

@@ -49,17 +49,20 @@ export interface PoutRig {
   close(): void;
 }
 
-/** A model in its window body; `soft`: the soft layer on with the puff (default: on, as on the user's window). */
-export async function poutRig(model: PoutModel, soft = true): Promise<PoutRig> {
+/**
+ * A model in its window body; `soft`: the soft layer on with the puff (default: on, as on the user's window); `idle`: the shipped idle
+ * (default) or the procedural one the app falls back to when the files are missing (Codex T-1371).
+ */
+export async function poutRig(model: PoutModel, soft = true, idleSource: 'shipped' | 'procedural' = 'shipped'): Promise<PoutRig> {
   let body: WindowBody, mesh: SkinnedMesh, close: () => void, standard: StandardBody | null = null, rig, lips: SkinnedMesh, meter: LipGapMeter;
   if (model === 'One') {
-    const w = await windowVrm(new Uint8Array(await readFile(ONE_VRM)));
+    const w = await windowVrm(new Uint8Array(await readFile(ONE_VRM)), 7, idleSource);
     ({ body, close } = w); standard = w.standard; mesh = w.standard.mesh;
     rig = windowFaceRig(mesh, null, false, w.figure.head, standard);
     lips = standardFaceBlock(standard.model)!.mesh; meter = mouthGapOf(standardLipGapInput(standard.model))!.meter;
   } else {
     const { fixture, figure } = await geneFigure({ xM: 0, depthM: 0, ...(model === 'Mumi' ? { modelPath: MUMI_PMX } : {}) });
-    const idle = await shippedIdle();
+    const idle = idleSource === 'shipped' ? await shippedIdle() : null;
     let s = 7; const random = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
     body = new WindowBody(figure, async heightM => createBundledIdle(heightM, idle, 11), random);
     await new Promise(resolve => setImmediate(resolve)); // the idle is made

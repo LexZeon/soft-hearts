@@ -1,11 +1,12 @@
 import type { AppSettings } from "../../shared/foundation/settings";
 import { defaultAudioTimers, type AudioOutputTimers } from "./audio-output";
+import { clearSystemEngine, handToSystemEngine } from "./system-engine";
 import { speakableText } from "../../shared/voice/speakable-text";
 import { applyReading } from "../../shared/voice/reading-map";
-import { fallbackUtteranceLang, pickSystemVoice, systemVoiceDelivery, systemVoiceReading } from "./voice-language";
+import { fallbackUtteranceLang, pickSystemVoice, type captureSystemPreview, deliverAsHers, systemVoiceReading } from "./voice-language";
 
 /** The user's system voice settings plus this reply's frozen mood pitch (absent = engine default). */
-export type SystemVoiceConfig = AppSettings["voice"] & { pitch?: number };
+export type SystemVoiceConfig = AppSettings["voice"] & { pitch?: number; systemPreview?: ReturnType<typeof captureSystemPreview> };
 
 /** Facts about one system utterance, for dev diagnostics. Never carries the text. */
 export type SystemSpeechEvent =
@@ -18,10 +19,21 @@ export type SystemSpeechEvent =
   | { type: "feed-pause" | "feed-resume"; at: number }
   /** pause() did not hold (or resume() did not continue): cancelled, to be re-spoken from the last word boundary. */
   | { type: "pause-fallback"; at: number; reason: "still-speaking" | "resume-stuck" };
+/**
+ * I-286 step 4: what the system voice's shadow (src/voice/system-shadow/) lines her vowels up with. 'part': an utterance (or the rest after a
+ * pause that did not hold) handed to the engine, with exactly the voice, language and rate it got; 'word': a boundary, `charIndex` in that
+ * part's text; 'pause'/'resume': the feed pause held and the engine continued; 'end': settled or stopped. Facts only: speaking never waits for
+ * or depends on whoever listens (a throwing listener is ignored).
+ */
+export type SystemSpeechTrack =
+  | { type: "part"; text: string; voice: string | null; lang: string; rate: number }
+  | { type: "word"; charIndex: number; name: string }
+  | { type: "start" | "pause" | "resume" | "end" };
 export interface SpeechOutputHooks {
   /** Lip-sync only: false when the engine stops making progress, true when it resumes. */
   onMouth?(active: boolean): void;
   onEvent?(event: SystemSpeechEvent): void;
+  onTrack?(fact: SystemSpeechTrack): void;
   timers?: AudioOutputTimers;
   now?(): number;
 }
@@ -37,9 +49,16 @@ export const PAUSE_CONFIRM_MS = 350;
 /** After speechSynthesis.resume(), an engine that still reports `paused` this long later is stuck. */
 export const RESUME_CONFIRM_MS = 600;
 /** Boundary events this soon after pause() may have been dispatched before it took effect. */
+/** Safety floors (2026-12-24): the next sentence waits for this one to settle, so one the engine lost would hold the reply for good. */
+export const SYSTEM_START_LIMIT_MS = 15_000;
+export const SYSTEM_ENDED_SILENTLY_MS = 10_000;
+/** An engine that says it is still speaking but reports no progress (c642 10): this long, plus a generous time per character left at this rate. */
+export const SYSTEM_STUCK_MS = 30_000;
+export const SYSTEM_STUCK_PER_CHAR_MS = 600;
 const PAUSE_GRACE_MS = 150;
 const RESUME_POLL_MS = 50;
 const WATCH_MS = 400;
+const NOT_STARTED = "系统语音未开始播放，请检查系统语音设置后重试。";
 const FAILED_TO_PLAY = "系统语音未能播放，请检查系统语音设置后重试。";
 
 /** One requested utterance; after a pause fallback its remainder is re-spoken as a new engine utterance. */
@@ -56,6 +75,8 @@ interface Active {
   /** Start (in `text`) of the word the engine reached last; null when it never reported one. */
   boundary: number | null;
   respoken: boolean;
+  /** Handed over once more after the engine never started it. */
+  again?: boolean;
   /** waiting: not with the engine (paused before speaking, or cancelled by the fallback). */
   pause: "none" | "confirming" | "native" | "waiting" | "resuming";
   pauseAt: number; pauseAck: boolean; resumeAck: boolean; progressAfterPause: boolean;
@@ -80,6 +101,7 @@ export class SpeechOutput {
   private deferred: unknown = null;
   private watch: unknown = null;
   private pauseTimer: unknown = null;
+  private startTimer: unknown = null;
   private paused = false;
   private lastCancelAt = -Infinity;
   /** Learned per engine: once any boundary event fires, boundaries count as progress. */
@@ -91,7 +113,7 @@ export class SpeechOutput {
   speak(text: string, config: SystemVoiceConfig): Promise<void> {
     // Stage directions in brackets are shown, never read (shared/voice/speakable-text.ts).
     // I-164 读法: then her reading map (a name, a tic) for the engine; the bubble keeps the shown text. Boundary offsets below count this spoken text only.
-    text = applyReading(speakableText(text), systemVoiceReading());
+    text = applyReading(speakableText(text), systemVoiceReading(config.systemPreview?.wish));
     const interrupted = this.stop();
     if (!config.enabled || !text.trim()) return Promise.resolve();
     let resolve!: () => void, reject!: (error: Error) => void;
@@ -106,15 +128,19 @@ export class SpeechOutput {
     this.hooks.onEvent?.({ type: "queued", at: this.now() });
     if (this.paused) active.pause = "waiting";
     else if (interrupted) this.handLater(active, CANCEL_SETTLE_MS);
-    else this.hand(active);
+    else this.continueWaiting(active); // at once, unless an utterance was just cancelled under it (a stuck one, below)
     return finished;
   }
   /** Returns true when an owned utterance was actually interrupted with cancel(). */
   stop(): boolean {
     const active = this.active, owned = active !== null;
+    // 2026-12-19 (Codex T-1530): a stopped utterance forgets its engine object BEFORE the engine is cancelled; its late start/end/error/boundary
+    // would otherwise pass the identity check and speak for the next utterance (booking it heard early, polluting its diagnostics).
+    if (active) active.engine = null;
     this.active = null;
     this.disarm();
     active?.resolve();
+    if (owned) this.track({ type: "end" });
     let interrupted = false;
     const engine = this.engine();
     // Cancel only a real interruption: never between back-to-back segments of one reply.
@@ -138,7 +164,8 @@ export class SpeechOutput {
     if (!active) return;
     const at = this.now();
     this.hooks.onEvent?.({ type: "feed-pause", at });
-    this.clearWatch(); this.clearPauseTimer();
+    this.track({ type: "pause" });
+    this.clearWatch(); this.clearPauseTimer(); this.clearStartTimer();
     if (this.deferred !== null || !active.engine || active.pause === "waiting") { this.clearDeferred(); active.pause = "waiting"; return; }
     if (!active.partStarted) {
       // Queued in the engine but not audible yet: take it back and speak this part again on resume.
@@ -178,12 +205,11 @@ export class SpeechOutput {
     let utterance: SpeechSynthesisUtterance;
     try {
       utterance = new SpeechSynthesisUtterance(rest);
-      utterance.voice = pickSystemVoice(this.voices(), active.config.voiceURI); // I-071 v2: an English card reads with an English voice
-      utterance.lang = utterance.voice?.lang ?? fallbackUtteranceLang();
-      const hers = systemVoiceDelivery(); // step 2: her own pace and pitch (the character page) on top of the global ones
-      utterance.rate = hers.rate === 1 ? active.config.rate : Math.min(10, Math.max(0.1, active.config.rate * hers.rate));
+      const preview = active.config.systemPreview;
+      utterance.voice = pickSystemVoice(this.voices(), active.config.voiceURI, preview?.language, preview?.wish); // I-071 v2: an English card reads with an English voice
+      utterance.lang = utterance.voice?.lang ?? fallbackUtteranceLang(preview?.language);
       const pitch = (active.config.pitch !== undefined && Number.isFinite(active.config.pitch) ? active.config.pitch : undefined);
-      if (pitch !== undefined || hers.pitch !== 1) utterance.pitch = Math.min(2, Math.max(0, (pitch ?? 1) * hers.pitch));
+      deliverAsHers(utterance, active.config.rate, pitch, preview?.wish); // step 2: her own pace and pitch (the character page) on top of the global ones
       utterance.volume = active.config.volume;
     } catch { this.complete(active, new Error(FAILED_TO_PLAY)); return; }
     utterance.onstart = () => { if (active.engine === utterance) this.engineStart(active); };
@@ -203,9 +229,21 @@ export class SpeechOutput {
       this.complete(active, new Error("系统语音播放失败，请检查系统语音设置后重试。"));
     };
     active.engine = utterance;
+    this.track({ type: "part", text: rest, voice: utterance.voice?.name ?? null, lang: utterance.lang, rate: utterance.rate });
     // An engine left paused (by us or another window) would hold this utterance silently.
     try { if (this.engine()?.paused === true) speechSynthesis.resume(); } catch { /* Best effort. */ }
-    try { speechSynthesis.speak(utterance); } catch { this.complete(active, new Error(FAILED_TO_PLAY)); }
+    try { handToSystemEngine(utterance); } catch { this.complete(active, new Error(FAILED_TO_PLAY)); return; }
+    this.clearStartTimer();
+    this.startTimer = this.timers.set(() => { this.startTimer = null; this.neverStarted(active, utterance); }, SYSTEM_START_LIMIT_MS);
+  }
+  /** The engine reported nothing for this utterance: handed over once more, then given up (never a reply that waits for good). */
+  private neverStarted(active: Active, utterance: SpeechSynthesisUtterance): void {
+    if (this.active !== active || active.engine !== utterance || active.partStarted || this.paused) return;
+    active.engine = null;
+    this.cancelEngine();
+    if (active.again) { this.complete(active, new Error(NOT_STARTED)); return; }
+    active.again = true;
+    this.continueWaiting(active);
   }
   private handLater(active: Active, ms: number): void {
     this.clearDeferred();
@@ -223,6 +261,8 @@ export class SpeechOutput {
   private engineStart(active: Active): void {
     const at = this.now();
     active.lastProgress = at; active.stalls = 0; active.partStarted = true;
+    this.clearStartTimer();
+    this.track({ type: "start" });
     if (!active.started) {
       active.started = true; active.startedAt = at; active.mouthOpen = true;
       this.hooks.onEvent?.({ type: "start", at });
@@ -232,6 +272,7 @@ export class SpeechOutput {
   }
   private engineBoundary(active: Active, offset: number, event?: SpeechSynthesisEvent): void {
     const at = this.now();
+    this.track({ type: "word", charIndex: Number(event?.charIndex), name: String(event?.name ?? "word") });
     this.boundarySupported = true; active.lastProgress = at;
     const index = offset + Number(event?.charIndex);
     if (Number.isSafeInteger(index) && index >= offset && index < active.text.length) active.boundary = Math.max(active.boundary ?? 0, index);
@@ -248,13 +289,14 @@ export class SpeechOutput {
     if (active.started && !active.respoken && at - active.startedAt < QUICK_END_MS && active.text.trim().length >= 4)
       this.hooks.onEvent?.({ type: "quick-end", at });
     this.hooks.onEvent?.({ type: "end", at });
-    this.complete(active, active.started ? undefined : new Error("系统语音未开始播放，请检查系统语音设置后重试。"));
+    this.complete(active, active.started ? undefined : new Error(NOT_STARTED));
   }
   private complete(active: Active, error?: Error): void {
     active.engine = null; // late engine callbacks of a settled utterance change nothing
     if (this.active !== active) { active.resolve(); return; }
     this.active = null;
     this.disarm();
+    this.track({ type: "end" });
     if (error) active.reject(error); else active.resolve();
     this.onSpeaking(false);
   }
@@ -277,6 +319,7 @@ export class SpeechOutput {
   private resumed(active: Active): void {
     this.clearPauseTimer();
     active.pause = "none"; active.lastProgress = this.now(); active.stalls = 0;
+    this.track({ type: "resume" });
     this.mouth(active, true);
     this.arm(active);
   }
@@ -300,19 +343,27 @@ export class SpeechOutput {
     const engine = this.engine();
     // The engine itself says nothing is playing while our utterance has not ended.
     if (engine && engine.speaking === false && engine.pending !== true) active.stalls++; else active.stalls = 0;
+    // Nothing is playing or queued for this long: it was dropped without an event. The sentence is over, the reply goes on.
+    if (active.stalls * WATCH_MS >= SYSTEM_ENDED_SILENTLY_MS) { this.engineEnd(active); return; }
+    const left = active.text.length - (active.boundary ?? active.offset);
+    if (at - active.lastProgress > SYSTEM_STUCK_MS + left * SYSTEM_STUCK_PER_CHAR_MS / Math.min(1, Math.max(0.1, active.config.rate))) {
+      active.engine = null; this.cancelEngine(); this.engineEnd(active); return;
+    }
     if (active.stalls >= 2 && active.mouthOpen) { this.mouth(active, false); this.hooks.onEvent?.({ type: "stall", at, reason: "not-speaking" }); }
     else if (this.boundarySupported && active.mouthOpen && at - active.lastProgress > NO_PROGRESS_MS) {
       this.mouth(active, false); this.hooks.onEvent?.({ type: "stall", at, reason: "no-progress" });
     }
     this.arm(active);
   }
+  /** I-286 step 4: a fact for the shadow's vowels; a listener's failure never reaches the speech. */
+  private track(fact: SystemSpeechTrack): void { try { this.hooks.onTrack?.(fact); } catch { /* presentation only */ } }
   private mouth(active: Active, open: boolean): void {
     if (active.mouthOpen === open) return;
     active.mouthOpen = open;
     this.hooks.onMouth?.(open);
   }
   private cancelEngine(): void {
-    try { speechSynthesis.cancel(); } catch { /* The owned completion must still settle. */ }
+    try { clearSystemEngine(); } catch { /* The owned completion must still settle. */ }
     this.lastCancelAt = this.now();
     // A paused engine can stay paused after cancel() and silently hold the next utterance.
     try { if (this.engine()?.paused === true) speechSynthesis.resume(); } catch { /* Best effort. */ }
@@ -326,5 +377,6 @@ export class SpeechOutput {
   private clearWatch(): void { if (this.watch !== null) { this.timers.clear(this.watch); this.watch = null; } }
   private clearDeferred(): void { if (this.deferred !== null) { this.timers.clear(this.deferred); this.deferred = null; } }
   private clearPauseTimer(): void { if (this.pauseTimer !== null) { this.timers.clear(this.pauseTimer); this.pauseTimer = null; } }
-  private disarm(): void { this.clearWatch(); this.clearDeferred(); this.clearPauseTimer(); }
+  private clearStartTimer(): void { if (this.startTimer !== null) { this.timers.clear(this.startTimer); this.startTimer = null; } }
+  private disarm(): void { this.clearWatch(); this.clearDeferred(); this.clearPauseTimer(); this.clearStartTimer(); }
 }

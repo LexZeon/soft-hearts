@@ -17,9 +17,25 @@ export function speechIntervalAfterUnanswered(intervalMs: number, unanswered: nu
   return Math.max(intervalMs, Math.min(intervalMs * Math.pow(knobs.unansweredFactor, over), knobs.unansweredCapMinutes * 60_000));
 }
 
-/** One fact and one leaning for her prompt; '' while nothing is unanswered. Not a rule: she may still speak. */
-export function unansweredSentence(unanswered: number): string {
+/** How much of a wish to speak first is left after `unanswered` lines without a reply: each one divides it by the same factor (never 0: no hard stop). */
+export function shareAfterUnanswered(unanswered: number, knobs: BusyChatKnobs = BUSY_CHAT_KNOBS): number {
+  return knobs.unansweredFactor ** -(Number.isFinite(unanswered) ? Math.max(0, Math.floor(unanswered)) : 0);
+}
+
+/**
+ * The facts for her prompt (I-309: what happened, no way of doing it): how many lines of her own went unanswered and how long ago the last
+ * one was; '' while nothing is unanswered. `minutesSince` null: the time is not known and is left out.
+ */
+export function unansweredSentence(unanswered: number, minutesSince: number | null = null, language = 'zh-CN'): string {
   const n = Math.floor(unanswered);
   if (!(n >= 1)) return '';
-  return `你已经主动说了 ${n} 句，他都还没回，多半在忙；除非真的很想他或者有要紧的事，否则这次安静待着。`;
+  const en = language === 'en';
+  const known = typeof minutesSince === 'number' && Number.isFinite(minutesSince) && minutesSince >= 0;
+  const total = known ? Math.max(1, Math.round(minutesSince)) : 0, hours = Math.floor(total / 60), minutes = total % 60;
+  const unit = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const ago = en
+    ? [...(hours ? [unit(hours, 'hour')] : []), ...(minutes || !hours ? [unit(minutes, 'minute')] : [])].join(' ')
+    : [...(hours ? [`${hours} 小时`] : []), ...(minutes || !hours ? [`${minutes} 分钟`] : [])].join(' ');
+  if (en) return `You have spoken first ${unit(n, 'time')} and the user has not replied yet${known ? `; your last line was ${ago} ago` : ''}.`;
+  return `你主动说了 ${n} 句，用户还没回${known ? `；上一句是 ${ago}前说的` : ''}。`;
 }

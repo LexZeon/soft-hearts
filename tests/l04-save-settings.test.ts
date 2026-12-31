@@ -35,7 +35,7 @@ const handlerSave: Save = async (store, value) => {
   const next = validateSettingsSave(value, store.current);
   if (next.tts) next.tts = resolveTtsKey(next.tts, store.current.tts);
   next.voiceInput = resolveVoiceInputKey(next.voiceInput!, store.current.voiceInput!);
-  return store.persist(next);
+  return store.update(() => next);
 };
 const storeSave: Save = (store, value) => store.save(value);
 const PATHS: [string, Save][] = [['the save handler', handlerSave], ['SettingsStore.save', storeSave]];

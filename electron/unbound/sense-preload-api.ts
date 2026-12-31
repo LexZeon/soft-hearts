@@ -15,8 +15,10 @@ export interface UnboundSenseApi {
   /** 2026-11-24: the user's music settings (two plain values), before the first music frame and on every change. */
   onMusicSettings(callback: (settings: unknown) => void): () => void;
   herFact(kind: HerFactKind, value: unknown): Promise<boolean>;
+  /** I-107: the places she may look at now (checked on her page: parseSightsReading). */
+  sights(): Promise<unknown>;
 }
-export const UNBOUND_SENSE_API_KEYS = Object.freeze(['onUserGaze', 'onDance', 'onExpressionPreview', 'onMusicSettings', 'herFact'] as const);
+export const UNBOUND_SENSE_API_KEYS = Object.freeze(['onUserGaze', 'onDance', 'onExpressionPreview', 'onMusicSettings', 'herFact', 'sights'] as const);
 
 type Invoke = (channel: string, ...args: unknown[]) => Promise<unknown>;
 type Subscribe = <T>(channel: string, callback: (value: T) => void) => () => void;
@@ -28,6 +30,7 @@ export function createUnboundSenseApi(invoke: Invoke, subscribe: Subscribe): Unb
     onDance: callback => subscribe(E.dance, callback),
     onExpressionPreview: callback => subscribe(E.expressionPreview, callback),
     onMusicSettings: callback => subscribe(E.musicSettings, callback),
+    sights: () => invoke(UNBOUND_REQUESTS.sights),
     herFact: (kind, value) => typeof kind !== 'string' ? Promise.reject(new TypeError('herFact takes a kind')) : invoke(UNBOUND_REQUESTS.herFact, kind, value) as Promise<boolean>,
   };
 }

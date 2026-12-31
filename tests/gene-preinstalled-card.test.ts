@@ -5,8 +5,9 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { CharacterCardStore } from '../electron/cards/character-cards';
+import { sweepLeftoverTemps } from '../electron/foundation/leftover-temps';
 import { atomicWriteFile, type AtomicFileWriter } from '../electron/foundation/atomic-file';
-import { GENE_PRESET_FILE, GENE_PRESET_KEY, GENE_PRESET_DEFINITION_SHA256, inspectGeneProfile, preinstalledGeneDraft } from '../electron/cards/gene-preinstalled-card';
+import { GENE_PRESET_FILE, GENE_PRESET_KEY, GENE_PRESET_DEFINITION_SHA256, GeneInstallationStore, PREINSTALLED_PRESETS, inspectGeneProfile, preinstalledGeneDraft } from '../electron/cards/gene-preinstalled-card';
 import { BUNDLED_CHARACTER_MODEL, MAX_CHARACTER_CARDS, defaultCharacterMoodTemplate } from '../shared/cards/character-cards';
 import { DEFAULT_MOOD_PARAMETERS, createMoodState } from '../shared/foundation/mood';
 
@@ -253,4 +254,30 @@ test('successful final first-model registration clears an earlier partial-instal
   await writeFile(path.join(directory, 'settings.json'), '{"model":"TRUSTED_GENE_COMMIT_FIXTURE"}');
   await first.cards.completeInitialGeneModel();
   assert.equal(first.cards.publicState().notice, undefined); assert.equal((await readLedger(directory)).firstModelPending, false);
+}));
+
+// 2026-12-26: a first start closed half-way can leave a temporary file of an atomic write; it was read as earlier use, so the other cards never came.
+test('a half-written temporary file from an interrupted first start is not saved data', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'sh-gene-tmp-'));
+  try {
+    for (const name of ['characters.json', 'mumi-preinstalled-card.json', 'ui-language-settings.json'])
+      await writeFile(path.join(directory, `${name}.${randomUUID()}.tmp`), '{"ha');
+    assert.equal((await inspectGeneProfile(directory)).fresh, true);
+    await writeFile(path.join(directory, 'some-settings.json'), '{}');
+    assert.equal((await inspectGeneProfile(directory)).fresh, false);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+// The app sweeps before it looks (electron/main.ts: clearLeftovers, then inspectGeneProfile): a temporary whose file was never written is
+// renamed to <file>.cut-off-<time> by then.
+test('an interrupted first start still brings every preinstalled card, after the start-up sweep has renamed what was cut off', async () => fixture(async directory => {
+  await new GeneInstallationStore(directory, atomicWriteFile).reserve(new Set(), true, null);
+  for (const name of ['characters.json', 'mumi-preinstalled-card.json', 'ui-language-settings.json'])
+    await writeFile(path.join(directory, `${name}.${randomUUID()}.tmp`), '{"ha');
+  assert.deepEqual(sweepLeftoverTemps(directory, 123), { removed: 0, kept: 3 });
+  const found = await inspectGeneProfile(directory);
+  assert.equal(found.fresh, true);
+  const cards = new CharacterCardStore(directory, 'persona');
+  await cards.load({ preinstalledGene: true, freshProfile: found.fresh, uiLanguage: 'zh-CN' });
+  assert.equal(cards.publicState().cards.length, PREINSTALLED_PRESETS.length);
 }));

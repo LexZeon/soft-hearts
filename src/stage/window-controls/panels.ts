@@ -12,6 +12,7 @@
 import { registerUiMessages } from '../../../shared/foundation/ui-language';
 import { uiText } from '../../foundation/ui-language';
 import { CAMERA_BOTH_HINT, CAMERA_GROUP_HINT } from '../../senses';
+import { CAMERA_LOCK_TEXT } from '../../../shared/foundation/camera-lock-text';
 import type { PetPopupKey } from '../pet-popups';
 
 /** The panels that follow the slim rules, in the order of PET_POPUPS: the five panels and the ▾ lists of sources (screen, window, microphone). The developer mood panel and the problem details are not part of the new interface. */
@@ -99,7 +100,7 @@ export function foldCameraTexts(root: HTMLElement): boolean {
     if (short.textContent) text.querySelector('strong')?.after(short);
     text.querySelector('small')?.classList.add('ub-long');
   }
-  const long = new Set([uiText(CAMERA_GROUP_HINT), uiText(CAMERA_BOTH_HINT)]);
+  const long = new Set([uiText(CAMERA_GROUP_HINT), uiText(CAMERA_BOTH_HINT), uiText(CAMERA_LOCK_TEXT)]);
   for (const hint of root.querySelectorAll<HTMLElement>('p.camera-sharing-hint')) if (long.has(hint.textContent ?? '')) hint.classList.add('ub-long');
   const toggle = doc.createElement('button');
   toggle.type = 'button'; toggle.className = 'ub-long-toggle'; toggle.setAttribute('aria-expanded', 'false');

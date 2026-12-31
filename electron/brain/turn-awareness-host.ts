@@ -6,8 +6,8 @@ import type { LastReplyReading } from '../voice';
 import { MediaExplainTold, turnAwarenessText } from '../../shared/brain/turn-awareness';
 
 export interface TurnAwarenessSources {
-  /** The active character's fatigue phase (companion.mood.get().fatigue?.phase); undefined while unknown. */
-  phase(): unknown;
+  /** The active character's mood host: how tired she is (MoodHost.tiredNow: her fatigue phase, or just woken); none, or undefined, while unknown. */
+  mood(): { tiredNow(): unknown } | null | undefined;
   characterId(): string | null;
   reading: Pick<LastReplyReading, 'take'>;
   now?(): number;
@@ -19,11 +19,13 @@ export function createTurnAwareness(sources: TurnAwarenessSources) {
   return {
     /**
      * The sentences to put right after this turn's perception line ('' = none). Call once per turn: the unread-reply note is
-     * taken (told once), so the retry path reuses the string instead of calling again.
+     * taken (told once), so the retry path reuses the string instead of calling again. `visitor`: it stays for the user's own next turn, and
+     * what is explained to a guest is not remembered as told. `other`: someone else on stage answers: her own unread note, no tiredness (only
+     * the desktop companion's is kept), and what was explained is counted for her apart.
      */
-    line(input: { text: unknown; listening: boolean; screenSharing: boolean; scope: string }): string {
-      return safely(() => turnAwarenessText({ ...input, phase: safely(() => sources.phase(), undefined),
-        unread: safely(() => sources.reading.take(sources.characterId()), null), now: safely(() => sources.now?.() ?? Date.now(), Date.now()) }, told), '');
+    line({ visitor, other, ...input }: { text: unknown; listening: boolean; screenSharing: boolean; scope: string; visitor?: boolean; other?: string }): string {
+      return safely(() => turnAwarenessText({ ...input, scope: other ? `${input.scope}|${other}` : input.scope, phase: other ? undefined : safely(() => sources.mood()?.tiredNow(), undefined),
+        unread: visitor ? null : safely(() => sources.reading.take(other ?? sources.characterId()), null), now: safely(() => sources.now?.() ?? Date.now(), Date.now()) }, visitor ? new MediaExplainTold() : told), '');
     },
   };
 }

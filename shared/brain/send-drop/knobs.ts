@@ -9,6 +9,7 @@
 export interface SendDropKnobs {
   readonly readoutControlTimeoutMs: number;
   readonly unboundStopTimeoutMs: number;
+  readonly unboundLineBeforeMs: number;
   readonly unboundAckWaitMs: number;
   readonly unboundAckGiveUpMs: number;
   readonly saveWaitMs: number;
@@ -21,6 +22,9 @@ export const SEND_DROP_KNOBS: SendDropKnobs = Object.freeze<SendDropKnobs>({
   // 用户可能怎么说：全屏里她说话时我打字，要过好久才发出去
   // 怎么调：全屏输入框发话时先停她这条回复，最多等停下多少毫秒，过了就照发
   unboundStopTimeoutMs: 2_000,
+  // 用户可能怎么说：全屏里一口气连发两句，前一句没了
+  // 怎么调：前一句还没交到她手里时后一句又来了，后一句最多等前一句多少毫秒再去打断她；过了就不等，前一句没发出就退回输入框
+  unboundLineBeforeMs: 8_000,
   // 用户可能怎么说：全屏里按了回车，输入框要过一会儿才关／一按回车输入框就关了，结果没发出去
   // 怎么调：按回车后输入框留着等控制窗口回话"发出去了"最多多少毫秒；过了先关上，之后要是没发出去再带着这句重新打开
   unboundAckWaitMs: 3_000,
@@ -30,4 +34,12 @@ export const SEND_DROP_KNOBS: SendDropKnobs = Object.freeze<SendDropKnobs>({
   // 用户可能怎么说：打电话中途或刚挂断时打字，要等好久才发出去
   // 怎么调：发消息前顺手保存窗口设置，最多等它多少毫秒；过了就照发（保存在后面接着做，这一句用主进程已有的设置）
   saveWaitMs: 2_000,
+});
+
+export const STOPPED_REPLY_WAIT = Object.freeze({
+  // 用户可能怎么说：她在想的时候我又发一句，说没发出去
+  // 怎么调：上一条回复刚被停下、还在收尾时，新的一句最多等它多少毫秒（平时几十毫秒就收完）；过了才说没发出去
+  maxMs: 5_000,
+  // 隔多少毫秒看一次收完了没有
+  lookMs: 10,
 });

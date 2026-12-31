@@ -1,3 +1,4 @@
+import { runMs } from '../../shared/foundation/run-clock'; // only how long since: a clock put back leaves no pause on
 /**
  * A "pause listening while she speaks" that is allowed to last only as long as speaking can: the last line of defence behind
  * the per-flag leases (2026-11-06, 朗读过后听不见了 / 和她一起听答不上来). Whatever the cause — a reading that never reported its
@@ -11,7 +12,7 @@ export class PauseGuard {
   private forced = false;
   constructor(private readonly onForced: () => void, private readonly maxMs = PAUSE_MAX_MS) {}
   /** The raw "should be paused" in, the effective "is paused" out. Call it whenever the raw condition is evaluated and from a slow timer. */
-  observe(raw: boolean, now: number): boolean {
+  observe(raw: boolean, now: number = runMs()): boolean {
     if (!raw) { this.since = null; this.forced = false; return false; }
     if (this.forced) return false;
     this.since ??= now;

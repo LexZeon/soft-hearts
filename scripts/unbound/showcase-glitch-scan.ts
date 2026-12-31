@@ -2,7 +2,10 @@
 // on the page, the run's own seed and liveliness). Every frame is checked for:
 //  - pop:       a bone's step that stands out from its neighbours (a one-frame jump), or any step past the hard cap;
 //  - morph:     an expression shape jumping more than 0.25 in one frame (blinks are crisp by design and are left out);
-//  - blink-pop: a blink moving while a closed-eye expression already holds the lids (the lids would flick);
+//  - blink-pop: a blink on smile-closed lids closing past shut (blink + smile eyes over 1; I-301: she blinks while she smiles, from the
+//               squinted lids, and the lid ceiling gives the blink only the room left; 0.05 of slack: the ceiling counts each shape by
+//               its share of a shut eye (I-280; Gene's smile eyes a little under 1), which the morph names here cannot know; a model whose
+//               smile eyes close only part of the eye may go well past 1: read the finding on such a model with that in mind);
 //  - fight:     a smile and a pout (or an open mouth and a pout) both high at once;
 //  - hand:      fingers inside her surface (clearance < 0);
 //  - eye:       eyes more than 15° off the middle of the head;
@@ -74,10 +77,10 @@ export function scanShowcase(frames: readonly ScanFrame[], options: ScanOptions)
       const s = step(i, b), jolt = surprise(i, b);
       if (jolt > POP_DEG * k || s > 16 * k) raw.push({ kind: 'pop', t: f.t, name: options.boneNames[b] ?? String(b), value: Math.max(jolt, s > 16 * k ? s : 0), beats: f.beats });
     }
-    const lidsHeld = Object.entries(p.morphs).some(([n, v]) => isSmileEyes(n) && v > 0.6);
+    const smileNow = Math.max(0, ...Object.entries(f.morphs).filter(([n]) => isSmileEyes(n)).map(([, v]) => v));
     for (const [name, v] of Object.entries(f.morphs)) {
       const d = Math.abs(v - (p.morphs[name] ?? 0));
-      if (isBlink(name)) { if (lidsHeld && d > 0.25) raw.push({ kind: 'blink-pop', t: f.t, name, value: d, beats: f.beats }); }
+      if (isBlink(name)) { if (smileNow > 0.6 && d > 0 && v + smileNow > 1.05) raw.push({ kind: 'blink-pop', t: f.t, name, value: v + smileNow - 1, beats: f.beats }); }
       else if (d > 0.25) raw.push({ kind: 'morph', t: f.t, name, value: d, beats: f.beats });
     }
     const top = (pred: (n: string) => boolean) => Math.max(0, ...Object.entries(f.morphs).filter(([n]) => pred(n)).map(([, v]) => v));

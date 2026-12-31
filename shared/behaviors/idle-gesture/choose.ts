@@ -59,7 +59,7 @@ export function idleGestureNow(input: IdleGestureNowInput, knobs: IdleGestureKno
   const moments: IdleMoment[] = [];
   const within = (kind: HerContact, ms: number) => input.contacts.some(c => c.kind === kind && Number.isFinite(c.at) && input.now - c.at >= -1_000 && input.now - c.at <= ms);
   if (within('pat', knobs.moments.pat.withinMs)) moments.push('pat');
-  if (within('pinch', knobs.moments.pinch.withinMs)) moments.push('pinch');
+  if (within('pinch', knobs.moments.pinch.withinMs) || within('hair', knobs.moments.pinch.withinMs)) moments.push('pinch');
   if (within('food', knobs.moments.food.withinMs)) moments.push('food');
   if (finite(s.boredom, 0) >= knobs.moments.bored.from) moments.push('bored');
   if (input.fatiguePhase === 'drowsy' || input.fatiguePhase === 'light-drowsy') moments.push('drowsy');

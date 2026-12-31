@@ -25,20 +25,26 @@
  */
 import { Quaternion, Vector3, type Bone, type SkinnedMesh } from 'three';
 import { MOTION_GROUPS, RotationSpring, Spring, type SpringSpec } from './dynamics';
-import { REST_TARGETS, type PoseTargets, type Rot, type Tempo } from './motion/generator';
-import { figureBone } from './model/figure-bones';
+import { REST_TARGETS, asksForGaze, type PoseTargets, type Rot, type Tempo } from './motion/generator';
+import { figureBone, headBone } from './model/figure-bones';
 import { LimbResidual } from './limb-residual'; // motion-model spike round 2: hips and arms (only idle sources ask for them)
 import { MORPH_ALIASES, type MorphSlot } from '../../shared/foundation/universal-skeleton'; // direct, not via the actions page: the Unbound window does not take that page (docs/claude/2026-11-16-overhaul-parts-4.md)
 import { NO_POUT_FIT, poutFit, type PoutFit } from '../../shared/behaviors/part-mix/pout-fit';
-import { CLOSE_MARK, NO_MOUTH_BASE, POUT_NAMED, mouthBaseOf, mouthRoleOfName, mouthRoleOfSlot, poutKeep, poutOf, poutPart, talkFade } from '../../shared/behaviors/part-mix/mouth';
-import { lidsUnderCeiling } from '../../shared/behaviors/part-mix/lids-head';
+import { CLOSE_MARK, NO_MOUTH_BASE, POUT_NAMED, STARTLED_MARK, mouthBaseOf, mouthRoleOfName, mouthRoleOfSlot, poutKeep, poutOf, poutPart, talkFade } from '../../shared/behaviors/part-mix/mouth';
+import { lidShapeShare, lidsUnderCeiling } from '../../shared/behaviors/part-mix/lids-head';
+import { restingLids, type HeldLids } from '../../shared/behaviors/part-mix/held-lids';
+import { LIDS_BACK, NO_LIDS, laidOverEyes } from '../../shared/behaviors/part-mix/smile-eyes';
+import { faceGeometryOf, type FacePoints } from './model/face-geometry'; // I-280: a VRM's face is registered by its standard body
+import { BLINK_MORPH_NAMES } from './model/lid-closing'; // I-281: the load-time lid closing finds the same blink
 import { ANY_ROUND_MOUTH, type MouthBase, type MouthRole, type RoundMouth } from '../../shared/behaviors/part-mix/interface';
+import { tunedSpring } from '../../shared/behaviors/performance/mood'; // 表演层: her mood tunes the calm springs (PoseTargets.tune)
+import { EyesAgainstPosture, postureBones, type Lag } from './eyes-against'; // the posture her look was measured against, as her bones carry it
 
 /** Showcase expression slots (docs/claude/2026-11-14-lapwing-showcase.md): one eased spring each; the performer shapes onsets itself. */
 const SLOT_SPRING: SpringSpec = { hz: 3, eased: true };
 
 const FACE_SPRING: SpringSpec = { hz: 2.5, zeta: 1 };
-/** Per tempo, per group: [hz, zeta]. Calm is the table's own. Exported for generators that predict where a group will be (procedural.ts, address). */
+/** Per tempo, per group: [hz, zeta]. Calm is the table's own. Exported for whoever needs to predict where a group will be (eyes-against.ts follows the same springs inside this layer). */
 export const TEMPO: Readonly<Record<Tempo, { torso: SpringSpec; neck: SpringSpec; head: SpringSpec; pelvis: SpringSpec; face: SpringSpec }>> = {
   calm: { torso: MOTION_GROUPS.chest, neck: MOTION_GROUPS.neck, head: MOTION_GROUPS.head, pelvis: MOTION_GROUPS.pelvis, face: FACE_SPRING },
   brisk: { torso: { hz: 1.2, zeta: 1.05 }, neck: { hz: 1.9, zeta: 1 }, head: { hz: 2.4, zeta: 0.95 }, pelvis: MOTION_GROUPS.pelvis, face: { hz: 4, zeta: 1 } },
@@ -48,9 +54,24 @@ export const TEMPO: Readonly<Record<Tempo, { torso: SpringSpec; neck: SpringSpec
   address: { torso: { hz: 1.2, zeta: 1.05 }, neck: { hz: 3.2, zeta: 1 }, head: { hz: 4, zeta: 1 }, pelvis: MOTION_GROUPS.pelvis, face: { hz: 4, zeta: 1 } },
 };
 
+/** 表演层 (I-290 step 1): the calm tempo's springs under her mood (the face's spring and the crisp tempos stay as they are). */
+export function tunedTempo(tune: { hz: number; zeta: number }): (typeof TEMPO)['calm'] {
+  const motion = { hz: tune.hz, zeta: tune.zeta, amp: 1, lag: 1 }, calm = TEMPO.calm;
+  return { torso: tunedSpring(calm.torso, motion), neck: tunedSpring(calm.neck, motion), head: tunedSpring(calm.head, motion), pelvis: tunedSpring(calm.pelvis, motion), face: calm.face };
+}
+
+/**
+ * The springs for a tempo, and the mood tuning's key ('' none). Only the calm tempo is tuned: brisk, a startle and turning to you keep their
+ * own (a startle stays crisp: R-anime 第 4 条, "眨眼、受惊保持脆"). A tuning that is not two finite numbers is ignored.
+ */
+export function tempoFor(tempo: Tempo, tune: PoseTargets['tune']): { spec: (typeof TEMPO)[Tempo]; key: string } {
+  const t = tempo === 'calm' && tune && Number.isFinite(tune.hz) && Number.isFinite(tune.zeta) ? tune : null;
+  return t ? { spec: tunedTempo(t), key: `${t.hz.toFixed(3)}|${t.zeta.toFixed(3)}` } : { spec: TEMPO[tempo], key: '' };
+}
+
 /** Morph names per cue, first found wins (the model's own; missing ones are skipped). Weight = how much of the morph a full cue uses. */
 const FACE_MORPHS: Record<'blink' | 'curious' | 'smile' | 'smileBrow' | 'startle', { names: readonly string[]; weight: number }> = {
-  blink: { names: ['まばたき', 'eyeBlink', '瞬き', 'blink', 'Blink'], weight: 1 },
+  blink: { names: BLINK_MORPH_NAMES, weight: 1 },
   curious: { names: ['eyeWide', '見開き', 'びっくり'], weight: 0.35 },
   smile: { names: ['mouthSmile', 'にっこり口(総', '口わらい', 'にやり', 'smile', 'Smile'], weight: 0.6 },
   smileBrow: { names: ['にこり'], weight: 0.4 },
@@ -76,8 +97,11 @@ export class IntentLayer {
   /** Each arm chain and the upper arm's overhead rotation (its rest direction turned to up, in its parent's frame). */
   private readonly armChains: { arm: Bone; elbow: Bone | null; wrist: Bone | null; up: Quaternion }[] = [];
   private readonly limbs: LimbResidual;
+  private readonly against: EyesAgainstPosture;
   private targets: PoseTargets = { ...REST_TARGETS };
   private tempo: Tempo = 'calm';
+  /** 表演层: the mood tuning applied with the calm tempo ('' none: the table's own). */
+  private tuneKey = '';
   private readonly upper: Bone | null; private readonly upper2: Bone | null;
   private readonly neck: Bone | null; private readonly head: Bone | null;
   private readonly morphs: Record<keyof typeof FACE_MORPHS, { index: number; weight: number } | null>;
@@ -93,7 +117,8 @@ export class IntentLayer {
     this.upper = find(mesh, ['上半身', 'spine', 'Spine']);
     this.upper2 = find(mesh, ['上半身2', 'chest', 'Chest']);
     this.neck = find(mesh, ['首', 'neck', 'Neck']);
-    this.head = find(mesh, ['頭', 'head', 'Head']);
+    this.head = headBone(mesh);
+    this.against = new EyesAgainstPosture(TEMPO.calm, postureBones({ head: this.head, upper: this.upper, upper2: this.upper2, neck: this.neck })); // the eyes' part of the posture: the same springs, the bones that show them
     for (const side of ['左', '右'] as const) {
       const arm = find(mesh, [`${side}腕`]), elbow = find(mesh, [`${side}ひじ`]), wrist = find(mesh, [`${side}手首`]);
       if (!arm || !elbow || elbow.position.lengthSq() < 1e-12) continue;
@@ -135,9 +160,11 @@ export class IntentLayer {
   /** The only input: the generator's targets for this frame. */
   set(targets: PoseTargets): void {
     this.targets = targets;
-    if (targets.tempo !== this.tempo) { this.tempo = targets.tempo; this.retune(TEMPO[targets.tempo]); }
+    const tempo = tempoFor(targets.tempo, targets.tune);
+    if (targets.tempo !== this.tempo || tempo.key !== this.tuneKey) { this.tempo = targets.tempo; this.tuneKey = tempo.key; this.retune(tempo.spec); }
     const rot = (spring: RotationSpring, r: Rot) => spring.target(r.pitch, r.yaw, -r.roll);
     rot(this.torso, targets.torso); rot(this.neckSpring, targets.neck); rot(this.headSpring, targets.head);
+    this.against.set(targets.eyesAgainst, targets.eyesUnder, asksForGaze(targets)); // c601 #1: the idle under her is held against as far as a look is
     this.pelvisSprings.lateral.target = targets.pelvis.lateral; this.pelvisSprings.forward.target = targets.pelvis.forward; this.pelvisSprings.vertical.target = targets.pelvis.vertical;
     this.faceSprings.curious.target = targets.face.curious; this.faceSprings.smile.target = targets.face.smile; this.faceSprings.startle.target = targets.face.startle;
     this.breathSpring.target = Math.min(1.4, Math.max(0, targets.breath));
@@ -149,22 +176,47 @@ export class IntentLayer {
     for (const spring of this.slotSprings.values()) spring.target = 0;
     for (const spring of this.namedSprings.values()) spring.target = 0;
     if (targets.exprNamed) for (const [names, value] of Object.entries(targets.exprNamed)) {
-      if (!Number.isFinite(value)) continue;
-      let spring = this.namedSprings.get(names);
-      if (!spring) this.namedSprings.set(names, spring = new Spring(SLOT_SPRING));
-      spring.target = Math.min(1, Math.max(0, value));
+      if (Number.isFinite(value)) this.namedGoal(names, value);
     }
-    if (expr) for (const [slot, value] of Object.entries(expr) as [MorphSlot, number][]) {
-      if (!Number.isFinite(value)) continue;
-      let spring = this.slotSprings.get(slot);
-      if (!spring) this.slotSprings.set(slot, spring = new Spring(SLOT_SPRING));
-      spring.target = Math.min(1, Math.max(0, value));
-    }
+    if (expr) for (const [slot, value] of Object.entries(expr) as [MorphSlot, number][]) if (Number.isFinite(value)) this.slotGoal(slot, value);
+    if (targets.heldLids) this.holdLids(targets.heldLids);
   }
+  private slotGoal(slot: MorphSlot, value: number): void {
+    let spring = this.slotSprings.get(slot);
+    if (!spring) this.slotSprings.set(slot, spring = new Spring(SLOT_SPRING));
+    spring.target = Math.min(1, Math.max(0, value));
+  }
+  private namedGoal(names: string, value: number): void {
+    let spring = this.namedSprings.get(names);
+    if (!spring) this.namedSprings.set(names, spring = new Spring(SLOT_SPRING));
+    spring.target = Math.min(1, Math.max(0, value));
+  }
+  /** Her eyes under a held expression (held-lids.ts), on this model's own lid shapes: the goals are changed, before the springs, so every way in or out eases. */
+  private holdLids(held: HeldLids): void {
+    const blink = this.pairedBlink?.left ?? this.morphs.blink?.index ?? this.slotMorph('blink');
+    if (blink === null) return;
+    const goal = (slot: MorphSlot) => this.slotSprings.get(slot)?.target ?? 0;
+    const share = (slot: MorphSlot) => { const shape = goal(slot) > 0 ? this.slotMorph(slot) : null; return shape !== null && shape !== blink ? this.lidShare(blink, shape) : 0; };
+    const asked = { smileEyes: goal('smileEyes'), jitome: goal('jitome'), blink: goal('blink') };
+    const over = this.smileOver('smileEyes', blink), rest = restingLids(asked, held, { smileEyes: share('smileEyes'), jitome: share('jitome'), smileOver: over });
+    // A whole-face smile (model/smile-split.ts): the smile stays as asked, only its eye part is taken back.
+    const apart = this.mesh.morphTargetDictionary?.[LIDS_BACK] !== undefined;
+    if (apart) this.namedGoal(LIDS_BACK, asked.smileEyes - rest.smileEyes);
+    for (const slot of ['smileEyes', 'jitome', 'blink'] as const) if (rest[slot] !== asked[slot] && !(apart && slot === 'smileEyes')) this.slotGoal(slot, rest[slot]);
+    // Eyes laid over hers on a model without a mouth smile: the mouth smile is that shape too (standard-skeleton.ts にやり).
+    if (over && goal('mouthSmile') > 0 && this.smileOver('mouthSmile', blink)) this.slotGoal('mouthSmile', goal('mouthSmile') * (1 - held.settled));
+  }
+  /** The posture her look was measured against (PoseTargets.eyesAgainst) still to come on her head (eyes-against.ts); the figure's coordinator counts it as head she does not have yet. */
+  get eyesLag(): Lag { return this.against.lag(this.targets.eyesHold); }
   /** Showcase: the hand reach goals of this frame (the figure's arm reach reads them). */
   get hands(): PoseTargets['hands'] { return this.targets.hands; }
   /** Showcase: slot → morph index as the page's model profile verified them (otherwise the universal aliases, by name). */
-  setSlotMorphs(map: Partial<Record<MorphSlot, number>> | null): void { this.slotMorphs = map; }
+  setSlotMorphs(map: Partial<Record<MorphSlot, number>> | null): void {
+    this.slotMorphs = map;
+    const left = map?.blinkLeft ?? -1, right = map?.blinkRight ?? -1;
+    this.pairedBlink = map?.blink === left && left >= 0 && right >= 0 && left !== right ? { left, right } : null;
+  }
+  private pairedBlink: { left: number; right: number } | null = null;
   /** I-175: lip-sync owns the opening by `talk` (0..1, eased by the mouth): expression openings and closed-mouth shapes give way by it. */
   setMouthTalk(talk: number, roundMouth: RoundMouth = ANY_ROUND_MOUTH): void { this.mouthTalk = Number.isFinite(talk) ? Math.min(1, Math.max(0, talk)) : 0; this.roundMouth = roundMouth; }
   /** I-175: the mouth's base shape on the last frame written (before anything gave way to lip-sync). */
@@ -179,7 +231,7 @@ export class IntentLayer {
 
   /** One sub-step (1/120 s). */
   advance(h: number): void {
-    this.torso.advance(h); this.neckSpring.advance(h); this.headSpring.advance(h);
+    this.torso.advance(h); this.neckSpring.advance(h); this.headSpring.advance(h); this.against.advance(h);
     for (const s of Object.values(this.pelvisSprings)) s.advance(h);
     for (const s of Object.values(this.faceSprings)) s.advance(h);
     this.breathSpring.advance(h);
@@ -191,8 +243,8 @@ export class IntentLayer {
     this.limbs.advance(h);
   }
 
-  /** Writes the residuals (bones through `rotate`, which remembers them for the restore; morphs saved here). */
-  apply(rotate: (bone: Bone, rotation: Quaternion) => void): void {
+  /** Writes the residuals (bones through `rotate`, which remembers them for the restore; morphs saved here). `motion`: a bone's turn before any residual of this frame (joined-hands.ts). */
+  apply(rotate: (bone: Bone, rotation: Quaternion) => void, motion?: (bone: Bone) => Quaternion): void {
     if (!this.torso.idle) {
       const lean = this.torso.quaternion(this.q);
       if (this.upper && this.upper2) {
@@ -213,13 +265,16 @@ export class IntentLayer {
       };
       for (const chain of this.armChains) { toward(chain.arm, chain.up); toward(chain.elbow, IDENTITY); toward(chain.wrist, IDENTITY); }
     }
-    this.limbs.apply(rotate);
+    this.limbs.apply(rotate, motion);
     const influences = this.mesh.morphTargetInfluences;
     if (!influences) return;
     const face = this.faceSprings, cues: [keyof typeof FACE_MORPHS, number][] = [
       ['blink', this.targets.blink], ['curious', face.curious.value], ['smile', face.smile.value], ['smileBrow', face.smile.value], ['startle', face.startle.value]];
     const wanted = new Map<number, number>();
+    const pair = this.pairedBlink;
+    let closure = 0;
     for (const [cue, value] of cues) {
+      if (pair && cue === 'blink') { closure = value > 1e-4 ? value : 0; continue; }
       const morph = this.morphs[cue];
       if (!morph || !(value > 1e-4)) continue;
       wanted.set(morph.index, Math.min(1, (wanted.get(morph.index) ?? 0) + value * morph.weight));
@@ -228,14 +283,15 @@ export class IntentLayer {
     const talk = this.mouthTalk, baseSlots: Partial<Record<string, number>> = { mouthSmile: face.smile.value * (this.morphs.smile?.weight ?? 0) };
     let baseNamed: Record<string, number> | null = null;
     const round = this.poutRound(), fit = this.poutStill(round), still = 1 - talk * talk * (3 - 2 * talk); // the still pout fitted to her lips (pout-fit.ts), faded out as she speaks (smoothly at both ends: the first speaking frame changes nothing of it)
-    let shownRound = 0;
+    let shownRound = 0; const agape = this.namedSprings.get(STARTLED_MARK)?.value ?? 0, gape: MorphSlot = this.slotMorph('o') === null ? 'a' : 'o';
     for (const [slot, spring] of this.slotSprings) {
       if (!(spring.value > 1e-4)) continue;
       baseSlots[slot] = Math.max(baseSlots[slot] ?? 0, spring.value);
-      const onU = round !== null && (slot === 'u' || (slot === 'mouthPucker' && this.roundMouth.puckerIsU)), kept = onU ? round.keep * talk * poutPart(spring.value, round.pout) : 0;
+      const onU = round !== null && (slot === 'u' || (slot === 'mouthPucker' && this.roundMouth.puckerIsU)), kept = onU ? round.keep * talk * poutPart(spring.value, round.pout) : agape > 1e-4 && slot === gape ? talk * Math.min(spring.value, agape) : 0;
       const cut = onU && round !== null ? (1 - fit.uScale) * still * poutPart(spring.value, round.pout) : 0;
       const index = this.slotMorph(slot), value = spring.value * talkFade(onU ? 'opening' : mouthRoleOfSlot(slot), talk) + kept - cut;
       if (onU) shownRound += value;
+      if (pair && slot === 'blink') { closure += value; continue; }
       if (index !== null && value > 1e-4) wanted.set(index, Math.min(1, (wanted.get(index) ?? 0) + value));
     }
     for (const [names, spring] of this.namedSprings) {
@@ -258,7 +314,15 @@ export class IntentLayer {
     }
     this.base = mouthBaseOf(baseSlots, baseNamed);
     if (round) this.base = { ...this.base, round: { pout: round.pout, shown: Math.min(1, shownRound) } };
+    // Budget the shared closure once. An intentional wink (slot or named) stays on its own side.
+    const wink = pair ? wanted.get(pair.left) ?? 0 : 0;
+    if (pair) wanted.set(pair.left, Math.min(1, closure));
     this.capLids(wanted);
+    if (pair) {
+      const shut = wanted.get(pair.left) ?? 0;
+      wanted.set(pair.right, Math.max(shut, wanted.get(pair.right) ?? 0));
+      wanted.set(pair.left, Math.max(shut, wink));
+    }
     for (const [index, value] of wanted) {
       if (!this.savedMorphs.has(index)) this.savedMorphs.set(index, influences[index] ?? 0);
       influences[index] = Math.max(influences[index] ?? 0, value);
@@ -294,37 +358,69 @@ export class IntentLayer {
    * I-175 step 4: the lids under one ceiling (shared/behaviors/part-mix/lids-head.ts, the old stage's rule): the smile eyes and the half lid
    * give way as the blink closes and the blink gets what they leave, so smile eyes plus a blink never close past shut. Only when a lid shape
    * is asked; `lids` keeps what was asked and what shows (diagnostics, tests).
+   * I-280: in closure, not in weights: each shape counts for its share of a shut eye (lidShare), so a model whose smile eyes close only part
+   * of the eye (One) still shuts when she smiles and blinks.
    */
   private capLids(wanted: Map<number, number>): void {
-    const blink = this.morphs.blink?.index ?? this.slotMorph('blink'), smile = this.slotMorph('smileEyes'), half = this.slotMorph('jitome');
-    const s = smile !== null && smile !== blink ? wanted.get(smile) ?? 0 : 0, j = half !== null && half !== blink ? wanted.get(half) ?? 0 : 0;
-    if (blink === null || (!(s > 0) && !(j > 0))) { this.lids.asked = this.lids.shown = Math.min(1, blink === null ? 0 : wanted.get(blink) ?? 0); return; }
-    const overlap = (s > 0 && smile !== null && this.overlaps(blink, smile)) || (j > 0 && half !== null && this.overlaps(blink, half));
-    const closure = wanted.get(blink) ?? 0, out = lidsUnderCeiling(closure, s, j, undefined, this.lidScratch, overlap);
-    this.lids.asked = closure + Math.max(s, j); this.lids.shown = out.blink + Math.max(out.smileEyes, out.jitome);
+    const blink = this.pairedBlink?.left ?? this.morphs.blink?.index ?? this.slotMorph('blink'), smile = this.slotMorph('smileEyes'), half = this.slotMorph('jitome');
+    const asked = smile !== null && smile !== blink ? wanted.get(smile) ?? 0 : 0, apart = this.mesh.morphTargetDictionary?.[LIDS_BACK];
+    // What a whole-face smile's eyes are given back (never more than the smile itself): `s` is what still closes them.
+    const back = apart === undefined ? 0 : Math.min(asked, wanted.get(apart) ?? 0), s = asked - back;
+    if (back > 0) wanted.set(apart!, back);
+    // Eyes of their own over hers: as shut as they are there (a mouth smile that is the same shape adds to it, as it is drawn).
+    const over = blink === null || !this.smileOver('smileEyes', blink) ? 0 : Math.min(1, s + (this.smileOver('mouthSmile', blink) ? wanted.get(this.slotMorph('mouthSmile')!) ?? 0 : 0));
+    const j = half !== null && half !== blink ? wanted.get(half) ?? 0 : 0;
+    if (blink === null || (!(s > 0) && !(j > 0))) { this.lids.asked = this.lids.shown = this.lids.closure = Math.min(1, blink === null ? 0 : wanted.get(blink) ?? 0); this.lids.shown = Math.max(this.lids.shown, over); return; }
+    const shares = this.shareScratch;
+    shares.smileEyes = s > 0 && smile !== null ? this.lidShare(blink, smile) : 0; shares.jitome = j > 0 && half !== null ? this.lidShare(blink, half) : 0;
+    const closure = wanted.get(blink) ?? 0, out = lidsUnderCeiling(closure, s, j, undefined, this.lidScratch, shares);
+    this.lids.closure = Math.min(1, closure);
+    this.lids.asked = closure + Math.max(shares.smileEyes * s, shares.jitome * j);
+    this.lids.shown = Math.max(over, out.blink + Math.max(shares.smileEyes * out.smileEyes, shares.jitome * out.jitome));
     if (closure > 0 || out.blink > 0) wanted.set(blink, out.blink);
-    if (smile !== null && s > 0) wanted.set(smile, out.smileEyes);
+    if (smile !== null && s > 0) wanted.set(smile, out.smileEyes + back);
     if (half !== null && j > 0) wanted.set(half, out.jitome);
   }
   private readonly lidScratch = { blink: 0, smileEyes: 0, jitome: 0 };
-  private readonly overlapCache = new Map<string, boolean>();
-  /** Do morphs `a` and `b` move a vertex in common (read once from the geometry)? No morph geometry to read (a standard face): assume they do. */
-  private overlaps(a: number, b: number): boolean {
-    const key = `${a}:${b}`, known = this.overlapCache.get(key);
+  private readonly shareScratch = { smileEyes: 0, jitome: 0 };
+  private readonly shareCache = new Map<string, number>();
+  /**
+   * I-280: how much of a shut eye morph `shape` is against the blink `blink` (lidShapeShare), read once from the face's geometry: the mesh's
+   * own (an MMD model) or the one its builder registered (a VRM's face under the standard skeleton, model/face-geometry.ts). 0: they share no
+   * lid (the old "no overlap", nothing capped). Nothing to read: 1 (the I-175 rule).
+   */
+  private lidShare(blink: number, shape: number): number {
+    const key = `${blink}:${shape}`, known = this.shareCache.get(key);
     if (known !== undefined) return known;
-    const geometry = this.mesh.geometry, base = geometry?.getAttribute?.('position'), ma = geometry?.morphAttributes?.position?.[a], mb = geometry?.morphAttributes?.position?.[b];
-    let result = true;
-    if (base && ma && mb && ma.count === base.count && mb.count === base.count) {
-      const relative = geometry.morphTargetsRelative === true;
-      const moves = (m: typeof ma, v: number) => { const dx = m.getX(v) - (relative ? 0 : base.getX(v)), dy = m.getY(v) - (relative ? 0 : base.getY(v)), dz = m.getZ(v) - (relative ? 0 : base.getZ(v)); return dx * dx + dy * dy + dz * dz > 1e-14; };
-      result = false;
-      for (let v = 0; v < base.count && !result; v++) if (moves(ma, v) && moves(mb, v)) result = true;
+    const geometry = faceGeometryOf(this.mesh), base = geometry?.getAttribute('position'), mb = geometry?.morphAttributes?.position?.[blink], ms = geometry?.morphAttributes?.position?.[shape];
+    let result = 1;
+    if (base && mb && ms && mb.count === base.count && ms.count === base.count) {
+      const relative = geometry!.morphTargetsRelative === true;
+      result = lidShapeShare(base.count, v => mb.getY(v) - (relative ? 0 : base.getY(v)), v => ms.getY(v) - (relative ? 0 : base.getY(v)));
     }
-    this.overlapCache.set(key, result);
+    this.shareCache.set(key, result);
     return result;
   }
-  /** I-175: the last frame's lids: the blink plus the larger lid shape as asked by her writers, and as shown under the ceiling. */
-  readonly lids = { asked: 0, shown: 0 };
+  private readonly overCache = new Map<string, boolean>();
+  /** This smile slot's shape is eyes of their own laid over hers (smile-eyes.ts): it moves no lid the blink moves, yet her eyes are shut behind it. Read once. */
+  private smileOver(slot: 'smileEyes' | 'mouthSmile', blink: number): boolean {
+    const shape = this.slotMorph(slot);
+    if (shape === null || shape === blink) return false;
+    const key = `${blink}:${shape}`, known = this.overCache.get(key);
+    if (known !== undefined) return known;
+    const geometry = faceGeometryOf(this.mesh), base = geometry?.getAttribute('position'), mb = geometry?.morphAttributes?.position?.[blink], ms = geometry?.morphAttributes?.position?.[shape];
+    let result = false;
+    if (base && mb && ms && mb.count === base.count && ms.count === base.count && this.lidShare(blink, shape) < NO_LIDS) {
+      const at = (p: FacePoints, v: number, axis: 0 | 1 | 2) => axis === 0 ? p.getX(v) : axis === 1 ? p.getY(v) : p.getZ(v), relative = geometry!.morphTargetsRelative === true;
+      const offset = (p: FacePoints) => (v: number, axis: 0 | 1 | 2) => at(p, v, axis) - (relative ? 0 : at(base, v, axis));
+      result = laidOverEyes({ count: base.count, rest: (v, axis) => at(base, v, axis), blink: offset(mb), smile: offset(ms) });
+    }
+    this.overCache.set(key, result);
+    return result;
+  }
+  /** I-175: the last frame's lids: the blink plus the larger lid shape as asked by her writers, and as shown under the ceiling (I-280: as closure). */
+  /** `closure`: the blink's own asked closure (without the lid shapes), the reference for how abrupt the blink alone is (tests). */
+  readonly lids = { asked: 0, shown: 0, closure: 0 };
 
   /** Puts the morphs back as the motion had them (bones are restored by the figure). */
   restore(): void {
@@ -334,7 +430,7 @@ export class IntentLayer {
   }
 
   private retune(spec: (typeof TEMPO)[Tempo]): void {
-    this.torso.retune(spec.torso); this.neckSpring.retune(spec.neck); this.headSpring.retune(spec.head);
+    this.torso.retune(spec.torso); this.neckSpring.retune(spec.neck); this.headSpring.retune(spec.head); this.against.retune(spec);
     for (const s of Object.values(this.pelvisSprings)) s.retune(spec.pelvis);
     for (const s of Object.values(this.faceSprings)) s.retune(spec.face);
   }

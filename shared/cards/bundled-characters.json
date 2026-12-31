@@ -17,6 +17,7 @@
       "key": "bundled:mumi",
       "name": "Mumi",
       "model": "mumi/model.pmx",
+      "ambientOnTop": 1,
       "files": [
         {
           "path": "mumi/model.pmx",

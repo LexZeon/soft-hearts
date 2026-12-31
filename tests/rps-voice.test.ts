@@ -79,7 +79,7 @@ test('what she is asked: who she is, how she feels, what just happened in plain 
   assert.match(tease, /愉快，有一点点困/u);
   assert.match(tease, /前面：第一次你出布、用户出石头，你赢/u);
   assert.match(tease, /刚刚揭晓：第二次你出石头、用户出布，用户赢/u);
-  assert.match(tease, /其实出的是剪刀/u);
+  assert.match(tease, /屏幕上你的手会先比成剪刀，过一会儿变回石头/u);
   assert.match(tease, /\{"text":"你要说的话"\}/u); assert.match(tease, /\{"text":""\}/u);
   assert.doesNotMatch(tease.replace('角色：小葵，傲娇。', ''), /[他她]/u);
   // Rules audit item 13 (2026-11-25): she is told only the facts; nothing says she let the user win on purpose (zh and en, every kind of round).

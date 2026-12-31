@@ -8,9 +8,12 @@ export interface RejectedVoiceDraft {
 }
 export interface VoiceInputPipelineOptions extends VoiceConversationPorts {
   transcribe: VoiceSegmentRuntimeOptions['transcribe'];
+  arrived?: VoiceSegmentRuntimeOptions['arrived'];
+  mark?: VoiceSegmentRuntimeOptions['mark'];
   rejectedDraft(value: Readonly<RejectedVoiceDraft>): undefined;
   id?: () => string;
 }
+const MAX_KNOWN_GROUPS = 128;
 interface Scope { owner: number; epoch: string; binding: VoiceCaptureBinding; }
 
 /** Host only: the driver verifies consent/sender and supplies each fresh epoch. */
@@ -23,7 +26,7 @@ export class VoiceInputPipeline {
   private opening = false;
   private disposed = false;
   private revision = 0;
-  // Metadata only: at most 128 known IDs plus one final being validated.
+  // Metadata only: the newest MAX_KNOWN_GROUPS IDs (at most four are open, and an open one is among the newest).
   // Keep exact old identities through a deferred synchronous withdrawal flush.
   private readonly knownGroups = new Set<string>();
   private noticeFailures = 0;
@@ -52,12 +55,13 @@ export class VoiceInputPipeline {
         return undefined;
       },
     });
-    this.producer = new VoiceSegmentRuntime({ transcribe: ports.transcribe, id: ports.id,
+    this.producer = new VoiceSegmentRuntime({ transcribe: ports.transcribe, arrived: ports.arrived, id: ports.id, ...(ports.mark ? { mark: ports.mark } : {}),
       final: value => {
         const scope = this.scope;
         if (!scope || scope.epoch !== value.epoch) throw Error('Stale voice final.');
         const key = this.groupKey(value.epoch, value.groupId), wasKnown = this.knownGroups.has(key);
         this.knownGroups.add(key);
+        if (this.knownGroups.size > MAX_KNOWN_GROUPS) this.knownGroups.delete(this.knownGroups.values().next().value!);
         const receipt = this.session.acceptFinal(value);
         if (this.scope !== scope) throw Error('Voice scope changed during final delivery.');
         if (receipt.state !== 'accepted' && receipt.state !== 'duplicate') {
@@ -111,6 +115,7 @@ export class VoiceInputPipeline {
     } finally { this.opening = false; }
   }
   submit(owner: number, value: VoicePcmSubmission) { return this.producer.submit(owner, value); }
+  say(owner: number, sessionId: string, text: string) { return this.producer.say(owner, sessionId, text); }
   endpoint(owner: number, sessionId: string) { return this.producer.endpoint(owner, sessionId); }
   finishSpeaking(owner: number, sessionId: string) { return this.producer.finishSpeaking(owner, sessionId); }
   speechStarted(owner: number, sessionId: string) { return this.producer.speechStarted(owner, sessionId); }
@@ -131,6 +136,9 @@ export class VoiceInputPipeline {
     // as a settled ASR/provider promise or completed physical PCM drain.
     return notified;
   }
+  /** Accepted clips not being recognized yet. */
+  finalInFlight(): boolean { return this.producer.finalInFlight(); }
+  waiting(): ArrayBuffer[] { return this.producer.waiting(); }
   /** Host teardown remains terminal even if no renderer capture was opened. */
   dispose(): void {
     this.disposed = true; this.revision++;

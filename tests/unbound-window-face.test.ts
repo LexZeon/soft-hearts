@@ -264,6 +264,18 @@ test('rig: every slot bound to the model\'s own morph or -1 (the engine never gu
   assert.deepEqual(faceBlocks({ pose: null, gesture: null, expression: null }, false, mesh, 1, '頭'), { face: false, mouth: false, head: false });
 });
 
+// T-720 through the real wiring: WindowFace.speechBeat reads the picked-face blocks (set by setBlocks) into the shared gate.
+test('T-720: a picked expression owns her face: speechBeat refuses expression words and still plays a tilt; unpicked, it plays them', () => {
+  const face = new WindowFace(); face.attach(syntheticRig()); face.setMood(faceView({ primary: 'calm', companion: null }));
+  face.setBlocks({ face: true, mouth: false, head: false });
+  assert.equal(face.speechBeat('smile-warm'), false);
+  assert.equal(face.speechBeat('surprise'), false);
+  assert.equal(face.speechBeat('tilt'), true);
+  assert.ok(max(run(face, 1.5).map(f => Math.abs(f.head.roll))) > 0.05, 'the tilt shows');
+  face.setBlocks({ face: false, mouth: false, head: false });
+  assert.equal(face.speechBeat('smile-warm'), true);
+});
+
 // ---- 边说边演 on the window engine (row 47's speech beats) ----------------------------------------------------------------------
 test('speech beats: every word plays through the showcase performer; refused while hidden, asleep, or (hand words) while her arms are held', () => {
   const face = new WindowFace(); face.attach(syntheticRig()); face.setMood(faceView({ primary: 'calm', companion: null }));

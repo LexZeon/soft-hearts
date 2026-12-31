@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { EMOJI_CATALOG, emojiDensity, getEmoji, type EmojiEntry, type EmojiId, type EmojiManner, type EmojiMiss, type EmojiPreviewResult, type EmojiSettings, type EmojiWay } from '../../shared/stage/single-emoji';
 import type { EmojiRow } from '../../shared/stage/emoji-journal';
+import { runMs } from '../../shared/foundation/run-clock';
 
 /** `replyId`: the reply it came with (null: a preview); with several characters on stage it goes to whoever said it. `expiresAt`: until it shows, when it is given up; once it shows, when it goes. */
 export interface SingleEmojiCue { id: string; catalogId: EmojiId; context: string; expiresAt: number; replyId: string | null }
@@ -45,7 +46,7 @@ export class SingleEmojiCues {
   private waiting: { cueId: string; done(result: EmojiPreviewResult): void } | null = null;
   private serial = 0;
   private disposed = false;
-  constructor(private readonly ports: Ports, private readonly now = Date.now) {}
+  constructor(private readonly ports: Ports, private readonly now = runMs) {}
   /** I-265: the ones the mood-book haiku may pick from now: switched on, ticked, and she is on screen. */
   offered(): EmojiEntry[] {
     const settings = this.ports.settings();

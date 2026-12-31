@@ -210,7 +210,7 @@ test('a cached profile is reused only for the same model content and this algori
   const data = toyModel(), mesh = toThreeMesh(data), computed = new StageModelProfile(mesh, { reviewed: false });
   assert.equal(computed.fresh, true);
   const stored = validateStoredModelProfile(JSON.parse(JSON.stringify(computed.profile)));
-  const model = { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: data.morphs.map(morph => morph.name) };
+  const model = { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: data.morphs.map(morph => morph.name), parents: data.bones.map(bone => bone.parent) };
   assert.deepEqual(acceptCachedProfile(stored, model), computed.profile);
   const cached = new StageModelProfile(mesh, { reviewed: false, cached: stored });
   assert.equal(cached.source, 'cache'); assert.equal(cached.fresh, false); assert.deepEqual(cached.indices, computed.indices);

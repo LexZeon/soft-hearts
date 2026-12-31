@@ -1,6 +1,6 @@
-// 2026-11-21 (docs/claude/2026-11-21-warm-reuse-diverged.md 「后续」): an English character's own English replies are not "leaked drafts" in her
-// memory either: her note (prompt and the written text), the moving-memory handoff (what can be quoted) and its prune. A Chinese character is
-// judged as before (a long English line of hers is still a leak), and internal markers are dropped for every language.
+// Her replies stay in her memory in whatever language she spoke, on any card: her note (prompt and the written text), the moving-memory
+// handoff (what can be quoted) and its prune (2026-11-21, then 2026-12-30: the English-run rule is gone, docs/claude/2026-12-30-english-asked.md).
+// Internal markers are dropped as before.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -42,18 +42,12 @@ async function writeNote(english: boolean, answer: string) {
   return { asks, text };
 }
 
-test('her note: an English character\'s English replies reach the note prompt and her English note is kept; internal markers still dropped', async () => {
-  const r = await writeNote(true, NOTE);
+for (const english of [true, false]) test(`her note (${english ? 'English' : 'Chinese'} character): her English replies reach the note prompt and an English note is kept; internal markers still dropped`, async () => {
+  const r = await writeNote(english, NOTE);
   assert.equal(r.asks.length, 1);
   assert.ok(r.asks[0]!.prompt.includes(REPLY), 'her reply is in the material');
   assert.ok(!r.asks[0]!.prompt.includes('sh-state'), 'the internal marker is not');
   assert.equal(r.text, NOTE, 'an English note with a long English run is not refused as a leak');
-});
-
-test('her note: a Chinese character is judged as before (a long English line of hers is a leak, so is such a note)', async () => {
-  const r = await writeNote(false, NOTE);
-  assert.ok(!r.asks[0]!.prompt.includes(REPLY));
-  assert.equal(r.text, null, 'the old version stays: the text reads like a leaked English plan');
 });
 
 const ARCHIVE: Timed[] = [
@@ -62,10 +56,9 @@ const ARCHIVE: Timed[] = [
 ];
 const answer = (quote: string) => JSON.stringify({ date: '2026-11-03', quote });
 
-test('moving memory judge: her English reply can be quoted for an English character only', () => {
-  assert.equal(judgeHandoffAnswer(answer(REPLY), ARCHIVE, at(9, 9), undefined, 'en').type, 'swap');
-  assert.deepEqual(judgeHandoffAnswer(answer(REPLY), ARCHIVE, at(9, 9)), { type: 'invalid', why: 'not-found' }, 'Chinese: unchanged');
-  assert.deepEqual(judgeHandoffAnswer(answer('Fine. <sh-state-abc>x'), [{ role: 'assistant', content: 'Fine. <sh-state-abc>x', createdAt: at(3, 21) }], at(9, 9), undefined, 'en'), { type: 'invalid', why: 'not-found' }, 'markers: every language');
+test('moving memory judge: her English reply can be quoted, a marker cannot', () => {
+  assert.equal(judgeHandoffAnswer(answer(REPLY), ARCHIVE, at(9, 9)).type, 'swap');
+  assert.deepEqual(judgeHandoffAnswer(answer('Fine. <sh-state-abc>x'), [{ role: 'assistant', content: 'Fine. <sh-state-abc>x', createdAt: at(3, 21) }], at(9, 9)), { type: 'invalid', why: 'not-found' });
 });
 
 async function handoffPass(english: boolean) {
@@ -79,11 +72,10 @@ async function handoffPass(english: boolean) {
   return { kept, offered };
 }
 
-test('moving memory handoff: the English character keeps her own reply as the moment, a Chinese character does not', async () => {
-  const en = await handoffPass(true);
-  assert.equal(en.kept, REPLY); assert.equal(en.offered, true, "her English reply is in the material offered to her");
-  const zh = await handoffPass(false);
-  assert.equal(zh.kept, null); assert.equal(zh.offered, false);
+for (const english of [true, false]) test(`moving memory handoff (${english ? 'English' : 'Chinese'} character): her own English reply can be kept as the moment`, async () => {
+  const r = await handoffPass(english);
+  assert.equal(r.kept, REPLY);
+  assert.equal(r.offered, true, 'her English reply is in the material offered to her');
 });
 
 async function pruneKeeps(english: boolean) {
@@ -97,7 +89,7 @@ async function pruneKeeps(english: boolean) {
   return kept;
 }
 
-test('moving memory prune: a version quoting her English reply survives for an English character, goes for a Chinese one (as before)', async () => {
+test('moving memory prune: a version quoting her English reply survives on any card', async () => {
   assert.equal(await pruneKeeps(true), true);
-  assert.equal(await pruneKeeps(false), false);
+  assert.equal(await pruneKeeps(false), true);
 });

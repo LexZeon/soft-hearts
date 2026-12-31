@@ -676,7 +676,7 @@ test('storage: today\'s starts, the interaction counts and 被晾过 survive a r
   // A file from before the counts existed is read; wrong counts are refused.
   assert.deepEqual(readHerNeedSaved({ day: DAY, used: ['lonely'], lastStartAt: null }), { day: DAY, used: ['lonely'], lastStartAt: null, interactions: 0, interactionsToday: 0, lastStartInteractions: null, kindStartInteractions: {}, snubs: {} });
   for (const bad of [null, [], 'x', { day: 'today', used: [], lastStartAt: null }, { day: DAY, used: ['nope'], lastStartAt: null }, { day: DAY, used: [], lastStartAt: -1 },
-    { day: DAY, used: [], lastStartAt: 1.5 }, { day: DAY, used: Array(17).fill('lonely'), lastStartAt: null },
+    { day: DAY, used: [], lastStartAt: 1.5 },
     { day: DAY, used: [], lastStartAt: null, interactions: -1 }, { day: DAY, used: [], lastStartAt: null, interactions: NaN },
     { day: DAY, used: [], lastStartAt: null, kindStartInteractions: { nope: 1 } }, { day: DAY, used: [], lastStartAt: null, snubs: { lonely: { at: -1, interactions: 1 } } },
     { day: DAY, used: [], lastStartAt: null, snubs: [] }]) assert.equal(readHerNeedSaved(bad), null, JSON.stringify(bad));

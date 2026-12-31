@@ -1,4 +1,5 @@
 import { uiText } from '../foundation/ui-language';
+import { LOOK_OFFER_MESSAGE } from '../../shared/foundation/app-written-lines';
 
 /**
  * 屏幕只读大概 (I-015):
@@ -15,7 +16,7 @@ export const LOOK_OFFER_QUESTION = '让她看清楚屏幕吗？';
 export const LOOK_OFFER_YES = '看吧';
 export const LOOK_OFFER_NO = '不用';
 /** What "看吧" sends when the box is empty (her question's answer, in the user's words). */
-export const LOOK_OFFER_MESSAGE = '看吧。';
+export { LOOK_OFFER_MESSAGE };
 /** The longest a prompt stays up, whatever the host says (the host's own offer lasts 10 minutes). */
 const MAX_TTL_MS = 10 * 60_000;
 

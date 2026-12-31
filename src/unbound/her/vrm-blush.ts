@@ -12,8 +12,8 @@
  *  - The pinch's cheeks when no face is found: from her own eyes (the eye surface, else the eye bones) and her mouth (where her "aa" moves).
  * Measured on her rest pose, put back for each measurement by the painter (window-blush.ts atRest), in the VRM head bone's own space.
  */
-import { BufferAttribute, BufferGeometry, Skeleton, SkinnedMesh, Vector3, type Bone, type Material, type Matrix4 } from 'three';
-import { cheekAnchorsFrom, eyeMaterialPriority, type BlushAnchors } from '../../stage';
+import { BufferAttribute, BufferGeometry, Skeleton, SkinnedMesh, Vector3, type Bone, type Material, type Matrix4, type Object3D } from 'three';
+import { cheekAnchorsFrom, eyeMaterialPriority, faceFrame, type BlushAnchors } from '../../stage';
 import { WindowBlush, type BlushSurface } from '../window-mode/window-blush';
 import { standardMouth } from '../model/standard-face';
 import type { StandardBody } from '../model/standard-body';
@@ -41,7 +41,8 @@ export function standardBlush(body: StandardBody): WindowBlush | null {
   const surface: BlushSurface = {
     bones: body.model.bones, meshes: body.model.meshes, prepare,
     paintOn: anchors => paintTarget(anchors, owners),
-    fallbackCheeks: fallbackCheeks(probe, head, body.eyes, mouth),
+    frame: body.mesh,
+    fallbackCheeks: fallbackCheeks(probe, head, body.eyes, mouth, body.mesh),
   };
   return new WindowBlush(probe, head, body.eyes, mouth, surface);
 }
@@ -106,16 +107,19 @@ export function probeOf(primitives: readonly SkinnedMesh[]): { probe: SkinnedMes
 }
 
 /** Pinch-only cheeks from her eyes (the eye surface's two halves, else the eye bones) and her mouth, in the head's space. */
-function fallbackCheeks(probe: SkinnedMesh, head: Bone, eyeBones: readonly Bone[], mouth: Vector3 | null): BlushAnchors | null {
+function fallbackCheeks(probe: SkinnedMesh, head: Bone, eyeBones: readonly Bone[], mouth: Vector3 | null, root: Object3D): BlushAnchors | null {
   if (!mouth) return null;
   head.updateWorldMatrix(true, false);
   const toHead = head.matrixWorld.clone().invert();
-  const eyes = surfaceEyes(probe, toHead) ?? eyeBones.map(bone => bone.getWorldPosition(new Vector3()).applyMatrix4(toHead));
-  return eyes.length === 2 ? cheekAnchorsFrom(eyes, mouth) : null;
+  const frame = faceFrame(head, root);
+  // C-482: split the eye surface along her root's +X (the frame), not the head bone's own x: a VRM's head bone may be authored turned, and
+  // then the eye pair is not along the bone's x at all (a 90° turn puts it along z), so halves split by x are not the two eyes.
+  const eyes = surfaceEyes(probe, toHead, frame?.right ?? null) ?? eyeBones.map(bone => bone.getWorldPosition(new Vector3()).applyMatrix4(toHead));
+  return eyes.length === 2 ? cheekAnchorsFrom(eyes, mouth, frame) : null;
 }
 
-/** The two halves of the best-named eye surface (iris before white), as head-space centres; null without one. */
-function surfaceEyes(probe: SkinnedMesh, toHead: Matrix4): Vector3[] | null {
+/** The two halves of the best-named eye surface (iris before white), as head-space centres; null without one. `right`: her root's +X in head space. */
+function surfaceEyes(probe: SkinnedMesh, toHead: Matrix4, right: Vector3 | null): Vector3[] | null {
   const materials = materialsOf(probe), index = probe.geometry.index;
   let best = -1, priority = Infinity;
   materials.forEach((material, k) => { const p = eyeMaterialPriority(material.name); if (p >= 0 && p < priority) { priority = p; best = k; } });
@@ -128,7 +132,7 @@ function surfaceEyes(probe: SkinnedMesh, toHead: Matrix4): Vector3[] | null {
       if (seen.has(vertex)) continue;
       seen.add(vertex);
       probe.getVertexPosition(vertex, point).applyMatrix4(probe.matrixWorld).applyMatrix4(toHead);
-      const side = point.x < 0 ? 0 : 1;
+      const side = right ? (point.dot(right) < 0 ? 0 : 1) : point.x < 0 ? 0 : 1;
       halves[side].add(point); counts[side]++;
     }
   }

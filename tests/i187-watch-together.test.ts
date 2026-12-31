@@ -93,12 +93,12 @@ function fakeApi(fail: { screen?: boolean; dialogue?: boolean } = {}) {
 test('the click asks only for screen sharing and the system-audio dialogue: never the camera, voice input, the microphone or 一起听 music', async () => {
   const on = fakeApi();
   assert.equal(await switchWatchTogether(on.api, { screen: false, dialogue: false }), true);
-  assert.deepEqual(on.calls, [['runtime', { screenSharing: true }], ['reading', { source: 'system-audio', purpose: 'movie', enabled: true }]]);
+  assert.deepEqual(on.calls, [['runtime', { screenSharing: true, by: 'watch' }], ['reading', { source: 'system-audio', purpose: 'movie', enabled: true, by: 'watch' }]]);
   const off = fakeApi();
   assert.equal(await switchWatchTogether(off.api, { screen: true, dialogue: true }), false);
   assert.deepEqual(off.calls, [['reading', { source: 'system-audio', purpose: 'movie', enabled: false }], ['runtime', { screenSharing: false }]], 'off: the dialogue goes first');
   for (const [kind, value] of [...on.calls, ...off.calls] as [string, Record<string, unknown>][]) {
-    if (kind === 'runtime') assert.deepEqual(Object.keys(value), ['screenSharing'], 'no camera, no voice input');
+    if (kind === 'runtime') assert.deepEqual(Object.keys(value).filter(key => key !== 'by'), ['screenSharing'], 'no camera, no voice input');
     else { assert.equal(value.source, 'system-audio', 'never the microphone'); assert.equal(value.purpose, 'movie', 'never 一起听 music'); }
   }
 });

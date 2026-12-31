@@ -9,7 +9,8 @@ import { app } from 'electron';
 import path from 'node:path';
 import type { ModelPhysicsSettings } from '../../shared/stage/model-physics';
 import type { PhysicsLabModel } from '../../shared/stage/physics-lab';
-import type { ModelPhysicsTuning } from '../../shared/stage/physics-tuning';
+import { tuningWithPicks, onlyPicks, keepModelPicks, type ModelPhysicsTuning } from '../../shared/stage/physics-tuning';
+import { partPicksOn } from '../../shared/stage/part-picks';
 import { currentUiLanguage } from '../../shared/foundation/ui-language';
 import { PhysicsLabWindow } from '../stage/physics-lab-window';
 import { labAllowed } from '../stage/physics-lab-guard';
@@ -21,14 +22,18 @@ import { blushCalibrations } from './mood-wiring';
 import { needs } from './stage-wiring';
 import { modelPhysicsSettings } from './stage-model-wiring';
 import { syncUnbound } from './unbound-wiring';
-import { channelGates, onChannelGatesChanged } from './channel-gates-wiring';
+import { channelGates, onChannelGatesChanged, unboundEntryAllowed } from './channel-gates-wiring';
+import { bindEarly, openStoredEarly } from './early-features-wiring';
+import { earlyWaitsFor } from './early-features-store-wiring';
+import { stageNeeds, storedEarlyBindings } from './early-features-stored-wiring';
+import { broadcastSettings } from './settings-wiring';
 
 export let physicsTuning: PhysicsTuningStore | null = null;
 /** I-238 + I-256 软层: the app's one set of soft-layer settings (deform-settings.json); the settings page and the lab write this one. */
 export let deformSettings: DeformSettingsStore | null = null;
 let lab: PhysicsLabWindow | null = null;
 /** The last answer for the model the store's settings point at (Unbound reads it synchronously). */
-let cached: { path: string; tuning: ModelPhysicsTuning | null } | null = null;
+let cached: { url: string; tuning: ModelPhysicsTuning | null } | null = null;
 
 /**
  * I-136 5d 碰了才软: a choice the user saved in settings, else the lab's saved choice, else the channel's default (on in development and
@@ -44,6 +49,11 @@ export async function startPhysicsTuning(directory: string): Promise<void> {
   await physicsTuning.load();
   deformSettings = new DeformSettingsStore(directory);
   await deformSettings.load();
+  // I-307: the stored switches the early-features register opens once, and writes through when the user switches a row.
+  for (const [id, binding] of storedEarlyBindings({ settings: needs.store, deform: deformSettings, physics: modelPhysicsSettings, tuning: physicsTuning,
+    publishSettings: () => { broadcastSettings(needs.store.current); syncUnbound(); }, publishPhysics: async () => { deformChanged?.(); await publish(); } })) bindEarly(id, binding);
+  for (const [id, need] of stageNeeds({ physics: modelPhysicsSettings, settings: needs.store, unbound: unboundEntryAllowed, developer: () => !!needs.companion?.mood.isDeveloperMode() })) earlyWaitsFor(id, need);
+  await openStoredEarly();
   onChannelGatesChanged(() => void publish()); // the 「碰了才软」 switch in settings reaches the windows like a lab save
 }
 
@@ -57,12 +67,13 @@ export async function acceptDeformSettings(input: unknown): Promise<void> {
 let deformChanged: (() => void) | null = null;
 export function setDeformChangedHook(hook: (() => void) | null): void { deformChanged = hook; }
 
-async function currentKey(): Promise<{ path: string; key: string } | null> {
+/** `url` stands for the file's bytes (a file replaced in place has another one: electron/foundation/assets.ts), so a tuning never stays on for other bytes. */
+async function currentKey(): Promise<{ url: string; key: string } | null> {
   const model = needs.store.current.model;
   if (!model) return null;
   const key = await blushCalibrations.keyForModel(model.path);
-  if (needs.store.current.model?.path !== model.path) throw new Error('模型已切换，请重新读取。');
-  return { path: model.path, key };
+  if (needs.store.current.model?.url !== model.url) throw new Error('模型已切换，请重新读取。');
+  return { url: model.url, key };
 }
 
 /** The switches plus this model's tuning (`tuning: null` when there is none, so a window drops an old one). */
@@ -72,7 +83,7 @@ export async function physicsWithTuning(settings: ModelPhysicsSettings): Promise
   try {
     const current = await currentKey();
     tuning = current ? physicsTuning?.get(current.key) ?? null : null;
-    cached = current ? { path: current.path, tuning } : null;
+    cached = current ? { url: current.url, tuning } : null;
   } catch { tuning = null; }
   return { ...switches, tuning, touchSoft: touchSoftFor(tuning), ...(deformSettings ? { deform: deformSettings.current } : {}) };
 }
@@ -81,8 +92,8 @@ export async function physicsWithTuning(settings: ModelPhysicsSettings): Promise
 export function physicsForWindows(): ModelPhysicsSettings | undefined {
   const settings = modelPhysicsSettings?.current;
   if (!settings) return undefined;
-  const path = needs?.store.current.model?.path;
-  const tuning = cached && cached.path === path ? cached.tuning : null;
+  const url = needs?.store.current.model?.url;
+  const tuning = cached && cached.url === url ? cached.tuning : null;
   return { ...settings, ...(tuning ? { tuning } : {}), touchSoft: touchSoftFor(tuning), ...(deformSettings ? { deform: deformSettings.current } : {}) };
 }
 
@@ -92,12 +103,20 @@ async function publish(): Promise<void> {
   lab?.changed();
 }
 
+/** Only the model loaded by this panel may receive a write. Check after resolving its content key. */
+async function shownKey(shown: unknown) {
+  const current = await currentKey();
+  if (!current) throw new Error('没有当前模型，无法保存物理调参。');
+  if (current.url !== shown) throw new Error('模型已切换，请重新读取。');
+  return current;
+}
+
 function labModel(): Promise<PhysicsLabModel> {
   return (async () => {
     const settings = modelPhysicsSettings.current;
     const withTuning = await physicsWithTuning(settings);
     const { tuning: _ignored, ...switches } = settings;
-    return { modelUrl: needs.store.current.model?.url ?? null, settings: switches, tuning: withTuning.tuning, language: currentUiLanguage(), ...(deformSettings ? { deform: deformSettings.current } : {}) };
+    return { ...(partPicksOn() ? { partPicks: true } : {}), modelUrl: needs.store.current.model?.url ?? null, settings: switches, tuning: withTuning.tuning, language: currentUiLanguage(), ...(deformSettings ? { deform: deformSettings.current } : {}) };
   })();
 }
 
@@ -108,10 +127,10 @@ export function registerPhysicsLabHandlers(host: PartIpc['host']): void {
     lab ??= new PhysicsLabWindow({
       page: () => ({ devUrl: !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined, electronDir: __dirname, distDir: path.join(__dirname, '../dist') }),
       model: labModel,
-      save: async input => {
+      save: async (shown, input) => {
         labAllowed(!!needs.companion?.mood.isDeveloperMode());
-        const current = await currentKey();
-        if (!current || !physicsTuning) throw new Error('没有当前模型，无法保存物理调参。');
+        const current = await shownKey(shown);
+        if (!physicsTuning) throw new Error('没有当前模型，无法保存物理调参。');
         const stored = await physicsTuning.set(current.key, input);
         await publish();
         return stored;
@@ -124,9 +143,24 @@ export function registerPhysicsLabHandlers(host: PartIpc['host']): void {
         syncUnbound(); // the lab itself is not told to load again: its own change
         return stored;
       },
-      clear: async () => {
+      parts: async (shown, rig, picks) => {
+        labAllowed(!!needs.companion?.mood.isDeveloperMode());
         const current = await currentKey();
-        const removed = !!current && !!physicsTuning && await physicsTuning.remove(current.key);
+        if (!current || !physicsTuning) throw new Error('没有当前模型，无法保存部位。'); // ui-zh-ok: the developer lab's own error line
+        const kept = await keepModelPicks(physicsTuning, current, shown, rig, picks);
+        if (kept) await publish(); else lab?.changed(); // another model since: the lab reads it
+        return kept;
+      },
+      clear: async shown => {
+        labAllowed(!!needs.companion?.mood.isDeveloperMode());
+        const current = await shownKey(shown);
+        // I-268: 恢复原样 is about how she moves; what the user pointed at on the model stays (忘掉 is its own button).
+        let removed = false; // one step: a switch may be writing this model meanwhile
+        await physicsTuning?.change(current.key, had => {
+          if (!had || onlyPicks(had)) return undefined; // only the picks are stored: nothing to put back
+          removed = true;
+          return tuningWithPicks(null, had.rig, had.parts);
+        });
         await publish();
         return removed;
       },

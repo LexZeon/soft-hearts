@@ -12,6 +12,7 @@ import { SharedAudioOutput } from '../src/voice/audio-output';
 import { validateSpeechDiagnosticRecord, type SpeechDiagnosticRecord } from '../shared/voice/speech-diagnostics';
 import { ReadingJournal } from '../electron/memory/journal/extras';
 import { buildJournalEntry, describeJournalEntry, readJournalLine, type JournalInput } from '../shared/memory/journal';
+import { turns, watched } from './helpers/no-clock';
 
 /*
  * 2026-12-01: the sound device sometimes needs 10 to 28 s to open after it slept; her words
@@ -305,6 +306,14 @@ test('a context that took about 10 s to build is replaced once, only while nothi
   for (let i = 0; i < 100; i++) { c.advance(1_000); await Promise.resolve(); }
   assert.equal(slow.built(), 3, 'never more than two replacements per window; the current one stays');
   slow.audio.dispose();
+  const held = make([10_000]);
+  held.audio.warm();
+  const long = await held.audio.acquire(); // a reading longer than the 30 s: the replacement comes due under it
+  for (let i = 0; i < 35; i++) { c.advance(1_000); await Promise.resolve(); await Promise.resolve(); }
+  assert.equal(held.built(), 1, 'never under a reading, however long');
+  long.release(); c.advance(10); await Promise.resolve();
+  assert.equal(held.built(), 2);
+  held.audio.dispose();
   const quick = make([300]);
   quick.audio.warm();
   for (let i = 0; i < 5; i++) { c.advance(1_000); await Promise.resolve(); }
@@ -321,12 +330,17 @@ function sinkContext() {
   return { ctx, log };
 }
 
-test('choose(): one that never answers is given up after the limit and the context stays where it is; a normal one still moves it', async () => {
+test('choose(): one that never answers is given up after the limit and the context stays where it is; a normal one still moves it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { ctx, log } = sinkContext();
   const hung = new OutputSink({ choose: () => new Promise<string | null>(() => {}), chooseTimeoutMs: 30 });
-  const started = Date.now();
-  assert.equal(await hung.align(ctx as unknown as AudioContext), 'same');
-  assert.ok(Date.now() - started < 1_000);
+  const aligning = watched(hung.align(ctx as unknown as AudioContext));
+  await turns();
+  t.mock.timers.tick(29); await turns();
+  assert.equal(aligning.done, false, 'still inside chooseTimeoutMs');
+  t.mock.timers.tick(1); await turns();
+  assert.equal(aligning.done, true, 'given up at chooseTimeoutMs');
+  assert.equal(await aligning.promise, 'same');
   assert.deepEqual(log, []);
   const fine = new OutputSink({ choose: async () => 'device-2', chooseTimeoutMs: 30 });
   assert.equal(await fine.align(ctx as unknown as AudioContext), 'moved');
@@ -340,7 +354,7 @@ test('her voice is handed out even when choosing the device hangs (acquire does 
   const { ctx } = sinkContext();
   const audio = new SharedAudioOutput({ createContext: () => ctx as unknown as AudioContext, visibility: null, wake: false,
     sink: { choose: () => new Promise<string | null>(() => {}), chooseTimeoutMs: 30 } });
-  const lease = await Promise.race([audio.acquire(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('acquire hung')), 3_000))]);
+  const lease = await Promise.race([audio.acquire(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('acquire hung')), 60_000).unref())]);
   assert.equal(lease.context, ctx as unknown as AudioContext);
   lease.release();
   audio.dispose();

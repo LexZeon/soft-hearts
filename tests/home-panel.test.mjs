@@ -8,16 +8,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { PAGE_BUDGET_MS, testBrowser } from './helpers/test-browser';
 import { editionHas } from '../shared/foundation/edition.mjs';
 
 const tests = path.dirname(fileURLToPath(import.meta.url));
-async function launch() {
-  for (const options of [{ channel: 'msedge' }, {}]) { try { return await chromium.launch({ ...options, headless: true }); } catch { /* try the next one */ } }
-  return null;
-}
-const browser = await launch();
+const browser = await testBrowser();
 after(() => browser?.close());
+// Nothing here measures speed: a page is only waited for. Playwright's 30 s default for loading and waiting was a limit on how fast the
+// browser's renderer runs, and a starved machine (another full test run beside this one) went over it with a page that was fine.
+// So every wait on a page gets a budget no starved machine reaches (tests/helpers/test-browser.ts); a page that is really broken still fails on its assertions.
+// HOME_PANEL_SLOWDOWN=n (proof only) makes the renderer n times slower, to see this the way a starved machine does.
+const SLOWDOWN = Number(process.env.HOME_PANEL_SLOWDOWN || 1);
 const skip = browser ? false : 'neither Edge nor Playwright Chromium could start on this machine';
 // The assistant box is only on the home page of an edition that has the assistant (open, gem and deep do not: 0.2.2 editions sync).
 const skipAssistant = skip || (editionHas('assistant') ? false : 'this edition has no assistant');
@@ -30,7 +31,9 @@ import { PanelView } from '../src/settings/panel-view';
 import { HomeView } from '../src/settings/home';
 import { HeaderMenu } from '../src/settings/header-menu';
 import { legacyMap, PANEL_SECTIONS, PANEL_PAGES } from '../src/settings/panel-registry';
-window.kit = { HeaderMenu, renderControls, ControlNavigation, PanelView, HomeView, legacyMap, PANEL_SECTIONS, PANEL_PAGES };
+import { soundLost, whatIsOn } from '../shared/senses/what-is-on';
+import { senseCardLine } from '../src/senses/what-is-on-words';
+window.kit = { soundLost, whatIsOn, senseCardLine, HeaderMenu, renderControls, ControlNavigation, PanelView, HomeView, legacyMap, PANEL_SECTIONS, PANEL_PAGES };
 `;
 async function bundle() {
   const result = await build({ stdin: { contents: ENTRY, resolveDir: tests, loader: 'ts', sourcefile: 'home-panel-entry.ts' },
@@ -42,6 +45,7 @@ async function bundle() {
 /** Opens the control window's markup and wires it the way src/wiring/settings-wiring.ts does (old navigation -> panel view), with the assistant call recorded. */
 async function open(code, { scheme = 'light', width = 1260, height = 850 } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: scheme });
+  if (SLOWDOWN > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });
   await page.setContent(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>${code.css}</style></head><body><div id="app"></div></body></html>`);
   await page.addScriptTag({ content: code.js });
   await page.evaluate(() => {
@@ -62,15 +66,22 @@ async function open(code, { scheme = 'light', width = 1260, height = 850 } = {})
       reveal: target => window.menu.reveal(target),
     });
     window.menu = new HeaderMenu(document);
+    window.facts = () => { const on = id => document.getElementById(id).checked, cell = { intent: false }, sound = window.computerSound;
+      return { runtime: { voiceInput: on('runtime-voice'), screenSharing: on('runtime-screen'), cameraImages: on('runtime-camera-images'), cameraLocal: on('runtime-camera') },
+        capture: { slots: { microphone: null, 'system-audio': sound === true ? { dance: true } : null } },
+        view: { sources: { microphone: { capture: { phase: 'off' }, music: cell, movie: cell }, 'system-audio': { capture: { phase: sound === 'lost' ? 'error' : 'off' }, music: { intent: sound === 'lost' }, movie: cell } } } }; };
     window.home = new HomeView(document.getElementById('home-page'), { doc: document, open: (id, target) => window.view.openSection(id, target), openPage: id => window.view.openPage(id),
-      ask: text => { window.view.openSection('assistant'); window.asked.push(text); }, herName: () => '芙' });
+      ask: text => { window.view.openSection('assistant'); window.asked.push(text); }, herName: () => '芙',
+      // As the host would say it: the switches of this window, and the computer's sound, which has none here.
+      senses: { on: () => window.kit.whatIsOn(window.facts()), line: () => window.kit.senseCardLine(window.kit.whatIsOn(window.facts()), window.kit.soundLost(window.facts())),
+        soundOff: () => { window.soundOffs = (window.soundOffs ?? 0) + 1; window.computerSound = false; } } });
     window.view.onChange((pageId, section) => window.home.setActive(pageId === 'home' && !section));
     window.home.setActive(true);
   });
   return page;
 }
 /** Elements the panels make themselves when the app starts (they are not in the static markup). */
-const MADE_BY_THEIR_PANELS = ['agent-key', 'character-response-controls', 'blush-calibration', 'character-voice-controls'];
+const MADE_BY_THEIR_PANELS = ['agent-key', 'character-response-controls', 'blush-calibration', 'character-voice-controls', 'model-capabilities'];
 const shown = (page, id) => page.evaluate(id => { const el = document.getElementById(id); return !!el && !el.closest('.panel-off') && !el.closest('[hidden]') && el.getClientRects().length > 0; }, id);
 
 test('home: the Claude assistant box comes first, is bordered with the accent and is the biggest thing on the page; the cards and the search follow', { skip: skipAssistant }, async () => {
@@ -207,6 +218,21 @@ test('every page of the sidebar opens, every section of it opens with its own el
   } finally { await page.close(); }
 });
 
+test('a section whose first line has nothing to say yet opens on the part that is on screen: no notice that the place is missing', { skip }, async () => {
+  const code = await bundle();
+  const page = await open(code);
+  try {
+    // CharacterResponseControls makes its own element when the app starts; the line about a mood that started over stays hidden until that happened.
+    await page.evaluate(() => { const own = document.createElement('section'); own.id = 'character-response-controls'; own.textContent = '细调'; document.getElementById('mood-started-over').after(own); });
+    await page.click('[data-panel-page="her"]');
+    await page.click('[data-panel-section="her-mood"]');
+    assert.equal(await page.evaluate(() => window.view.currentLocation.target), 'character-response-controls');
+    assert.equal(await shown(page, 'character-response-controls'), true);
+    await page.evaluate(() => { document.getElementById('mood-started-over').hidden = false; window.view.openSection('her-look'); window.view.openSection('her-mood'); });
+    assert.equal(await page.evaluate(() => window.view.currentLocation.target), 'mood-started-over', 'once it says something it comes first');
+  } finally { await page.close(); }
+});
+
 test('compatibility: every old leaf still opens the section the map says, and its target is on screen unless the panel itself keeps it hidden', { skip }, async () => {
   const code = await bundle();
   const page = await open(code);
@@ -244,11 +270,11 @@ test('light and dark: the assistant box and the cards take their colours from th
   }
 });
 
-test('the senses card shows what is on and 「全部关闭」 only turns things off: it clicks the switches that are on and never one that is off', { skip }, async () => {
+test('the senses card shows what is on and 「这些全关」 only turns things off: it clicks the switches that are on and never one that is off', { skip }, async () => {
   const code = await bundle();
   const page = await open(code);
   try {
-    assert.equal(await page.textContent('[data-home-card="senses"] .home-card-line'), '全部关着');
+    assert.equal(await page.textContent('[data-home-card="senses"] .home-card-line'), '麦克风、屏幕、摄像头、电脑的声音都关着');
     assert.equal(await page.isDisabled('.home-card-off'), true);
     await page.evaluate(() => {
       window.clicks = [];
@@ -261,7 +287,28 @@ test('the senses card shows what is on and 「全部关闭」 only turns things 
     const result = await page.evaluate(() => ({ clicks: window.clicks, on: ['runtime-voice', 'runtime-screen', 'runtime-camera'].filter(id => document.getElementById(id).checked) }));
     assert.deepEqual(result.clicks.sort(), ['runtime-camera', 'runtime-screen']);
     assert.deepEqual(result.on, []);
-    assert.equal(await page.textContent('[data-home-card="senses"] .home-card-line'), '全部关着');
+    assert.equal(await page.evaluate(() => window.soundOffs ?? 0), 0, 'nothing was listened to: nothing asked about sound');
+    assert.equal(await page.textContent('[data-home-card="senses"] .home-card-line'), '麦克风、屏幕、摄像头、电脑的声音都关着');
+  } finally { await page.close(); }
+});
+
+test('the computer\'s sound is on through the small window only: the senses card says so and 「这些全关」 turns it off (2026-12-30)', { skip }, async () => {
+  const code = await bundle();
+  const page = await open(code);
+  try {
+    await page.evaluate(() => { window.computerSound = true; window.home.refresh(); });
+    assert.equal(await page.textContent('[data-home-card="senses"] .home-card-line'), '开着：电脑的声音');
+    assert.equal(await page.textContent('.home-card-off'), '这些全关');
+    assert.equal(await page.isDisabled('.home-card-off'), false);
+    await page.click('.home-card-off');
+    assert.equal(await page.evaluate(() => window.soundOffs), 1);
+    // It could not be opened, or ended by itself: said as it is, and still there to turn off.
+    await page.evaluate(() => { window.computerSound = 'lost'; window.home.refresh(); });
+    assert.equal(await page.textContent('[data-home-card="senses"] .home-card-line'), '开着，但现在听不到电脑的声音。换一个来源，或者关掉再打开。');
+    assert.equal(await page.isDisabled('.home-card-off'), false);
+    await page.click('.home-card-off');
+    assert.equal(await page.evaluate(() => window.soundOffs), 2);
+    assert.equal(await page.textContent('[data-home-card="senses"] .home-card-line'), '麦克风、屏幕、摄像头、电脑的声音都关着');
   } finally { await page.close(); }
 });
 
@@ -338,7 +385,9 @@ test('preview: about a third of the width on the pages that are not about her bo
       assert.equal(home.mode, 'narrow'); assert.ok(home.ratio >= 0.28 && home.ratio <= 0.36, width + ': home ratio ' + home.ratio);
       for (const id of ['chat-memory', 'voice-senses', 'more']) { await page.click('[data-panel-page="' + id + '"]'); assert.equal((await share()).mode, 'narrow', id); }
       await page.click('[data-panel-page="her"]');
-      const her = await share(); assert.equal(her.mode, 'full'); assert.ok(her.ratio > 0.4, width + ': her ratio ' + her.ratio);
+      const her = await share(); assert.equal(her.mode, 'full');
+      // The smallest window (960) gives her less room since 2026-12-21: her pages' labels stood one character a line there (tests/control-window-min-size.test.ts).
+      assert.ok(her.ratio > (width > 1100 ? 0.4 : 0.32), width + ': her ratio ' + her.ratio);
       await page.click('[data-panel-page="home"]');
       const checks = await page.evaluate(() => {
         const row = [...document.querySelectorAll('[data-home-card="proactive"] .home-segment-button')].map(b => Math.round(b.getBoundingClientRect().top));

@@ -1,62 +1,63 @@
 import type { ChatMessage } from '../../shared/foundation/chat';
-import { UserProfileStore, type UserProfileView } from './user-profile';
+import { UserProfileStore, type UserProfileOptions, type UserProfileView } from './user-profile';
 import { isConversationOpening } from './diary/diary-data';
+import type { BesideTurn } from './beside-profile';
+import { selectProfileEntries } from './profile-relevance';
 
-const communication = /回答|回复|说话|语气|称呼|叫我|简短|详细|交流|\b(?:repl(?:y|ies)|response|speak|tone|concise|detailed|call me)\b/iu;
-const common = new Set(['喜欢', '希望', '想要', '你好', '用户', '我的', '可以', 'the', 'and', 'you', 'like', 'prefer', 'please']);
-function terms(value: string): Set<string> {
-  const normalized = value.normalize('NFKC').toLowerCase().slice(0, 4000);
-  const result = new Set<string>();
-  for (const word of normalized.match(/[a-z0-9]{3,40}|[\p{Script=Han}]{2,}/gu) ?? []) {
-    if (/^[a-z0-9]/.test(word)) { if (!common.has(word)) result.add(word); }
-    else for (let at = 0; at + 1 < word.length && result.size < 256; at++) {
-      const pair = word.slice(at, at + 2); if (!common.has(pair)) result.add(pair);
-    }
-    if (result.size >= 256) break;
-  }
-  return result;
-}
-
-/** Bounded literal relevance only, not a new semantic search or personality score. */
-export function selectUserProfileContext(view: UserProfileView, query: string): string[] {
-  if (!view.enabled) return [];
-  const queryTerms = terms(query);
-  return view.entries.filter(entry => entry.kind !== 'pending_inference').map(entry => {
-    const baseline = communication.test(entry.text) ? 1 : 0;
-    const overlap = [...terms(entry.text)].filter(term => queryTerms.has(term)).length;
-    return { entry, score: baseline * 2 + Math.min(overlap, 8) };
-  }).filter(item => item.score > 0)
-    .sort((a, b) => b.score - a.score || Number(b.entry.manual) - Number(a.entry.manual) || b.entry.updatedAt - a.entry.updatedAt)
-    .slice(0, 4).map(item => item.entry.id);
-}
+/** What of the shown profile a message is given (profile-relevance.ts); nothing while 「允许记录」 is off. */
+export function selectUserProfileContext(view: UserProfileView, query: string): string[] { return view.enabled ? selectProfileEntries(view.entries, query) : []; }
 
 /** Each lease belongs to one actual host request; cancellation is local evidence. */
 export class UserProfileContext {
-  private readonly requests = new Map<string, () => boolean>();
+  private readonly requests = new Map<string, { cancel: () => boolean; finishes: boolean }>();
+  private readonly beside = new Map<string, { turn: BesideTurn; cancel: () => boolean }>();
+  private besideCount = 0;
   private cancellation = { requested: 0, localAbortAccepted: 0, failed: 0 };
   constructor(private readonly store: UserProfileStore) {}
-  /** `messages` (the request's history window): on a conversation's first user turn her recent diary rides along (L3). */
-  begin(query: string, cancel: () => boolean, messages?: readonly ChatMessage[], options: { memes?: boolean } = {}): string | null {
+  /**
+   * `finishes` (her reply): the user deleting or rewriting one thing ends the lease, so nothing of the profile is read from then on, but does not stop what is
+   * under way: she says her sentence to its end (only the user cutting in interrupts her, 2026-11-25). Everything else that ends a lease stops it as before.
+   * `messages` (the request's history window): on a conversation's first user turn her recent diary rides along (L3).
+   */
+  begin(query: string, cancel: () => boolean, messages?: readonly ChatMessage[], options: { memes?: boolean; finishes?: boolean } = {}): string | null {
     try {
       const ids = selectUserProfileContext(this.store.view(), query);
       const diary = isConversationOpening(messages);
       if (!ids.length && !diary) return null;
       // 熟悉度: `memes` is the relationship's decision (default: from the first day; slowly warming: from "熟悉").
       const handle = this.store.createContext(ids, { diary, memes: options.memes === true });
-      if (handle) this.requests.set(handle, cancel);
+      if (handle) this.requests.set(handle, { cancel, finishes: options.finishes === true });
+      return handle;
+    } catch { return null; }
+  }
+  /**
+   * A turn said to someone else on stage (c637 R1): the same lease over HER profile (beside-profile.ts). `opening`: her conversation's first turn of the
+   * user's. The desktop changing hands does not end it: it was never the desktop companion's.
+   */
+  beginBeside(turn: BesideTurn, query: string, cancel: () => boolean, options: { opening: boolean; memes: boolean }): string | null {
+    try {
+      if (!turn.choose(query, options)) return null;
+      const handle = `beside-${++this.besideCount}`;
+      this.beside.set(handle, { turn, cancel });
       return handle;
     } catch { return null; }
   }
   read(handle: string | null): string | null {
+    const beside = handle ? this.beside.get(handle) : undefined;
+    if (beside) { try { return beside.turn.context(); } catch { return null; } }
     if (!handle || !this.requests.has(handle)) return null;
     try { return this.store.readContext(handle); } catch { return null; }
   }
   release(handle: string | null): void {
     if (!handle) return;
+    if (this.beside.delete(handle)) return;
     this.requests.delete(handle); this.store.releaseContext(handle);
   }
-  invalidate(): { requested: number; localAbortAccepted: number; failed: number } {
-    const pending = [...this.requests.values()]; this.requests.clear();
+  /** `reason` as the store gives it; without one, everything ends. Someone else's lease ends with the switch, not with the desktop companion's page or place. */
+  invalidate(reason?: Parameters<NonNullable<UserProfileOptions['onInvalidated']>>[0]): { requested: number; localAbortAccepted: number; failed: number } {
+    const one = reason === 'edit' || reason === 'delete';
+    const pending = [...this.requests.values()].filter(({ finishes }) => !(one && finishes)).map(({ cancel }) => cancel); this.requests.clear();
+    if (reason !== 'scope' && !one) { for (const { cancel } of this.beside.values()) pending.push(cancel); this.beside.clear(); }
     const receipt = { requested: pending.length, localAbortAccepted: 0, failed: 0 };
     for (const cancel of pending) {
       try { if (cancel()) receipt.localAbortAccepted++; else receipt.failed++; }

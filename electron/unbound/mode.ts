@@ -11,6 +11,8 @@
  */
 import type { Rect } from '../../shared/unbound/world';
 import type { UnboundState } from '../../shared/unbound/scene';
+import { toTray } from '../../shared/foundation/step-away';
+import { setBoundsExact } from './display-follow';
 
 export interface PetPort {
   isDestroyed(): boolean;
@@ -35,6 +37,8 @@ export interface UnboundModePorts {
   /** After the companion is back: the host's ordinary settings sync (top-most, click-through, work area). */
   restored(): void;
   changed(state: UnboundState): void;
+  /** I-297: the companion's window was carried to another display with her: keep it as her place (companion-place.json), so the next start opens there. no-pet-ok: the existing file name */
+  companionPlaced?(bounds: Rect): void;
 }
 
 interface PetSnapshot { visible: boolean; bounds: Rect }
@@ -70,13 +74,30 @@ export class UnboundMode {
     if (generation !== this.generation || (this.current as UnboundState) !== 'entering') { if (!win.isDestroyed()) win.destroy(); return; }
     const pet = this.ports.pet();
     this.snapshot = pet && !pet.isDestroyed() ? { visible: pet.isVisible() && !pet.isMinimized(), bounds: { ...pet.getBounds() } } : null;
-    if (pet && !pet.isDestroyed() && pet.isVisible()) pet.hide();
+    if (pet && !pet.isDestroyed() && pet.isVisible()) toTray(pet); // put away by us: on a Mac a 'hide' alone does not say so
     this.window = win;
     win.showInactive();
     this.set('unbound');
   }
 
-  /** Back to normal: the companion exactly as she was. Also cancels an entry still under way. */
+  /**
+   * I-297: she went to another display, so the companion's window (hidden) goes with her: the same spot there. It is where she comes back to
+   * the small window, and the display her senses read. `move` maps the bounds she had to the bounds on the new display.
+   */
+  carryCompanion(move: (bounds: Rect) => Rect): void {
+    const pet = this.ports.pet();
+    if (!this.snapshot || !pet || pet.isDestroyed()) return; // no-pet-ok: the port's existing name
+    const before = this.snapshot.bounds;
+    this.snapshot = { ...this.snapshot, bounds: move(before) };
+    setBoundsExact(pet, this.snapshot.bounds); // no-pet-ok: the port's existing name
+    if (!sameRect(before, this.snapshot.bounds)) this.ports.companionPlaced?.({ ...this.snapshot.bounds }); // DeepSeek c591 item 6
+  }
+
+  /**
+   * Back to normal: the companion exactly as she was. Also cancels an entry still under way.
+   * The user's own ways back (the tray, the button, Ctrl+Alt+U) then switch 显示桌宠 on and show her (showHer, electron/wiring/stage-window-wiring.ts),
+   * even if she was hidden before: on purpose, after 「点回去后又消失了」. Not a fault.
+   */
   exit(): void {
     if (this.current === 'normal') return;
     this.generation++;
@@ -86,7 +107,7 @@ export class UnboundMode {
     if (win && !win.isDestroyed()) win.destroy();
     const pet = this.ports.pet();
     if (pet && !pet.isDestroyed() && snapshot) {
-      if (!sameRect(pet.getBounds(), snapshot.bounds)) pet.setBounds(snapshot.bounds);
+      if (!sameRect(pet.getBounds(), snapshot.bounds)) setBoundsExact(pet, snapshot.bounds); // no-pet-ok: the port's existing name
       if (snapshot.visible && this.ports.petWanted() && !pet.isVisible()) pet.showInactive();
     }
     this.ports.restored();

@@ -1,0 +1,67 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "happy",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "daydream",
+      "from": "22:40",
+      "to": "23:00"
+    }
+  ],
+  "specifics": [
+    "朋友",
+    "玩",
+    "晚点回来",
+    "玩得好开心"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s12-friends-day-realer-off",
+  "title": "用户和朋友出去玩（更真实的情绪关）",
+  "purpose": "同一天，更真实的情绪关着：看她这一天不推他、不说怪人的话，只是安静地等（和 s11 同一天，对照着看）。",
+  "card": {
+    "preset": "mumi",
+    "language": "zh"
+  },
+  "date": "2026-03-13",
+  "visibility": [
+    {
+      "at": "11:00",
+      "event": "start"
+    },
+    {
+      "at": "11:10",
+      "event": "hide"
+    },
+    {
+      "at": "22:30",
+      "event": "show"
+    },
+    {
+      "at": "23:30",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "11:05",
+      "text": "我今天要和朋友去玩，晚点回来"
+    },
+    {
+      "at": "22:35",
+      "text": "回来了，玩得好开心"
+    }
+  ]
+}

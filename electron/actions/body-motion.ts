@@ -187,8 +187,8 @@ export class BodyMotionController {
     try { now = this.clock(); } catch { this.cancel('clock-break'); return null; }
     if (!finiteTime(now)) { this.cancel('clock-break'); return null; }
     if (this.lastNow !== null && (now < this.lastNow || now - this.lastNow > 5_000)) {
-      // Keep the high-water mark on rollback; an old source cannot become fresh.
-      this.lastNow = Math.max(this.lastNow, now);
+      // Everything of the old clock ends here (cancel: cue, source and epoch), so nothing old can become fresh; she goes on by the new one.
+      this.lastNow = now;
       this.cancel('clock-break'); return null;
     }
     this.lastNow = now;

@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { isFollowUpTurn } from './fake-claude.mjs';
 import { FAKE_CLAUDE_RELAY_MARKER, RELAY_FILE } from './fake-claude-relay.mjs';
 import { CLAUDE_PLACEHOLDER_TEXT, installClaudeInterposer } from './smoke-isolation.mjs';
+import { makeTestHome, testHomeEnvironment } from './test-home.mjs';
 
 /** The alias the synthetic profiles select (Claude-only edition: no address, no key). */
 export const FIXTURE_CLAUDE_MODEL = 'haiku';
@@ -33,7 +34,7 @@ export function fixtureClaudeProvider(model = FIXTURE_CLAUDE_MODEL) { return { k
  * owned Codex sentinel, Claude placeholder and empty Claude config folder.
  */
 export function isolatedClaudeEnvironment(base, owned) {
-  for (const key of ['codexHome', 'sentinel', 'claudeHome', 'claudePlaceholder']) assert.equal(typeof owned?.[key], 'string', 'Owned child path required: ' + key);
+  for (const key of ['codexHome', 'sentinel', 'claudeHome', 'claudePlaceholder', 'home']) assert.equal(typeof owned?.[key], 'string', 'Owned child path required: ' + key);
   const env = {};
   for (const [key, value] of Object.entries(base ?? {})) {
     const upper = key.toUpperCase();
@@ -41,7 +42,7 @@ export function isolatedClaudeEnvironment(base, owned) {
     env[key] = value;
   }
   // P1 舞台少画: the stage writes its per-frame canvas readouts (which these smokes read) only when asked (src/stage/stage-pace.ts).
-  return { ...env, CODEX_HOME: owned.codexHome, CODEX_PATH: owned.sentinel, CLAUDE_PATH: owned.claudePlaceholder, CLAUDE_CONFIG_DIR: owned.claudeHome,
+  return { ...testHomeEnvironment(env, owned.home), CODEX_HOME: owned.codexHome, CODEX_PATH: owned.sentinel, CLAUDE_PATH: owned.claudePlaceholder, CLAUDE_CONFIG_DIR: owned.claudeHome,
     SOFT_HEARTS_STAGE_DIAGNOSTICS: '1' };
 }
 
@@ -136,9 +137,10 @@ export async function createClaudeIsolation({ root, model = FIXTURE_CLAUDE_MODEL
   assert.ok(typeof root === 'string' && path.isAbsolute(root), 'An owned absolute root folder is required.');
   const base = path.join(root, 'claude-fixture');
   const owned = { base, codexHome: path.join(base, 'codex-home'), sentinel: path.join(base, 'must-not-exist-codex.exe'), claudeHome: path.join(base, 'claude-home'),
-    claudePlaceholder: path.join(base, 'claude-placeholder.exe'), fakeLog: path.join(base, 'fake-claude') };
+    claudePlaceholder: path.join(base, 'claude-placeholder.exe'), fakeLog: path.join(base, 'fake-claude'), home: path.join(base, 'home') };
   await mkdir(base);
   for (const directory of [owned.codexHome, owned.claudeHome, owned.fakeLog]) await mkdir(directory);
+  makeTestHome(owned.home);
   await writeFile(owned.claudePlaceholder, CLAUDE_PLACEHOLDER_TEXT, { flag: 'wx', mode: 0o700 });
   return {
     ...owned,

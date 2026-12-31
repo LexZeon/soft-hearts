@@ -5,7 +5,7 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { VOICE_KEEP_DEFAULT_DAYS, VOICE_KEEP_EVENTS_FILE, VOICE_KEEP_SETTINGS_FILE, VOICE_KEEP_SIZE_CAP_BYTES, VOICE_KEEP_SWEEP_MS, clampKeepDays } from './knobs';
+import { VOICE_KEEP_DEFAULT_DAYS, VOICE_KEEP_EVENTS_FILE, VOICE_KEEP_MAX_DAYS, VOICE_KEEP_SETTINGS_FILE, VOICE_KEEP_SIZE_CAP_BYTES, VOICE_KEEP_SWEEP_MS, clampKeepDays } from './knobs';
 import type { VoiceKeepView } from '../../../shared/voice/voice-keep';
 import { VoiceKeepRecorder } from './recorder';
 import { VoiceKeepStore } from './store';
@@ -45,7 +45,11 @@ export class VoiceKeepHost {
     try {
       const value = JSON.parse(readFileSync(this.settingsFile, 'utf8')) as Record<string, unknown>;
       this.saved = { on: value.on === true, days: clampKeepDays(value.days) };
-    } catch { /* no settings yet: off, 7 days */ }
+    } catch (error) {
+      // No settings yet: off, 7 days. There and not readable: off, and how long to keep is not known, so nothing the user may have
+      // wanted is swept away (the longest span stands until they choose).
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.saved = { on: false, days: VOICE_KEEP_MAX_DAYS };
+    }
   }
   private save(): void {
     try { mkdirSync(this.store.root, { recursive: true }); writeFileSync(this.settingsFile, JSON.stringify(this.saved), 'utf8'); } catch { /* the choice still holds for this run */ }
@@ -90,7 +94,7 @@ export class VoiceKeepHost {
   /** Turning it on is the caller's job to ask for (the window's own click is the user's; the channel needs words and a dialog first). */
   async setOn(on: boolean): Promise<VoiceKeepView> {
     if (!this.available) return this.view();
-    if (this.saved.on !== on) { this.saved = { ...this.saved, on }; this.save(); this.event({ kind: on ? 'on' : 'off', keepDays: this.saved.days }); }
+    if (this.saved.on !== on) { this.saved = { ...this.saved, on }; this.recorder.switched(); this.save(); this.event({ kind: on ? 'on' : 'off', keepDays: this.saved.days }); }
     if (on) await this.measure();
     return this.view();
   }

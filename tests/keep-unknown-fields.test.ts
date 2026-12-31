@@ -9,6 +9,7 @@ import path from 'node:path';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import { DEFAULT_TTS_CONFIG } from '../shared/voice/tts';
 import type { AppSettings } from '../shared/foundation/settings';
+import type { TtsConfig } from '../shared/foundation/tts-config';
 import { AssetRegistry } from '../electron/foundation/assets';
 import { publicSettings, SettingsStore, SETTINGS_KNOWN_FIELDS, type SecretStorage } from '../electron/settings/settings';
 import { validateSettings } from '../electron/settings/validation';
@@ -122,7 +123,7 @@ test('settings.json: a newer version\'s fields survive this version saving for a
     raw.camera.futureLens = 3.25;
   });
   // The companion window's own toggle (electron/main.ts persists the whole settings with one field changed).
-  await store.persist({ ...store.current, pet: { ...store.current.pet, alwaysOnTop: false } });
+  await store.update(() => ({ ...store.current, pet: { ...store.current.pet, alwaysOnTop: false } }));
   let after = await readJson(file);
   assert.equal(after.pet.alwaysOnTop, false, 'the change itself is saved');
   same(after.futureTop, raw.futureTop, 'a top-level field');
@@ -133,7 +134,7 @@ test('settings.json: a newer version\'s fields survive this version saving for a
   await store.save({ ...publicSettings(store.current), voice: { ...store.current.voice, rate: 1.5 } });
   const again = new SettingsStore(path.dirname(file), secrets, new AssetRegistry());
   await again.load();
-  await again.persist({ ...again.current, innerLoop: false });
+  await again.update(() => ({ ...again.current, innerLoop: false }));
   after = await readJson(file);
   assert.equal(after.voice.rate, 1.5);
   assert.equal(after.innerLoop, false);
@@ -167,7 +168,7 @@ test('settings.json: secret-like and oversized unknown fields are not kept, and 
     raw.voice.futureService = { apiKey: 'NESTED-SECRET-VALUE' };
     raw.futureFine = 'kept';
   });
-  await secret.store.persist({ ...secret.store.current, innerLoop: false });
+  await secret.store.update(() => ({ ...secret.store.current, innerLoop: false }));
   let after = await readJson(secret.file);
   assert.equal(Object.hasOwn(after, 'futureServiceToken'), false);
   assert.equal(Object.hasOwn(after.voice, 'futureService'), false);
@@ -181,7 +182,7 @@ test('settings.json: secret-like and oversized unknown fields are not kept, and 
     raw.futureHuge = 'y'.repeat(KEPT_UNKNOWN_FIELDS_LIMIT + 1);
     raw.pet.futureSmall = 'SMALL-VALUE';
   });
-  await big.store.persist({ ...big.store.current, innerLoop: false });
+  await big.store.update(() => ({ ...big.store.current, innerLoop: false }));
   after = await readJson(big.file);
   assert.equal(Object.hasOwn(after, 'futureHuge'), false, 'over the limit nothing is kept');
   assert.equal(Object.hasOwn(after.pet, 'futureSmall'), false);
@@ -196,18 +197,26 @@ test('settings.json: every field this version writes is in its known table (so n
   const directory = await folder(t);
   const store = new SettingsStore(directory, secrets, new AssetRegistry());
   const previous: AppSettings = { ...structuredClone(DEFAULT_SETTINGS), motionLayers: { gesture: null, expression: null } };
+  // Typed as every voice field there is, less the ones that are never stored: a new one has to be filled in here before this compiles.
+  const tts: Required<Omit<TtsConfig, 'speechMood' | 'ownProvider' | 'voicePlan'>> = { ...DEFAULT_TTS_CONFIG, provider: 'bailian', apiHost: 'https://fixture.example', apiKey: 'tts-fixture', introduced: true, instrumentIntroduced: true, paidKeyFilled: true,
+    fishApiKey: 'fish-fixture', fishVoiceId: 'fish-voice', fishActingStyle: '轻一点', fishMonthlyCapUsd: 3,
+    styleBindings: [{ characterId: 'gene', modelPath: 'C:/m.pmx', voice: DEFAULT_TTS_CONFIG.voice, instruction: '', emotion: 'custom', rate: 1 }] };
   const full = {
     ...structuredClone(DEFAULT_SETTINGS),
     pet: { ...DEFAULT_SETTINGS.pet, size: { width: 400, height: 560 } },
     voiceInput: { ...DEFAULT_SETTINGS.voiceInput!, apiKey: 'voice-input-fixture' },
-    tts: { ...DEFAULT_TTS_CONFIG, provider: 'bailian', apiHost: 'https://fixture.example', apiKey: 'tts-fixture', introduced: true,
-      styleBindings: [{ characterId: 'gene', modelPath: 'C:/m.pmx', voice: DEFAULT_TTS_CONFIG.voice, instruction: '', emotion: 'custom', rate: 1 }] },
+    tts,
     experienceJournal: true,
   };
-  await store.persist(validateSettings(full, previous));
+  await store.update(() => validateSettings(full, previous));
   const written = await readJson(path.join(directory, 'settings.json'));
+  assert.ok(written.tts.fishActingStyle && written.tts.fishVoiceId && written.ttsFishApiKeyEncrypted);
   assert.ok(written.voiceInputApiKeyEncrypted && written.ttsApiKeyEncrypted && written.motionLayers && written.pet.size && written.tts.styleBindings.length);
   assert.deepEqual(unknownPaths(written, SETTINGS_KNOWN_FIELDS), [], 'add the field to SETTINGS_KNOWN_FIELDS (electron/settings/settings.ts)');
+  // What a field missing from the table did (Codex T-659): clearing it was undone, because the old value came back as "unknown".
+  await store.load();
+  await store.save({ ...publicSettings(store.current), tts: { ...publicSettings(store.current).tts!, fishActingStyle: '' } });
+  assert.equal((await readJson(path.join(directory, 'settings.json'))).tts.fishActingStyle, undefined, 'a cleared acting style stays cleared');
 });
 
 // ---- characters.json ----

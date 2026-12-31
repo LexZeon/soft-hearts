@@ -7,7 +7,7 @@
  * without the new programs). The GPU was busy compiling, not her page: no long animation frame covered the gap.
  *
  * So the same programs are compiled ahead, off to the side: copies of her materials with the same jelly patch, on a copy of her mesh that
- * shares her geometry and skeleton, compiled with `compileAsync` (it does not wait on the GPU) against the scene she is drawn in. three
+ * shares her geometry and skeleton, handed to `compile` (it does not wait on the GPU) against the scene she is drawn in. three
  * keeps a program per cache key for the whole renderer, so when a touch later patches her own materials, their key is the same and the
  * compiled program is picked up: nothing is compiled while you touch her. Her own materials, uniforms and pose are never touched here;
  * the copies are never drawn. They are kept (so the programs stay) until her materials change (the blush and tears layers swap in their
@@ -24,13 +24,34 @@ export const JELLY_KEY_SUFFIX = ':soft-hearts-jelly-v1';
 const PATCHED_KEY = /:soft-hearts-(?:jelly|deform)-v1/;
 
 /**
- * Puts a layer's patch on these materials (the soft layer's, figure-soft.ts, the same way). The jelly's: `new JellyMaterialPatch(createJellyUniforms()).ensure(materials)` (src/stage/jelly/soft-shader.ts,
+ * Puts a layer's patch on these materials (the soft layer's, figure-soft.ts, the same way). The jelly's: `jellyCopies` (src/stage/jelly/soft-jelly.ts,
  * the very patch a touch uses; the figure hands it in, so this file adds no door into the stage).
  */
 export type JellyPatchOn = (materials: Material[]) => void;
 
 /** What of a renderer the warmer needs (tests pass a fake). */
-export interface WarmRenderer { compileAsync(scene: Object3D, camera: Camera, targetScene?: Scene | null): Promise<unknown> }
+export interface WarmRenderer {
+  compile(scene: Object3D, camera: Camera, targetScene?: Scene | null): Set<Material>;
+  readonly properties: { get(material: Material): { currentProgram?: { isReady(): boolean } } };
+}
+const LOOK_AGAIN_MS = 10;
+/**
+ * What three's own compileAsync does, except for a renderer that is let go (or loses its context) while the programs are being made: three then reads
+ * a program that is no longer there inside its timer, an error nobody can catch, and its promise never settles (seen in the real app, 2026-12-27).
+ * False: they are gone.
+ */
+export async function programsReady(renderer: WarmRenderer, ghost: Object3D, camera: Camera, scene: Scene): Promise<boolean> {
+  const left = new Set(renderer.compile(ghost, camera, scene));
+  for (;;) {
+    for (const material of left) {
+      const program = renderer.properties.get(material).currentProgram;
+      if (!program) return false;
+      if (program.isReady()) left.delete(material);
+    }
+    if (!left.size) return true;
+    await new Promise(resolve => { setTimeout(resolve, LOOK_AGAIN_MS); });
+  }
+}
 
 /**
  * A copy of one material that compiles to the same program as the original would with the jelly on: the same type, settings and textures
@@ -101,8 +122,10 @@ export class JellyProgramWarmer {
     ghost.bind(this.mesh.skeleton, this.mesh.bindMatrix);
     ghost.matrixWorld.copy(this.mesh.matrixWorld);
     ghost.frustumCulled = false;
-    try { await renderer.compileAsync(ghost, camera, scene); }
+    let ready: boolean;
+    try { ready = await programsReady(renderer, ghost, camera, scene); }
     catch { this.stats.failed++; for (const copy of copies) copy.dispose(); this.warmedFor = materials; return; }
+    if (!ready) { this.stats.failed++; for (const copy of copies) copy.dispose(); return; } // if she is drawn again after this, the next render asks again
     if (this.disposed) { for (const copy of copies) copy.dispose(); return; }
     for (const old of this.copies) old.dispose(); // the programs stay while her own materials or the new copies use them
     this.copies = copies;

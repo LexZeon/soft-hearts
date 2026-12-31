@@ -11,6 +11,7 @@ import vm from 'node:vm';
 import { WIRING_PRELUDE, wiringFunction } from './helpers/wiring-source';
 import ts from 'typescript';
 import { UnboundBubbleProof, retractedLineId } from '../electron/unbound/read-aloud';
+import { firstCharTiming, ReplyLatencyProbe, type ReplyLatencyRecord } from '../electron/brain/reply-latency';
 import { parseUnboundShown } from '../shared/unbound/shown';
 import { UnboundHost, type UnboundHostPorts, type UnboundIpcEvent, type UnboundWindowLike } from '../electron/unbound/host';
 import { type PetPort } from '../electron/unbound/mode';
@@ -28,6 +29,9 @@ import type { FatiguePhase } from '../shared/mood/fatigue';
 import { formatVisionPresentation, type VisionInitiative, type VisionInitiativeEvent } from '../shared/senses/vision-runtime';
 import type { SpeechRequestContext } from '../shared/voice/tts';
 import type { AmbientComment } from '../shared/senses/ambient-audio';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
@@ -538,4 +542,50 @@ test('host (I-165): a reply that follows her voice goes up as "……"; its text
   assert.deepEqual(win.bubbles().slice(-2).map(b => [b.type, b.text]), [['delta', '第二句话。'], ['done', '']], 'the rest, then the done');
   t.host.stream({ id: 'reply-2', kind: 'chat', type: 'delta', text: '不跟的回复。' });
   assert.equal(win.bubbles().at(-1)!.text, '不跟的回复。', 'a reply that does not follow streams as before');
+});
+
+test('host: the reply the user\'s send interrupted reaches the page marked (T-1069); one that ended by itself does not', async () => {
+  const t = hostSetup(), win = await enter(t);
+  t.host.stream({ id: 'cut-1', kind: 'chat', type: 'delta', text: '我想说' });
+  t.host.bubbleHold.interrupt();
+  t.host.stream({ id: 'cut-1', kind: 'chat', type: 'error', text: '' }); // its own stop comes back later: taken, the bubble already ended
+  const cut = win.bubbles().filter(b => b.id === 'cut-1' && b.type !== 'delta');
+  assert.equal(cut.length, 1);
+  assert.equal(cut[0].type, 'done');
+  assert.equal(cut[0].interrupted, true, 'the page can tell it was interrupted');
+  t.host.stream({ id: 'whole-1', kind: 'chat', type: 'delta', text: '说完了。' });
+  t.host.stream({ id: 'whole-1', kind: 'chat', type: 'done', text: '' });
+  const whole = win.bubbles().filter(b => b.id === 'whole-1' && b.type === 'done');
+  assert.equal(whole.length, 1);
+  assert.equal(whole[0].interrupted, undefined, 'a natural end carries no mark');
+  // A call: the user goes on speaking and her reply is stopped for the merged one (the voice host's superseded terminal).
+  t.host.voiceReply('desk:voice-conversation', { type: 'delta', replyId: 'call-1', text: '嗯，' });
+  t.host.voiceReply('desk:voice-conversation', { type: 'terminal', replyId: 'call-1', complete: false, superseded: true });
+  const merged = win.bubbles().filter(b => b.id === 'call-1' && b.type !== 'delta');
+  assert.deepEqual(merged.map(b => [b.type, b.interrupted]), [['done', true]], 'superseded for the merged reply: it keeps its text and is marked');
+});
+
+// ---- the first-character timing --------------------------------------------------------------------------------------------------
+
+test('a reply in full screen has a time at which it showed, read aloud or not, and settles when the whole of it is painted', () => {
+  for (const heldForVoice of [true, false]) {
+    let now = 0; const { p, place } = proof(), records: ReplyLatencyRecord[] = [];
+    const probe = new ReplyLatencyProbe({ enabled: () => true, heldForVoice: () => heldForVoice, file: () => null, surface: () => p, now: () => now, wallNow: () => 0,
+      onRecord: record => { records.push(record); }, log: () => {}, timers: { set: () => 0, clear: () => {} } });
+    probe.begin('r', 'claude', 0, { pauseTalk: false, carried: false });
+    p.hold('r');
+    now = 900; probe.delta('r', '回来啦。'); probe.delta('r', '今天累吗？');
+    now = 1000; probe.complete('r'); probe.end('r', false);
+    now = 1500; place.seen = false; p.sent('r', '回'); // covered: not on the screen yet
+    now = 2000; place.seen = true; const first = p.sent('r', '来啦。');
+    now = 2050; assert.equal(p.report({ id: 'r', rev: first, visible: true, text: '回来啦。' }), true);
+    assert.equal(records.length, 0, 'the rest of it is still to come');
+    now = 4000; const rest = p.sent('r', '今天累吗？');
+    now = 4030; assert.equal(p.report({ id: 'r', rev: rest, visible: true, text: '回来啦。今天累吗？' }), true);
+    assert.equal(records.length, 1); const [record] = records;
+    assert.deepEqual([record!.firstBubbleMs, record!.firstVisibleMs, record!.allVisibleMs, record!.endedBy], [2000, 2050, 4030, undefined]);
+    assert.deepEqual(firstCharTiming(record!), heldForVoice ? { ms: 900, shownMs: 2050 } : { ms: 2050 });
+  }
+  const { p } = proof(); p.setObserver({ rendered: () => { throw new Error('x'); }, painted: () => { throw new Error('x'); } });
+  assert.equal(p.report({ id: 'q', rev: p.sent('q', '在。'), visible: true, text: '在。' }), true, 'a failing timing never costs the proof');
 });

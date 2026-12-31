@@ -5,9 +5,11 @@
 // Recall never waits: it reads the entries computed last time (a note written a moment ago may not be in them yet) and, when they
 // are missing or out of date, asks for a recompute on a timer. The page asks for a fresh computation every time.
 
+import type { ForgetAround } from '../../foundation/keyed-part';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { cleanName, joinNames, keepApart, pruneDecisions, removeNames, renameEntry, splitName, type PeopleThingsDecisions } from '../../../shared/memory/people-things/decisions';
+import { MutationQueue } from '../../foundation/mutation-queue';
 import { gatherPeopleThings, type Gathered, type PeopleNoteInput } from '../../../shared/memory/people-things/gather';
 import { aliasMatches, buildAliasIndex, type AliasIndex } from '../../../shared/memory/people-things/recall';
 import { EMPTY_PEOPLE_THINGS_VIEW, peopleThingsView, readPeopleThingsOp, type PeopleThingsView } from '../../../shared/memory/people-things/view';
@@ -32,13 +34,15 @@ export class PeopleThings {
   private readonly stale = new Set<string>();
   private readonly scheduled = new Set<string>();
   private disposed = false;
+  /** Everything that reads the decisions, works out new ones and saves them, one after another: two at once would each save over the other. */
+  private readonly changes = new MutationQueue();
   constructor(private readonly deps: PeopleThingsDeps) {}
 
   /**
    * I-144 回收站: this character's decisions go (file and memory); also what the bin calls before writing her file back. `reloaded`: her
    * file was written back, so what is gathered for her is worked out again.
    */
-  forgetCharacter(characterId: string): Promise<void> { this.cache.delete(characterId); this.stale.add(characterId); return this.deps.store.forget(characterId); }
+  forgetCharacter(characterId: string, around?: ForgetAround): Promise<void> { this.cache.delete(characterId); this.stale.add(characterId); return this.changes.run(() => this.deps.store.forget(characterId, around)); }
   reloaded(characterId: string): void { this.cache.delete(characterId); this.stale.add(characterId); }
 
   /** The notes changed (a note was written; `removed`: a memory or note went, so names that outlive their notes are dropped). */
@@ -50,8 +54,7 @@ export class PeopleThings {
   }
 
   /** Recall (electron/memory/memory-notes/core.ts prepare): record id → the names of its entry the message used. Local and immediate. */
-  matching(squashedMessage: string): ReadonlyMap<string, readonly string[]> | null {
-    const character = this.deps.currentCharacter();
+  matching(squashedMessage: string, character = this.deps.currentCharacter()): ReadonlyMap<string, readonly string[]> | null {
     if (!character) return null;
     const cached = this.cache.get(character);
     if (!cached || this.stale.has(character)) this.refreshLater(character);
@@ -78,6 +81,9 @@ export class PeopleThings {
     if (!op) throw new Error('这个操作不对。');
     const character = this.deps.currentCharacter();
     if (!character) throw new Error('现在没有选中的角色。');
+    return this.changes.run(() => this.decide(character, op));
+  }
+  private async decide(character: string, op: NonNullable<ReturnType<typeof readPeopleThingsOp>>): Promise<PeopleThingsView> {
     const decisions = await this.deps.store.load(character);
     const { gathered } = await this.compute(character);
     const entryOf = (key: string) => gathered.entries.find(entry => entry.names.some(name => name.key === key));
@@ -112,7 +118,8 @@ export class PeopleThings {
   }
 
   /** After the user deleted memories or notes: decisions that name something no note writes any more go (no name outlives its notes). */
-  async prune(): Promise<void> {
+  prune(): Promise<void> { return this.changes.run(() => this.pruneAll()); }
+  private async pruneAll(): Promise<void> {
     const directory = this.deps.directory();
     if (!directory) return;
     let files: string[];
@@ -141,27 +148,31 @@ export class PeopleThings {
     timer.unref?.();
   }
 
-  async dispose(): Promise<void> { this.disposed = true; await this.deps.store.idle(); }
+  async dispose(): Promise<void> { this.disposed = true; await this.changes.idle(); await this.deps.store.idle(); }
 
   /**
    * 2026-11-26: the "merged names" decisions that deleting these chats clears (what `prune` would drop), for the chat's recycle entry
    * (recycle/items-wiring.ts). Nothing changes; [] when there are none or the notes cannot be told.
    */
-  async joinedClearedWith(characterId: string, recordIds: readonly string[]): Promise<JoinedPair[]> {
-    return joinedClearedWith(this.deps.notesOf(characterId), new Set(recordIds), await this.deps.store.load(characterId));
+  async joinedClearedWith(characterId: string, recordIds: readonly string[], kind: 'joined' | 'apart' = 'joined'): Promise<JoinedPair[]> {
+    return joinedClearedWith(this.deps.notesOf(characterId), new Set(recordIds), await this.deps.store.load(characterId), kind);
   }
 
   /**
    * Finding that chat back: the pairs are joined again unless the user decided otherwise since (his newer decision stays; `newer` counts them).
    * The file is read back and compared before this resolves; it rejects, leaving the recycle entry in the bin, when it cannot be written or does not read as kept.
    */
-  async restoreJoined(characterId: string, pairs: readonly JoinedPair[]): Promise<{ back: number; newer: number }> {
-    const { next, back, newer } = withJoinedBack(await this.deps.store.load(characterId), pairs);
+  restoreJoined(characterId: string, pairs: readonly JoinedPair[], apart = false): Promise<{ back: number; newer: number }> { return this.changes.run(() => this.joinBack(characterId, pairs, apart)); }
+  private async joinBack(characterId: string, pairs: readonly JoinedPair[], apart: boolean): Promise<{ back: number; newer: number }> {
+    const { next, back, newer } = withJoinedBack(await this.deps.store.load(characterId), pairs, apart);
     if (back.length) {
       const directory = this.deps.directory();
       if (!directory) throw new Error('现在还不能保存。');
       await this.deps.store.save(characterId, next);
-      if (!allJoined(await readPeopleThingsDecisions(directory, characterId), back)) throw new Error('合并过的叫法没有写进文件。');
+      if (apart && !allJoined(await readPeopleThingsDecisions(directory, characterId), back, 'apart')) throw new Error('拆开的叫法没有写进文件。');
+      if (!apart) {
+        if (!allJoined(await readPeopleThingsDecisions(directory, characterId), back)) throw new Error('合并过的叫法没有写进文件。');
+      }
     }
     this.reloaded(characterId);
     return { back: back.length, newer: newer.length };

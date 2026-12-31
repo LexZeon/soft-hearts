@@ -148,7 +148,7 @@ export class AmbientAudioController {
     if (!state.active) { this.segments.stop(); this.options.input.setPcmListener(null); }
     this.applySpeaking();
     this.panel.setState({ active: state.active, mode: state.mode, available: state.available,
-      destination: state.destination, unavailableReason: uiText('请先在连接与声音配置转写服务。'),
+      destination: state.destination, unavailableReason: uiText('请先在「声音与感知 → 语音输入」配置转写服务。'),
       status: `${state.status}${state.active ? ` · ${state.languageNotice}` : ''}`,
       localDanceActive: this.options.input.active && !state.active });
     this.options.onMusicEnabled(this.options.input.active && (!state.active || state.mode === 'music'));

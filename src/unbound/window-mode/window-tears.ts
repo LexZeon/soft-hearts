@@ -13,7 +13,7 @@
  */
 import { CryingTimeline, type CryingFrame } from '../../mood';
 import { capabilityEnabled, type ModelCapabilities } from '../../../shared/stage';
-import type { MoodView } from '../../../shared/mood';
+import { worrySerious, type MoodView } from '../../../shared/mood';
 import { uiText } from '../../foundation/ui-language';
 
 export interface TearsGate { gene: boolean; card: boolean; reason: string | null }
@@ -49,7 +49,7 @@ export class WindowCrying {
     if (!view) { this.stop(); return this.shown; }
     const frame = this.timeline.update({ characterId: view.characterId, token: view.token, nowMs: input.nowMs, snapshot: view.snapshot,
       durationMs: view.parameters.longing.cryDurationMs, reunionMs: view.parameters.interaction.reunionMs, expressionIntensity: view.snapshot.intensity.expression,
-      allowed: view.expressions && !input.adjusting, visible: input.visible, supported: input.supported, faceBlocked: input.faceBlocked }, delta);
+      allowed: view.expressions && !input.adjusting, visible: input.visible, supported: input.supported, faceBlocked: input.faceBlocked || worrySerious(view) }, delta); // I-313: frightened for you, she never cries at you, in either place she lives
     this.shown = { amount: frame.amount, elapsedMs: frame.elapsedMs };
     this.last = frame;
     return this.shown;

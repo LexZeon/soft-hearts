@@ -82,7 +82,7 @@ export function lintCharacterCard(card: Card, options: CardLintOptions = {}): st
   if (pathOrKey(card)) notes.push(t('卡里好像有文件路径或密钥一样的字符串；卡可能被导出分享，建议删掉。'));
   if (roleOpener(card)) notes.push(t('人设以「扮演……」或「你是一个 AI」开头，她可能先回一句「明白了」；建议改成「你就是她」，或用第三人称描述。'));
   if (wantsLongOrMarkdown(card)) notes.push(t('卡里要求长回复、列表或 Markdown；气泡和朗读都会很难受，建议改成「一般一到三句，口语」。'));
-  if (traitNumber(card)) notes.push(t('文字里写了「性格词 + 数字」（比如黏人度 90）；这不会生效，数值请写在「心情和反应」里。'));
+  if (traitNumber(card)) notes.push(t('文字里写了「性格词 + 数字」（比如黏人度 90）；这不会生效，数值请写在「心情与反应」里。'));
   if (fixedExamples(String(card.examples ?? ''))) notes.push(t('对话示例每句的格式都一样（比如都用省略号开头或带同一个动作）；她会把格式也学走，建议长短和句式错开。'));
   return notes.slice(0, MAX_CARD_LINT_NOTES);
 }

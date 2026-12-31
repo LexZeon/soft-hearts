@@ -16,7 +16,7 @@ export const SPEECH_CUE_REASONS = [
   // held
   'away', 'meeting', 'unsure', 'not-present',
   // unspoken
-  'busy-declined', 'night', 'chose-not', 'budget', 'unable',
+  'busy-declined', 'night', 'chose-not', 'budget', 'unable', 'own-ask', // own-ask: I-309, the time she wrote herself has not come
   // delivered / greet
   'back', 'present',
   // expired / dropped
@@ -27,7 +27,7 @@ export type SpeechCueReason = typeof SPEECH_CUE_REASONS[number];
 /** Which outcome each reason belongs to (a line with any other pair is refused when read back). */
 export const SPEECH_CUE_PAIRS: Readonly<Record<SpeechCueOutcome, readonly SpeechCueReason[]>> = {
   held: ['away', 'meeting', 'unsure', 'not-present'],
-  unspoken: ['busy-declined', 'night', 'chose-not', 'budget', 'unable', 'meeting'],
+  unspoken: ['busy-declined', 'night', 'chose-not', 'budget', 'unable', 'meeting', 'own-ask'],
   delivered: ['back', 'present'],
   expired: ['too-long'],
   dropped: ['replaced', 'character'],
@@ -36,7 +36,7 @@ export const SPEECH_CUE_PAIRS: Readonly<Record<SpeechCueOutcome, readonly Speech
 
 export const SPEECH_CUE_REASON_WORDS: Readonly<Record<SpeechCueReason, string>> = {
   away: '你不在', meeting: '你在开会', unsure: '拿不准你在不在', 'not-present': '不知道你在不在',
-  'busy-declined': '你在忙，她收着了', night: '深夜或她困了', 'chose-not': '她选了这次不说', budget: '互动余额不够', unable: '哪件都做不成',
+  'busy-declined': '你在忙，她收着了', night: '深夜或她困了', 'chose-not': '她选了这次不说', budget: '互动余额不够', unable: '哪件都做不成', 'own-ask': '她自己定的时间还没到',
   back: '你回来了', present: '你又方便了', 'too-long': '留得太久', replaced: '换成了更想说的', character: '换了角色',
 };
 
@@ -44,5 +44,8 @@ export const SPEECH_CUE_OUTCOME_WORDS: Readonly<Record<SpeechCueOutcome, string>
   held: '她想开口，先留着没说', unspoken: '她想开口，这次没说', delivered: '她把留着的话拿出来说',
   expired: '留着的话作废了', dropped: '留着的话换掉了', greet: '你回来了，她想招呼你',
 };
+
+/** 'own-ask': nobody asked her this time. */
+export const SPEECH_CUE_NOT_ASKED = '这次没去问她想不想说';
 
 export interface SpeechCueEntry { readonly characterId: string; readonly outcome: SpeechCueOutcome; readonly why: SpeechCueReason }

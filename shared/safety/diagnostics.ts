@@ -9,7 +9,7 @@
  */
 import { LINK_FAILURES, LINK_RECORD_STATES, linkExplanation, plainVersion, type LinkFailure, type LinkRecordState } from './claude-link-diag';
 import { INTERNAL_WORD_RULES } from '../brain';
-import { SPEECH_FAILURES, VOICE_INPUT_FAILURES } from '../voice';
+import { READING_LOST_BYS, SPEECH_FAILURES, VOICE_INPUT_FAILURES } from '../voice';
 import { SLOT_AGENTS } from '../foundation/edition.mjs';
 
 export const DIAGNOSTIC_CHANNELS = ['stable', 'dev', 'source'] as const;
@@ -80,7 +80,7 @@ export function problemLabel(entry: unknown): string | null {
     case 'motion': return e.kind === 'block' ? 'motion: color block' : null;
     case 'app': return e.event === 'start' && e.stopped === 'unclean' ? 'app: previous run did not end cleanly' : null;
     case 'pause-stuck': return 'pause-stuck';
-    case 'reading-time': return e.result === 'unread' && e.why === 'failed' ? 'reading: failed' : null;
+    case 'reading-time': return e.result !== 'unread' ? null : e.why === 'failed' ? 'reading: failed' : has(READING_LOST_BYS, e.cancelBy) || e.cancelBy === 'device-asleep' ? `reading: lost (${e.cancelBy})` : null; // lost: nobody decided it; or her sound device never woke
     case 'truncated': return 'journal: day limit reached';
     default: return null;
   }

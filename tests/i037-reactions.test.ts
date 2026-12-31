@@ -273,9 +273,11 @@ test('with the switch on the 心情调整员 leaves messages alone: one haiku pe
 test('haiku answers: its picks play (stage ones one after another), its mood share lifts once, the journal line holds ids and numbers', async () => {
   const clock = new Clock();
   const ask = new FakeReactionJudge(JSON.stringify({ event: 'praise', reactions: [{ id: 'shy', level: 'mid' }, { id: 'blush', level: 'strong' }], delta: { O: 4, D: 2 }, confidence: 0.9 }));
-  const w = world(clock, ask);
+  const readIn: (string | null)[] = [];
+  const w = world(clock, ask, { journal: (entry, message) => { w.journal.push(entry); readIn.push(message); } });
   w.host.userTurn('m1', '你今天好可爱');
   await clock.advance(5 * SECOND);
+  assert.deepEqual(readIn, ['m1'], 'the row goes with the message it was read in (electron/unbound/body-acts.ts tells an answer by it)');
   assert.deepEqual(w.played.map(item => [item.id, item.level]), [['blush', 'strong'], ['shy', 'mid']], 'blush at once, the stage one through the queue');
   assert.deepEqual(w.lifts, [{ id: 'reaction-mood-m1', delta: { O: 2.8, D: 1.4 } }]);
   assert.deepEqual(tail(w.host, 'm1', 'positive', { O: 10 }), { O: 3 }, 'her tail gives its 0.3');
@@ -406,7 +408,7 @@ test('switch off: no call, no reaction, MoodHost holds no port; asleep or 自动
   assert.deepEqual(ports, [null], 'stable default: off');
   await assert.rejects(readFile(path.join(directory, 'reactions.json'), 'utf8'));
   app.setEnabled(true);
-  assert.equal(ports.at(-1), app.host.port);
+  assert.equal((ports.at(-1) as { observe?: unknown } | null)?.observe, app.host.port.observe);
   assert.equal(app.switchView().enabled, true);
   app.setEnabled(false);
   assert.equal(ports.at(-1), null);

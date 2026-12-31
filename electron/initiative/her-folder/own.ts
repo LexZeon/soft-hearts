@@ -11,10 +11,12 @@
 //  - telling her: the user's answer is handed once as a fact (moment 'own-folder-reply'; unsaid, it rides the next chat turn instead).
 // The record lives in `<profile>/her-own-folders.json` (states, the folders' paths, her files' names and sizes): never in a card export.
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, mkdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { MutationQueue } from '../../foundation/mutation-queue';
+import type { HeldFile } from '../../foundation/held-file';
+import { ofVersion, readKept } from '../../foundation/unreadable-file';
 import { asksHerToKeepSomething, isHerFolderActionKind } from '../../../shared/initiative/her-folder';
 import {
   HER_OWN_FOLDER_AGAIN_MAX, HER_OWN_FOLDER_REPLY_MS, herOwnFolderAgainLine, herOwnFolderAsked, herOwnFolderAskFact, herOwnFolderAskHold, herOwnFolderName,
@@ -22,6 +24,7 @@ import {
   type HerOwnFolderCardView, type HerOwnFolderEvent, type HerOwnFolderLanguage, type HerOwnFolderReply, type HerOwnFolderState,
   type HerOwnFolderView, type HerOwnFolderWhere,
 } from '../../../shared/initiative/her-own-folder';
+import { earlyOn } from '../../../shared/foundation/early-features';
 import { HerFolderStore, emptyManifest, type HerFolderManifest } from './store';
 
 export interface HerOwnFoldersOptions {
@@ -44,6 +47,8 @@ export interface HerOwnFoldersOptions {
   days(characterId: string): number | null;
   /** The user's state she read, or null. */
   userState(characterId: string): string | null;
+  /** She is still upset with the user (I-263); omitted or false: not. */
+  upset?(characterId: string): boolean;
   /** She is out in full-screen Unbound. */
   unbound(): boolean;
   /** The moments' day key and night reading for a wall time (shared/behaviors/moments). */
@@ -67,10 +72,30 @@ interface Record_ {
   again: { hints: number; done: boolean };
   reply: Reply | null;
 }
-interface Saved { v: 1; allowAsk: boolean; chars: Record<string, Record_> }
+/** `allowAsk` null: the user never chose; the early-features register answers then (I-307), and no choice of theirs is stored. */
+interface Saved { v: 1; allowAsk: boolean | null; chars: Record<string, Record_> }
 
-const MAX_CHARACTERS = 100;
 const blank = (): Record_ => ({ state: 'none', offeredDay: null, folder: null, real: null, manifest: emptyManifest(), again: { hints: 0, done: false }, reply: null });
+
+/** One character's record as the file holds it, read back: anything malformed is left at its blank. */
+function readRecord(value: unknown): Record_ {
+  const item = value as Partial<Record_>;
+  const state: HerOwnFolderState = isHerOwnFolderState(item.state) ? item.state : 'none';
+  const folder = typeof item.folder === 'string' && path.isAbsolute(item.folder) ? item.folder : null, real = typeof item.real === 'string' && path.isAbsolute(item.real) ? item.real : null;
+  const manifest = item.manifest && typeof item.manifest === 'object' ? item.manifest : emptyManifest();
+  const again = item.again && typeof item.again === 'object' ? item.again : { hints: 0, done: false };
+  const reply = item.reply && typeof item.reply === 'object' && (item.reply.answer === 'yes' || item.reply.answer === 'no') ? item.reply : null;
+  return {
+    state: (state === 'created' || state === 'revoked') && (!folder || !real) ? 'none' : state,
+    offeredDay: typeof item.offeredDay === 'string' ? item.offeredDay.slice(0, 10) : null, folder, real,
+    manifest: { files: { ...(manifest.files ?? {}) }, backups: { ...(manifest.backups ?? {}) },
+      actions: Array.isArray(manifest.actions) ? manifest.actions.filter(action => action && isHerFolderActionKind(action.kind)) : [] },
+    again: { hints: Math.max(0, Math.min(HER_OWN_FOLDER_AGAIN_MAX, Number.isInteger(again.hints) ? again.hints : 0)), done: again.done === true },
+    // A fact the moment had taken when the app quit was never said: it waits again.
+    reply: reply ? { answer: reply.answer, ...(typeof reply.name === 'string' ? { name: reply.name.slice(0, 80) } : {}), ...(reply.where ? { where: reply.where } : {}),
+      phase: reply.phase === 'chat' ? 'chat' : 'waiting', at: typeof reply.at === 'number' ? reply.at : 0 } : null,
+  };
+}
 
 /** Why creating failed (the card's closed `why`). */
 export type HerOwnFolderFailure = 'parent' | 'taken' | 'disk';
@@ -107,7 +132,9 @@ export async function createHerOwnFolderOnDisk(parent: unknown, name: string, pl
 }
 
 export class HerOwnFolders {
-  private state: Saved = { v: 1, allowAsk: false, chars: {} };
+  private state: Saved = { v: 1, allowAsk: null, chars: {} };
+  /** The registry's file is there and could not be opened: nothing is asked for and nothing written over it. */
+  private locked = false;
   private readonly stores = new Map<string, HerFolderStore>();
   private readonly queue = new MutationQueue();
   private card: { view: HerOwnFolderCardView; owner: number; characterId: string; parent: string } | null = null;
@@ -123,6 +150,7 @@ export class HerOwnFolders {
   private file(): string | null { const dir = this.options.profileDirectory(); return dir ? path.join(dir, 'her-own-folders.json') : null; }
   private now(): number { try { const value = (this.options.now ?? Date.now)(); return Number.isFinite(value) ? value : Date.now(); } catch { return Date.now(); } }
   private read<T>(get: () => T, fallback: T): T { try { return get(); } catch { return fallback; } }
+  private upset(id: string): boolean { return this.read(() => this.options.upset?.(id) === true, false); }
   private record(id: string): Record_ { return this.state.chars[id] ?? blank(); }
   /** One character's record changes. The manifest object stays the same one (a store writing into it right now keeps its changes). */
   private put(id: string, change: (record: Record_) => Record_): Record_ {
@@ -132,9 +160,20 @@ export class HerOwnFolders {
     if (next.state !== before.state || next.folder !== before.folder || next.real !== before.real || next.manifest !== before.manifest) this.stores.delete(id);
     return next;
   }
+  /** The computer's clock was set: the answer she has not said yet and the pause before she asks again keep their length. */
+  clockMoved(by: number): void {
+    for (const [id, at] of this.lastTried) this.lastTried.set(id, at + by);
+    let moved = false;
+    for (const [id, record] of Object.entries(this.state.chars)) if (record.reply?.at) { this.put(id, one => ({ ...one, reply: { ...one.reply!, at: Math.max(0, one.reply!.at + by) } })); moved = true; }
+    if (moved) this.persist();
+  }
   /** A card still waiting for a tap (a settled one stays on screen but blocks nothing). */
   private cardLive(): boolean { const state = this.card?.view.state; return state === 'open' || state === 'busy' || state === 'failed'; }
-  private save(): Promise<void> { const file = this.file(); return file ? this.writeAtomic(file, JSON.stringify(this.state)) : Promise.resolve(); }
+  private save(): Promise<void> {
+    const file = this.file();
+    if (file && this.locked) return Promise.reject(new Error('她自己的文件夹的登记现在打不开，这次没有保存。'));
+    return file ? this.writeAtomic(file, JSON.stringify(this.state)) : Promise.resolve();
+  }
   private persist(): void { void this.queue.run(() => this.save()).catch(() => {}); }
   private journal(event: HerOwnFolderEvent, id?: string): void {
     const days = id ? this.read(() => this.options.days(id), null) : null;
@@ -144,35 +183,43 @@ export class HerOwnFolders {
   async load(): Promise<void> {
     const file = this.file();
     if (!file) return;
-    try {
-      const raw = JSON.parse(await readFile(file, 'utf8')) as Partial<Saved>;
+    const read = await readKept(file, value => ofVersion(value, 'v') as Partial<Saved> | null);
+    this.locked = read.held;
+    const raw = read.value;
+    if (raw) {
       const chars: Record<string, Record_> = {};
-      for (const [id, value] of Object.entries(raw.chars && typeof raw.chars === 'object' ? raw.chars : {}).slice(0, MAX_CHARACTERS)) {
+      for (const [id, value] of Object.entries(raw.chars && typeof raw.chars === 'object' ? raw.chars : {})) {
         if (!id || id.length > 100 || !value || typeof value !== 'object') continue;
-        const item = value as Partial<Record_>;
-        const state: HerOwnFolderState = isHerOwnFolderState(item.state) ? item.state : 'none';
-        const folder = typeof item.folder === 'string' && path.isAbsolute(item.folder) ? item.folder : null, real = typeof item.real === 'string' && path.isAbsolute(item.real) ? item.real : null;
-        const manifest = item.manifest && typeof item.manifest === 'object' ? item.manifest : emptyManifest();
-        const again = item.again && typeof item.again === 'object' ? item.again : { hints: 0, done: false };
-        const reply = item.reply && typeof item.reply === 'object' && (item.reply.answer === 'yes' || item.reply.answer === 'no') ? item.reply : null;
-        chars[id] = {
-          state: (state === 'created' || state === 'revoked') && (!folder || !real) ? 'none' : state,
-          offeredDay: typeof item.offeredDay === 'string' ? item.offeredDay.slice(0, 10) : null, folder, real,
-          manifest: { files: { ...(manifest.files ?? {}) }, backups: { ...(manifest.backups ?? {}) },
-            actions: Array.isArray(manifest.actions) ? manifest.actions.filter(action => action && isHerFolderActionKind(action.kind)) : [] },
-          again: { hints: Math.max(0, Math.min(HER_OWN_FOLDER_AGAIN_MAX, Number.isInteger(again.hints) ? again.hints : 0)), done: again.done === true },
-          // A fact the moment had taken when the app quit was never said: it waits again.
-          reply: reply ? { answer: reply.answer, ...(typeof reply.name === 'string' ? { name: reply.name.slice(0, 80) } : {}), ...(reply.where ? { where: reply.where } : {}),
-            phase: reply.phase === 'chat' ? 'chat' : 'waiting', at: typeof reply.at === 'number' ? reply.at : 0 } : null,
-        };
+        chars[id] = readRecord(value);
       }
-      this.state = { v: 1, allowAsk: raw.allowAsk === true, chars };
-    } catch { /* No file yet (or unreadable): the switch is off. */ }
+      this.state = { v: 1, allowAsk: typeof raw.allowAsk === 'boolean' ? raw.allowAsk : null, chars };
+    } // no file yet, or one that cannot be used (set aside; not openable: left as it is): nothing registered
   }
 
+  /** Deleting a character (foundation/held-file.ts): her record leaves the file and comes back with her. Her folder on the disk is not touched. */
+  get recyclable(): HeldFile {
+    return {
+      hold: run => this.queue.run(run),
+      held: (id, value) => {
+        const chars = { ...this.state.chars };
+        if (value && typeof value === 'object') chars[id] = readRecord(value); else delete chars[id];
+        this.state = { ...this.state, chars };
+        this.stores.delete(id);
+        if (this.card?.characterId === id) this.dropCard();
+        this.changed();
+      },
+    };
+  }
   // ------------------------------------------------------------------ what the host reads
 
-  get allowAsk(): boolean { return this.state.allowAsk; }
+  get allowAsk(): boolean { return this.state.allowAsk ?? earlyOn('own-folder'); }
+
+  /** The row on 「早开的新功能」: a choice the user made with this switch follows the row; else the row alone answers. */
+  async earlyToggled(on: boolean): Promise<void> {
+    if (this.state.allowAsk !== null) await this.setAllow(on);
+    else if (!on) this.dropCard();
+    this.options.changed();
+  }
 
   /** Her own folder's store (created, not taken back), or null. Exactly today's her folder over a folder that is hers alone. */
   storeFor(characterId: string | null): HerFolderStore | null {
@@ -188,6 +235,9 @@ export class HerOwnFolders {
     return store;
   }
 
+  /** Whether it is known which folders are theirs: a register that could not be opened is tried again (as asking for a folder does). */
+  known(): Promise<boolean> { return this.queue.run(async () => { if (this.locked) await this.load(); return !this.locked; }); }
+
   /** Every own folder's real path (created or taken back): the shared folder may not be one of them, so no character can reach another's. */
   ownedReals(): string[] {
     return Object.values(this.state.chars).filter(record => record.real && (record.state === 'created' || record.state === 'revoked')).map(record => record.real!);
@@ -195,7 +245,7 @@ export class HerOwnFolders {
 
   view(characterId: string | null): HerOwnFolderView {
     const record = characterId ? this.record(characterId) : blank();
-    return { allowAsk: this.state.allowAsk, character: characterId ? this.read(() => this.options.characterName(), '') : '', state: record.state,
+    return { allowAsk: this.allowAsk, character: characterId ? this.read(() => this.options.characterName(), '') : '', state: record.state,
       folder: record.state === 'created' || record.state === 'revoked' ? record.folder : null };
   }
 
@@ -203,6 +253,7 @@ export class HerOwnFolders {
 
   setAllow(on: boolean): Promise<void> {
     return this.queue.run(async () => {
+      if (this.locked) await this.load();
       if (this.state.allowAsk === on) return;
       this.state = { ...this.state, allowAsk: on };
       if (!on) this.dropCard();
@@ -227,11 +278,12 @@ export class HerOwnFolders {
 
   /** The ask moment's fact, when the local floor allows it now; null otherwise. Recognising it starts the retry spacing. */
   askMoment(characterId: string, now = this.now()): string | null {
+    if (this.locked) { void this.queue.run(() => this.load()).catch(() => {}); return null; } // not known whether she has one: she does not ask
     if (this.card && this.card.characterId !== characterId) this.dropCard(); // another character's card is no use any more
     const record = this.record(characterId), today = this.read(() => this.options.dayKey(now), '');
-    const hold = herOwnFolderAskHold({ allowAsk: this.state.allowAsk, state: record.state, days: this.read(() => this.options.days(characterId), null), today,
+    const hold = herOwnFolderAskHold({ allowAsk: this.allowAsk, state: record.state, days: this.read(() => this.options.days(characterId), null), today,
       offeredDay: record.offeredDay, sinceTried: now - (this.lastTried.get(characterId) ?? -Infinity), night: this.read(() => this.options.night(now), true),
-      userState: this.read(() => this.options.userState(characterId), null), unbound: this.read(() => this.options.unbound(), true), cardOpen: this.cardLive() });
+      userState: this.read(() => this.options.userState(characterId), null), upset: this.upset(characterId), unbound: this.read(() => this.options.unbound(), true), cardOpen: this.cardLive() });
     if (hold || !today) return null;
     this.lastTried.set(characterId, now);
     this.askDay = { characterId, day: today };
@@ -251,12 +303,13 @@ export class HerOwnFolders {
   live(kind: 'own-folder' | 'own-folder-reply', characterId: string): boolean {
     const record = this.record(characterId);
     if (kind === 'own-folder-reply') return record.reply?.phase === 'moment' && this.now() - record.reply.at < HER_OWN_FOLDER_REPLY_MS;
-    return this.state.allowAsk && record.state === 'none' && !this.cardLive();
+    return this.allowAsk && record.state === 'none' && !this.cardLive() && !this.upset(characterId);
   }
 
   /**
    * How a moment of this part ended. The ask: handed to her (she spoke, or decided not to) spends today's chance; a line of hers that
    * speaks of a folder is her asking (the card appears beside her). The answer: said once, done; not said, it rides the next chat turn.
+   * Upset (I-263) is asked before she is handed the fact, not here (nor in againDone): a question the user has already read needs its card.
    */
   ended(kind: 'own-folder' | 'own-folder-reply', characterId: string, outcome: string, why: string | undefined, said: string | undefined): void {
     const record = this.record(characterId);
@@ -269,7 +322,7 @@ export class HerOwnFolders {
     const handed = outcome === 'spoke' || why === 'not-said';
     const day = this.askDay?.characterId === characterId ? this.askDay.day : null;
     if (handed && day) this.put(characterId, current => ({ ...current, offeredDay: day }));
-    if (outcome === 'spoke' && herOwnFolderAsked(said) && this.state.allowAsk && record.state === 'none') {
+    if (outcome === 'spoke' && herOwnFolderAsked(said) && this.allowAsk && record.state === 'none') {
       this.put(characterId, current => ({ ...current, state: 'asked' }));
       this.journal('asked', characterId);
       this.showCard(characterId);
@@ -291,7 +344,7 @@ export class HerOwnFolders {
 
   /** I-056 once more: after 「不用」 or a card never answered, a message about writing or keeping something may carry the one optional line. */
   againHint(characterId: string | null, userText: unknown): string | null {
-    if (!characterId || !this.state.allowAsk || this.cardLive() || !asksHerToKeepSomething(userText)) return null;
+    if (!characterId || !this.allowAsk || this.cardLive() || this.upset(characterId) || !asksHerToKeepSomething(userText)) return null;
     const record = this.record(characterId);
     if ((record.state !== 'declined' && record.state !== 'asked') || record.again.done || record.again.hints >= HER_OWN_FOLDER_AGAIN_MAX) return null;
     this.put(characterId, current => ({ ...current, again: { hints: current.again.hints + 1, done: false } }));
@@ -301,7 +354,7 @@ export class HerOwnFolders {
 
   /** Her reply on such a turn spoke of the folder: the card again (to the window that owns the reply), and no more lines. */
   againDone(characterId: string, reply: unknown, owner: number | null | undefined): boolean {
-    if (!herOwnFolderAsked(reply) || !this.state.allowAsk || (this.read(() => this.options.characterId(), null)) !== characterId) return false;
+    if (!herOwnFolderAsked(reply) || !this.allowAsk || (this.read(() => this.options.characterId(), null)) !== characterId) return false;
     const record = this.record(characterId);
     if ((record.state !== 'declined' && record.state !== 'asked') || record.again.done) return false;
     this.put(characterId, current => ({ ...current, state: 'asked', again: { hints: current.again.hints, done: true } }));
@@ -352,7 +405,7 @@ export class HerOwnFolders {
     return this.queue.run(async () => {
       if (this.card !== card) return false;
       const characterId = card.characterId;
-      if (!this.state.allowAsk || this.read(() => this.options.characterId(), null) !== characterId) { this.dropCard(); return false; }
+      if (!this.allowAsk || this.read(() => this.options.characterId(), null) !== characterId) { this.dropCard(); return false; }
       if (answer === 'open') {
         const record = this.record(characterId);
         if (card.view.state !== 'created' || record.state !== 'created' || !record.folder) return false;

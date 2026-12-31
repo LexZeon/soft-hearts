@@ -12,7 +12,10 @@ import { assertPreparedSourceIdentity, assertRuntimeSourceEquivalence } from './
 import { archiveStableHistory, bundleSnapshot, commitDeliveryPointer, pinDelivery } from './pin-delivery.mjs';
 import { CHANNELS, EXECUTABLE_NAME, PRODUCT_NAME, STABLE_PROFILE_FOLDER, isOwnExecutable, isOwnShortcut, shortcutName } from './lib/app-identity.mjs';
 import { ensureDevelopmentProfile, ensureStableProfileReference } from './lib/desktop-profiles.mjs';
+import { runSteps } from './prepare-steps.mjs';
 import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+import { suiteTemp } from './lib/suite-temp.mjs';
+import { addSummaries, provesAll, readUnitSummary } from './lib/unit-summary.mjs';
 export { ensureDevelopmentProfile, ensureStableProfileReference };
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,10 +27,11 @@ const staging = path.join(root, '.local', 'desktop-updates');
 // the scorer page tests load tools/bridge/scorer.html). Without them every unit run in the frozen copy failed, so no
 // development version and no desktop shortcut was ever installed (R26, 2026-11-03). tests/frozen-inputs.test.mjs
 // finds any other repository file a test reads that is missing here.
-const folders = ['electron', 'shared', 'src', 'scripts', 'tests', 'assets/bundled', 'assets/icons', 'handbook', 'tools/bridge', 'docs/images'];
+// tools/xr-lab: the VR / AR lab (I-273 step 0). Its maths and its localhost-only server are imported by tests/xr-lab-*.test.mjs.
+const folders = ['electron', 'shared', 'src', 'scripts', 'tests', 'assets/bundled', 'assets/icons', 'handbook', 'tools/bridge', 'tools/xr-lab', 'docs/images'];
 // The public source snapshot has no handbook/ and no tools/bridge/ (maintainer-only): a missing one of these is an empty
 // input there, not an error. Where they exist they count as before. Any other missing folder still fails.
-const optionalFolders = new Set(['handbook', 'tools/bridge', 'assets/icons', 'docs/images']); // assets/icons: the placeholder shortcut icon (I-224); the shortcut script falls back without it, so a workspace that lacks it still updates
+const optionalFolders = new Set(['handbook', 'tools/bridge', 'tools/xr-lab', 'assets/icons', 'docs/images']); // assets/icons: the placeholder shortcut icon (I-224); the shortcut script falls back without it, so a workspace that lacks it still updates
 // Every page directly in these folders is an input (unit tests read many of them; the few that ship with the app and that the assistant
 // reads are listed in shared/safety/user-manuals.json and package.json extraResources, not here). Listed when this script starts, so a
 // page added later is included without editing this file. A folder the source does not have (the public snapshot has only a few docs) adds nothing.
@@ -58,13 +62,8 @@ export function assertValidationIdentity({ sourceHash, inputs, expectedHash, exp
   return { sourceHash, inputCount: inputs.length, testInputCount: testInputs };
 }
 export function requireUnitSummary(output) {
-  const text = output.replace(/\x1b\[[0-9;]*m/g, '');
-  const value = name => [...text.matchAll(new RegExp('(?:^|\\n)(?:ℹ|#) ' + name + ' (\\d+)\\s*(?=\\r?\\n|$)', 'g'))].at(-1)?.[1];
-  const summary = Object.fromEntries(['tests', 'pass', 'fail', 'skipped'].map(name => [name, value(name) === undefined ? null : Number(value(name))]));
-  if (!Number.isSafeInteger(summary.tests) || summary.tests <= 0 || summary.fail !== 0
-    || !Number.isSafeInteger(summary.pass) || !Number.isSafeInteger(summary.skipped)
-    || summary.pass + summary.skipped !== summary.tests)
-    throw new Error('Unit execution did not prove a nonempty passing test set; exit zero alone is insufficient.');
+  const summary = readUnitSummary(output);
+  if (!provesAll(summary)) throw new Error('Unit execution did not prove a nonempty passing test set; exit zero alone is insufficient.');
   return summary;
 }
 /**
@@ -82,9 +81,7 @@ export function unitTestBatches(files, maxChars = 20_000) {
   if (current.length) batches.push(current);
   return batches;
 }
-export function addUnitSummary(total, next) {
-  return total ? Object.fromEntries(['tests', 'pass', 'fail', 'skipped'].map(key => [key, total[key] + next[key]])) : next;
-}
+export const addUnitSummary = addSummaries;
 export function selectUnitTestFiles(inputs) {
   const selected = inputs.filter(file => /^tests\/[^/]+\.test\.(?:ts|mjs)$/.test(file)).sort();
   if (!selected.length) throw new Error('No executable test inputs were selected.');
@@ -199,8 +196,8 @@ async function prepare({ unitPlan: unitPlanName = argumentValue('--unit-plan') }
       ['host', 'scripts/build-electron.mjs', []],
       ['package', 'node_modules/electron-builder/out/cli/cli.js', ['--dir', '--win', `--${process.arch}`]],
     );
-    for (const [label, script, args] of steps) { console.log(`Checking ${label}...`); const output = await run(process.execPath, [script, ...args], source, log);
-      if (label.startsWith('unit tests')) unitSummary = addUnitSummary(unitSummary, requireUnitSummary(output)); }
+    const temp = suiteTemp(); // what the tests leave in the temporary folder goes with this run
+    await runSteps(steps, { run: (script, args) => run(process.execPath, [script, ...args], source, log, args[0] === '--test' ? temp.env : {}), unitOutput: output => { unitSummary = addUnitSummary(unitSummary, requireUnitSummary(output)); } }).finally(temp.clear);
     const name = reuse ? path.basename(reuse.bundle) : process.arch === 'x64' ? 'win-unpacked' : `win-${process.arch}-unpacked`;
     const unpacked = path.join(source, 'release', name);
     if (reuse) {

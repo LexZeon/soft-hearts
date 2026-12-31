@@ -117,7 +117,10 @@ export class InPlaceClose {
     }
     this.before = this.shown; this.shown = act; this.lastStep = step;
     const pucker = this.pucker.frame(step, act.pucker, mouth.mayStart, mouth.speaking);
-    this.armsOk = Math.min(1, Math.max(0, this.armsOk + (armsFree ? 1 : -1) * step / IN_PLACE.armsGateS));
+    // Wrist round 3 (Codex T-1812): while its own arms are not out (yet, or again) the gate is simply where it should be (nothing shows,
+    // so nothing jumps): something that took her arms as the hug began keeps them out from the start, instead of arms rising and giving way
+    // at once. Once they show, it gives way and comes back eased as before.
+    this.armsOk = act.arms <= 1e-4 ? (armsFree ? 1 : 0) : Math.min(1, Math.max(0, this.armsOk + (armsFree ? 1 : -1) * step / IN_PLACE.armsGateS));
     const arms = act.arms * S5(this.armsOk);
     return { channels: { ...act, arms, wrap: arms > 1e-4 ? act.wrap : 0 }, pucker, phase: this.phase };
   }

@@ -1,4 +1,6 @@
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { uiHostLine, uiPreviewNote } from '../foundation/host-line';
+import { commandContent, fileContent, warningLines } from './approval-content';
 import type { AppSettings } from "../../shared/foundation/settings";
 import {
   CODEX_TASK_PROMPT_LIMIT, suggestCodexTask,
@@ -229,7 +231,7 @@ export class CodexTasks {
 
   private applyCapabilities(capabilities: CodexTaskCapabilities): void {
     this.capabilities = capabilities;
-    this.capability.textContent = capabilities.reason;
+    this.capability.textContent = uiHostLine(capabilities.reason);
     this.update();
   }
 
@@ -304,7 +306,7 @@ export class CodexTasks {
   private async submit(continuing: boolean): Promise<void> {
     const prompt = this.prompt.value.trim(), taskId = this.selectedId;
     if (!prompt || this.operation || [...this.tasks.values()].some(task => task.status === "running")) return;
-    if (!this.capabilities?.authenticated) return this.error(this.capabilities?.reason || uiText("请先打开开关并选择文件夹。"));
+    if (!this.capabilities?.authenticated) return this.error(uiHostLine(this.capabilities?.reason ?? "") || uiText("请先打开开关并选择文件夹。"));
     const settings = this.options.getSettings(), mode = this.mode.value as CodexTaskMode;
     if (!settings.agent.workingDirectory) return this.error(uiText("请先选择文件夹。"));
     if (continuing && (!taskId || this.tasks.get(taskId)?.workingDirectory !== settings.agent.workingDirectory)) return this.error(uiText("继续任务前，请选择此任务原来的工作目录。"));
@@ -373,15 +375,11 @@ export class CodexTasks {
     this.approvalBox.replaceChildren();
     for (const approval of this.approvals.values()) {
       const card = element("section", "codex-task-approval");
-      card.append(element("strong", "", approval.kind === "command" ? uiText("Claude 想运行命令") : uiText("Claude 想修改文件")), element("p", "", approval.reason));
-      if (approval.command) card.append(element("pre", "", approval.command));
+      card.append(element("strong", "", approval.kind === "command" ? uiText("Claude 想运行命令") : uiText("Claude 想修改文件")), element("p", "", uiPreviewNote(approval.reason)));
+      if (approval.command) card.append(...commandContent(approval.command));
       if (approval.workingDirectory) card.append(element("p", "hint", uiTemplate`目录：${approval.workingDirectory}`));
-      for (const file of approval.files ?? []) {
-        const details = element("details", "codex-task-file-diff");
-        details.open = true;
-        details.append(element("summary", "", file.path), element("pre", "", file.diff)); card.append(details);
-      }
-      if (approval.permissionWarning) card.append(element("p", "codex-task-warning", approval.permissionWarning));
+      for (const file of approval.files ?? []) card.append(fileContent(file));
+      if (approval.permissionWarning) card.append(...warningLines(approval.permissionWarning));
       card.append(element("p", "hint", uiText("120 秒内不回应视为拒绝。")));
       const actions = element("div", "action-line");
       const labels = { accept: uiText("仅允许这次"), decline: uiText("拒绝这次"), cancel: uiText("取消任务") };
@@ -390,7 +388,7 @@ export class CodexTasks {
       for (const decision of decisions) actions.append(button(labels[decision], () => {
         for (const child of actions.children) (child as HTMLButtonElement).disabled = true;
         void this.options.api.respondCodexApproval(approval.taskId, approval.approvalId, decision).catch(error => {
-          if (this.disposed) return; this.error(error); this.renderApprovals();
+          if (this.disposed) return; this.error(uiPreviewNote(String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''))); this.renderApprovals();
         });
       }, decision === "accept" ? "primary" : "subtle"));
       card.append(actions); this.approvalBox.append(card);

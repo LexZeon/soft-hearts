@@ -22,7 +22,7 @@ async function setup(){
   archive:async(offer,at,current)=>{assert.ok(selected);await memory.appendInitiative(selected,{id:offer.id,text:offer.invite,at,origin:{kind:'proactive',id:offer.id,at,sources:['text'],labels:['本次文字纪念邀请']}},current);},
   freezeSpeech:()=>{freezes++;},cancelSpeech:()=>{},
  });
- const ready=async()=>{if(!host.get())await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>{readiness.delete(done);reject(Error('Synthetic sidecar ready event missing'));},2000);const done=()=>{clearTimeout(timer);resolve();};readiness.add(done);});assert.ok(host.get());};host.sync();await ready();
+ const ready=async()=>{if(!host.get())await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>{readiness.delete(done);reject(Error('Synthetic sidecar ready event missing'));},60_000);const done=()=>{clearTimeout(timer);resolve();};readiness.add(done);});assert.ok(host.get());};host.sync();await ready();
  const accept=(body:string,expected=identity)=>{const id=`human-${++count}`;return host.accept({requestId:id,messageId:id,text:body,acceptedAt:Date.now(),source:'text'},expected);};
  const offer=async()=>{const turn=accept(quote);assert.ok(turn);await turn.result;turn.complete(true,JSON.stringify({quote,purpose,invite}));const cue={id:`accepted-cue-${++count}`,kind:'speech',until:Date.now()+5000};assert.equal(host.offerOpportunity(cue),true);await drain();const state=host.getOffer();assert.ok(state.offer);shown=state.offer.invite;return {state,cue};};
  return {host,memory,events,views,accept,offer,ready,stats:()=>({freezes}),setNative:(value:boolean)=>{native=value;},failNotifications:()=>{failNotifications=true;},

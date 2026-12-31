@@ -6,6 +6,7 @@ import { CALL_DUCK_KNOBS } from '../shared/behaviors/call-duck/knobs';
 import { playbackKind, readCallDevices, type DeviceInfo } from '../shared/voice/call-devices';
 import { CallDuck, type DuckEnd } from '../src/voice/voice-call/call-duck';
 import { CallMicAdvisor, localCallDeviceStorage, type CallBarPorts } from '../src/voice/voice-call/call-mic';
+import { until } from './helpers/until';
 
 /*
  * T-260 (Codex's review of the call interrupt, 2026-11-22) claims, each checked on the current code:
@@ -111,11 +112,11 @@ test('call window: unplugging the speakers for headphones mid-call lowers the ta
     const controls = new CallControls({ windowKind: 'controls', api: api as never, audio: { duck() {}, sinkChanged() {} } as never, voice: () => ({ enabled: true, volume: 1 }) as never,
       media: () => ({ setCall: (knobs: { bargeIn: { floor: number } } | null) => { if (knobs) floors.push(knobs.bargeIn.floor); }, setEchoGuard() {} }), replyBusy: () => false, notify() {} });
     await controls.init(null);
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await until(() => change !== null && floors.length > 0);
     devices = [out('Headphones (AirPods Pro)', 'g1', 'o-a'), mic('Microphone Array', 'g2', 'i')];
     assert.ok(change, 'the window listens for device changes');
     (change as () => void)();
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await until(() => floors.at(-1) === CALL_DUCK_KNOBS.headphonesFloor, 'the gate for headphones').catch(() => {});
     assert.equal(floors.at(-1), CALL_DUCK_KNOBS.headphonesFloor, `gate floors seen: ${floors.join(',')}`);
   } finally {
     if (saved) Object.defineProperty(globalThis.navigator, 'mediaDevices', saved); else delete (globalThis.navigator as { mediaDevices?: unknown }).mediaDevices;

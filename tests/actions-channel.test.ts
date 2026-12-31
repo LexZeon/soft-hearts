@@ -75,6 +75,7 @@ test('perform: each of the seven plays exactly one cue on a model that can do th
   for (const word of CHAT_ACTION_WORDS) {
     const result = await host.perform(word);
     assert.deepEqual([result.played, result.status, result.word], [true, 'played', word]);
+    assert.equal(result.reason, '已经开始做了', 'played: its first frame was written, not done (Codex T-1721, T-1763)');
   }
   assert.deepEqual(state.played, CHAT_ACTION_WORDS.map(word => CHAT_ACTION_OF[word]), 'one cue per call, the table\'s action');
 });

@@ -36,7 +36,7 @@ class FakeElement {
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function overlayHarness() {
-  const answers: HandsAnswer[] = [], requests: unknown[] = [], commands: HandsStageCommand[] = [], started: unknown[] = [], shown: string[] = [];
+  const answers: HandsAnswer[] = [], backs: string[] = [], requests: unknown[] = [], commands: HandsStageCommand[] = [], started: unknown[] = [], shown: string[] = [];
   let listener: ((event: HandsEvent) => void) | null = null, touches = 0, now = 0, blocked = false, startOk = true, near = true;
   let reading: { x: number; y: number } | null = { x: -0.3, y: -0.1 };
   const state: HandReachState = { active: false, phase: 'idle', use: null, presence: 0, arrived: false, far: false, reachRatio: 0, arm: true, fingers: 15, side: 'right' };
@@ -50,12 +50,12 @@ function overlayHarness() {
   const parent = new FakeElement(), frames: (() => void)[] = [];
   const overlay = new HandsOverlay(parent as unknown as HTMLElement, {
     onHands: callback => { listener = callback; return () => { listener = null; }; },
-    handsAnswer: async answer => { answers.push(answer); return true; }, handsRequest: async request => { requests.push(request); return true; },
+    handsAnswer: async answer => { if ('back' in answer) backs.push(answer.id); else if ('outcome' in answer) answers.push(answer); return true; }, handsRequest: async request => { requests.push(request); return true; },
   }, stage, { blocked: () => blocked, now: () => now, random: () => 0, frame: callback => { frames.push(callback); return frames.length; }, cancelFrame: () => {},
     document: { createElement: () => new FakeElement() as unknown as HTMLElement }, restEveryMs: 0,
     cursor: { show: (_x, _y, emoji) => { shown.push(emoji); }, hide: () => { shown.push('-'); } } });
   overlay.init();
-  return { overlay, parent, target: parent.children[0], answers, requests, commands, started, shown, state, frames,
+  return { overlay, parent, target: parent.children[0], answers, backs, requests, commands, started, shown, state, frames,
     send: (event: HandsEvent) => listener!(event), set: { now: (n: number) => { now = n; }, blocked: (b: boolean) => { blocked = b; }, startOk: (b: boolean) => { startOk = b; },
       anchor: (a: typeof anchor) => { anchor = a; }, near: (b: boolean) => { near = b; }, reading: (r: typeof reading) => { reading = r; } } };
 }
@@ -94,8 +94,11 @@ test('pet overlay: an offer starts her reach; the target sits on her hand (a pet
   await flush();
   assert.deepEqual(h.commands, ['hold', 'release']); assert.deepEqual(h.answers.at(-1), { id: 'hands-1', outcome: 'interrupted' }, 'a pat: she lets go');
   assert.equal(h.shown.at(-1), '-');
+  assert.deepEqual(h.backs, [], 'I-279: not back yet: her hand is still on its way');
   h.state.active = false; h.frames.shift()!();
   assert.equal(h.frames.length, 0, 'done: the loop stops');
+  await flush();
+  assert.deepEqual(h.backs, ['hands-1'], 'I-279: back at rest: the host hears it once (her body is free)');
   h.overlay.dispose();
 });
 
@@ -105,6 +108,7 @@ test('pet overlay: blocked or no stage → interrupted and nothing starts; the h
   h.send(offer({ id: 'hands-2' }));
   await flush();
   assert.equal(h.started.length, 0); assert.deepEqual(h.answers, [{ id: 'hands-2', outcome: 'interrupted' }]);
+  assert.deepEqual(h.backs, ['hands-2'], 'I-279: never moved: back at once');
   h.set.blocked(false); h.set.startOk(false);
   h.send(offer({ id: 'hands-3' }));
   await flush();
@@ -159,7 +163,7 @@ test('我们的小东西: the first time you held hands — a record with no pic
   const added: unknown[] = [];
   const host = new GiveHost({ store: { load: async () => {}, loaded: () => true, list: () => [], ledger: () => null, setLedger: async () => true,
     add: async (_c: string, t: any) => { added.push(t); return t; }, remove: async () => false, mark: async () => false, picture: async () => null } as any,
-    enabled: () => true, mood: () => null, user: () => ({ localMinute: 0, tired: false, stillMinutes: null }), specialDay: () => false, send: () => true,
+    enabled: () => true, mood: () => null, user: () => ({ localMinute: 0, tired: false, stillMinutes: null }), pictureHere: () => true, specialDay: () => false, send: () => true,
     moment: () => {}, recording: () => true, thumb: () => null });
   assert.equal(await host.keepFirstHold('gene', 5), true);
   assert.equal((added[0] as any).kind, 'first-hold');

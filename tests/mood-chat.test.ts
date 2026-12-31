@@ -18,9 +18,10 @@ test('malformed, low-confidence, oversized or cancelled appraisals do not change
   const protocol = new MoodReplyProtocol(() => {}); protocol.push(`正文${protocol.start}{"context":"positive","delta":{"D":3},"confidence":1}${protocol.end}`);
   assert.equal(protocol.finish(false), null);
 });
-test('plain answers and partial natural markers preserve original text', () => {
+// 2026-12-25 (docs/claude/2026-12-25-reply-tail.md): the very end of a stream that is the start of our marker is a cut-off marker, no longer text.
+test('plain answers keep their text; a marker the reply stopped inside is left out', () => {
   let body = ''; const protocol = new MoodReplyProtocol(text => { body += text; });
-  protocol.push('普通回答 <sh-state-'); assert.equal(protocol.finish(), null); assert.equal(body, '普通回答 <sh-state-');
+  protocol.push('普通回答 <sh-state-'); assert.equal(protocol.finish(), null); assert.equal(body, '普通回答 ');
 });
 test('a protocol separator split away from both body and nonce never becomes original prose', () => {
   let body = ''; const protocol = new MoodReplyProtocol(text => { body += text; });
@@ -93,5 +94,6 @@ test('R28: a leading run of <br> is dropped from the reply, in any chunking; lat
   assert.equal(run(['<b>粗</b>体']).body, '<b>粗</b>体');
   assert.equal(run(['<', 'bo', 'x>']).body, '<box>');
   assert.equal(run(['<b']).body, '<b');
-  assert.equal(run(['普通回答 <sh-state-']).body, '普通回答 <sh-state-');
+  assert.equal(run(['普通回答 <sh-state-']).body, '普通回答 ');
+  assert.equal(run(['前缀 `<sh-state-` 是这样写的']).body, '前缀 `<sh-state-` 是这样写的');
 });

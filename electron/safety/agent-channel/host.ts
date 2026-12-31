@@ -13,7 +13,10 @@ import {
 import type { AgentUndoView } from '../../../shared/safety/agent-channel';
 import { AgentChannelServer, type AgentServerLimits } from './transport';
 import { argsObject, noArgs, oneOf } from './validate';
+import { uiCopy as say } from '../../../shared/foundation/ui-language'; // the words of the one dialog asked from here, in the interface language
 import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
+
+const undoNote = (result: unknown): string => typeof (result as { note?: unknown } | null | undefined)?.note === 'string' ? (result as { note: string }).note : '';
 
 /** How long a Claude action can still be undone from the panel or with undo_last_action. */
 export const AGENT_UNDO_TTL_MS = 30 * 60_000;
@@ -173,12 +176,15 @@ export class AgentChannelHost {
     });
   }
 
-  /** A finished call: the status line and the one undo slot (a newer change without its own way back clears it). */
+  /**
+   * A finished call: the status line and the one undo slot. The slot is always the way back of the last thing that changed, never of one before it: a newer
+   * change takes it, or clears it when it has no way back of its own, also when the call failed with a part of it in; a call that changed nothing leaves it.
+   */
   private noteCall(summary: AgentCallSummary, undo?: AgentUndoOffer): UndoSlot | null {
     this.lastAction = { tool: summary.tool, title: summary.title, tier: summary.tier, outcome: summary.outcome, at: summary.at };
     let slot: UndoSlot | null = null;
     if (undo) this.undoSlot = slot = { ...undo, id: randomUUID(), title: summary.title, expiresAt: this.clock() + AGENT_UNDO_TTL_MS };
-    else if (summary.outcome === 'allowed' && summary.tier !== 'read' && summary.tool !== 'undo_last_action') this.undoSlot = null;
+    else if ((summary.partly || (summary.outcome === 'allowed' && !summary.unchanged)) && summary.tier !== 'read' && summary.tool !== 'undo_last_action') this.undoSlot = null;
     this.publish();
     return slot;
   }
@@ -282,8 +288,11 @@ export class AgentChannelHost {
     const slot = this.liveUndo();
     if (!slot || (id !== undefined && id !== slot.id)) throw new AgentToolError('unavailable', '没有可以撤回的操作了（可能已经撤回、过了 30 分钟，或之后又有新的操作）。');
     this.undoSlot = null;
-    try { await slot.run(guard); }
-    finally { this.publish(); }
+    try {
+      // A way back that could only be taken in part says which part: shown to the user who clicked.
+      const note = undoNote(await slot.run(guard));
+      if (note) try { this.options.inform?.({ title: say('撤回'), detail: note }); } catch { /* Showing it never undoes the change. */ }
+    } finally { this.publish(); }
     return this.view();
   }
 
@@ -307,8 +316,8 @@ export class AgentChannelHost {
         run: async (slot: UndoSlot, context) => {
           if (this.liveUndo()?.id !== slot.id) throw new AgentToolError('unavailable', '要撤回的操作已经变了，没有撤回。');
           this.undoSlot = null;
-          await slot.run(context.check);
-          return { undone: slot.label, of: slot.title };
+          const note = undoNote(await slot.run(context.check));
+          return { undone: slot.label, of: slot.title, ...(note ? { note } : {}) };
         },
       },
       {
@@ -316,16 +325,17 @@ export class AgentChannelHost {
         name: 'set_interconnect', title: title('set_interconnect'), tier: 'reversible',
         validate: raw => oneOf(argsObject(raw, ['state']).state, ['on', 'off'] as const, 'state '),
         tierFor: (state: 'on' | 'off') => state === 'on' ? 'confirm' : 'reversible',
-        confirmation: () => ({ title: `${SLOT_AGENTS.channel.name} 请求打开“三方互通”`,
-          detail: `打开后，你对自己的 ${SLOT_AGENTS.channel.name} 说的普通事会直接做，不再在这里弹窗确认；每次都会显示“由 ${SLOT_AGENTS.channel.name} 操作”，能撤回的可以撤回。\n`
-            + `隐私、花钱（包括用你的 ${SLOT_AGENTS.channel.name} 用量）、删除、载入或读取文件这几类敏感操作例外：即使带着你的原话，也照样在这里弹窗，由你点。\n`
-            + '密钥、运行命令、任意读写文件始终不开放。' }),
+        confirmation: () => ({ title: say('{0} 请求打开“三方互通”', SLOT_AGENTS.channel.name),
+          detail: [say('打开后，你对自己的 {0} 说的普通事会直接做，不再在这里弹窗确认；每次都会显示“由 {0} 操作”，能撤回的可以撤回。', SLOT_AGENTS.channel.name),
+            say('隐私、花钱（包括用你的 {0} 用量）、删除、载入或读取文件这几类敏感操作例外：即使带着你的原话，也照样在这里弹窗，由你点。', SLOT_AGENTS.channel.name),
+            say('密钥、运行命令、任意读写文件始终不开放。')].join('\n') }),
         noticeDetail: (state: 'on' | 'off') => state === 'on' ? '打开' : '关掉（内部通道随之关闭）',
-        run: (state: 'on' | 'off') => {
+        run: (state: 'on' | 'off', context) => {
+          if (this.interconnected === (state === 'on')) context.unchanged();
           if (state === 'on') return this.setInterconnect(true).then(() => ({ interconnect: true }));
           // The answer goes out first; the channel closes right after.
           setTimeout(() => { void this.setInterconnect(false).catch(() => {}); }, 250);
-          return { interconnect: false, note: '三方互通马上关闭，内部通道也会随之关闭；需要时请用户在控制窗口「隐私与设置」里重新打开。' };
+          return { interconnect: false, note: `三方互通马上关闭，内部通道也会随之关闭；需要时请用户在控制窗口「更多 → ${SLOT_AGENTS.channel.name} 内部通道」里重新打开。` };
         },
       },
     ];

@@ -16,7 +16,7 @@ import { MOOD_JUDGE_WHYS, MOOD_JUDGE_WHY_IDS, type MoodJudgeWhyId } from '../beh
 import { REACTION_EVENTS, REACTION_EVENT_IDS, type ReactionEventId } from '../behaviors/reactions/events';
 import { REACTION_BLOCKS, REACTION_BLOCK_WORDS, REACTION_DECIDERS, REACTION_HAIKU_OUTCOMES, type ReactionBlock, type ReactionDecider, type ReactionHaikuOutcome } from '../behaviors/reactions/interface';
 import { REACTION_LEVELS, REACTION_LEVEL_WORDS, REACTION_TABLE, type ReactionLevel } from '../behaviors/reactions/knobs';
-import { TOUCH_EPISODE_KINDS, TOUCH_FACE_IDS, TOUCH_SPEAK_OUTCOMES, type TouchEpisodeKind, type TouchFaceId, type TouchSpeakOutcome } from '../behaviors/touch-response/interface';
+import { TOUCH_EPISODE_KINDS, TOUCH_FACE_IDS, TOUCH_HELD_WHYS, TOUCH_SPEAK_OUTCOMES, type TouchEpisodeKind, type TouchFaceId, type TouchHeldWhy, type TouchSpeakOutcome } from '../behaviors/touch-response/interface';
 import { TOUCH_FACES } from '../behaviors/touch-response/knobs';
 import { HER_NEED_IDS, type HerNeedId } from './her-needs';
 import { MOOD_LABELS } from './mood-runtime';
@@ -28,23 +28,15 @@ import { TOUCH_PARTS, TOUCH_PART_WORDS, TOUCH_PLACES, type TouchPart, type Touch
 const TOUCH_KIND_WORDS: Readonly<Record<TouchEpisodeKind, string>> = { click: '你点了她', pull: '你拉了她', pinch: '你捏了她的脸', pat: '你摸了她的头', food: '你喂了她点心' };
 const TOUCH_SPEAK_WORDS: Readonly<Record<TouchSpeakOutcome, string>> = { quiet: '她没开口', asked: '她想说点什么', held: '她想说点什么，这会儿没说成',
   asleep: '她在睡觉', off: '自动表现关着' };
+/** 2026-12-21: why it was not said, or what it waited for first. */
+const TOUCH_WHY_WORDS: Readonly<Record<TouchHeldWhy, string>> = { contact: '你的手还在她身上', game: '你们在玩游戏', call: '你们在通话', talking: '你在说话', typing: '你在打字',
+  replying: '她正在回你', speaking: '她的话还没读完', 'her-line': '她正要说别的', reunion: '你刚回来，她还在迎你', cue: '她正要做别的',
+  off: '自动表现或内心循环关着', hidden: '她不在屏幕上', asleep: '她在睡觉', night: '夜里或她犯困', meeting: '你在开会', away: '你不在', unsure: '拿不准你在不在',
+  cap: '小窗里主动说话的次数或间隔还没到', 'touch-cap': '小窗里回应你碰她的次数或间隔还没到', claude: '这会儿连不上她的大脑', told: '你先说话了，她在回复里接', newer: '你又碰了她，换成新的那次', character: '换了角色', context: '碰她之后换了新对话', refused: '没交出去' };
 const TOUCH_PLACE_WORDS: Readonly<Record<TouchPlace, string>> = { pet: '小窗', unbound: 'Unbound' };
 
-/** Where a mood change came from. The free-text reason of the event never goes further than `moodEventSource`. */
-export const MOOD_EVENT_SOURCES = ['touch', 'cheek', 'food', 'chat', 'voice', 'appraisal', 'game', 'soothed', 'dip', 'relief', 'chat-other', 'lift-other',
-  // 心情第二批 (shared/foundation/mood-moments.ts): the moments that now come back to her mood
-  'moment-back', 'moment-wake', 'moment-dance', 'moment-song', 'moment-special-day', 'moment-keepsake', 'moment-diary', 'moment-shy', 'moment-tailless',
-  'moment-music-lift', 'moment-music-settle', 'moment-music-enjoy', 'moment-music-moved', 'moment-music-recognize', // I-077
-  'moment-woken', 'moment-sleep-soothed', // I-078 第 2 步
-  'moment-gave-taken', // I-086
-  'moment-eye-contact', // I-081
-  'moment-held-hands', 'moment-high-five', // I-087
-  'moment-spoke-answered', 'moment-spoke-unanswered', 'moment-invite-declined', // 松绑
-  'moment-look-present', 'moment-look-smile', // I-085 steps 2 and 4
-  'moment-peek-answered', // I-104 (Unbound U2): she came up to the lens and you answered
-  'moment-waved', // Unbound step 4: the camera saw you wave to her
-  'moment-kiss', 'moment-hug'] as const; // I-184: in full-screen Unbound she kissed or hugged you
-export type MoodEventSource = (typeof MOOD_EVENT_SOURCES)[number];
+import { MOOD_EVENT_SOURCES, SOURCE_REASON, type MoodEventSource } from './journal-mood-sources';
+export { MOOD_EVENT_SOURCES, type MoodEventSource };
 export const BOREDOM_LEVELS = ['none', 'look', 'motion', 'speech'] as const;
 export type BoredomLevel = (typeof BOREDOM_LEVELS)[number];
 export const LONGING_LEVELS = ['none', 'longing', 'sad', 'cry'] as const;
@@ -70,25 +62,6 @@ export type BlushBlock = (typeof BLUSH_BLOCKS)[number];
 export const BLUSH_STAGES = ['shown', 'no-cheek', 'face-busy', 'off', 'size-zero'] as const;
 export type BlushStage = (typeof BLUSH_STAGES)[number];
 
-const SOURCE_REASON: Readonly<Record<MoodEventSource, string>> = {
-  touch: '你摸了摸头', cheek: '你捏了捏脸', food: '你喂了她点心', chat: '你发来一条消息', voice: '你用语音和她说话',
-  appraisal: '你说的话让她心情有点变化', game: '你们玩了猜拳', soothed: '她被你哄好了', dip: '一个人待了一会儿，有点低落',
-  relief: '你来了，她松了口气', 'chat-other': '聊天带来的变化', 'lift-other': '她自己的心情变化',
-  'moment-back': '你回到电脑前，她有点开心', 'moment-wake': '她睡醒了，轻松了些', 'moment-dance': '跳完一段舞，心情好了些', 'moment-song': '听完一首喜欢的歌，心情好了些',
-  'moment-special-day': '说起你的特别的日子，她很开心', 'moment-keepsake': '给你留了点东西，心里轻了些', 'moment-diary': '写完日记，心里轻了些',
-  'moment-shy': '害羞了一下，心里暖暖的', 'moment-tailless': '回了你一句，心情跟着动了一点',
-  'moment-music-lift': '歌起来了，她跟着来了劲', 'moment-music-settle': '歌慢下来，她跟着放松了', 'moment-music-enjoy': '听歌听得很投入，心情好了些',
-  'moment-music-moved': '被一首慢歌打动了，有点感伤', 'moment-music-recognize': '又听到熟悉的歌，她有点开心',
-  'moment-woken': '没睡够就被叫醒，有点迷糊', 'moment-sleep-soothed': '睡着时被你轻轻摸了摸，睡得更安稳了',
-  'moment-gave-taken': '你接住了她递的东西，她很开心',
-  'moment-eye-contact': '和你对视了一会儿，觉得亲近了些',
-  'moment-held-hands': '和你牵了手，心里安稳了些', 'moment-high-five': '和你击了掌，挺开心的',
-  'moment-spoke-answered': '她先开口，你接了她的话，她挺开心', 'moment-spoke-unanswered': '她先开口你没接，有点失落', 'moment-invite-declined': '邀你玩你说下次，有点失落',
-  'moment-look-present': '她看了你一眼，你在，心里安稳了些', 'moment-look-smile': '她看了你一眼，你在笑，她也轻松了些',
-  'moment-peek-answered': '她凑到镜头前看你，你回应了她，她挺开心',
-  'moment-waved': '你朝她挥了挥手，她心里暖了一下',
-  'moment-kiss': '她凑过来亲了你一下，心里甜甜的', 'moment-hug': '她凑过来抱了抱你，心里暖暖的',
-};
 const APPRAISAL_REASON: Readonly<Record<MoodContext, string>> = {
   neutral: '你说的话让她心情有点变化', positive: '你说的话让她开心', support: '你说的话让她觉得被支持',
   concern: '你说的话让她担心你', disappointment: '你说的话让她有点失落', offense: '你说的话让她觉得被冒犯', fright: '你说的话吓到她了',
@@ -119,10 +92,13 @@ const FATIGUE_PHASE_LABEL: Readonly<Record<(typeof FATIGUE_PHASES)[number], stri
 
 /** App-fixed mood reasons (electron/mood/mood.ts, companion.ts, her-needs, rps) and the source each one means. */
 const FIXED_MOOD_REASONS: Readonly<Record<string, MoodEventSource>> = {
-  '有效摸头': 'touch', '有效捏脸': 'cheek', '接受一份点心': 'food', '收到用户聊天': 'chat', '收到用户语音': 'voice', '收到用户回应': 'chat',
+  '有效摸头': 'touch', '有效捏脸': 'cheek', '有效捏头发': 'hair', '接受一份点心': 'food', '收到用户聊天': 'chat', '收到用户语音': 'voice', '收到用户回应': 'chat',
   '和用户玩了猜拳': 'game', '被用户哄好了': 'soothed', '一个人待了一会儿，有点低落': 'dip', '用户来了，松了口气': 'relief',
   ...Object.fromEntries(MOOD_MOMENT_KINDS.map(kind => [MOOD_MOMENT_REASONS[kind], `moment-${kind}` as MoodEventSource])),
 };
+
+/** One of the app's own fixed reasons, word for word: nothing of what the user said is in it. One is not: that you told her, by your signal, that you are not well. */
+export const isFixedMoodReason = (reason: string): boolean => Object.hasOwn(FIXED_MOOD_REASONS, reason) && reason !== MOOD_MOMENT_REASONS['secret-signal-care'];
 
 /**
  * The source of a mood change from the event type and the event's reason. An appraisal's reason is the model's own words and is
@@ -131,7 +107,7 @@ const FIXED_MOOD_REASONS: Readonly<Record<string, MoodEventSource>> = {
 export function moodEventSource(type: 'rua' | 'food' | 'chat' | 'appraisal' | 'lift', reason: unknown): MoodEventSource {
   if (type === 'appraisal') return 'appraisal';
   const fixed = typeof reason === 'string' && Object.hasOwn(FIXED_MOOD_REASONS, reason) ? FIXED_MOOD_REASONS[reason] : undefined;
-  if (type === 'rua') return fixed === 'cheek' ? 'cheek' : 'touch';
+  if (type === 'rua') return fixed === 'cheek' || fixed === 'hair' ? fixed : 'touch';
   if (type === 'food') return 'food';
   if (type === 'chat') return fixed === 'chat' || fixed === 'voice' || fixed === 'game' ? fixed : 'chat-other';
   return fixed === 'soothed' || fixed === 'dip' || fixed === 'relief' || fixed?.startsWith('moment-') ? fixed : 'lift-other';
@@ -191,7 +167,7 @@ export type MoodJournalInput =
    * the part (neutral parts), where, how many touches it merged, the face she showed, the reaction picked, the outcome, the chance in tenths, and (a pinch on a soft cheek) how far it was pulled in tenths (1–10).
    */
   | { type: 'touch'; characterId: string; kind: TouchEpisodeKind; part: TouchPart | null; where: TouchPlace; count: number; face: TouchFaceId | 'none';
-      reaction: string | null; speak: TouchSpeakOutcome; chance?: number; strength?: number }
+      reaction: string | null; speak: TouchSpeakOutcome; chance?: number; strength?: number; why?: TouchHeldWhy }
   /**
    * I-098 (shared/foundation/mood-book.ts): one typed message's mood book. `by` her own tail or the judge (haiku after she spoke); `outcome`;
    * `via` which haiku answered; with an answer, its context and delta as answered (D/O/E/N/C within ±6, before any blend), `user`
@@ -220,7 +196,7 @@ export function moodJournalReason(entry: MoodJournalInput): string {
       : entry.stage === 'shown' ? '舞台上看得到这次脸红' : '舞台上显示不出这次脸红';
     case 'fatigue-phase': return '她的困倦阶段变了';
     case 'reaction': return entry.picks.some(pick => pick.done) ? '她有了反应' : entry.picks.length ? '她本来要有反应，这次被挡住了' : '这次她没有特别的反应';
-    case 'touch': return TOUCH_KIND_WORDS[entry.kind];
+    case 'touch': return entry.kind === 'pinch' && entry.part === 'hair' ? '你捏了她的头发' : TOUCH_KIND_WORDS[entry.kind];
     case 'mood-snapshot': return '心情快照';
     case 'mood-book': return entry.outcome === 'judged' ? '记了一笔心情账' : '这条消息的心情账没记上';
   }
@@ -326,10 +302,11 @@ export function buildMoodJournalEntry(type: string, v: Record<string, unknown>, 
         || !Number.isSafeInteger(v.count) || (v.count as number) < 1 || !(v.face === 'none' || has(TOUCH_FACE_IDS, v.face))
         || !(v.reaction === null || (typeof v.reaction === 'string' && REACTION_ID.test(v.reaction) && v.reaction in REACTION_TABLE))
         || !has(TOUCH_SPEAK_OUTCOMES, v.speak) || (v.chance !== undefined && !(Number.isSafeInteger(v.chance) && (v.chance as number) >= 0 && (v.chance as number) <= 9))
-        || (v.strength !== undefined && !(Number.isSafeInteger(v.strength) && (v.strength as number) >= 1 && (v.strength as number) <= 10))) return null;
+        || (v.strength !== undefined && !(Number.isSafeInteger(v.strength) && (v.strength as number) >= 1 && (v.strength as number) <= 10))
+        || (v.why !== undefined && !((v.speak === 'held' || v.speak === 'asked') && has(TOUCH_HELD_WHYS, v.why)))) return null;
       body = { type, characterId, kind: v.kind, part: v.part as TouchPart | null, where: v.where, count: Math.min(999, v.count as number), face: v.face as TouchFaceId | 'none',
         reaction: v.reaction as string | null, speak: v.speak, ...(v.chance !== undefined ? { chance: v.chance as number } : {}),
-        ...(v.strength !== undefined ? { strength: v.strength as number } : {}) };
+        ...(v.strength !== undefined ? { strength: v.strength as number } : {}), ...(v.why !== undefined ? { why: v.why as TouchHeldWhy } : {}) };
       break;
     }
     case 'mood-book': {
@@ -410,6 +387,7 @@ export function describeMoodJournalEntry(entry: MoodJournalInput, reason: string
       if (entry.reaction && REACTION_TABLE[entry.reaction]) parts.push(tr(REACTION_TABLE[entry.reaction].label));
       if (entry.strength !== undefined) parts.push(tr('拉得力度 {0}/10', String(entry.strength)));
       parts.push(tr(TOUCH_SPEAK_WORDS[entry.speak]));
+      if (entry.why) parts.push(entry.speak === 'asked' ? tr('先等了一下：{0}', tr(TOUCH_WHY_WORDS[entry.why])) : tr(TOUCH_WHY_WORDS[entry.why]));
       body = tr('{0}（{1}）', reason, parts.join(tr('，')));
       break;
     }

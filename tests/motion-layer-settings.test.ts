@@ -88,7 +88,7 @@ test("saved layers regrant local VMDs with fresh URLs and a missing overlay clea
   const store = new SettingsStore(directory, secret, registry);
   const saved = withMotionLayer({ ...structuredClone(DEFAULT_SETTINGS), motion: pose }, "expression", face);
   saved.motionLayers!.gesture = { path: path.join(directory, "missing.vmd"), url: "mmd-asset://old/missing.vmd", name: "missing" };
-  await store.persist(saved);
+  await store.update(() => saved);
   const freshRegistry = new AssetRegistry();
   const restored = new SettingsStore(directory, secret, freshRegistry);
   await restored.load();

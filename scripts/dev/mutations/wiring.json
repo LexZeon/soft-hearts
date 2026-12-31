@@ -93,9 +93,9 @@
   "id": "W7-recording-off-not-checked-first",
   "part": "wiring",
   "file": "electron/wiring/memory-wiring.ts",
-  "find": "        if (field(request, 'enabled') === false) { const refused = privacyRefusal(); if (refused) throw refused; } // step 7: 「允许记录」 off clears everything or nothing\n",
+  "find": "        const refused = privacyRefusal(); if (refused) throw refused; // step 7: everything or nothing\n",
   "replace": "",
-  "what": "有一部分没启动时关「允许记录」不先拒绝（开关先翻了，清的时候才拒绝：删一半）",
+  "what": "有一部分没启动时点「把已经记下的也删掉」不先拒绝：删一半",
   "tests": [
    "tests/part-isolation.test.ts"
   ]
@@ -400,5 +400,203 @@
    "tests/edition-identity.test.ts",
    "tests/app-identity.test.ts"
   ]
- }
+ },
+ {
+  "part": "wiring",
+  "id": "quit-flush-stops-at-first-failure",
+  "file": "electron/wiring/quit-wiring.ts",
+  "find": "flushSteps = Object.freeze([...flush].map(step => reported(stepAs(step, 'cleanup'))));",
+  "replace": "flushSteps = Object.freeze([...flush].map(step => stepAs(step, 'cleanup')));",
+  "what": "一步存盘失败，后面的记忆笔记、计划、日志、开关都不写了",
+  "tests": [
+   "tests/quit-order.test.ts"
+  ]
+ },
+ {
+  "id": "I304-begin-only",
+  "part": "wiring",
+  "file": "electron/wiring/brain-stage-chat-wiring.ts",
+  "find": "  if (event.kind === 'begin') userTurnBegan(event.at, event.turnId, event.speaker === 'visitor', event.scope?.characterId);",
+  "replace": "  if ('at' in event) userTurnBegan(event.at, event.turnId);",
+  "what": "台上谁说一句都算对方回了",
+  "tests": [
+   "tests/i304-wait-answer.test.ts"
+  ]
+ },
+ {
+  "id": "I304-shown-window",
+  "part": "wiring",
+  "file": "electron/wiring/reading-settlement-wiring.ts",
+  "find": "    if (phase === 'shown') { links.shown?.(id); return; }",
+  "replace": "    if (phase === 'shown') links.shown?.(id);",
+  "what": "\"字都显示完了\"被当成她的声音的消息",
+  "tests": [
+   "tests/i304-wait-answer-setting.test.ts"
+  ]
+ },
+ {
+  "id": "I304-wire-voice",
+  "part": "wiring",
+  "file": "electron/wiring/initiative-moments-wiring.ts",
+  "find": "speaking: () => readingInputSpeech, recognising: () => !!asrTask || needs.foregroundAsr.foregroundBusy",
+  "replace": "speaking: () => false, recognising: () => false",
+  "what": "接线里没告诉她你正在说话",
+  "tests": [
+   "tests/i304-wait-answer-held.test.ts"
+  ]
+ },
+ {
+  "id": "I304-wire-box",
+  "part": "wiring",
+  "file": "electron/wiring/initiative-moments-wiring.ts",
+  "find": "boxTyping: () => boxTypingNow()",
+  "replace": "boxTyping: () => false",
+  "what": "接线里没告诉她你正在全屏的输入框打字",
+  "tests": [
+   "tests/i304-wait-answer-held.test.ts"
+  ]
+ },
+ {
+  "id": "I304-wire-answering",
+  "part": "wiring",
+  "file": "electron/wiring/initiative-moments-wiring.ts",
+  "find": "    answering: () => answering.now(),\n",
+  "replace": "",
+  "what": "接线里根本没把「你正在回她」交给等待",
+  "tests": [
+   "tests/i304-wait-answer-held.test.ts"
+  ]
+ },
+ {
+  "id": "SC-early-soft-switched",
+  "part": "wiring",
+  "file": "electron/stage/deform-settings-store.ts",
+  "find": "const turned = !next.enabled && (this.turned || this.value.enabled);",
+  "replace": "const turned = false;",
+  "what": "软的那一层开了又关掉，早开的新功能又替用户打开",
+  "tests": [
+   "tests/early-features-own-off.test.ts"
+  ]
+ },
+ {
+  "id": "SC-early-hair-switched",
+  "part": "wiring",
+  "file": "electron/stage/model-physics-settings.ts",
+  "find": "const turned = !next.hair.enabled && (this.turned || this.value.hair.enabled);",
+  "replace": "const turned = false;",
+  "what": "头发物理开了又关掉，早开的新功能又替用户打开",
+  "tests": [
+   "tests/early-features-own-off.test.ts"
+  ]
+ },
+ {
+  "id": "SC-early-body-acts-told",
+  "part": "wiring",
+  "file": "electron/unbound/host.ts",
+  "find": "this.ports.bodyActsChosen?.(patch.bodyActs);",
+  "replace": "",
+  "what": "「身体自己做」关掉以后没有记下，重启又打开",
+  "tests": [
+   "tests/early-features-own-off.test.ts"
+  ]
+ },
+ {
+  "id": "SC-early-body-acts-row",
+  "part": "wiring",
+  "file": "electron/wiring/early-features-stored-wiring.ts",
+  "find": "if (her && her.bodyActs !== on) try {",
+  "replace": "if (her && !on) try {",
+  "what": "早开那一项重新打开「身体自己做」，全屏里其实还是关的",
+  "tests": [
+   "tests/stores-review.test.ts"
+  ]
+ },
+ {
+  "id": "C644W-early-off-during-startup",
+  "part": "wiring",
+  "file": "electron/wiring/early-features-store-wiring.ts",
+  "find": " && binding.keep?.() !== false) await binding.open!();",
+  "replace": ") await binding.open!();",
+  "what": "启动途中用户在那一项自己的开关上关掉，早开的新功能又替用户打开",
+  "tests": [
+   "tests/c644-words.test.ts"
+  ]
+ },
+ {
+  "id": "mutate-run-notests-pass",
+  "part": "wiring",
+  "file": "scripts/dev/mutate-run.mjs",
+  "find": "return ran ? { status: 'pass', detail: `${ran}` }",
+  "replace": "return true ? { status: 'pass', detail: `${ran}` }",
+  "what": "变异检查：一条用例也没跑也算通过",
+  "tests": [
+   "tests/mutate-verdict.test.mjs"
+  ]
+ },
+ {
+  "id": "mutate-run-threw-is-assert",
+  "part": "wiring",
+  "file": "scripts/dev/mutate-run.mjs",
+  "find": "const hit = failed.find(asserted);",
+  "replace": "const hit = failed.find(Boolean);",
+  "what": "变异检查：抛错、没断言也算抓住",
+  "tests": [
+   "tests/mutate-verdict.test.mjs"
+  ]
+ },
+ {
+  "id": "mutate-run-unfinished-process",
+  "part": "wiring",
+  "file": "scripts/dev/mutate-run.mjs",
+  "find": "if (!lines.some((e) => e.summary)) return",
+  "replace": "if (false) return",
+  "what": "变异检查：跑到一半进程没了也照常判",
+  "tests": [
+   "tests/mutate-verdict.test.mjs"
+  ]
+ },
+ {
+  "id": "mutate-run-broken-as-assert",
+  "part": "wiring",
+  "file": "scripts/dev/mutate-run.mjs",
+  "find": "if (broken) return { status: isFile(broken)",
+  "replace": "if (!broken && broken) return { status: isFile(broken)",
+  "what": "变异检查：缺依赖、名字不存在也能算抓住",
+  "tests": [
+   "tests/mutate-verdict.test.mjs"
+  ]
+ },
+ {
+  "id": "mutate-run-todo-fails",
+  "part": "wiring",
+  "file": "scripts/dev/mutate-run.mjs",
+  "find": "!e.passed && !e.skipped && ",
+  "replace": "!e.passed && ",
+  "what": "变异检查：故意留红的 todo 用例也算失败",
+  "tests": [
+   "tests/mutate-verdict.test.mjs"
+  ]
+ },
+ {
+  "id": "mutate-run-wrapped-missing-name",
+  "part": "wiring",
+  "file": "scripts/dev/mutate-reporter.mjs",
+  "find": "if (WRAPPING.has(own.operator) && missingName(own.actual)) own = own.actual;",
+  "replace": "",
+  "what": "变异检查：断言里包着的「名字不存在」也算抓住",
+  "tests": [
+   "tests/mutate.test.mjs"
+  ]
+ },
+{
+ "id": "CSH-18",
+ "part": "wiring",
+ "file": "electron/wiring/proactive-chat-wiring.ts",
+ "find": "chatWindowSource(scope, except)",
+ "replace": "chatWindowSource(scope)",
+ "what": "「最近聊过」不按编号去掉这一轮",
+ "tests": [
+  "tests/call-second-half-send.test.ts"
+ ]
+}
 ]

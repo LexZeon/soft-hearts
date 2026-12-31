@@ -13,6 +13,7 @@ import { LookAttachments } from '../electron/senses/look-attachments';
 import { validateChatRequest } from '../electron/settings/validation';
 import { lookHint, turnAttachments } from '../src/senses/look-send';
 import { perceptionTurnLine, perceptionTurnState, SCREEN_LOOK_LINE, SHARING_LINE } from '../shared/brain/perception-rule';
+import { finishes } from './helpers/no-clock';
 
 const X263 = ['同事跟你说了声，你看看这个报错。', '同事跟你说——你看看这个报错。'];
 /** 同类：动词后面跟了声、了一句、破折号、省略号、冒号、空格、句号、直接连写；他让我、老板说过、群里有人说；没点名的"，说你看看"。 */
@@ -78,22 +79,14 @@ test('第六轮：按钮不读文字，写着别人的话也照旧取屏幕；�
 });
 
 // The fifth round fixed an exponential regex; the structural rule is one pass over the message plus a first-hit search.
-test('第六轮：最坏的长输入（4000 字重复）也很快，不会卡住', () => {
+test('第六轮：最坏的长输入（4000 字重复）算得完，不会卡住', () => {
   const worst = [
     '说'.repeat(4000), '我说'.repeat(2000), '，说'.repeat(2000), '我跟你说'.repeat(1000), '我' + '跟你'.repeat(1999) + '说',
     '同事'.repeat(1990) + '说，你看看这个报错', '我早'.repeat(1990) + '说，你看看这个报错', '我说了说'.repeat(1000), '让我'.repeat(2000),
     '发了'.repeat(2000), '回我'.repeat(2000), '——'.repeat(1990) + '你看看这个报错', '你看看'.repeat(1333), '我' + '刚才也就'.repeat(999) + '说，你看看',
     '问问'.repeat(2000), '告诉'.repeat(2000), '我们说好了，'.repeat(666),
   ];
-  for (const line of worst) {
-    let best = Infinity;
-    for (let i = 0; i < 3; i++) {
-      const started = performance.now();
-      scanLookRequest(line);
-      best = Math.min(best, performance.now() - started);
-    }
-    assert.ok(best < 50, `${line.slice(0, 12)}…（${line.length} 字）took ${best.toFixed(1)} ms`);
-  }
+  for (const line of worst) finishes(() => scanLookRequest(line), `${line.slice(0, 12)}…（${line.length} 字）`);
 });
 
 /** The real send path (window half, host attachments, chat entry check, perception line); the capture port and Claude are fakes. */

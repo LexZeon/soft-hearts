@@ -7,6 +7,7 @@
 // electron/main.ts and electron/wiring/*.ts, so it follows the code when it moves) over fakes. Before this file most of these checks had
 // no test that failed when the check was removed (the mutation table in the record).
 // Reads as text (test-affected selects this test when they change): 'electron/main.ts', 'electron/wiring/initiative-wiring.ts'.
+import { withHelpHere } from '../electron/wiring/help-here-wiring';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,7 +31,7 @@ interface Cue { id: string; kind: 'speech' | 'motion' | 'look'; source?: unknown
 interface Claimants { memorial(c: Cue): boolean; r20(c: Cue): boolean; vision(c: Cue): boolean; ambient(c: Cue): boolean; ambientPassed(c: Cue): void; touch(c: Cue): boolean; moment(c: Cue): unknown }
 
 /** The mood publish (the callback CompanionService is made with) and her cue's owner as the clock reads it (moodCueOwner). */
-function moodPublish(world: { hands?: (cue: Cue | null) => boolean; opening?: (cue: Cue | null, claimants: Claimants) => string | null; scopeThrows?: boolean }) {
+function moodPublish(world: { hands?: (cue: Cue | null) => boolean; opening?: (cue: Cue | null, claimants: Claimants) => string | null; scopeThrows?: boolean; locked?: boolean }) {
   const log: string[] = [], openingCalls: { cue: Cue | null; claimants: Claimants }[] = [], broadcasts: { channel: string; value: unknown }[] = [];
   const env = {
     refreshSingleEmojiContext: () => { log.push('emoji'); },
@@ -44,6 +45,7 @@ function moodPublish(world: { hands?: (cue: Cue | null) => boolean; opening?: (c
     visionEligible: () => true, ambientComments: { canTake: () => true, pass: () => { log.push('ambient.pass'); }, observe: () => { log.push('ambient.observe'); } },
     touchBrain: { claims: () => false }, unboundNoticedClaims: () => false, // Unbound step 4: beside the touch's claimant
     moments: { claims: () => null }, // I-188: the moments' claimant
+    lockRests: () => world.locked === true, // 2026-12-28: the user locked the screen with the microphone on
     claimedView, companion: { mood: { cueHidden: () => {} } }, withBodyPose: (view: unknown) => view,
     broadcast: (channel: string, value: unknown) => { broadcasts.push({ channel, value }); },
     moodJudge: { watch: () => { log.push('judge.watch'); } },
@@ -64,6 +66,16 @@ test('cue chain: her hand is asked first; when it takes the cue nobody else is a
   assert.deepEqual(flow.owner(), { id: 'm1', owner: 'hands' }, 'the clock reads who owns the cue');
   const mood = broadcasts.find(b => b.channel === 'desk:mood')!.value as { snapshot: { cue: unknown } };
   assert.equal(mood.snapshot.cue, null, 'the windows do not see a cue her hand took');
+});
+
+test('cue chain: behind a screen the user locked with the microphone on, no small motion of hers is asked for; a speech cue still goes to the opening (a reminder is said)', () => {
+  const { flow, view, openingCalls, log } = moodPublish({ hands: () => true, opening: () => 'inner', locked: true });
+  flow.publish(view({ id: 'm1', kind: 'motion' }));
+  assert.equal(log.includes('hands.claimCue') || openingCalls.length > 0, false);
+  assert.deepEqual(flow.owner(), { id: 'm1', owner: null });
+  const speech = moodPublish({ hands: () => false, opening: () => 'inner', locked: true });
+  speech.flow.publish(speech.view({ id: 's1', kind: 'speech' }));
+  assert.equal(speech.openingCalls.length, 1);
 });
 
 test('cue chain: when her hand passes, the opening choice is asked exactly once, with the cue and the view; its answer is the owner', () => {
@@ -118,7 +130,7 @@ test('the proactive-speech gate: the same object for the inner loop and R20; it 
   assert.equal(option('innerLoopHost', 'gate', { proactiveSpeechGate: shared }), shared, 'the inner loop uses the shared gate');
   assert.equal(option('r20ProactiveOffers', 'gate', { proactiveSpeechGate: shared }), shared, 'R20 uses the shared gate');
   let asleep = false;
-  const resting = option<() => boolean>('proactiveSpeechGate', 'resting', { innerLoopHost: { loop: { asleep: () => asleep } } });
+  const resting = option<() => boolean>('proactiveSpeechGate', 'resting', { innerLoopHost: { loop: { asleep: () => asleep } } }); // I-309: sleep and nothing else
   assert.equal(resting(), false);
   asleep = true;
   assert.equal(resting(), true, 'asleep, no proactive line starts or commits (T-209)');
@@ -165,18 +177,23 @@ test('the chat turn cancels a proactive line still out before her reply (the use
 // ---------------------------------------------------------------- a line nobody answered comes back to her
 
 test('no reply: her prompt hears how many of her lines went unanswered; what she said first and an invite she got an answer to reach her urge', async () => {
-  const context = option<{ unanswered(): number }>('innerLoopHost', 'context', { companion: { mood: { unansweredSpeech: () => 3 } }, proactiveChatFor: () => () => '' /* I-178 */ });
+  const context = option<{ unanswered(): number }>('innerLoopHost', 'context', { companion: { mood: { unansweredSpeech: () => 3 } }, proactiveChatFor: () => () => '' /* I-178 */, withHelpHere, cardLanguageOf: () => 'zh-CN' });
   assert.equal(context.unanswered(), 3, 'I-039: the unanswered count is one line in her prompt');
   const spoke: unknown[] = [], delivered: string[] = [], archived: unknown[] = [];
-  const archive = option<(message: unknown) => Promise<void>>('innerLoopHost', 'archive', {
+  const greeted: unknown[] = [], heard: unknown[] = [];
+  const archive = option<(message: unknown, owner?: string) => Promise<void>>('innerLoopHost', 'archive', {
+    knowsOthers: { spoke: (owner?: string) => { heard.push(owner); } },
+    moments: { herSpoke: (owner?: string) => { greeted.push(owner); } }, // 2026-12-26: a first meeting still waiting to be asked again is over
     keepsake: { noteDelivered: (id: string) => { delivered.push(`keepsake:${id}`); } }, specialDay: { noteDelivered: (id: string) => { delivered.push(`special:${id}`); } },
     impulse: { spoke: (...args: unknown[]) => { spoke.push(args); } }, companion: { currentScope: () => ({ characterId: 'her' }), ownerScope: (owner?: string) => ({ characterId: owner ?? 'her' }) /* I-209 step 2 */, memory: { appendInitiative: async (...args: unknown[]) => { archived.push(args); } } },
     speechScope: () => 's', broadcast: () => {},
   });
   await archive({ id: 'm1', text: '在吗', origin: { at: 5 } });
-  assert.deepEqual(spoke, [['在吗', 'm1']], 'she spoke first: whether the user answers comes back to her mood (松绑)');
+  assert.deepEqual(spoke, [['在吗', 'm1', undefined]], 'she spoke first: whether the user answers comes back to her mood (松绑)');
   assert.deepEqual(delivered, ['keepsake:m1', 'special:m1']);
   assert.equal(archived.length, 1);
+  assert.deepEqual(greeted, [undefined], 'every line she says by herself is told to her moments');
+  assert.deepEqual(heard, [undefined], 'I-312: a line of hers that was kept is what makes her know whom else the user talked with');
   const answered: unknown[] = [];
   const journal = option<(id: string, entry: Record<string, unknown>) => void>('rps', 'journal', {
     appJournal: { rps: () => {} }, impulse: { inviteAnswered: (...args: unknown[]) => { answered.push(args); } }, moodJudge: { host: { note: () => {} } }, hands: { host: { gameEnded: () => {} } },
@@ -215,10 +232,10 @@ test('quota: the inner loop and her urge only act while she can express herself 
     can = true; available = false; assert.equal(canExpress(), false, `${variable}: Claude unavailable`);
   }
   // A sandbox name is passed by value: each case evaluates the option again over its own world.
-  const current = (change: (world: ReturnType<typeof freeWorld>['world'], phase: { value: string }) => void) => {
-    const { world, env } = freeWorld(); const phase = { value: 'idle' };
+  const current = (change: (world: ReturnType<typeof freeWorld>['world'], phase: { value: string; asked?: boolean; visitor?: boolean }) => void) => {
+    const { world, env } = freeWorld(); const phase: { value: string; asked?: boolean; visitor?: boolean } = { value: 'idle' };
     change(world, phase);
-    return option<() => boolean>('innerLoopHost', 'current', { ...env, userInputUntil: world.typingUntil, store: {}, companion: { mood: { get: () => ({ snapshot: { phase: phase.value } }) } } })();
+    return option<() => boolean>('innerLoopHost', 'current', { ...env, promptForUser: phase.asked === true, visitorThere: () => phase.visitor === true, userInputUntil: world.typingUntil, store: {}, companion: { mood: { get: () => ({ snapshot: { phase: phase.value } }) } } })();
   };
   assert.equal(current(() => {}), true);
   assert.equal(current(world => { world.typingUntil = Date.now() + 60_000; }), false, 'the user is typing');
@@ -226,6 +243,8 @@ test('quota: the inner loop and her urge only act while she can express herself 
   assert.equal(current((_world, phase) => { phase.value = 'pat'; }), false, 'not idle');
   assert.equal(current(world => { world.chat = true; }), false, 'a chat reply is running');
   assert.equal(current(world => { world.visible = false; }), false, 'she is not on the screen');
+  assert.equal(current((_world, phase) => { phase.asked = true; phase.visitor = true; }), false, 'thought of with the user\'s things, and someone else sat down meanwhile');
+  assert.equal(current((_world, phase) => { phase.visitor = true; }), true, 'thought of for the visitor (nothing of the user\'s in it)');
 });
 
 // ---------------------------------------------------------------- the deep-night rest reminder: once a night, across restarts

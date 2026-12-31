@@ -9,6 +9,7 @@
  */
 import { SPEECH_BEAT_CLOSE, SPEECH_BEAT_OPEN, beatGoToOf, beatHowOf, describeBeats, filterSpeechBeats, isSpeechBeatWord } from './choose';
 import { goToText } from './go-to';
+import { greyLineForUi } from './grey-line';
 import type { SpeechBeat } from './interface';
 
 /** 把拍子插回显示的字里（at 是显示的字里的位置）；位置不对、词不在词表里的拍子跳过。 */
@@ -31,5 +32,5 @@ export function speechBeatHistoryText(input: { text: string; beats: readonly Spe
 export function speechBeatShownText(content: string): { text: string; performed: string | null } {
   if (typeof content !== 'string' || (!content.includes(SPEECH_BEAT_OPEN) && !/[[【〖]/u.test(content))) return { text: typeof content === 'string' ? content : '', performed: null };
   const summary = filterSpeechBeats(content);
-  return summary.performanceOnly ? { text: '', performed: describeBeats(summary.beats) } : { text: summary.text, performed: null };
+  return summary.performanceOnly ? { text: '', performed: greyLineForUi({ performanceOnly: true, beats: summary.beats, line: describeBeats(summary.beats) }) } : { text: summary.text, performed: null };
 }

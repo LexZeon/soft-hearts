@@ -3,7 +3,7 @@
 // below from it instead of reaching into MMD data. README.md lists which stage parts read it so far.
 import type { Bone, Object3D, SkinnedMesh } from 'three';
 import type { ModelProfileInput } from '../../../shared/stage/model-profile';
-import type { FingerSlot, MorphSlot, NamedFaceShape, StandardBone } from '../../../shared/foundation/universal-skeleton';
+import type { FingerSlot, MorphSlot, StandardBone, VrmFaceShape, Vec3 } from '../../../shared/foundation/universal-skeleton';
 import type { RigBone } from '../../../shared/actions';
 import type { VrmLookAt } from '../../../shared/stage/vrm/vrm-read';
 
@@ -15,6 +15,24 @@ export interface ModelBounds { readonly height: number; readonly width: number; 
 /** One morph a table entry writes: which mesh, which morph target, how much at full weight. */
 export interface MorphBind { readonly mesh: SkinnedMesh; readonly index: number; readonly weight: number }
 
+/** What the spec has no number for: a guessed chain must neither blow up at a walk nor fold over. */
+export interface SpringManner {
+  /** The share of her motion its tails lag behind, under the user's strength. */
+  readonly swing: number;
+  /** The share of the drag felt against still air (1: all of it, the spec's); the rest only damps its motion against what it hangs from. */
+  readonly air: number;
+  /** What it hangs from gains or loses speed faster than this (m/s²): the rest carries it along, so a yank swings it no further. */
+  readonly most: number;
+  /** It turns no faster than this against what it hangs from (rad/s). */
+  readonly spin: number;
+  /** Where a joint below the first comes to rest: this share as it hangs from her (its weight), the rest in line with the joint above (its stiffness). Lifted over a thigh, a hem falls. */
+  readonly hang: number;
+  /** Bent this far from its rest (rad) it pulls back several times harder: nothing folds over. */
+  readonly bend: number;
+  /** It leaves her head upward and comes over (a sprig): styled to hold itself, it does not fall to one side and then the other as her head turns. */
+  readonly sprig?: boolean;
+}
+
 /**
  * One spring chain (VRM spring bone): bones root to tip and its settings, simulated by src/stage/vrm-spring/ (I-152 step 3).
  * `gravityDir` is in the stage's world (she faces +Z): VRM 0.x's Unity-space direction is turned at load (vrm.ts).
@@ -22,10 +40,16 @@ export interface MorphBind { readonly mesh: SkinnedMesh; readonly index: number;
 export interface SpringChain {
   readonly name: string;
   readonly joints: readonly { readonly bone: Bone; readonly hitRadius: number; readonly stiffness: number; readonly gravityPower: number;
-    readonly gravityDir: readonly [number, number, number]; readonly dragForce: number }[];
+    readonly gravityDir: readonly [number, number, number]; readonly dragForce: number;
+    /** Where this joint's bone ends, in its own space, when no next joint says so (../mmd-spring/). */
+    readonly tail?: readonly [number, number, number] }[];
   readonly colliderGroups: readonly number[];
   /** VRM 0.x: the last joint swings too, its tail 7 cm along its own bone (UniVRM's rule). VRM 1.0: the last joint is only the tail. */
   readonly leafTail?: boolean;
+  /** Which of her body's measured capsules hold it (../mmd-spring/). Absent: read from where it hangs (hair: head and torso, a skirt: legs). */
+  /** How it takes her motion, where we guess it (../mmd-spring/feel.ts). Absent: a file's own chain, by the spec alone. */
+  readonly manner?: SpringManner;
+  readonly against?: { readonly legs: boolean; readonly torso: boolean };
 }
 
 /** One spring collider on its node: offset (and a capsule's tail) in the node's own space, radius, both in the file's metres. */
@@ -68,6 +92,12 @@ export interface ProfileSource {
   readonly root: Object3D;
   /** Morph name → index (the old name-only fallback reads it). */
   readonly morphDictionary: Readonly<Record<string, number>> | undefined;
+  /**
+   * I-284: where the eyes are seen, in model space ([the model's left, its right]), when they are not at the eye bones (a VRM's eye
+   * bones are its look-at pivots): the fallback cheeks the pinch uses measure from these (StageModelProfile.attachHead). Absent: the
+   * profile's own eye pair.
+   */
+  readonly eyes?: readonly Vec3[] | null;
 }
 
 export interface LoadedModel {
@@ -92,13 +122,20 @@ export interface LoadedModel {
   finger(slot: FingerSlot): Bone | undefined;
   /** Expression slot → the morphs it writes (empty when the model has none). */
   expression(slot: MorphSlot): readonly MorphBind[];
+  /**
+   * This slot's expression is a preset for the whole face (a VRM whose only smile is "happy": lids, mouth, cheeks and brows in one), taken because the
+   * model has no shape for the part by name (src/unbound/model/smile-split.ts asks the face's geometry too, and takes such a smile apart). Absent: no.
+   */
+  wholeFace?(slot: MorphSlot): boolean;
   /** An expression by the model's own name (VRM: lookUp, relaxed, a custom one); empty when the model has none by that name. */
   expressionNamed(name: string): readonly MorphBind[];
   /**
    * I-164: one of her face actions' named shapes (cheekPuff, tongueOut …, shared/foundation/universal-skeleton.ts NAMED_FACE_SHAPES) on this
    * model; empty when it has none. VRM only (shared/stage/vrm/face-shapes.ts says the order); MMD models find them through their profile.
    */
-  faceShape?(shape: NamedFaceShape): readonly MorphBind[];
+  faceShape?(shape: VrmFaceShape): readonly MorphBind[];
+  /** I-313: her lids drawn back and nothing else (VRM only, shared/stage/vrm/face-shapes.ts); empty when it has no such shape. */
+  eyesSpread?(): readonly MorphBind[];
   /** How the model's eyes look around (VRM lookAt: eye bones or look expressions, and how far); null for MMD (its eye bones as they are). */
   readonly lookAt: VrmLookAt | null;
   readonly physics: ModelPhysicsDescription;

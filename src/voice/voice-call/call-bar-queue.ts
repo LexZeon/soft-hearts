@@ -2,7 +2,7 @@
  * I-258 (第②块 "要，一起收拾"): the call's hints take turns under the call button.
  * Before, the headphone hint, the headset-microphone note and the change-microphone question could all sit on screen at once.
  * Now one at a time:
- *  - the change-microphone question (the card) goes first and stays until the user answers it or hangs up;
+ *  - the change-microphone question (the card) goes first; unanswered after `noticeMs` it folds to one line with 「看看」, which opens it again;
  *  - plain lines (the headphone hint with 「不再提醒」, the headset note) show for `noticeMs`, fold away, and the next one comes;
  *  - nothing shows right after the call connects: the first one waits until the first turn is done (the user spoke, she answered)
  *    or `settleMs` passed with nobody talking;
@@ -10,6 +10,7 @@
  * It sits between the advisor (call-mic.ts, which decides what is shown and when; once a day, 「不再提醒」 and the rest are unchanged)
  * and the drawing (call-devices-card.ts). Pure apart from the injected timers. Numbers: shared/behaviors/call-devices/knobs.ts.
  */
+import { CALL_DEVICE_TEXT } from '../../../shared/voice/call-devices';
 import type { CallBarPorts, CardAnswer } from './call-mic';
 
 type Item =
@@ -42,7 +43,7 @@ export class CallBarQueue implements CallBarPorts {
   card(text: string, answer: (value: CardAnswer) => void): void {
     const item: Item = { kind: 'card', text, answer };
     const at = this.waiting.findIndex(waiting => waiting.kind === 'card');
-    if (this.shown?.kind === 'card') { this.shown = item; this.draw(); return; }
+    if (this.shown?.kind === 'card') { this.shown = item; this.stopNotice(); this.draw(); this.foldLater(); return; }
     if (at >= 0) this.waiting[at] = item; else this.waiting.unshift(item);
     this.pump();
   }
@@ -69,7 +70,7 @@ export class CallBarQueue implements CallBarPorts {
     this.pump();
   }
   private dismiss(): void {
-    if (this.noticeTimer !== null) { this.options.timers.clear(this.noticeTimer); this.noticeTimer = null; }
+    this.stopNotice();
     if (this.shown) { this.shown = null; this.options.inner.clear(); }
   }
   private pump(): void {
@@ -81,9 +82,20 @@ export class CallBarQueue implements CallBarPorts {
     const next = this.waiting.shift(); // a question was put at the front when it arrived (card()), plain lines queue behind it
     if (!next) return;
     this.shown = next; this.draw();
-    if (next.kind === 'line') {
-      this.noticeTimer = this.options.timers.set(() => { this.noticeTimer = null; this.dismiss(); this.pump(); }, this.options.noticeMs);
-    }
+    if (next.kind === 'card') this.foldLater();
+    else this.noticeTimer = this.options.timers.set(() => { this.noticeTimer = null; this.dismiss(); this.pump(); }, this.options.noticeMs);
+  }
+  private stopNotice(): void {
+    if (this.noticeTimer !== null) { this.options.timers.clear(this.noticeTimer); this.noticeTimer = null; }
+  }
+  /** Nothing clicked: the question shrinks to a line, still there to be opened; opened again, it stays. */
+  private foldLater(): void {
+    this.noticeTimer = this.options.timers.set(() => {
+      this.noticeTimer = null;
+      if (this.shown?.kind !== 'card') return;
+      this.options.inner.clear();
+      this.options.inner.line(CALL_DEVICE_TEXT.folded, { label: CALL_DEVICE_TEXT.look, run: () => this.draw() });
+    }, this.options.noticeMs);
   }
   private draw(): void {
     const { inner } = this.options, item = this.shown;

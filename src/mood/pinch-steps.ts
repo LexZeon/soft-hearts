@@ -9,15 +9,15 @@ import { readPinchStrength, stepOf, type PinchStep } from '../../shared/behavior
 export const PINCH_STEP_LOOK_MS = 250;
 
 export class PinchStepper {
-  private session = '';
+  private press = '';
   private told: PinchStep = 0;
   private looked = -Infinity;
 
   constructor(private readonly read: (() => number | null) | undefined, private readonly everyMs = PINCH_STEP_LOOK_MS) {}
 
-  /** A look at `now` for the held pinch `sessionId`: the new step to tell the host (1 or 2), or null. */
-  tick(now: number, sessionId: string): 1 | 2 | null {
-    if (sessionId !== this.session) { this.session = sessionId; this.told = 0; this.looked = -Infinity; }
+  /** A look at `now` for the held pinch `press` (the id it was pressed with): the new step to tell the host (1 or 2), or null. */
+  tick(now: number, press: string): 1 | 2 | null {
+    if (press !== this.press) { this.press = press; this.told = 0; this.looked = -Infinity; }
     if (!this.read || !Number.isFinite(now) || now - this.looked < this.everyMs) return null;
     this.looked = now;
     let strength: number | null = null;

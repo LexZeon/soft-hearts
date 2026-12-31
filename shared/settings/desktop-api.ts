@@ -10,7 +10,8 @@ export interface SettingsDesktopAPI {
   getUiLanguage(): Promise<import('../foundation/ui-language').UiLanguageView>;
   setUiLanguage(preference: import('../foundation/ui-language').UiLanguagePreference): Promise<import('../foundation/ui-language').UiLanguageView>;
   getSettings(): Promise<AppSettings>;
-  saveSettings(settings: AppSettings, assetBaseline?: AssetSaveBaseline): Promise<AppSettings>;
+  /** `seen`: the settings this form was made from; only what differs from them is changed (electron/settings/save-form.ts). */
+  saveSettings(settings: AppSettings, assetBaseline?: AssetSaveBaseline, seen?: AppSettings): Promise<AppSettings>;
   /**
    * I-246 shared pieces (item 7): the chat agent's API key, for an edition whose agent signs in with one (edition file `signIn`). The
    * host encrypts and keeps it; the page only ever learns whether one is stored and whether this edition wants one, never the key.
@@ -22,7 +23,7 @@ export interface SettingsDesktopAPI {
   chooseCompanionCommand(request: CompanionCommandChoiceRequest): Promise<CompanionCommandView | null>;
   onCompanionCommandView(callback: (view: CompanionCommandView) => void): () => void;
   /** An optional page of the control window (the host ignores anything not in 「带我去」's closed list). */
-  openControls(page?: import('../initiative').TakeMeThereId): Promise<void>;
+  openControls(page?: import('../initiative').TakeMeThereId, focus?: { anchor: string }): Promise<void>;
   resetSettings(): Promise<AppSettings>;
   quit(): Promise<void>;
 }

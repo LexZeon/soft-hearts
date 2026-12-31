@@ -17,11 +17,12 @@ import { syntheticVrm } from './synthetic-vrm';
  * loadWindowModel): the measure (its painted blush) before her body moves, the figure at the origin, the window body with the shipped idle,
  * settled once (arms down), and the window camera framed on her standing bounds.
  */
-export async function windowVrm(bytes: Uint8Array, seed = 7) {
+/** `idle`: the shipped idle (default) or the procedural one the app falls back to when the files are missing (Codex T-1371). */
+export async function windowVrm(bytes: Uint8Array, seed = 7, idleSource: 'shipped' | 'procedural' = 'shipped') {
   const standard = await syntheticStandardBody('1.0', bytes);
   const measure = measureWindowModel(standard.mesh, standard, false);
   const figure = new UnboundFigure(standard.mesh, { xM: 0, depthM: 0 });
-  const idle = await shippedIdle();
+  const idle = idleSource === 'shipped' ? await shippedIdle() : null;
   let s = seed; const random = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const body = new WindowBody(figure, async heightM => createBundledIdle(heightM, idle, 11), random, standard);
   await new Promise(resolve => setImmediate(resolve)); // the idle is made

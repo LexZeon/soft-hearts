@@ -2,10 +2,12 @@ import {
   AnimationClip,
   type AnimationAction,
   type AnimationMixer,
+  type KeyframeTrack,
   type SkinnedMesh,
 } from "three";
 import { MMDAnimationHelper } from "three/examples/jsm/animation/MMDAnimationHelper.js";
 import type { BehaviorBodyDependencies } from "./behavior-body";
+import { HandOwnership, firstNameMisses } from "../../shared/foundation/hand-ownership";
 
 export type MotionLayerChannel = "pose" | "gesture" | "expression";
 
@@ -52,12 +54,31 @@ export class LayeredMmdAnimation {
   private readonly playing: Partial<Record<MotionLayerChannel, PlayingLayer>> = {};
   private legacy = false;
   private disposed = false;
+  /** Finger names three would bind to a bone outside their hand: the hand's own bone (index) instead, or none (once per model). */
+  private readonly fingerMisses: Map<string, number | null>;
 
   constructor(private readonly mesh: SkinnedMesh) {
+    this.fingerMisses = firstNameMisses(new HandOwnership(mesh.skeleton.bones));
     this.helper = new MMDAnimationHelper({ sync: false, resetPhysicsOnLoop: false });
     // An empty array still asks the helper to create its mixer and IK/grant solvers.
     this.helper.add(mesh, { animation: [], physics: false });
     this.mixer = this.helper.objects.get(mesh)!.mixer!;
+  }
+
+  /**
+   * 2026-12-20 (Codex T-1800; shared/foundation/hand-ownership.ts): three binds a track to the first bone of its name, so on a model whose
+   * helper under her chest shares a finger's name the base motion turned the helper. Such a finger track drives the bone of that name in its own
+   * hand (named by its index, which three's binding reads as the bone's place) or, when the hand has none, nothing. Other tracks as they are.
+   */
+  private ownedTrack(track: KeyframeTrack): KeyframeTrack[] {
+    if (!this.fingerMisses.size) return [track];
+    const match = /^\.bones\[([^\]]+)\]\.(position|quaternion|scale)$/.exec(track.name);
+    if (!match || !this.fingerMisses.has(match[1])) return [track];
+    const index = this.fingerMisses.get(match[1]);
+    if (index === null || index === undefined || this.mesh.skeleton.bones.some(bone => bone.name === String(index))) return [];
+    const moved = track.clone();
+    moved.name = `.bones[${index}].${match[2]}`;
+    return [moved];
   }
 
   /** Return only properties whose source or playback phase actually changed. */
@@ -93,7 +114,7 @@ export class LayeredMmdAnimation {
         const kind = motionTrackChannel(track.name);
         if (channel === "pose") return kind !== null && kind !== "expression" && !gestureTracks.has(track.name);
         return kind === channel;
-      });
+      }).flatMap(track => this.ownedTrack(track));
       // Keep the authored timeline even when a layer has no matching tracks.
       const clip = new AnimationClip(`${source.name}:${channel}`, Math.max(source.duration, 1 / 30), tracks, source.blendMode);
       const action = this.mixer.clipAction(clip).play();
@@ -150,7 +171,58 @@ export class LayeredMmdAnimation {
     this.source = { ...EMPTY_CLIPS };
   }
 
+  /**
+   * 「测试：待机定格」 (developer mode; Unbound's window, src/unbound/window-mode/window-stand-still.ts): the pose layer crossfades by `weight`
+   * (0..1, eased by the caller) to a still copy of its own first frame, so a looping stand holds the same pose on every model whenever it
+   * was asked. The playing pose keeps its clock under it (back to where it is now when the weight goes). 0: as before, the copy dropped.
+   * Only her body is held: a legacy pose layer's face (morph tracks) plays on (C-493 item 4).
+   */
+  holdPose(weight: number): void {
+    const pose = this.playing.pose, w = Number.isFinite(weight) ? Math.min(1, Math.max(0, weight)) : 0;
+    if (!pose || w <= 0) { this.dropHeldPose(); return; }
+    if (this.heldPose?.of !== pose.clip) {
+      this.dropHeldPose();
+      this.restoreBoneSnapshot();
+      // Only her body is held (C-493 item 4). A legacy pose layer (one picked motion, every track) carries the motion's face too: its
+      // tracks go on a live copy on the pose's clock that takes the weight the pose gives, so the face still adds up to 1 at the same frame.
+      // Kept here, not split out in setClips, so nothing changes for anyone while nothing is held (a split pose layer has no face: as before).
+      const body = pose.clip.tracks.filter(track => motionTrackChannel(track.name) !== "expression");
+      const faceTracks = pose.clip.tracks.filter(track => motionTrackChannel(track.name) === "expression");
+      const clip = new AnimationClip(`${pose.clip.name}:held`, pose.clip.duration, body, pose.clip.blendMode);
+      const action = this.mixer.clipAction(clip).play();
+      action.time = 0; action.timeScale = 0;
+      let face: PlayingLayer | null = null;
+      if (faceTracks.length) {
+        const faceClip = new AnimationClip(`${pose.clip.name}:face`, pose.clip.duration, faceTracks, pose.clip.blendMode);
+        face = { clip: faceClip, action: this.mixer.clipAction(faceClip).play() };
+        face.action.timeScale = pose.action.timeScale; face.action.weight = 0;
+      }
+      this.heldPose = { of: pose.clip, clip, action, face, w: -1 };
+      this.saveBoneSnapshot();
+    }
+    const face = this.heldPose.face;
+    // C-495: the pose's clock *and its speed* can change after the copy was made (a probe slows it, a caller retimes the pose): the face
+    // copy follows both, so the two samples the mixer averages are the same time of the same face.
+    if (face) { face.action.timeScale = pose.action.timeScale; face.action.time = pose.action.time; }
+    // Written only when the weight changes (while it eases). The pose's weight has one owner: while it is held or eases no automatic body
+    // motion (behavior-body.ts, which would take this change for a base fade and stop in one frame) plays; one showing is handed back
+    // first (C-493, the window's gates: src/unbound/window-mode/window-stand-still.ts withStillGates).
+    if (w !== this.heldPose.w) { this.heldPose.w = w; this.heldPose.action.weight = w; pose.action.weight = 1 - w; if (face) face.action.weight = w; }
+  }
+  /** The playing pose's weight (exactly 1 unless 待机定格 or an automatic body motion has some of it); null without a pose. Read only. */
+  get poseWeight(): number | null { return this.playing.pose?.action.weight ?? null; }
+  private heldPose: { of: AnimationClip; clip: AnimationClip; action: AnimationAction; face: PlayingLayer | null; w: number } | null = null;
+  private dropHeldPose(): void {
+    const held = this.heldPose;
+    if (!held) return;
+    this.heldPose = null;
+    held.action.stop(); this.mixer.uncacheAction(held.clip, this.mesh);
+    if (held.face) { held.face.action.stop(); this.mixer.uncacheAction(held.face.clip, this.mesh); }
+    if (this.playing.pose?.clip === held.of) this.playing.pose.action.weight = 1;
+  }
+
   private removeLayer(channel: MotionLayerChannel): void {
+    if (channel === "pose") this.dropHeldPose();
     const layer = this.playing[channel];
     if (!layer) return;
     layer.action.stop();

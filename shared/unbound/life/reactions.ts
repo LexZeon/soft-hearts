@@ -57,7 +57,7 @@ export class PresenceTracker {
 
   update(signals: LifeSignals, now: number): LifeCue[] {
     const cues: LifeCue[] = [], pose = signals.pose;
-    if (!pose) { this.reset(); return cues; }
+    if (!pose) { this.forget(); return cues; }
     if (!pose.present) {
       this.presentSince = null; this.facingSince = null; this.facingTold = false; this.postureSince = null; this.postureTold = false;
       this.absentSince ??= now;
@@ -90,8 +90,10 @@ export class PresenceTracker {
     return cues;
   }
 
-  /** The camera stopped (or she went in): nothing carries over. */
-  reset(): void {
+  /** She went in: nothing carries over. */
+  reset(): void { this.forget(); this.lastEvent = {}; }
+  /** The camera stopped: she starts looking anew. Only the gap between two waves stays, so one wave is not two when the picture drops out for a moment. */
+  private forget(): void {
     this.presentSince = this.absentSince = this.facingSince = this.postureSince = null;
     this.leftTold = this.facingTold = this.postureTold = false;
   }

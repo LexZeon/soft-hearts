@@ -60,21 +60,23 @@ test('accepted physical/direct events retain sleep pressure, deduplicate and iso
 test('corrupt existing fatigue data is preserved and never overwritten by an in-memory fallback', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'soft-hearts-fatigue-corrupt-')), c = clockFixture();
   try {
-    const file = path.join(dir, 'fatigue-state.json'), raw = '{"version":1,"profiles":[{"characterId":"gene","A":999}]}';
+    const file = path.join(dir, 'fatigue-state.json'), raw = '{"version":1,"profiles":[{"characterId":"gene","A":0.4'; // cut in half; one row that cannot be read: tests/readings-saved-stores.test.ts
     await writeFile(file, raw); const host = new FatigueHost(dir, c.clock); await host.load();
     assert.match(host.activate('gene', channels, channels).storageError!, /原 fatigue-state.json 已保留/);
     assert.equal(await host.flush(), false); assert.equal(await readFile(file, 'utf8'), raw);
   } finally { await removeOwnedTemp(dir); }
 });
 
-test('wall rollback keeps the persisted high-water mark instead of reusing an offline interval', async () => {
+// c641 (docs/claude/2026-12-24-review-c641-mood.md): a mark that lies ahead of the clock at the start is read as "just now". Kept as it was,
+// a file written while the clock stood a year ahead meant a year without any rest of hers counting.
+test('wall rollback keeps the high-water mark instead of reusing an offline interval; a mark from "later" is just now', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'soft-hearts-fatigue-clock-')), c = clockFixture();
   try {
-    const highWater = c.wall() + 3_600_000; await seeded(dir, highWater);
+    const loadedAt = c.wall(); await seeded(dir, loadedAt + 3_600_000);
     const host = new FatigueHost(dir, c.clock); await host.load(); host.activate('gene', channels, channels);
     c.setWall(c.wall() - 3_600_000); c.step(1000); host.update('gene', channels, channels); await host.flush();
     const stored = JSON.parse(await readFile(path.join(dir, 'fatigue-state.json'), 'utf8'));
-    assert.equal(stored.profiles[0].wallMs, highWater);
+    assert.equal(stored.profiles[0].wallMs, loadedAt);
   } finally { await removeOwnedTemp(dir); }
 });
 

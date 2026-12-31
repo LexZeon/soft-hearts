@@ -40,6 +40,13 @@ export function encodeWav(pcm: Float32Array, sampleRate = 16000): ArrayBuffer {
   return buffer;
 }
 
+/** How loud a chunk is (RMS). */
+export function loudness(samples: Float32Array): number {
+  let energy = 0;
+  for (const sample of samples) energy += sample * sample;
+  return Math.sqrt(energy / Math.max(1, samples.length));
+}
+
 /** One bounded utterance; short noises are discarded and trailing silence is trimmed. */
 export class VoiceSegmenter {
   private chunks: Float32Array[] = [];
@@ -55,6 +62,8 @@ export class VoiceSegmenter {
     if (this.length) return;
     for (const chunk of chunks) { this.chunks.push(chunk.slice()); this.length += chunk.length; }
   }
+  /** What was collected so far, taken away (an utterance that goes on elsewhere: ./on-way-input.ts). */
+  takeChunks(): Float32Array[] { const chunks = this.chunks; this.reset(); return chunks; }
   /**
    * `silenceSeconds`: how long a pause ends the utterance (I-091 call mode passes its knob; otherwise 0.65 s as before).
    * `speechOverride` (I-099, a call's VAD): whether this chunk is speech, instead of its loudness against `level`.
@@ -99,4 +108,10 @@ export class VoiceSegmenter {
     this.reset();
     return result;
   }
+}
+
+/** I-257: the sentence being collected as the recognizer gets a finished one (16 kHz WAV): its last `seconds`, the quiet at its end cut to `tailMs`. */
+export function clipSoFar(segmenter: Pick<VoiceSegmenter, 'tail'>, sampleRate: number, seconds: number, tailMs: number): ArrayBuffer | null {
+  const raw = segmenter.tail(sampleRate, seconds, tailMs);
+  return raw ? encodeWav(resamplePcm(raw, sampleRate)) : null;
 }

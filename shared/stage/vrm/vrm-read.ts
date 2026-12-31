@@ -3,6 +3,7 @@
  * spring bones and colliders, MToon outline data, meta. VRM 0.x is translated here (bone names, expression presets, spring
  * groups expanded into chains, collider offsets' z flipped, facing −Z), so nothing downstream knows which version it was.
  */
+import { vrm0MaterialIndex } from './vrm0-mtoon';
 import { VrmImportError, type GltfJson } from './gltf-json';
 
 /** What the reader needs of a GLB: its JSON chunk (the converter passes its parsed GLB; the stage passes GLTFLoader's parser.json). */
@@ -115,7 +116,8 @@ function readVrm1(glb: GltfDocument, vrm: Obj, springExtension: Obj | null): Vrm
         const entry = obj(bind);
         if (!entry || !validNode(glb, entry.node)) continue;
         const mesh = glb.json.nodes![entry.node as number].mesh;
-        if (mesh === undefined || !Number.isInteger(entry.index)) continue;
+        // A morph target index is a glTF index: negative is not a target (the adapter also checks it against the mesh's count).
+        if (mesh === undefined || !Number.isInteger(entry.index) || (entry.index as number) < 0) continue;
         binds.push({ mesh, index: entry.index as number, weight: num(entry.weight, 1) });
       }
       expressions.push({ name, preset, binds, binary: expression.isBinary === true });
@@ -188,7 +190,7 @@ function readVrm0(glb: GltfDocument, vrm: Obj): VrmSource {
     const binds: ExpressionBind[] = [];
     for (const bindValue of Array.isArray(group.binds) ? group.binds : []) {
       const bind = obj(bindValue);
-      if (!bind || !Number.isInteger(bind.mesh) || !Number.isInteger(bind.index)) continue;
+      if (!bind || !Number.isInteger(bind.mesh) || !Number.isInteger(bind.index) || (bind.index as number) < 0) continue;
       // 0.x weights are 0–100.
       binds.push({ mesh: bind.mesh as number, index: bind.index as number, weight: num(bind.weight, 100) / 100 });
     }
@@ -240,10 +242,10 @@ function readVrm0(glb: GltfDocument, vrm: Obj): VrmSource {
     }
   });
   const outlines = new Map<number, VrmOutline>();
-  (Array.isArray(vrm.materialProperties) ? vrm.materialProperties as unknown[] : []).forEach(value => {
+  (Array.isArray(vrm.materialProperties) ? vrm.materialProperties as unknown[] : []).forEach((value, at) => {
     const properties = obj(value);
     if (!properties) return;
-    const index = (glb.json.materials ?? []).findIndex(material => material.name === properties.name);
+    const index = vrm0MaterialIndex(glb.json.materials ?? [], at, properties.name);
     if (index < 0) return;
     const floats = obj(properties.floatProperties) ?? {}, vectors = obj(properties.vectorProperties) ?? {};
     const mode = num(floats._OutlineWidthMode, 0);

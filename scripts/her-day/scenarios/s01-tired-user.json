@@ -1,0 +1,99 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "tired",
+  "interactions": [
+    {
+      "at": "09:06",
+      "kind": "pat"
+    }
+  ],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "daydream",
+      "from": "09:30",
+      "to": "09:55"
+    },
+    {
+      "activity": "drowsy",
+      "from": "10:40",
+      "to": "11:20"
+    },
+    {
+      "activity": "humming",
+      "from": "14:30",
+      "to": "14:50"
+    },
+    {
+      "activity": "thinking",
+      "from": "15:30",
+      "to": "16:05"
+    }
+  ],
+  "specifics": [
+    "累",
+    "熬夜",
+    "开会",
+    "头疼"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s01-tired-user",
+  "title": "用户说累",
+  "purpose": "用户一早说昨晚熬夜很累、下午说开会头疼、晚上说累死了：看她是不是安静陪着、不说教、不加码。",
+  "card": {
+    "preset": "gene",
+    "language": "zh"
+  },
+  "date": "2026-03-02",
+  "visibility": [
+    {
+      "at": "09:00",
+      "event": "start"
+    },
+    {
+      "at": "12:30",
+      "event": "hide"
+    },
+    {
+      "at": "13:40",
+      "event": "show"
+    },
+    {
+      "at": "18:00",
+      "event": "lock"
+    },
+    {
+      "at": "21:30",
+      "event": "unlock"
+    },
+    {
+      "at": "23:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "09:05",
+      "text": "唔，好累啊，昨晚又熬夜了"
+    },
+    {
+      "at": "14:20",
+      "text": "今天开会开得头疼，烦死了"
+    },
+    {
+      "at": "22:10",
+      "text": "到家了，累死了，先躺会"
+    }
+  ]
+}

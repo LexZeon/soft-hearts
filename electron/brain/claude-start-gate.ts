@@ -19,6 +19,7 @@
 //
 // Pure and clock-injectable: tests drive it with a manual clock. The app uses the one shared instance `claudeStartGate`.
 import { classifyClaudeFailure } from '../../shared/brain/claude-failure';
+import { runMs, sinceMs } from '../../shared/foundation/run-clock';
 import type { ClaudeGateEvent } from '../../shared/brain/journal-entries';
 import { ASSISTANT_CLI_NAME } from '../../shared/foundation/assistant-name';
 
@@ -123,7 +124,7 @@ export class ClaudeGateWatch {
 }
 
 export class ClaudeStartGate {
-  private lastSuccessAt: number | null = null;
+  private lastSuccess: { run: number; wall: number } | null = null;
   private holder: Pass | null = null;
   private holdTimer: unknown = null;
   private readonly queue: Waiter[] = [];
@@ -136,11 +137,12 @@ export class ClaudeStartGate {
 
   constructor(private readonly options: ClaudeStartGateOptions = {}) { this.timers = options.timers ?? defaultTimers; }
 
-  private now(): number { return (this.options.now ?? Date.now)(); }
+  private now(): number { return (this.options.now ?? runMs)(); }
+  private wall(): number { return (this.options.now ?? Date.now)(); }
   private get freshMs(): number { return this.options.freshMs ?? CLAUDE_START_GATE.freshMs; }
 
   /** A success within freshMs: nobody waits. */
-  get warm(): boolean { return this.lastSuccessAt !== null && this.now() - this.lastSuccessAt <= this.freshMs; }
+  get warm(): boolean { const at = this.lastSuccess; return at !== null && sinceMs(at.run, at.wall, this.now(), this.wall()) <= this.freshMs; }
   get paused(): boolean { return this.now() < this.pausedUntil; }
   /** Numbers only, for diagnostics and tests. */
   snapshot(): { state: 'warm' | 'cold' | 'paused'; holding: boolean; waiting: number } {
@@ -192,7 +194,7 @@ export class ClaudeStartGate {
 
   /** @internal Pass → gate. */
   noteAnswered(): void {
-    this.lastSuccessAt = this.now();
+    this.lastSuccess = { run: this.now(), wall: this.wall() };
     this.lost = false;
     this.pausedUntil = 0;
     this.pauseDetail = '';
@@ -202,7 +204,7 @@ export class ClaudeStartGate {
   /** @internal Pass → gate. */
   noteFailed(detail: string): void {
     if (!loginLost(detail)) return;
-    this.lastSuccessAt = null;
+    this.lastSuccess = null;
     this.pausedUntil = this.now() + (this.options.loginPauseMs ?? CLAUDE_START_GATE.loginPauseMs);
     this.pauseDetail = detail.slice(0, 2000);
     if (!this.lost) {

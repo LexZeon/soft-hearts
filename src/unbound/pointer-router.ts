@@ -16,11 +16,19 @@ export interface PointerParts {
   pressTaken(): void;
 }
 
+/**
+ * Any button went down, whatever it turns out to be: a hand that presses is not one that waits at her forehead (I-278). Heard at the pointer's own
+ * press and before anyone else: a press the touch input takes (her cheek, her hair) never becomes a mousedown (PetInteraction.ts prevents it). // no-pet-ok: the existing file name
+ */
+export function hearPresses(target: EventTarget, pressed: (x: number, y: number) => void): void {
+  target.addEventListener('pointerdown', event => pressed((event as PointerEvent).clientX, (event as PointerEvent).clientY), { capture: true, passive: true });
+}
+
 /** A mousedown, mousemove or mouseup event the page saw. */
 export function routePointer(event: MouseEvent, parts: PointerParts): void {
   const { clientX: x, clientY: y } = event;
-  if (event.type === 'mousedown' && event.button === 0) parts.pagePress(() => { parts.clicks.down(x, y); if (parts.pulls.down(x, y)) parts.pressTaken(); }, event.target);
-  else if (event.type === 'mousemove') parts.pulls.move(x, y);
-  else if (event.type === 'mouseup' && event.button === 0) { parts.clicks.up(x, y); parts.pulls.up(); }
+  if (event.type === 'mousedown' && event.button === 0) parts.pagePress(() => { parts.clicks.down(x, y, event); if (parts.pulls.down(x, y, event)) parts.pressTaken(); }, event.target);
+  else if (event.type === 'mousemove') parts.pulls.move(x, y, event);
+  else if (event.type === 'mouseup' && event.button === 0) { parts.pulls.up(event); parts.clicks.up(x, y, event); } // the pull first: a press held long enough is a touch, not a click
   else if (event.type === 'mousedown' && event.button === 2) parts.clicks.menu(x, y); // I-190
 }

@@ -75,7 +75,7 @@ test('the window stage\'s motion environment reads the held value too (window-st
   const fake = { contactNow: null, moodView: null, visible: true, disposed: false, typing: false, behaviorBlocked: false, inputBlocked: false, cameraEdit: { interacting: false },
     pull: { engaged: false }, lively: { lastSleep: null }, games: { rpsActive: false, giveActive: false, hands: { active: false } }, speechOwner: owner, speakingSources: sources,
     face: { preparing: false, thinkingActive: false, capabilities: () => null }, blocks: NO_MOTION_BLOCKS, reactions: { showing: false, reacting: false }, lastLids: 0, body: null,
-    ownLife: { music: { moving: false } }, shownSentence: { open: () => false } };
+    ownLife: { music: { moving: false } }, shownSentence: { open: () => false }, idleHold: { still: false, stillWeight: 0 } };
   const motionEnv = () => (WindowStageEnv.prototype as unknown as { motionEnv(this: unknown): WindowMotionEnv }).motionEnv.call(fake);
   sources.add('local'); owner.note(true); owner.frame(1 / 60, true);
   assert.equal(motionEnv().speaking, true);

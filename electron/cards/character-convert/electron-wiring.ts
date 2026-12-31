@@ -8,6 +8,7 @@ import { lintCharacterCard } from '../../../shared/cards/character-card-lint';
 import { DEFAULT_TTS_CONFIG, MAX_TTS_STYLE_BINDINGS, type TtsConfig, type TtsStyleBinding } from '../../../shared/voice';
 import type { NoteSegmentInfo } from '../../../shared/memory';
 import type { RelationshipData } from '../../../shared/memory';
+import type { RecordedOnly, Said } from '../../memory';
 import type { AgentCommitGuard } from '../../safety';
 import { relationshipFileName } from '../../memory';
 import path from 'node:path';
@@ -29,10 +30,11 @@ export interface ConversionWiring {
   removeCard(id: string): Promise<unknown>;
   memory(): {
     noteScope(scope: Scope): string; noteSegments(now: number): readonly NoteSegmentInfo[]; providerScopesOf?(characterId: string): string[];
+    conversationMessages(scope: Scope, start: number, end: number, recordId?: string): readonly Said[];
     restoreRecords(records: readonly unknown[], owner?: Scope): Promise<number>; forgetScope(scope: Scope): Promise<number>;
   };
   relationship(): { snapshot(id: string): Promise<RelationshipData>; adopt(id: string, data: RelationshipData): Promise<void>; forget(id: string): Promise<void> };
-  profiles(): { restoreScope(scope: Scope, stored: unknown, keepReplaced: (current: unknown) => Promise<void>, options?: { keepRecording?: boolean }): Promise<void>; forgetScope(scope: Scope): Promise<boolean> } | null;
+  profiles(): { offTimesRead(): Promise<RecordedOnly>; restoreScope(scope: Scope, stored: unknown, keepReplaced: (current: unknown) => Promise<void>, options?: { keepRecording?: boolean }): Promise<void>; forgetScope(scope: Scope): Promise<boolean> } | null;
   providerScopes(): string[];
   currentProviderScope(): string;
 }
@@ -41,7 +43,7 @@ export interface ConversionHostPorts {
   profileDirectory: string;
   wiring: ConversionWiring;
   settings(): AppSettings;
-  saveSettings(next: AppSettings, guard: AgentCommitGuard): Promise<unknown>;
+  saveSettings(next: AppSettings, guard: AgentCommitGuard, seen: AppSettings): Promise<unknown>;
   modelChoice(): { model: string; effort: 'low' | 'medium' | 'high' };
   emit(view: ConversionJobView): void;
   register(method: string, operation: (...args: any[]) => unknown, controlOnly?: boolean): void;
@@ -71,10 +73,12 @@ export function createConversion(ports: ConversionHostPorts, model?: ConversionM
       relationship: id => wiring.relationship().snapshot(id),
       providerScopes: () => wiring.providerScopes(), currentProviderScope: () => wiring.currentProviderScope(),
       memory: { noteScope: scope => wiring.memory().noteScope(scope), noteSegments: now => wiring.memory().noteSegments(now),
-        providerScopesOf: id => wiring.memory().providerScopesOf?.(id) ?? [] },
+        providerScopesOf: id => wiring.memory().providerScopesOf?.(id) ?? [],
+        conversationMessages: (scope, start, end, recordId) => wiring.memory().conversationMessages(scope, start, end, recordId) },
+      recorded: async () => await wiring.profiles()?.offTimesRead() ?? null,
       voice: id => {
         const tts = ttsOf(ports.settings());
-        const provider = tts.provider === 'bailian' || tts.provider === 'fish' ? tts.provider : 'system';
+        const provider = tts.provider === 'bailian' || tts.provider === 'fish' || tts.provider === 'system' ? tts.provider : 'instrument'; // I-288: the free default
         return { provider, bindings: (tts.styleBindings ?? []).filter(binding => binding.characterId === id).map(binding => structuredClone(binding)) };
       },
       now: () => Date.now(),
@@ -98,7 +102,7 @@ export function createConversion(ports: ConversionHostPorts, model?: ConversionM
           const fits = bindings.slice(0, Math.max(0, MAX_TTS_STYLE_BINDINGS - keep.length));
           if (fits.length) {
             tts.styleBindings = [...keep, ...fits.map(binding => structuredClone(binding))];
-            await ports.saveSettings({ ...settings, tts }, noGuard);
+            await ports.saveSettings({ ...settings, tts }, noGuard, settings);
           }
           return { skipped: bindings.length - fits.length };
         },
@@ -106,7 +110,7 @@ export function createConversion(ports: ConversionHostPorts, model?: ConversionM
           const settings = ports.settings(), tts = ttsOf(settings);
           if (!(tts.styleBindings ?? []).some(item => item.characterId === characterId)) return;
           tts.styleBindings = (tts.styleBindings ?? []).filter(item => item.characterId !== characterId);
-          await ports.saveSettings({ ...settings, tts }, noGuard);
+          await ports.saveSettings({ ...settings, tts }, noGuard, settings);
         },
       },
     },

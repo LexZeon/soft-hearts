@@ -5,6 +5,7 @@
  * writes every button's aria-pressed from one state); this reads that, and
  *   - draws a small "on" icon for each sense that is on, in a strip that shows while the bar itself does not (not clickable: pointer
  *     events are off, so click-through passes it by), I-161: what is on stays visible;
+ *     A button that is not pressed may still have part of it on (`data-live`: 一起看's dialogue without the screen): its icon stays too;
  *   - tells the 「更多」 button when a sense inside it is on (a dot on it).
  * The decisions are pure functions of the registry (registry.ts), so they are tested without a window.
  */
@@ -43,7 +44,7 @@ export interface SenseStripDom {
 
 /** Writes the strip and the 「更多」 dot from the buttons' current state. Returns what it drew (for tests). */
 export function refreshSenseStrip(doc: SenseStripDom): SenseStates {
-  const states = readSenseStates(id => doc.getElementById(id)?.getAttribute('aria-pressed') === 'true');
+  const states = readSenseStates(id => { const button = doc.getElementById(id); return button?.getAttribute('aria-pressed') === 'true' || button?.getAttribute('data-live') === 'true'; });
   const strip = doc.getElementById('ub-sense-dots');
   const markup = uiMarkup(senseDotsMarkup(states));
   if (strip && strip.innerHTML !== markup) strip.innerHTML = markup;
@@ -62,7 +63,7 @@ export function followSenseButtons(doc: SenseStripDom & { querySelectorAll?(sele
   const observer = new MutationObserver(() => refreshSenseStrip(doc));
   for (const id of ids) {
     const element = (doc as unknown as Document).getElementById(id);
-    if (element) observer.observe(element, { attributes: true, attributeFilter: ['aria-pressed'] });
+    if (element) observer.observe(element, { attributes: true, attributeFilter: ['aria-pressed', 'data-live'] });
   }
   return () => observer.disconnect();
 }

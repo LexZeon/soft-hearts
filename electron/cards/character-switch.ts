@@ -3,11 +3,16 @@
 // wins; an older one that is overtaken resolves to null. A turn that never ends cannot hold the switch forever:
 // after `maxWaitMs` it goes ahead (the activation then stops the turn, as switching always did).
 
+import { sameModelReference } from '../../shared/cards';
+import { runMs } from '../../shared/foundation/run-clock';
+
 export interface CharacterSwitchPorts<T> {
   /** She is talking: a chat turn is running or her reply is being spoken. */
   busy(): boolean;
-  /** The activation itself (electron/main.ts activateCharacterCard's steps). */
+  /** The activation itself (cards-wiring activateCard's steps), run inside `queue`. */
   activate(id: string): Promise<T>;
+  /** The host's change queue (`mutate`). Whether this choice still stands, and whether she is talking, is asked again when its turn comes. */
+  queue<R>(change: () => Promise<R>): Promise<R>;
   /** Tells the windows a switch is waiting (id) or no longer waiting (null). */
   waiting?(id: string | null): void;
   wait?(ms: number): Promise<void>;
@@ -28,26 +33,81 @@ export class CharacterSwitchGate<T> {
 
   async request(id: string): Promise<T | null> {
     const ticket = ++this.generation;
-    const now = this.ports.now ?? Date.now, started = now();
+    if (this.target !== null) this.setWaiting(id);
+    const now = this.ports.now ?? runMs, started = now();
     const wait = this.ports.wait ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
     const maxWait = this.ports.maxWaitMs ?? 30_000, poll = this.ports.pollMs ?? 120;
-    if (this.ports.busy()) {
-      this.target = id; this.ports.waiting?.(id);
-      while (this.ports.busy() && now() - started < maxWait) {
-        await wait(poll);
-        if (ticket !== this.generation) return null; // A newer choice took over.
+    const busyBeforeDeadline = () => this.ports.busy() && now() - started < maxWait;
+    try {
+      while (ticket === this.generation) {
+        if (busyBeforeDeadline()) {
+          this.setWaiting(id);
+          await wait(poll);
+          continue;
+        }
+
+        // Other changes may be queued before this one (Codex T-658): by its turn a newer choice may have taken over, the app may be
+        // quitting, or she may have begun another line. Then this one leaves the queue without touching anything.
+        let deferred = false;
+        const result = await this.ports.queue(async () => {
+          if (ticket !== this.generation) return null;
+          deferred = busyBeforeDeadline();
+          if (deferred) return null;
+          this.setWaiting(null);
+          return this.ports.activate(id);
+        });
+        if (!deferred) return result;
       }
+      return null;
+    } finally {
+      if (ticket === this.generation) this.setWaiting(null);
     }
-    if (ticket !== this.generation) return null;
-    if (this.target !== null) { this.target = null; this.ports.waiting?.(null); }
-    return this.ports.activate(id);
   }
 
-  /** The control window closed or the app is quitting: a waiting switch is dropped. */
+  /**
+   * A waiting switch is dropped: the app is quitting (electron/wiring/cards-wiring.ts dropWaitingSwitch), or the user chose the one who is
+   * here instead (switchCharacter there). Closing the control window does not call this: the user asked for that card and then shut the
+   * window, so it still comes in (c648-1).
+   */
   cancel(): void {
     this.generation++;
-    if (this.target !== null) { this.target = null; this.ports.waiting?.(null); }
+    this.setWaiting(null);
   }
+
+  private setWaiting(id: string | null): void {
+    if (this.target === id) return;
+    this.target = id;
+    this.ports.waiting?.(id);
+  }
+}
+
+export interface HerPorts {
+  /** The card store's active card. */
+  activeId(): string;
+  /** The character her conversation is with now; null while it is switching or not ready. */
+  conversationCharacter(): string | null;
+  /** The model reference the active card goes with; undefined: none. */
+  cardModel(): Promise<string | undefined>;
+  /** The model reference on stage; null: none, or it cannot be read. */
+  stageModel(): Promise<string | null>;
+  /** The card's model can be had now (its file is there). */
+  modelAvailable(): Promise<boolean>;
+}
+
+/**
+ * Choosing the one who is already here has nothing to do (trial 2026-12-25: the internal channel's activate_character with her own id
+ * emptied the chat, because an activation stops her reply and voice and the window then starts a new conversation view). Only when the
+ * card store and her conversation are both on `id` and nothing of hers is left to bring: a switch that did not finish, or her model
+ * that is not on stage and can be had, is still done again by choosing her. A model that cannot be had (file moved or gone) is nothing to
+ * bring: doing the switch again would only empty the chat.
+ */
+export async function alreadyWithHer(id: string, ports: HerPorts): Promise<boolean> {
+  if (ports.activeId() !== id || ports.conversationCharacter() !== id) return false;
+  const linked = await ports.cardModel();
+  if (!linked) return true;
+  const stage = await ports.stageModel();
+  if (stage !== null && sameModelReference(linked, stage)) return true;
+  return !(await ports.modelAvailable());
 }
 
 /**

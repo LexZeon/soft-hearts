@@ -14,7 +14,7 @@ import { DEFAULT_TTS_CONFIG, type TtsConfig } from '../shared/voice/tts';
 import { characterTtsConfig, type VoiceSettings } from '../shared/voice/character-voice-resolver';
 import { followedVoice } from '../shared/voice/character-voice-settle';
 import {
-  GENDER_MARK, VOICE_PROVIDER_FORM, bailianVoiceChoices, providerNote, systemVoiceChoices, voiceFormOf, voiceFormUnchanged, voiceFromForm, voiceLabel,
+  GENDER_MARK, VOICE_PROVIDER_FORM, bailianVoiceChoices, fileVoiceLabel, providerNote, systemVoiceChoices, voiceFormOf, voiceFormUnchanged, voiceFromForm, voiceLabel,
 } from '../shared/voice/character-voice-form';
 import { planCharacterCardUpdate, cardUpdateSummaryLines } from '../shared/cards/character-card-update';
 import { defaultCharacterMoodTemplate, validateCharacterDraft } from '../shared/cards/character-cards';
@@ -38,11 +38,11 @@ test('the form shows her card voice, else the default for new characters; saving
   const hers = { provider: 'bailian' as const, voiceId: 'longanhuan_v3.1', rate: 0.9, description: '活泼的女生' };
   assert.deepEqual(voiceFormOf(hers, { provider: 'system', voiceId: 'x' }), { provider: 'bailian', voiceId: 'longanhuan_v3.1', rate: 0.9, pitch: 1, description: '活泼的女生' });
   assert.equal(voiceFormOf(undefined, { provider: 'fish', voiceId: 'g6two' }).provider, 'fish', 'a card without a voice shows the default for new characters');
-  assert.equal(voiceFormOf(undefined, undefined).provider, 'system');
+  assert.equal(voiceFormOf(undefined, undefined).provider, 'instrument'); // I-288 batch 2: the default for new characters
   // A pitch means nothing to a cloud voice; it is dropped on save, kept for the system voice.
   assert.equal('pitch' in voiceFromForm({ provider: 'bailian', voiceId: '', rate: 1, pitch: 1.5, description: '' }), false);
   assert.equal(voiceFromForm({ provider: 'system', voiceId: '', rate: 1, pitch: 1.5, description: '' }).pitch, 1.5);
-  assert.deepEqual(Object.keys(VOICE_PROVIDER_FORM).map(key => [key, VOICE_PROVIDER_FORM[key as 'system'].pitch]), [['system', true], ['bailian', false], ['fish', false]]);
+  assert.deepEqual(Object.keys(VOICE_PROVIDER_FORM).map(key => [key, VOICE_PROVIDER_FORM[key as 'system'].pitch]), [['instrument', false], ['system', true], ['bailian', false], ['fish', false]]); // I-288 batch 2: her instrument voice first; its pitch is in semitones (batch 3), not this slider
   // Odd input is made safe, never thrown on: a path is not a voice id, a pace is clamped, brackets leave the description.
   const odd = voiceFromForm({ provider: 'fish', voiceId: 'C:\\voices\\her.wav', rate: 9, pitch: 1, description: '轻轻的 [笑] <b>' });
   assert.deepEqual(odd, { provider: 'fish', voiceId: '', rate: 2, description: '轻轻的 笑 b' });
@@ -51,7 +51,7 @@ test('the form shows her card voice, else the default for new characters; saving
 });
 
 test('the form has no way to hold a key: its fields and what it saves are only provider, voice id, pace, pitch and description', () => {
-  const form = voiceFormOf({ provider: 'fish', voiceId: 'g6two' }, undefined);
+  const form = voiceFormOf({ provider: 'fish', voiceId: 'g6two', rate: 0.9 }, undefined);
   assert.deepEqual(Object.keys(form).sort(), ['description', 'pitch', 'provider', 'rate', 'voiceId']);
   // Even a key pasted into the description or the id never becomes a stored key field: the saved voice's keys are the closed set.
   const saved = voiceFromForm({ ...form, description: 'sk-abcdefghijklmnopqrstuvwxyz123456 她的声音' }) as unknown as Record<string, unknown>;
@@ -83,7 +83,9 @@ test('saving her voice writes her card only; the resolver then speaks with it; a
   const state = await saveCharacterVoice(store, id, { provider: 'bailian', voiceId: 'longanhuan_v3.1', rate: 0.9, description: '二十出头的女生，声音亮' });
   const card = state.cards.find(value => value.id === id)!;
   assert.deepEqual(card.voice, { provider: 'bailian', voiceId: 'longanhuan_v3.1', rate: 0.9, description: '二十出头的女生，声音亮' });
-  assert.deepEqual({ ...card, voice: undefined }, { ...before, voice: undefined }, 'nothing else on the card changed');
+  assert.equal(card.voiceRev, 1, 'the write is counted (T-1752)');
+  assert.equal(card.voiceSettled, 1, 'her page choice leaves the handled mark, so no start step replaces it (T-1912)');
+  assert.deepEqual({ ...card, voice: undefined, voiceRev: undefined, voiceSettled: undefined }, { ...before, voice: undefined, voiceRev: undefined, voiceSettled: undefined }, 'nothing else on the card changed');
   assert.equal(state.cards.length, store.publicState().cards.length);
   // It reached the file the resolver's card comes from, and survives a restart.
   const reloaded = new CharacterCardStore(directory, 'legacy persona'); await reloaded.load();
@@ -123,12 +125,25 @@ test('the global default no longer moves any character: only her own binding and
   // Her own binding naming Drama 3 (the agent channel's set_voice_style / the old panel) is hers.
   const binding = { characterId: 'akiko', modelPath: 'C:/m.pmx', voice: 'longanlingxin_v3.1', instruction: '', emotion: 'custom' as const, rate: 1, fishVoiceId: 'g6two' };
   const own = { ...previous, tts: { ...base, styleBindings: [{ ...binding, provider: 'fish' as const }] } };
-  assert.deepEqual(followedVoice(previous, own, akiko), { provider: 'fish', voiceId: 'g6two', description: '困困的女孩' });
+  assert.deepEqual(followedVoice(previous, own, akiko), { provider: 'fish', voiceId: 'g6two', description: '困困的女孩', kept: { system: { voiceId: 'a' } } });
   // The system voice list for her.
   assert.deepEqual(followedVoice(previous, { ...previous, voice: { voiceURI: 'b' } }, akiko), { provider: 'system', voiceId: 'b', description: '困困的女孩' });
 });
 
 // --- updating a card from a file -------------------------------------------------------------------------------------
+
+test('a file that names the ordinary pace differs from a card that names none: it is offered, said, and taken with the tick', async () => withStore(async (store, directory) => {
+  const file = await cardFileWithVoice(store, '来源', { provider: 'fish', voiceId: 'g6two', rate: 1 });
+  await store.save({ name: '艾琳', ...TEXT, mood: defaultCharacterMoodTemplate() });
+  const id = idOf(store, '艾琳'), mine = { provider: 'fish' as const, voiceId: 'g6two' };
+  await saveCharacterVoice(store, id, mine);
+  const responses = new CharacterResponseStore(directory, () => store.publicState().cards.map(card => card.id)); await responses.load();
+  const updater = new CharacterCardUpdater({ cards: store, responses, directory }), preview = await updater.preview(id, file);
+  assert.deepEqual([preview.summary.voice, fileVoiceLabel(preview.summary.fileVoice), fileVoiceLabel(mine)], ['offered', 'Drama 3 · g6two · 语速 1.00×', 'Drama 3 · g6two']);
+  await updater.confirm(preview.token, { useFileVoice: true });
+  const voice = store.publicState().cards.find(card => card.id === id)!.voice, settings = { tts: tts({ provider: 'fish', ...READY, rate: 0.85 }) } as VoiceSettings;
+  assert.deepEqual([voice, characterTtsConfig(settings, { id, voice }, '').rate, characterTtsConfig(settings, { id, voice: mine }, '').rate], [{ ...mine, rate: 1 }, 1, 0.85]);
+}));
 
 async function cardFileWithVoice(store: CharacterCardStore, name: string, voice: unknown): Promise<string> {
   await store.save({ name, ...TEXT, personality: '新的性格', mood: defaultCharacterMoodTemplate() });
@@ -157,14 +172,14 @@ test('updating from a file keeps her voice unless the user ticks the file\'s; th
   // With the tick, the file's voice comes in (and nothing else about the voice path changed).
   const second = await updater.preview(id, file);
   await updater.confirm(second.token, { useFileVoice: true });
-  assert.deepEqual(card().voice, { provider: 'bailian', voiceId: 'longanhuan_v3.1', description: '活泼的女生' });
+  assert.deepEqual(card().voice, { provider: 'bailian', voiceId: 'longanhuan_v3.1', description: '活泼的女生', kept: { system: { voiceId: 'Microsoft Huihui' } } }, 'the voice she had here stays findable');
   // The same voice again: nothing is offered, and the agent channel's path (no option) never takes it.
   const same = await updater.plan(id, file);
   assert.equal(same.summary.voice, undefined);
   assert.equal(same.summary.unchanged, true);
   await saveCharacterVoice(store, id, mine);
   await updater.update(id, file, store.cardFingerprint(id));
-  assert.deepEqual(card().voice, mine, 'update() without the option keeps hers');
+  assert.deepEqual(card().voice, { ...mine, kept: { bailian: { voiceId: 'longanhuan_v3.1' } } }, 'update() without the option keeps hers');
 }));
 
 test('a file without a voice, or a file voice that is hers already, offers nothing; a key-like text in the file never rides along', () => {
@@ -179,7 +194,7 @@ test('a file without a voice, or a file voice that is hers already, offers nothi
   assert.ok(!JSON.stringify(offered.summary).includes('sk-abcdef') && !JSON.stringify(offered.summary).includes('C:\\\\Users'));
   const taken = plan({ provider: 'fish', voiceId: 'g6two' }, { useFileVoice: true });
   assert.equal(taken.summary.voice, 'replaced');
-  assert.deepEqual(taken.draft.voice, { provider: 'fish', voiceId: 'g6two' });
+  assert.deepEqual(taken.draft.voice, { provider: 'fish', voiceId: 'g6two', kept: { system: { voiceId: 'x' } } });
 });
 
 // --- the notice ------------------------------------------------------------------------------------------------------

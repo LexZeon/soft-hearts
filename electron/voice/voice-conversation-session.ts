@@ -9,6 +9,13 @@ export type VoiceSessionReply =
   | { type: 'delta'; groupId: string; epoch: string; replyId: string; text: string }
   | { type: 'terminal'; groupId: string; epoch: string; replyId: string;
       completion: Readonly<VoiceTextCompletion>; allowSpeech: boolean };
+/**
+ * 2026-12-24: these end only the listening: the microphone closed (the switch, "关掉麦克风", full screen left, a device or permission gone,
+ * another recognizer, its window hidden) or it stopped being understood. Nobody asked her to be quiet: what she is saying goes on.
+ */
+export function onlyStopsListening(reason: VoiceSessionCancelReason): boolean {
+  return reason === 'voice-off' || reason === 'hide' || reason === 'asr-failed' || reason === 'text-overflow';
+}
 /** Host callbacks only. Notice sinks are synchronous; only dispatch is async. */
 export interface VoiceConversationPorts {
   dispatch(leg: VoiceTextLeg, signal: AbortSignal, emit: (text: string) => void): Promise<VoiceTextCompletion>;
@@ -16,7 +23,7 @@ export interface VoiceConversationPorts {
   reply(value: VoiceSessionReply): undefined;
   settlement(value: VoiceTextSettlement): undefined;
   stopTts(): undefined;
-  cancelled(value: VoiceSessionCancel & { activeReplyId: string | null }): undefined;
+  cancelled(value: VoiceSessionCancel & { activeReplyId: string | null; sealedWaiting?: true }): undefined;
   fault(value: { stage: string }): undefined;
   /**
    * R33 merge: more of the same utterance arrived while this leg's reply is
@@ -48,6 +55,7 @@ const reasons: readonly string[] = ['voice-off', 'scope-change', 'hide', 'stop-g
 /** FIFO across utterances. Aborting never releases the actual dispatch promise. */
 export class VoiceConversationSession {
   private readonly groups = new Map<string, GroupEntry>();
+  /** Utterances that are over: a late final or seal of one is refused. The newest MAX_GROUP_IDS (the microphone may stay open for days). */
   private readonly closed = new Set<string>();
   /** I-197: an add-on utterance's group ID → the utterance it joined and how many finals that one had before it. */
   private readonly joined = new Map<string, { entry: GroupEntry; offset: number }>();
@@ -58,7 +66,7 @@ export class VoiceConversationSession {
   private firstFault: string | null = null;
   private noticeDepth = 0;
   private revocations = 0;
-  private readonly withdrawalNotices: (VoiceSessionCancel & { activeReplyId: string | null })[] = [];
+  private readonly withdrawalNotices: (VoiceSessionCancel & { activeReplyId: string | null; sealedWaiting?: true })[] = [];
   private stopPending = false;
   private flushingWithdrawals = false;
   private stoppingNotice = false;
@@ -81,8 +89,7 @@ export class VoiceConversationSession {
     let entry = join ? join.entry : this.groups.get(value.groupId);
     if (!entry) {
       if (value.seq !== 1) return { state: 'rejected', reason: 'gap' };
-      if (this.groups.size >= MAX_OPEN_GROUPS || this.groups.size + this.closed.size >= MAX_GROUP_IDS)
-        return { state: 'rejected', reason: 'group-overflow' };
+      if (this.groups.size >= MAX_OPEN_GROUPS) return { state: 'rejected', reason: 'group-overflow' };
       entry = { queue: new VoiceTextContinuation(value.groupId, value.epoch), revoked: false };
       this.groups.set(value.groupId, entry);
     }
@@ -149,9 +156,8 @@ export class VoiceConversationSession {
     let entry = join ? join.entry : this.groups.get(value.groupId);
     if (!entry) {
       if (value.lastSeq !== 0) return { state: 'rejected', reason: 'gap' };
-      if (this.groups.size + this.closed.size >= MAX_GROUP_IDS) return { state: 'rejected', reason: 'group-overflow' };
       const empty = new VoiceTextContinuation(value.groupId, value.epoch), result = empty.seal(value);
-      if (result.state === 'sealed') this.closed.add(value.groupId);
+      if (result.state === 'sealed') this.over(value.groupId);
       return result;
     }
     const result = entry.queue.seal(value); this.pump(); return result;
@@ -177,7 +183,7 @@ export class VoiceConversationSession {
     if (!reasons.includes(reason)) throw Error('Invalid host cancellation.');
     if (reason === 'teardown') this.destroyed = true;
     this.invalidate(reason);
-    if (!this.stoppingNotice) this.stopPending = true;
+    if (!this.stoppingNotice && !onlyStopsListening(reason)) this.stopPending = true;
     return this.flushWithdrawals();
   }
 
@@ -279,7 +285,11 @@ export class VoiceConversationSession {
   }
 
   private close(entry: GroupEntry): void {
-    this.groups.delete(entry.queue.groupId); this.closed.add(entry.queue.groupId);
+    this.groups.delete(entry.queue.groupId); this.over(entry.queue.groupId);
+  }
+  private over(groupId: string): void {
+    this.closed.add(groupId);
+    if (this.closed.size > MAX_GROUP_IDS) this.closed.delete(this.closed.values().next().value!);
   }
   private sink(stage: string, action: () => unknown): boolean {
     let failed = false;
@@ -318,10 +328,12 @@ export class VoiceConversationSession {
     this.enabled = false; this.speechVersion++; this.revocations++;
     const entries = [...this.groups.values()]; this.groups.clear(); this.joined.clear();
     for (const entry of entries) {
+      const before = entry.queue.snapshot();
+      const sealedWaiting = (reason === 'teardown' || reason === 'voice-off') && before.sealed && before.plannedLegs === 0 && before.acceptedFinals > 0;
       entry.revoked = true; const activeReplyId = entry.queue.cancel() ?? null;
-      this.closed.add(entry.queue.groupId);
+      this.over(entry.queue.groupId);
       this.withdrawalNotices.push({ groupId: entry.queue.groupId,
-        epoch: entry.queue.epoch, reason, activeReplyId });
+        epoch: entry.queue.epoch, reason, activeReplyId, ...(sealedWaiting ? { sealedWaiting: true as const } : {}) });
     }
     this.flight?.controller.abort(); // Deliberately keep the flight reference.
   }

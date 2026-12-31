@@ -162,7 +162,7 @@ export function parseSenseSummary(raw: unknown, knobs: Pick<SenseRouterKnobs, 's
 // ---------------------------------------------------------------- her second line
 
 /** What she gets for her second line: what was seen or heard, or that a sense she was asked about is off. */
-export type SenseNote = { sense: SenseId; kind: 'seen'; facts: string } | { sense: SenseId; kind: 'off' };
+export type SenseNote = { sense: SenseId; kind: 'seen'; facts: string; /** Facts from the heard words: which round they were read in (moves when the user clears them). */ round?: number } | { sense: SenseId; kind: 'off' };
 
 export const SENSE_LINE_SYSTEM_PROMPT =
   '你在一个桌面陪伴应用里，扮演用户消息中描述的角色。你刚回答完他一句话，现在可以用角色自己的口吻再补几个字或几句，也可以不说。你没有任何工具，也不能读写文件或执行命令。'
@@ -211,7 +211,7 @@ export function senseLinePrompt(input: SenseLinePromptInput, knobs: Pick<SenseRo
       '【怎么说】',
       ...(seen.length ? ['- 像刚看到、听到那样，用你自己的口吻自然补一句：接着他的话，说你看到、听到的，或者顺着问一句。'] : []),
       ...(off.length ? ['- 如果他刚才是想让你看或听，就自然说一句没开、他开了你就能看到或听到；不要催，不要说你会去开。'] : []),
-      '- 说多少你自己定：可以一个字、一两个词，也可以像平时聊天那样说几句；可以带一个很短的括号动作。',
+      '- 说多少你自己定：可以一个字、一两个词，也可以像平时聊天那样说几句。',
       '- 如果你刚才那句已经说过这些、或者他根本不是在问这个、或者没必要再说，text 就留空。',
       '- 不提应用、截图、转写、摄像头权限或任何内部数值，不猜画面外的事。',
       '只输出一个 JSON 对象，只有 text 一个字段，例如 {"text":"诶，看到了，你手里那杯是什么味的？"}，不想说时是 {"text":""}。不要加其他字段、解释或代码块。',

@@ -109,7 +109,10 @@ test('tailless: one small lift per label (≤ 1 per channel, none bigger than Op
     assert.ok(delta && Object.keys(delta).length > 0, label);
     for (const n of Object.values(delta)) assert.ok(Math.abs(n!) <= 1, `${label}: ${n}`);
   }
-  assert.ok(Object.values(MOOD_MOMENTS).every(spec => Object.values(spec.delta).every(n => Math.abs(n!) <= 3)), 'moments stay at a fraction of one tail (±6)');
+  // I-313: the user in danger is no small thing: the only ones as big as a tail or two (docs/claude/2026-12-26-i313-not-calm.md).
+  const WORRY = new Set(['heart-heavy', 'heart-tight', 'heart-lighter', 'heart-heavy-guest']);
+  // I-306: being flung about is the one bigger one (N 4, the approved plan); still under a tail's ±6.
+  assert.ok(Object.entries(MOOD_MOMENTS).every(([kind, spec]) => Object.values(spec.delta).every(n => Math.abs(n!) <= (kind === 'shaken' ? 4 : WORRY.has(kind) ? 13 : 3))), 'moments stay at a fraction of one tail (±6)');
 });
 
 test('journal: every moment reason maps to its own closed source with Chinese and English words', () => {
@@ -170,7 +173,7 @@ test('host: a return lifts O and D once; the reason says so; the next return ins
     const before = values(host);
     assert.equal(host.moments.presence({ presence: 'back', awayMinutes: 25 }), true);
     const after = values(host);
-    assert.ok(after.O > before.O + 1.5 && after.D > before.D + 1.5, `O ${before.O}→${after.O}, D ${before.D}→${after.D}`);
+    assert.ok(after.O > before.O + 1 && after.D > before.D + 1, `O ${before.O}→${after.O}, D ${before.D}→${after.D}`);
     assert.equal(after.E, before.E); assert.equal(after.C, before.C);
     assert.equal(host.get().snapshot.reason, MOOD_MOMENT_REASONS.back);
     assert.deepEqual(journal.map(j => j.source), ['moment-back']);

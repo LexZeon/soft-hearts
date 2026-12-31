@@ -49,7 +49,7 @@ test('the catalog: the limit is a spending setting with the control window\'s ra
   assert.equal(settingAlwaysDialog(spec), true, 'and the dialog appears even with the user\'s words');
   assert.ok(AGENT_ALWAYS_DIALOG_TOOLS.includes('set_character_voice'));
   const tool = AGENT_TOOLS.find(item => item.name === 'set_character_voice')!;
-  assert.deepEqual([tool.tier, tool.interconnectOnly, Object.keys(tool.inputSchema.properties).sort()], ['reversible', true, ['id', 'provider', 'userWords', 'voiceId']]);
+  assert.deepEqual([tool.tier, tool.interconnectOnly, Object.keys(tool.inputSchema.properties).sort()], ['reversible', true, ['id', 'instrument', 'pitch', 'provider', 'userWords', 'voiceId']]); // I-288 batch 2: instrument and pitch
   const entry = (id: string) => CAPABILITIES.find(item => item.id === id)!;
   for (const id of ['tts_fish_cap', 'character_voice']) assert.equal(entry(id).level, 'user-words', id);
   for (const id of ['tts_key', 'tts_fish_key', 'tts_connection', 'asr_key']) assert.equal(entry(id).level, 'never', `${id} stays closed`);
@@ -102,9 +102,9 @@ test('the monthly limit: 0 means no limit, 1..500 whole dollars, the same meanin
     assert.equal(!result.ok && result.error.code, 'invalid_input', String(value));
     assert.deepEqual([world.ops, asked.length], [[], 0]);
   }
-  // A limit below what is already spent says she switches to the system voice now; "no limit" says the balance decides.
+  // A limit below what is already spent says she switches to her instrument voice now (I-288 batch 2; the system voice before); "no limit" says the balance decides.
   const below = await call('set_setting', { id: 'drama3_monthly_limit', value: 5, userWords: WORDS }, 'fish-spent');
-  assert.match(below.asked[0].detail, /本月已经花到 5 美元以上：改完后她这个月先用系统声音/u);
+  assert.match(below.asked[0].detail, /本月已经花到 5 美元以上：改完后她这个月先用她自己的乐器声（免费）/u);
   const none = await call('set_setting', { id: 'drama3_monthly_limit', value: 0, userWords: WORDS }, 'fish-spent');
   assert.match(none.asked[0].detail, /从：10 美元\n改为：不设上限[\s\S]*预充的余额/u);
 });
@@ -163,6 +163,19 @@ test('a free voice is direct and undoable while what it replaced was free; "defa
   await assert.rejects(Promise.resolve(later.undo()!.run(() => {})), /之后又改过了/u);
 });
 
+test('the voices her card keeps for other providers are not read out, and going back to a paid one still needs the words and the dialog (DeepSeek C-519)', async () => {
+  const world = makeWorld('paid-fish');
+  const kept = { fish: { voiceId: 'g6_drama' }, bailian: { voiceId: 'longanhuan_v3.1' } };
+  (world.state.cards.cards[1] as { voice?: unknown }).voice = { provider: 'system', voiceId: '', kept };
+  const { registry } = registryFor(world);
+  const free = await registry.call('set_character_voice', { id: B, provider: 'instrument' });
+  assert.ok(free.ok);
+  const text = JSON.stringify(free.result);
+  for (const own of ['g6_drama', 'longanhuan_v3.1', 'kept']) assert.ok(!text.includes(own), `the result has no ${own}`);
+  const back = await registry.call('set_character_voice', { id: B, provider: 'fish' });
+  assert.equal(!back.ok && back.error.code, 'needs_user_words', 'her kept Drama 3 voice does not start by itself');
+});
+
 test('keys and addresses stay closed: unknown arguments, unknown settings and the old tools all refuse them before anything happens', async () => {
   for (const extra of [{ apiKey: 'sk-x' }, { fishApiKey: 'x' }, { apiHost: 'evil.example' }, { region: 'intl' }, { fishMonthlyCapUsd: 1 }])
     assert.throws(() => characterVoiceArgs({ id: A, provider: 'fish', ...extra }), /不认识的参数/u, JSON.stringify(extra));
@@ -196,8 +209,8 @@ test('list_settings and read_handbook say the limit, this month\'s spending (num
   const voices = (listed.result as { voices: any }).voices;
   assert.deepEqual(voices.drama3, { monthlyLimitUsd: 10, noLimit: false, month: '2026-11', spentUsd: 12.5, bytes: 1_250_000, reachedLimit: true, usdPerMillionBytes: 10, keySaved: true });
   assert.deepEqual(voices.characters.map((row: any) => [row.name, row.active, row.own?.provider ?? null, row.provider, row.speaksWith, row.because ?? null]),
-    [['阿棠', true, null, 'system', 'system', null], ['小雨', false, 'fish', 'fish', 'system', '本月 Drama 3 已经到上限']]);
-  assert.equal(voices.newCharacterDefault, 'system');
+    [['阿棠', true, null, 'instrument', 'instrument', null], ['小雨', false, 'fish', 'fish', 'instrument', '本月 Drama 3 已经到上限']]); // I-288 batch 2: the free voice is her instrument
+  assert.equal(voices.newCharacterDefault, 'instrument');
   const limit = (listed.result as { settings: { id: string; value: unknown }[] }).settings.find(item => item.id === 'drama3_monthly_limit');
   assert.equal(limit?.value, 10);
   const text = JSON.stringify(voices);
@@ -211,7 +224,7 @@ test('list_settings and read_handbook say the limit, this month\'s spending (num
   const cap = (await items('providers')).find(item => item.id === 'tts_fish_cap')!;
   assert.deepEqual([cap.now.monthlyLimitUsd, cap.now.spentUsd, cap.now.reachedLimit], [10, 12.5, true]);
   const own = (await items('characters')).find(item => item.id === 'character_voice')!;
-  assert.deepEqual(own.now.map((row: any) => row.provider), ['system', 'fish']);
+  assert.deepEqual(own.now.map((row: any) => row.provider), ['instrument', 'fish']); // I-288 batch 2
   // Unreadable spending is unknown, never zero.
   const blind = await registryFor(makeWorld('no-budget')).registry.call('list_settings', {});
   assert.ok(blind.ok);

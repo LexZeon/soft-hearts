@@ -15,7 +15,7 @@ const flush = async () => { for (let index = 0; index < 40; index++) await Promi
 type Callbacks = { onSpeaking(value: boolean): void; onState(state: EmotionalVoicePlaybackState): void; onError(message: string): void };
 
 function environment(initial: Partial<TtsConfig> = {}) {
-  let config = { ...DEFAULT_TTS_CONFIG, ...initial } as TtsConfig;
+  let config = { ...DEFAULT_TTS_CONFIG, provider: "system", ...initial } as TtsConfig; // these are the system voice's tests (I-288 batch 2 made the instrument voice the default)
   let voice = structuredClone(DEFAULT_SETTINGS.voice);
   let listener: ((event: VoiceOutputEvent) => void) | null = null;
   let previousListener: ((event: VoiceOutputEvent) => void) | null = null;
@@ -414,7 +414,7 @@ test("the real system adapter keeps preview pending through its internal cancel 
     cancel() {}, getVoices: () => [{ voiceURI: "real-adapter", lang: "zh-CN" }], speak: (utterance: UtteranceMock) => utterances.push(utterance),
   } });
   const output = new VoiceOutput({
-    getTtsConfig: () => ({ ...DEFAULT_TTS_CONFIG }), getVoiceConfig: () => voice,
+    getTtsConfig: () => ({ ...DEFAULT_TTS_CONFIG, provider: "system" }), getVoiceConfig: () => voice,
     api: { async synthesizeSpeech() { assert.fail("system preview cannot use cloud"); }, async cancelSpeech() {}, onSpeechEvent: () => () => {} },
     onSpeaking() {}, onState: value => states.push(value), onError: value => errors.push(value),
   });
@@ -447,7 +447,7 @@ test("real system adapter startup exceptions reject automatic speech and preview
       speak() { throw new Error("engine unavailable"); },
     } });
     const output = new VoiceOutput({
-      getTtsConfig: () => ({ ...DEFAULT_TTS_CONFIG }), getVoiceConfig: () => voice,
+      getTtsConfig: () => ({ ...DEFAULT_TTS_CONFIG, provider: "system" }), getVoiceConfig: () => voice,
       api: { async synthesizeSpeech() { assert.fail("system startup cannot use cloud"); }, async cancelSpeech() {}, onSpeechEvent: () => () => {} },
       onSpeaking() {}, onState: value => states.push(value), onError: value => errors.push(value),
     });

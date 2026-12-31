@@ -3,13 +3,19 @@
 // reply path calls a model. What reaches the chat model is still the original excerpt (electron/memory/memory.ts retrieve).
 // Pure: no clock, no I/O.
 
+import { saidFondly } from '../fond-names';
 import { hasExplicitRecallCue } from '../memory';
 import type { MemoryNoteBody, MemoryNoteHint } from './interface';
 import { MEMORY_NOTES_KNOBS, type MemoryNotesKnobs } from './knobs';
 import { recallTitle } from './note';
 
-/** Matching form: compatibility-normalized, lower case, no spaces, punctuation or symbols. */
-export const squashText = (value: string): string => value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+/**
+ * Matching form: compatibility-normalized, lower case, no spaces, punctuation, symbols or format characters.
+ * Format characters (zero-width space, ZWJ, BOM, soft hyphen: \p{Cf}) are neither white space nor punctuation and carry no meaning in a
+ * matching form: left in, a word split by a zero-width space would not contain itself (the her-day entry filter's forbidden expressions
+ * were passed that way, I-287).
+ */
+export const squashText = (value: string): string => value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}\p{Cf}]/gu, '');
 const HAN = /^\p{Script=Han}+$/u;
 const LATIN = /^[\p{Script=Latin}\p{N}]+$/u;
 
@@ -32,6 +38,8 @@ const BEFORE = /那件事|那个事|那天|那回|上回|之前说|你说过|我
 
 export interface NoteQuery {
   readonly squashed: string;
+  /** The line as written (NFKC), for names said fondly. */
+  readonly source: string;
   readonly cue: boolean;
   readonly followUp: boolean;
   /** What came after each "那家/那部…" (up to three characters). */
@@ -44,6 +52,7 @@ export function prepareNoteQuery(text: string): NoteQuery | null {
   const source = text.normalize('NFKC');
   return {
     squashed: squashText(source),
+    source,
     cue: hasExplicitRecallCue(source) || BEFORE.test(source),
     followUp: FOLLOW_UP.test(source),
     pointers: [...source.matchAll(POINTER)].map(match => match[1]),
@@ -63,6 +72,13 @@ export function sharedNoteTags(notes: Iterable<MemoryNoteBody>, knobs: MemoryNot
   const counts = new Map<string, number>();
   for (const note of notes) for (const key of new Set(note.tags.map(squashText))) if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
   return new Set([...counts].filter(([, count]) => count > knobs.recall.ownTagMaxNotes).map(([key]) => key));
+}
+
+/** Every person her notes name (matching form): a fond form that is one of these means that one. Once per user message. */
+export function notePeople(notes: Iterable<MemoryNoteBody>): Set<string> {
+  const names = new Set<string>();
+  for (const note of notes) for (const person of note.people) names.add(squashText(person));
+  return names;
 }
 
 /** Once per note (cached by the host until the note changes). */
@@ -88,7 +104,7 @@ export function prepareNote(note: MemoryNoteBody): PreparedNote {
  * cue the note needs knobs.recall.withCue, otherwise knobs.recall.withoutCue (so a passing "周末" alone brings nothing back).
  */
 export function noteHint(query: NoteQuery, note: PreparedNote, knobs: MemoryNotesKnobs = MEMORY_NOTES_KNOBS,
-  sharedTags: ReadonlySet<string> | null = null): MemoryNoteHint | null {
+  sharedTags: ReadonlySet<string> | null = null, people: ReadonlySet<string> | null = null): MemoryNoteHint | null {
   const k = knobs.recall;
   let score = 0, partial = 0;
   const matched = new Set<string>(), keys: string[] = [];
@@ -100,6 +116,11 @@ export function noteHint(query: NoteQuery, note: PreparedNote, knobs: MemoryNote
       const own = term.tagged && sharedTags !== null && !sharedTags.has(term.key);
       score += term.kind === 'person' ? k.person : Array.from(term.key).length >= 3 ? k.longTerm : own ? k.ownTag : k.shortTerm;
       matched.add(term.original); keys.push(term.key);
+      continue;
+    }
+    // I-111 撒娇称呼: a person said fondly ("团团" for "团子") is that person.
+    if (term.kind === 'person' && saidFondly(term.key, query.source, people ?? undefined)) {
+      score += k.person; matched.add(term.original); keys.push(term.key);
       continue;
     }
     const chars = Array.from(term.key);

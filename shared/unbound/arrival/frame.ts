@@ -69,6 +69,39 @@ export function alongToFit(lens: FramedLens, points: readonly V3[], inset = 0): 
   return Number.isFinite(need) ? need : null;
 }
 
+/**
+ * I-203 (the kiss's eye dip, docs/claude/2026-12-14-i192-arrival-after-gait.md): how far the camera may still move down (+) or up (−), straight
+ * down its own y, so every point stays inside the window shrunk by `inset` (as alongToFit). `need`: the least move (> 0: it must go down that
+ * much to bring a point that sits too low back in; ≤ 0: that much room to rise), `room`: the most (< 0: it must rise to bring a point that sits
+ * too high back in). Lowering the camera by Δ raises each point by Δ in the window: its v grows by 2Δ / (d · (top − bottom)).
+ * need > room: they cannot all fit by moving down or up alone. null without a window or a point.
+ */
+export function dipToFit(lens: FramedLens, points: readonly V3[], inset = 0): { need: number; room: number } | null {
+  const w = lens.window;
+  if (!usable(w) || !points.length) return null;
+  const k = 1 - Math.min(0.9, Math.max(0, Number.isFinite(inset) ? inset : 0));
+  const cy = (w.top + w.bottom) / 2, hy = (w.top - w.bottom) / 2 * k;
+  let need = -Infinity, room = Infinity;
+  for (const p of points) {
+    const ry = p.y - lens.camera.y, d = lens.camera.z - p.z;
+    if (!(d > 1e-6)) return null;
+    need = Math.max(need, (cy - hy) * d - ry); room = Math.min(room, (cy + hy) * d - ry);
+  }
+  return Number.isFinite(need) && Number.isFinite(room) ? { need, room } : null;
+}
+
+/**
+ * I-203 (the kiss's eye dip, DeepSeek C-578 item 8): the dip's goal this frame, `want` (what her toes leave to the camera) held inside what
+ * keeps her eyes and mouth in the window (`fit`, dipToFit). When they cannot all fit (a small window, a tall face), the middle of the two
+ * limits: each edge is over by the same, rather than the frame forgotten. A frame that is not a number is no frame; a `want` that is not a
+ * number gives null: the caller keeps its dip as it is (never NaN into the camera's spring).
+ */
+export function dipWant(want: number, fit: { need: number; room: number } | null): number | null {
+  if (!Number.isFinite(want)) return null;
+  if (!fit || !Number.isFinite(fit.need) || !Number.isFinite(fit.room)) return want;
+  return fit.need <= fit.room ? Math.min(fit.room, Math.max(fit.need, want)) : (fit.need + fit.room) / 2;
+}
+
 const sub = (a: V3, b: V3): V3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const cross = (a: V3, b: V3): V3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
 const unit = (v: V3): V3 | null => { const l = Math.hypot(v.x, v.y, v.z); return l > 1e-9 ? { x: v.x / l, y: v.y / l, z: v.z / l } : null; };

@@ -1,11 +1,13 @@
 // P-001: the "may record" mark of a chat segment. A segment is marked only when the user's recording switch was on for ALL of it (set when its
 // first message arrives while the switch is on; taken away as soon as a later message arrives while it is off). Segment ids only, no text:
-// `upcoming-marks.json` beside the profile files. Turning the switch off by hand deletes every mark at once (the file is removed, no bin).
+// `upcoming-marks.json` beside the profile files. Turning the switch off keeps them, unused; the user's 「把已经记下的也删掉」 deletes every mark (no bin).
 // Only a marked segment's note call carries the extra question about plans (electron/memory/memory-notes/core.ts).
 
+import { lastWrites, makeFolder } from '../../foundation/at-once';
 import path from 'node:path';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { putListed, takeListed, type ListedPart } from '../../foundation/keyed-part';
+import { readSidecar, removeUnreadable, setUnreadableAside } from '../../foundation/unreadable-file';
 import { createAtomicFileWriter, type AtomicFileDependencies } from '../../foundation/atomic-file';
 
 export const UPCOMING_MARKS_FILE = 'upcoming-marks.json';
@@ -22,12 +24,18 @@ export class UpcomingMarks {
     this.file = path.join(directory, UPCOMING_MARKS_FILE);
   }
 
-  /** An unreadable file is no marks (nothing is recorded for those segments); it is never written over by a read. */
+  /** The file is there and could not be opened or moved aside: no save writes over it in this run (a wipe still takes it away). */
+  private keepFile = false;
+  get unopened(): boolean { return this.keepFile; }
+
+  /** An unreadable file is no marks (nothing is recorded for those segments); it is set aside, never written over. */
   async load(): Promise<void> {
-    try {
-      const data = JSON.parse(await readFile(this.file, 'utf8')) as { version?: unknown; ids?: unknown };
-      if (data && data.version === 1 && Array.isArray(data.ids)) this.ids = new Set(data.ids.filter(id).slice(-MAX_MARKS));
-    } catch { /* none */ }
+    const read = await readSidecar(this.file, value => {
+      const data = value as { version?: unknown; ids?: unknown } | null;
+      return data && data.version === 1 && Array.isArray(data.ids) ? data.ids.filter(id).slice(-MAX_MARKS) : null;
+    });
+    if (read.state === 'read') this.ids = new Set(read.value);
+    this.keepFile = read.state === 'locked' || (read.state === 'damaged' && !await setUnreadableAside(this.file).then(() => true, () => false));
   }
   has(recordId: string): boolean { return this.ids.has(recordId); }
   get size(): number { return this.ids.size; }
@@ -51,33 +59,39 @@ export class UpcomingMarks {
     for (const recordId of [...this.ids]) if (!existing.has(recordId)) { this.ids.delete(recordId); changed = true; }
     if (changed) this.save();
   }
-  /** The switch was turned off by hand: every mark goes, the file too. */
+  /** The user chose to delete what was recorded: every mark goes, the file too. */
   wipe(): Promise<void> {
     this.ids.clear();
-    return this.enqueue(async () => { await rm(this.file, { force: true }); }, true);
+    return this.enqueue(async () => { await rm(this.file, { force: true }); this.keepFile = false; await removeUnreadable(this.file); }, true);
   }
   /** I-144 回收站: the marks of these segments, each with its place; null when none. Nothing changes. */
   recycleCopy(recordIds: readonly string[]): ListedPart<string> | null {
     const mine = new Set(recordIds);
     return takeListed([...this.ids], recordId => mine.has(recordId));
   }
-  /** I-144: puts what recycleCopy copied back at its places (written in order with the other changes). */
+  /**
+   * I-144: puts what recycleCopy copied back at its places (written in order with the other changes). Rejects when the file was not written, the marks it
+   * put in taken out again: the bin keeps its entry for another try.
+   */
   recycleRestore(part: ListedPart<string>): Promise<void> {
     if (!part || !Array.isArray(part.items) || part.items.some(item => !id(item?.value))) return Promise.reject(new Error('回收站里这一项的数据不完整，原文件已保留。'));
+    const added = part.items.map(item => item.value).filter(recordId => !this.ids.has(recordId));
     this.ids = new Set(putListed([...this.ids], part, (a, b) => a === b));
-    this.save();
-    return this.queue;
+    const written = this.queue.then(() => this.write(true));
+    this.queue = written.catch(() => undefined);
+    return written.catch(error => { this.remove(added); throw error; });
   }
   flush(): Promise<void> { return this.queue; }
   dispose(): void { this.disposed = true; }
 
-  private save(): void {
-    void this.enqueue(async () => {
-      // Takes the set as it is when it runs, so a burst of changes writes once and the last one wins.
-      if (!this.ids.size) { await rm(this.file, { force: true }); return; }
-      await mkdir(this.directory, { recursive: true, mode: 0o700 });
-      await createAtomicFileWriter(this.atomic)(this.file, JSON.stringify({ version: 1, ids: [...this.ids] }) + '\n');
-    });
+  private save(): void { void this.enqueue(() => this.write()); }
+  /** `told`: a file that may not be written is a failure too (else it is left alone quietly). */
+  private async write(told = false): Promise<void> {
+    if (this.disposed || this.keepFile) { if (told) throw new Error('the marks cannot be written now'); return; }
+    // Takes the set as it is when it runs, so a burst of changes writes once and the last one wins.
+    if (!this.ids.size) { await rm(this.file, { force: true }); return; }
+    await makeFolder(this.directory, lastWrites, 0o700);
+    await createAtomicFileWriter(this.atomic)(this.file, JSON.stringify({ version: 1, ids: [...this.ids] }) + '\n');
   }
   private enqueue(operation: () => Promise<void>, always = false): Promise<void> {
     const next = this.queue.then(() => this.disposed && !always ? undefined : operation()).catch(() => { /* Not saved: the marks are in memory until restart; a lost mark only means one segment is not asked about. */ });

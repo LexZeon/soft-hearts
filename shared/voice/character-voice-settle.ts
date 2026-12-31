@@ -1,8 +1,10 @@
 // I-162 step 1: moving each character's voice onto her card (docs/claude/2026-11-19-character-voice-step1.md). Pure; the cards part's ready
 // and save steps (electron/wiring/cards-ready-wiring.ts) write what these return through CharacterCardStore.setVoices.
-import { normalizeCharacterVoice, sameCharacterVoice, type CharacterVoice } from '../foundation/character-voice';
-import { DEFAULT_TTS_CONFIG, resolveStyleBinding } from './tts';
-import { capturedCharacterVoice, type VoiceSettings } from './character-voice-resolver';
+import { normalizeCharacterVoice, sameCharacterVoice, withKeptVoices, type CharacterVoice } from '../foundation/character-voice';
+import { DEFAULT_TTS_CONFIG, isCloudTtsProvider, resolveStyleBinding } from './tts';
+import { capturedCharacterVoice, characterTtsConfig, type VoiceSettings, type VoiceSubject } from './character-voice-resolver';
+import { paceIsCards } from './own-pace';
+import { takesBack } from './unbind-bound-voice';
 
 /**
  * The migration (each start, idempotent): a card without a voice of her own gets the voice she speaks with now (her binding's provider and
@@ -36,18 +38,22 @@ export function followedVoice(previous: VoiceSettings, next: VoiceSettings, card
   const before = resolveStyleBinding(previous.tts ?? DEFAULT_TTS_CONFIG, card.id, modelPath), after = resolveStyleBinding(next.tts ?? DEFAULT_TTS_CONFIG, card.id, modelPath);
   const set = (change: Partial<CharacterVoice>): CharacterVoice | null => {
     const voice = normalizeCharacterVoice({ provider: 'system', voiceId: '', ...(own ?? {}), ...change });
-    return voice && !sameCharacterVoice(voice, own) ? voice : null;
+    return voice && !sameCharacterVoice(voice, own) ? withKeptVoices(own, voice) : null;
   };
   // Her binding names another provider than before: that is her choice now.
   if (after?.provider && after.provider !== before?.provider && after.provider !== own?.provider) {
-    const voiceId = after.provider === 'system' ? next.voice?.voiceURI ?? '' : after.provider === 'bailian' ? after.voice : after.fishVoiceId ?? '';
-    return set({ provider: after.provider, voiceId, ...(after.provider !== 'system' ? { rate: after.rate } : {}) });
+    const voiceId = after.provider === 'instrument' ? '' : after.provider === 'system' ? next.voice?.voiceURI ?? '' : after.provider === 'bailian' ? after.voice : after.fishVoiceId ?? '';
+    return set({ provider: after.provider, voiceId, ...(isCloudTtsProvider(after.provider) ? { rate: undefined } : {}) }); // her binding's pace is what a card without one is read at
   }
-  if (own && own.provider !== 'system' && before && after) {
-    // Her binding's voice id or pace for the provider she speaks with changed (the panel's fields for this character).
-    const was = own.provider === 'bailian' ? before.voice : before.fishVoiceId, now = own.provider === 'bailian' ? after.voice : after.fishVoiceId;
-    if (now !== undefined && now !== was && now !== own.voiceId && (own.provider === 'fish' || now)) return set({ voiceId: now });
-    if (after.rate !== before.rate && after.rate !== (own.rate ?? 1)) return set({ rate: after.rate });
+  if (own && isCloudTtsProvider(own.provider) && after && !takesBack(before, after)) {
+    // Her binding's voice id or pace for the provider she speaks with changed (the panel's fields for this character), both in one save too. With no
+    // binding before, what counts as a change is measured against the voice she read with: the first binding is written with that one filled in.
+    const read = before ? null : characterTtsConfig(previous, card as VoiceSubject, modelPath);
+    const was = own.provider === 'bailian' ? (before ?? read!).voice : (before ?? read!).fishVoiceId, wasRate = (before ?? read!).rate;
+    const now = own.provider === 'bailian' ? after.voice : after.fishVoiceId;
+    return set({ ...(now !== undefined && now !== was && now !== own.voiceId && (own.provider === 'fish' || now) ? { voiceId: now } : {}),
+      // The pace: hers is on her card, except while another paid voice stands in, which reads with the binding's (own-pace.ts).
+      ...(after.rate !== wasRate && paceIsCards(next, card as VoiceSubject, modelPath) ? { rate: after.rate } : {}) });
   }
   // The system voice list shows her own voice when the system voice is hers (src/wiring/settings-wiring.ts populateVoices): picking there is hers.
   const uri = next.voice?.voiceURI ?? '';

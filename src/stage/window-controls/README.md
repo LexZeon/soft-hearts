@@ -23,9 +23,11 @@ folded. Plan and decisions: `docs/claude/2026-11-28-i259-window-b-plan.md`; what
 - `texts.ts`: the words and English the new interface adds. `window-controls.css`: every rule is under `body.pet-mode` (the small window's body; the control window never has it), the talk bar's `.ub-bar`, or the state class `ub-folded`.
 - `bottom-bar.ts` (step 1), `senses-strip.ts` (step 2), `more-menu.ts` and `fold-all.ts` (step 3): pure decisions plus a thin DOM part.
 - `panels.ts` (step 4: one at a time, Esc, the camera panel's folded notes), `hint-above.ts` (step 5: how much room the hint takes), `narrow-fold.ts`
-  (step 6: which keys fold, and the DOM move). `window-panels.css` is the stylesheet of steps 4-6 (every rule under `body.pet-mode`).
+  (step 6: which keys fold, and the DOM move). `window-panels.css` is the stylesheet of steps 4-6 (every rule under `body.pet-mode`); in a window lower than 290 px it also puts the setting card over the strip, with what is now and what is suggested first, and in every size keeps room for that line however many choices there are (`docs/claude/2026-12-27-walk-c2749-fixes.md`). `window-switches.css` draws the tick boxes inside those panels as switches (same scope).
 - `narrow-bar.ts` (round 3, step 6): the talk bar in a narrow window: `planBar` (which look keys fold, whether phone and send shrink), `fitText` (the placeholder wording that fits), `NarrowBar` (moves the two look buttons into 「更多」 and home again). It runs at the end of `NarrowFold.layout`. Real widths: the small window is 200 px wide at the least (scale 0.5, or dragging), so 150 and 170 are a safety margin. Record: `docs/claude/2026-11-28-i259-round2.md`, 「收尾」.
 - Wiring: `src/wiring/window-controls-wiring.ts` and `src/wiring/window-panels-wiring.ts` join them to the page (`renderPet` in `src/stage/PetUI.ts` draws the markup from the table).
+
+Keyboard: Tab walks the bar as it is seen (phone, talk box, send), and what closes hands the focus back (`src/foundation/focus-back.ts`, the one rule).
 
 ## How to add a button
 
@@ -33,6 +35,7 @@ folded. Plan and decisions: `docs/claude/2026-11-28-i259-window-b-plan.md`; what
    `src/foundation/icons.ts`), `title` (the hover words) and `aria`, `moreLabel` for the panel. A control that touches a sense or privacy
    (camera, screen, microphone, watching, listening) must spread `SENSE`: it then has `dot`, `keepIcon` and `stateFrom`, lights an "on" dot and keeps a
    small icon (I-161). Put the id in the expected list in `tests/i259-window-registry.test.ts`.
+   (A button that is not pressed while part of it is on sets `data-live="true"`: 「和她一起看」 with only its dialogue. The strip keeps its icon too.)
 2. Give every Chinese text English: `shared/foundation/ui-copy.en.ts` or `texts.ts`. A test fails for a missing English.
 3. Whatever the button does stays where it was (the button keeps its id; `src/stage/PetUI.ts` and `src/stage/companion-toolbar.ts` still wire it).
 4. A new floating panel: list it in `src/stage/pet-popups.ts` and in `FOLDED_PARTS` (`fold-all.ts`) and in the folded rule of the stylesheet; to make it a slim panel add its key to `SLIM_PANELS` (`panels.ts`) and its selector to the slim rule in `window-panels.css`. A test fails otherwise.
@@ -51,3 +54,5 @@ icon and the dot on 「更多」. 「给她看看屏幕」 / 「让她看看我�
 Click-through (W1, W1b) is unchanged: the bars only move controls. A hidden part is `opacity:0` or `display:none`, the small icons have
 `pointer-events:none`, the talk bar's background is a real element so its gaps do not leak clicks (`tests/i259-window-geometry.test.ts`).
 Folding only draws less: nothing that is on stops (I-028); a click on her brings it back and is not a touch on her (I-194).
+
+**One exception, the call dot (I-298, decided 12-19):** only while a voice call is open, 「收起这排按钮」 leaves one small dot (`#ub-call-dot`, one colour, top right) so the open call and microphone stay in sight; a click on it brings the buttons back (nothing else changes). With no call open nothing stays. `fold-all.ts` decides (`callDotShown`, `FoldAll.setInCall`), `window-controls-wiring.ts` feeds it from the call bar's state (`callBarState`) and sets `body.ub-call-dot-on`, the stylesheet draws it only with that class; it is listed in `OTHER_BUTTONS` and `FOLDED_EXEMPT`. Tests: `tests/i298-call-dot.test.ts`.

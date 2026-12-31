@@ -1,21 +1,18 @@
-// 角色卡's wiring (wiring rewrite step 4, docs/claude/2026-11-16-wiring-rewrite-plan.md section 2; docs/claude/2026-11-16-wiring-step-3.md):
-// the card handlers (cards, responses, personalised language, switching, the roster, avatars, deleting into the recycle bin, import /
-// export / in-place update, the understanding talk, stickers) and the C1 model-card helpers, moved from electron/main.ts unchanged.
-// What they read from the rest of the app comes through CardsNeeds (getters electron/main.ts gives, read when used). The handlers
-// register in electron/main.ts registerIPC, after the recycle host exists and inside the agent channel's recorder (the wiring golden
-// checks both). syncCharacter, the fan-out of a character change to every part, is here too (from electron/main.ts, step 5).
-// No module-level side effects: nothing here runs before electron/main.ts has set the profile folder (app.setPath('userData')).
+// Character handlers and model adoption (wiring rewrite step 4). Read CardsNeeds only when called.
+// registerIPC installs these after the recycle host and inside the agent recorder. Character changes
+// fan out via cards-sync-wiring.ts. No module-level effects before app.setPath('userData').
 import { dialog, nativeImage, type BrowserWindow } from 'electron';
-import { readFile, stat, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import { t } from '../../shared/foundation/ui-language';
-import { compileCharacterPersona, effectiveCardModel, effectiveCharacterMood, sameModelReference, uniqueCharacterName, type CharacterModelDecision, type CharacterResponseState, type LanguageState } from '../../shared/cards';
+import { cardModelPorts } from './cards-ready-wiring';
+import { type CharacterResponseState, type LanguageState } from '../../shared/cards';
 import type { CharacterCard, CharacterCardState } from '../../shared/cards';
-import { activateCardCommitted, avatarBytesFromDataUrl, backupBeforeUpdate, buildCharacterRoster, CharacterCardUpdater, CharacterSwitchGate, CharacterUnderstandingHost, characterUnderstandingHandlers,
-  bundledReferenceForPath, cardModelAsset, linkedCardModel, planCardForModel, stageModelIdentity, registerCharacterStickerControls, saveCharacterVoice, splitCardFromModelAtStartup, withCardLint } from '../cards';
+import { activateCardCommitted, alreadyWithHer, activeCardModel, linkedCardModel, backupBeforeUpdate, cardExportFileName, importCardAfterCost, readCharacterCardJson, readModelPreview, buildCharacterRoster, CharacterCardUpdater, CharacterSwitchGate, CharacterUnderstandingHost, characterUnderstandingHandlers, bundledReferenceForPath, registerCharacterStickerControls, withCardLint } from '../cards';
 import type { CharacterAvatarStore, CharacterCardStore, CharacterCardUpdateResult, CharacterResponseService, CharacterResponseStore, CharacterStickerHost, PersonalizeAuthoring, PersonalizeLanguageStore } from '../cards';
 import { realerEmotionsRequest } from '../mood';
 import { companionChangeStops, smallCall, type CompanionService } from '../brain';
+import { wireCharacterSync } from './cards-sync-wiring';
+import { wireModelTrials } from './model-trial-wiring';
 import type { UserProfileManagement } from '../memory';
 import type { MotionLibrary } from '../actions';
 import type { AssetRegistry } from '../foundation/assets';
@@ -28,8 +25,10 @@ import { registerPrivacyStores } from './memory-wiring';
 import { broadcast } from './shell-wiring';
 import type { SensesProvides } from './senses-wiring';
 import type { VoiceProvides } from './voice-wiring';
-import { wireCardsReady, cardModelPorts } from './cards-ready-wiring';
-import { MODEL_DIALOG_EXTENSIONS, isModelFileExtension } from '../../shared/foundation/model-format'; // I-152
+import { wireCardsReady } from './cards-ready-wiring';
+import { wireCardModels } from './cards-model-wiring';
+import { withVoiceOwed } from '../settings'; // c605: a card whose voice write failed
+import { cardVoiceNoticeShown, publishCharacters, saveCardVoiceChoice } from './card-voice-owed-wiring'; // T-1771, T-1773
 
 /** What the card wiring reads from the rest of the app (electron/main.ts gives getters; each is read when it is used). */
 export interface CardsNeeds {
@@ -61,6 +60,7 @@ export interface CardsNeeds {
   readonly ambientComments: { clear(): void } | null;
   readonly proactiveSpeechGate: { cancel(reason: 'character'): void };
   readonly speechRuntime: VoiceProvides['speechRuntime'];
+  readonly voiceCall: Pick<VoiceProvides['voiceCall'], 'voiceChanged' | 'on'>;
   readonly appJournal: { characters(state: CharacterCardState): void };
   revokeVoice: SensesProvides['revokeVoice'];
   stopSystemAudio: SensesProvides['stopSystemAudio'];
@@ -84,145 +84,36 @@ export interface CardsProvides {
   splitCharacterFromModelAtStartup(): Promise<void>;
   /** C1, after a model is loaded or imported: the model picks its card. */
   adoptCharacterForModel(model: { path: string } | null | undefined): Promise<string | undefined>;
+  /** The agent channel's load_model, in the mutation queue: the model goes on stage and picks its card, or (`forCharacter`) is that card's new file. */
+  readonly loadedModels: ReturnType<typeof wireModelTrials>;
   /** The agent channel's import_character_card and update_character_card run these (after their own dialog). */
   importCharacterCardContent(content: string): Promise<CharacterCardState>;
   updateCharacterCardContent(id: string, content: string, expected: string, options?: { useFileVoice?: boolean }): Promise<{ state: CharacterCardState; summary: CharacterCardUpdateResult['summary']; notice?: string }>;
   planCharacterCardUpdate(id: string, content: string): ReturnType<CharacterCardUpdater['plan']>;
   /** After any card change (activation, edits, model links): every part catches up with the active card (see the function). */
-  syncCharacter(applyModel: boolean, previousCard: CharacterCard, hint?: string): Promise<CharacterCardState>;
+  syncCharacter(applyModel: boolean, previousCard: CharacterCard, hint?: string, rollback?: 'rollback'): Promise<CharacterCardState>;
+}
+
+/** 「换成她」 still waiting for her to finish a line (electron/cards/character-switch.ts). */
+let waitingSwitch: CharacterSwitchGate<CharacterCardState> | null = null;
+/**
+ * Quit step (角色卡): a switch still waiting is dropped, so nothing changes cards while the app is closing (c648-1). Only the quit: with the
+ * control window merely closed the user still asked for that card, and the switch goes ahead.
+ */
+export function dropWaitingSwitch(): void {
+  waitingSwitch?.cancel();
 }
 
 export function wireCards(needs: CardsNeeds): PartHandle<CardsProvides> & { register(ipc: PartIpc): void } {
+  const { syncCharacter } = wireCharacterSync(needs);
   wireCardsReady(needs); // the ready steps (electron/wiring/cards-ready-wiring.ts) read the same needs
   // 数据地图 (wiring rewrite step 4d): the stores 角色卡 owns go into her recycle-bin entry with the card (characterForget 'with-card').
-  registerPrivacyStores('cards', { recycle: () => ({ cards: needs.characterCards, responses: needs.characterResponses, avatars: needs.characterAvatars }), recordingOff: () => ({}) });
+  registerPrivacyStores('cards', { recycle: () => ({ cards: needs.characterCards, responses: needs.characterResponses, avatars: needs.characterAvatars, stickers: needs.characterStickerHost?.repository ?? null }), recordingOff: () => ({}) });
   let provided: { cardUpdates: CharacterCardUpdater; importCharacterCardContent: CardsProvides['importCharacterCardContent']; updateCharacterCardContent: CardsProvides['updateCharacterCardContent'] } | null = null;
   const registered = () => { if (!provided) throw new Error('角色卡尚未就绪。'); return provided; };
-  /** C1 角色和模型分开: the hint the control window shows after a model picked (or got) its card. */
-  function modelCardHint(kind: CharacterModelDecision['kind'], name: string, sameCard = false): string | undefined {
-    if (kind === 'bind' && sameCard) return t('已把这个模型关联到「{0}」。', { 0: name });
-    if (kind === 'switch') return t('已换成「{0}」：这个模型关联的是她。', { 0: name });
-    if (kind === 'bind') return t('已把这个模型关联到「{0}」，并换成她。', { 0: name });
-    if (kind === 'create') return t('给这个模型新建了角色卡「{0}」。可以去「角色」页补人设，或者导入角色卡。', { 0: name });
-    return undefined;
-  }
-  let startupCharacterHint: string | undefined;
-  /** The model a card goes with and its names (electron/cards/character-model-link.ts); the factory Gene is `bundled:gene`. */
-  async function currentModelIdentity(model: { path: string }) {
-    const { bundledAssets } = needs; // read when called
-    const factory = await bundledAssets.getDefaultAssets().catch(() => null);
-    return stageModelIdentity(model.path, { directory: bundledAssets.directory, factoryPath: factory?.model.path ?? null });
-  }
-  /**
-   * C1: after a model is loaded or imported (inside the mutation queue, after it is persisted), it picks its card:
-   * a card linked to it, an unlinked card with its name, or a new card (shared/cards/character-model.ts). The current card
-   * stays when it already goes with this model.
-   */
-  async function adoptCharacterForModel(model: { path: string } | null | undefined): Promise<string | undefined> {
-    const { characterCards, userProfileManagement, activateUserProfile } = needs; // read when called
-    if (!model || !characterCards) return undefined;
-    const identity = await currentModelIdentity(model);
-    const decision = await planCardForModel(characterCards, identity);
-    if (!decision) return undefined; // The current card already goes with this model.
-    const previous = characterCards.getActive();
-    // Linking the current card itself is no switch: her profile scope (and its "允许记录") stays as it is.
-    const switching = !(decision.kind === 'bind' && decision.id === previous.id);
-    if (switching) userProfileManagement?.suspendScope();
-    try {
-      let result;
-      try { result = await characterCards.adoptModel(decision, { modelPath: identity.reference, modelName: identity.displayName }); }
-      catch (error) {
-        // E.g. the card limit: the model is loaded, the cards stay; the control window says why.
-        broadcast('desk:characters', { ...characterCards.publicState(), notice: error instanceof Error ? error.message : String(error) });
-        return undefined;
-      }
-      const hint = modelCardHint(result.kind, characterCards.getActive().name, !switching);
-      await syncCharacter(false, previous, hint);
-      return hint;
-    } finally { if (switching) await activateUserProfile(); }
-  }
-  /**
-   * C1 migration, at startup before anything reads the current card: when the current card is linked to another model
-   * than the one on stage (e.g. the Gene card with someone else's model), the model picks its card by the same rules.
-   * characters.json is copied aside first; only cards are added or the current card changes. Chats with the old card
-   * stay with it (not copied). Any failure leaves the cards as they were.
-   */
-  async function splitCharacterFromModelAtStartup(): Promise<void> {
-    const { store, characterCards } = needs; // read when called
-    const model = store.current.model;
-    if (!model) return;
-    try {
-      const split = await splitCardFromModelAtStartup(characterCards, await currentModelIdentity(model), store.directory);
-      if (!split) return;
-      const { result, from } = split, name = characterCards.getActive().name, active = { name: from };
-      startupCharacterHint = t(result.kind === 'select' ? '现在的模型和「{0}」分开了：换成了名字对得上的「{1}」。她还没有关联这个模型，可以去「角色」页关联。之前以「{0}」身份聊过的记录留在「{0}」那边。' : result.kind === 'create' ? '现在的模型和「{0}」分开了：给它新建了角色卡「{1}」。之前以「{0}」身份聊过的记录留在「{0}」那边。可以去「角色」页补人设，或者导入角色卡。' : '现在的模型和「{0}」分开了：换成了它关联的「{1}」。之前以「{0}」身份聊过的记录留在「{0}」那边。', { 0: active.name, 1: name });
-    } catch (error) {
-      console.warn('C1 角色和模型分开：启动时没有改动角色卡。', error instanceof Error ? error.message : error);
-    }
-  }
-  /**
-   * After any card change (activation, edits, model links; moved from electron/main.ts, wiring rewrite step 5): a new context (another
-   * card, scope, name, greeting, persona or model) revokes her voice, sound, vision, reading and chat first, before any model I/O; then the
-   * card's model, the persona, her mood context and profile; the journal and the control window get the new state.
-   */
-  async function syncCharacter(applyModel: boolean, previousCard: CharacterCard, hint?: string): Promise<CharacterCardState> {
-    const { characterCards, companion, store, moodModel, userProfileManagement, voiceHost, ambientComments, proactiveSpeechGate, speechRuntime, pending,
-      bundledAssets, assets, motionLibrary, appJournal, revokeVoice, stopSystemAudio, clearVisionContext, setVisionSupported, clearReplySpeech,
-      noteModelSelection, sync, activateUserProfile, refreshVisionContext, publishVisionState } = needs; // read when called
-    const card = characterCards.getActive();
-    const persona = compileCharacterPersona(card);
-    const moodParameters = effectiveCharacterMood(card);
-    const moodChanged = JSON.stringify(moodParameters) !== JSON.stringify(effectiveCharacterMood(previousCard));
-    // Library metadata is not a new active context. Match the renderer's effective
-    // card identity too: legacy personas can keep identical text after a rename.
-    let scopeChanged = true;
-    try {
-      const previousScope = companion?.currentScope();
-      scopeChanged = !previousScope || previousScope.characterId !== card.id
-        || previousScope.providerScope !== memoryProviderScope(store.current.provider);
-    } catch { /* An unresolved context fails closed instead of keeping old media. */ }
-    const resetContext = applyModel || scopeChanged || previousCard.id !== card.id
-      || previousCard.name !== card.name || previousCard.greeting !== card.greeting
-      || persona !== store.current.persona || (store.current.model?.path ?? null) !== moodModel;
-    if (resetContext) {
-      if (scopeChanged) userProfileManagement?.suspendScope();
-      else userProfileManagement?.cancelPending();
-      voiceHost.history = null;
-      revokeVoice('scope-change');
-      // Explicit activation and real active changes revoke before any model I/O.
-      stopSystemAudio(); ambientComments?.clear(); proactiveSpeechGate.cancel('character');
-      clearVisionContext();
-      setVisionSupported(false);
-      speechRuntime.stop();
-      clearReplySpeech();
-      for (const task of pending.values()) if (task.kind === 'chat' && companionChangeStops(task.characterId, previousCard.id)) task.controller.abort(); // I-209 step 2: hers only
-    }
-    let model = store.current.model;
-    let notice: string | undefined;
-    // C1: the preinstalled Gene card always brings the preinstalled Gene, even when its link was removed earlier.
-    const linkedModel = applyModel ? await linkedCardModel(card, () => characterCards.presetGeneId()) : undefined; // a bundled model linked by an old install's path loads this install's copy
-    if (applyModel && linkedModel) {
-      try {
-        model = await cardModelAsset(linkedModel, cardModelPorts()); // the factory Gene, One and Mumi checked, a user's model granted
-      } catch { notice = '角色已启用，但关联模型不可用，暂时保留当前模型。'; }
-    }
-    const modelChanged = model?.path !== store.current.model?.path;
-    if (persona !== store.current.persona || modelChanged) {
-      if (modelChanged) { noteModelSelection(); motionLibrary.cancel(); }
-      await store.persist({ ...store.current, persona, model, ...(modelChanged ? { motion: null, motionLayers: undefined } : {}) });
-      sync();
-    }
-    const state = { ...characterCards.publicState(), ...(notice ? { notice } : {}), ...(hint ? { hint } : {}) };
-    if (resetContext || moodChanged) {
-      await companion?.context(card.id, store.current.provider, persona, moodParameters);
-      await activateUserProfile();
-      refreshVisionContext();
-      publishVisionState();
-    }
-    appJournal.characters(state); // 体验记录: activation, edits and model links (ids only)
-    broadcast('desk:characters', state);
-    return state;
-  }
+  // Which model goes with which card (electron/wiring/cards-model-wiring.ts).
+  const cardModels = wireCardModels(needs, syncCharacter);
+  const { currentModelIdentity, adoptCharacterForModel, loadedModels, splitCharacterFromModelAtStartup, startup } = cardModels;
   return {
     id: 'cards',
     units: ['cards', 'responses', 'personalize-language', 'switch', 'roster', 'avatars', 'card-update', 'understanding', 'stickers'],
@@ -239,10 +130,11 @@ export function wireCards(needs: CardsNeeds): PartHandle<CardsProvides> & { regi
       if(characterStickerHost)registerCharacterStickerControls(host,characterStickerHost);
       scopedHost('getCharacterCards', sender => {
         // C1: the startup split's hint reaches the control window once.
-        const hint = controls && !controls.isDestroyed() && sender === controls.webContents.id ? startupCharacterHint : undefined;
-        if (hint) startupCharacterHint = undefined;
-        return { ...characterCards.publicState(), ...(hint ? { hint } : {}) };
+        const hint = controls && !controls.isDestroyed() && sender === controls.webContents.id ? startup.characterHint : undefined;
+        if (hint) startup.characterHint = undefined;
+        return { ...withVoiceOwed(characterCards.publicState()), ...(hint ? { hint } : {}) };
       }, false);
+      scopedHost('cardVoiceNoticeShown', (_sender, keys) => mutate(() => cardVoiceNoticeShown(store, characterCards, keys))); // T-1771: control window only
       host('getCharacterResponse', id => characterResponseService.get(id));
       host('getPersonalizeLanguage', id => personalizeLanguage!.get(id));
       scopedHost('openLanguageAuthoring', (sender, id, revision) => {
@@ -257,7 +149,7 @@ export function wireCards(needs: CardsNeeds): PartHandle<CardsProvides> & { regi
       scopedHost('closeLanguageAuthoring', (sender, id) => languageAuthoring?.close(sender, id));
       const publishLanguage = (state: LanguageState) => {
         languageAuthoring?.invalidate();
-        controls?.webContents.send('desk:personalize-language', state);
+        if (controls && !controls.isDestroyed()) controls.webContents.send('desk:personalize-language', state); // saved all the same when the window has gone meanwhile
         return state;
       };
       host('savePersonalizeLanguage', (id, profile, revision) => mutate(async () =>
@@ -298,77 +190,49 @@ export function wireCards(needs: CardsNeeds): PartHandle<CardsProvides> & { regi
         interconnected: agentInterconnected, inform: options => { void (controls && !controls.isDestroyed() ? dialog.showMessageBox(controls, options) : dialog.showMessageBox(options)).catch(() => {}); } }));
       // Switch lock (docs/claude/2026-11-23-switch-lock.md): a switch her conversation did not take puts the card store back on the
       // character it is still with (activateCardCommitted), so the 角色页 never shows 「正在陪着你」 for her before the switch commits.
-      const activateCard = (id: string) => mutate(async () => {
+      // Choosing the one who is here (the 角色页, 启用此角色, activate_character): nothing is stopped, cleared or started anew.
+      const isHer = (id: string) => alreadyWithHer(id, { activeId: () => characterCards.getActive().id, conversationCharacter: () => settledScope(companion)?.characterId ?? null,
+        cardModel: async () => linkedCardModel(characterCards.getActive(), () => characterCards.presetGeneId()),
+        stageModel: async () => store.current.model ? currentModelIdentity(store.current.model).then(found => found.reference, () => null) : null,
+        modelAvailable: () => activeCardModel(characterCards, cardModelPorts()).then(() => true, () => false) });
+      const stays = (): CharacterCardState => ({ ...withVoiceOwed(characterCards.publicState()), alreadyHere: true });
+      const activateCard = async (id: string) => {
         const previous = characterCards.getActive();
+        if (await isHer(id)) return stays();
         userProfileManagement?.suspendScope();
+        const settled = needs.voiceHost.handover.hold(); // I-298: a call waits for the switch, and for the way back when it fails
         try {
           return await activateCardCommitted(previous.id, id, { activate: target => characterCards.activate(target), catchUp: () => syncCharacter(true, previous),
             conversationCharacter: () => settledScope(companion)?.characterId ?? null,
-            restore: async back => { const failed = characterCards.getActive(); await characterCards.activate(back); await syncCharacter(true, failed); } });
-        } finally { await activateUserProfile(); }
-      });
-      host('activateCharacterCard', id => activateCard(id));
+            restore: async back => { const failed = characterCards.getActive(); await characterCards.activate(back); await syncCharacter(true, failed, undefined, 'rollback'); } });
+        } finally { try { await activateUserProfile(); } finally { settled(); } }
+      };
+      host('activateCharacterCard', id => mutate(() => activateCard(id)));
       // C2: the character page's switch runs the same steps (activateCard above).
       // C2 "换成她": waits for her current line (a chat turn or her reply being read aloud), then the same activation.
-      const characterSwitch = new CharacterSwitchGate<CharacterCardState>({
+      const characterSwitch = waitingSwitch = new CharacterSwitchGate<CharacterCardState>({
         busy: () => [...pending.values()].some(task => task.kind === 'chat') || replySpeechBusy() || speechPlaybackActivity.busy || ambientSpeakingOwners.size > 0,
-        activate: activateCard,
-        waiting: id => broadcast('desk:characters', { ...characterCards.publicState(), ...(id ? { switchingTo: id } : {}) }),
+        activate: activateCard, queue: mutate,
+        waiting: id => { publishCharacters({ ...characterCards.publicState(), ...(id ? { switchingTo: id } : {}) }); },
       });
       host('switchCharacter', async id => {
         if (typeof id !== 'string' || !characterCards.publicState().cards.some(card => card.id === id)) throw new Error('角色卡不存在。');
+        // She is here already: nothing waits for her line, and a switch still waiting for it is dropped (this is the newer choice).
+        if (await mutate(async () => { const here = await isHer(id); if (here) characterSwitch.cancel(); return here; })) return stays();
         return await characterSwitch.request(id) ?? characterCards.publicState();
       });
       host('getCharacterRoster', () => buildCharacterRoster({
         cards: () => characterCards.rosterCards(), activeId: () => characterCards.publicState().activeId,
-        revision: () => characterCards.publicState().revision ?? 0, presetGeneId: () => characterCards.presetGeneId(),
+        revision: () => characterCards.publicState().revision ?? 0, presetGeneId: () => characterCards.presetGeneId(), englishGeneId: () => characterCards.presetGeneId(true),
         avatar: id => characterAvatars?.read(id) ?? Promise.resolve(null),
-        previewImage: async file => { const image = nativeImage.createFromPath(file); if (image.isEmpty()) return null;
+        previewImage: async file => { const bytes = await readModelPreview(file), image = bytes && nativeImage.createFromBuffer(bytes); if (!image || image.isEmpty()) return null;
           const size = image.getSize(), ratio = Math.min(1, 160 / Math.max(size.width, size.height));
           return image.resize({ width: Math.max(1, Math.round(size.width * ratio)), height: Math.max(1, Math.round(size.height * ratio)), quality: 'good' }).toDataURL(); },
         knownDay: id => companion.relationship.knownDay(id),
         lastChatAt: id => companion.memory.lastActivity({ characterId: id, providerScope: memoryProviderScope(store.current.provider) }),
         pendingSwitchId: () => characterSwitch.pending,
       }));
-      // C2 新增角色 · 用现在的模型: a new card that goes with the model on stage, and she becomes the current one.
-      host('createCharacterForCurrentModel', () => mutate(async () => {
-        const model = store.current.model;
-        if (!model) throw new Error('请先载入一个 MMD 模型。');
-        const identity = await currentModelIdentity(model), previous = characterCards.getActive();
-        const name = uniqueCharacterName(identity.newName, characterCards.publicState().cards.map(card => card.name));
-        userProfileManagement?.suspendScope();
-        try {
-          await characterCards.adoptModel({ kind: 'create', name }, { modelPath: identity.reference, modelName: identity.displayName });
-          return await syncCharacter(false, previous, t('给这个模型新建了角色卡「{0}」。可以去「角色」页补人设，或者导入角色卡。', { 0: name }));
-        } finally { await activateUserProfile(); }
-      }));
-      // C2 关联别的模型 / 模型文件不在了，重新选: a model file for this card; the current card also puts it on stage.
-      host('bindCharacterModelFile', async id => {
-        if (typeof id !== 'string' || !characterCards.publicState().cards.some(card => card.id === id)) throw new Error('角色卡不存在。');
-        const selected = await dialog.showOpenDialog(controls!, { title: t('选择模型（MMD 或 VRM，保留同目录纹理）'), properties: ['openFile'],
-          filters: [{ name: t('模型（MMD / VRM）'), extensions: [...MODEL_DIALOG_EXTENSIONS] }] }); // I-152: .vrm too
-        if (selected.canceled || !selected.filePaths[0]) return null;
-        if (!isModelFileExtension(path.extname(selected.filePaths[0]))) throw new Error('不支持的资源格式。');
-        const asset = await assets.register(selected.filePaths[0]);
-        return mutate(async () => {
-          const previous = characterCards.getActive(), active = previous.id === id;
-          const factory = await bundledAssets.getDefaultAssets().catch(() => null);
-          await characterCards.bindModel(id, factory && asset.path === factory.model.path ? 'bundled:gene' : bundledReferenceForPath(bundledAssets.directory, asset.path), asset.name);
-          if (active) { noteModelSelection(); motionLibrary.cancel(); }
-          return syncCharacter(active, previous);
-        });
-      });
-      // C2 小头像: the control window's half-body shot of the current card on the model it goes with; kept on this computer only.
-      host('saveCharacterAvatar', async (id, modelUrl, dataUrl) => {
-        const bytes = avatarBytesFromDataUrl(dataUrl);
-        const card = characterCards.getActive(), model = store.current.model;
-        if (typeof id !== 'string' || id !== card.id || !model || modelUrl !== model.url) throw new Error('角色或模型已经换了，头像没有保存。');
-        const identity = await currentModelIdentity(model);
-        if (!sameModelReference(effectiveCardModel(card, await characterCards.presetGeneId()), identity.reference)) throw new Error('这张角色卡没有关联现在的模型，头像没有保存。');
-        await characterAvatars!.save(id, bytes);
-        broadcast('desk:character-roster', undefined);
-        return true;
-      });
+      cardModels.register(host); // a card for the model on stage, a model file for a card, the card's small picture
       host('deleteCharacterCard', id => mutate(async () => {
         const previous = characterCards.getActive();
         const active = previous.id === id;
@@ -420,9 +284,7 @@ export function wireCards(needs: CardsNeeds): PartHandle<CardsProvides> & { regi
       host('importCharacterCard', async () => {
         const result = await dialog.showOpenDialog(controls!, { title: t('导入角色卡 JSON'), properties: ['openFile'], filters: [{ name: t('角色卡 JSON'), extensions: ['json'] }] });
         if (result.canceled || !result.filePaths[0]) return null;
-        const file = result.filePaths[0];
-        if ((await stat(file)).size > 1_000_000) throw new Error('角色卡文件超过 1 MB。');
-        return importCharacterCardContent(await readFile(file, 'utf8'));
+        return importCardAfterCost(await readCharacterCardJson(result.filePaths[0]), new Date(), async question => (await dialog.showMessageBox(controls!, question)).response, importCharacterCardContent);
       });
       const importCharacterCardContent = (content: string): Promise<CharacterCardState> => mutate(async () => {
           const previous = characterCards.getActive();
@@ -440,8 +302,8 @@ export function wireCards(needs: CardsNeeds): PartHandle<CardsProvides> & { regi
         });
       host('exportCharacterCard', async id => {
         const content = characterResponseService.export(id);
-        const name = characterCards.publicState().cards.find(card => card.id === id)!.name.replace(/[<>:"/\\|?*]/g, '_').slice(0, 70);
-        const result = await dialog.showSaveDialog(controls!, { title: t('导出角色卡'), defaultPath: `${name}.json`, filters: [{ name: t('角色卡 JSON'), extensions: ['json'] }] });
+        const name = cardExportFileName(characterCards.publicState().cards.find(card => card.id === id)!.name);
+        const result = await dialog.showSaveDialog(controls!, { title: t('导出角色卡'), defaultPath: name, filters: [{ name: t('角色卡 JSON'), extensions: ['json'] }] });
         if (result.canceled || !result.filePath) return false;
         await writeFile(result.filePath, content, 'utf8');
         return true;
@@ -462,12 +324,11 @@ export function wireCards(needs: CardsNeeds): PartHandle<CardsProvides> & { regi
         const result = await dialog.showOpenDialog(controls!, { title: t('用角色卡文件更新'), properties: ['openFile'], filters: [{ name: t('角色卡 JSON'), extensions: ['json'] }] });
         if (result.canceled || !result.filePaths[0]) return null;
         const file = result.filePaths[0];
-        if ((await stat(file)).size > 1_000_000) throw new Error('角色卡文件超过 1 MB。');
-        return cardUpdates.preview(id, await readFile(file, 'utf8'));
+        return cardUpdates.preview(id, await readCharacterCardJson(file));
       });
       host('applyCharacterCardUpdate', (token, options) => mutate(async () => (await applyCardUpdate(() => cardUpdates.confirm(token, options))).state));
       // I-162 step 2: her voice from the character page; only her card's voice is written, nothing is spoken or spent.
-      host('saveCharacterVoice', (id, voice) => mutate(async () => { const state = await saveCharacterVoice(characterCards, id, voice); broadcast('desk:characters', state); return state; }));
+      host('saveCharacterVoice', (id, voice) => mutate(async () => { const state = await saveCardVoiceChoice(store, characterCards, id, voice); needs.voiceCall.voiceChanged(); broadcast('desk:characters', state); return state; })); // overrules a settings choice it owed (T-1773)
       host('discardCharacterCardUpdate', token => { cardUpdates.discard(token); });
       const updateCharacterCardContent = (id: string, content: string, expected: string, options: { useFileVoice?: boolean } = {}) => mutate(async () => { // I-173: the file's voice on the user's words
         const { state, result } = await applyCardUpdate(() => cardUpdates.update(id, content, expected, { useFileVoice: options.useFileVoice === true }));
@@ -478,15 +339,15 @@ export function wireCards(needs: CardsNeeds): PartHandle<CardsProvides> & { regi
       const understanding = new CharacterUnderstandingHost({ card: id => characterCards.publicState().cards.find(card => card.id === id),
         fingerprint: id => characterCards.cardFingerprint(id), model: () => store.current.provider.model, stream: smallCall,
         publish: view => { if (controls && !controls.isDestroyed()) controls.webContents.send('desk:character-understanding', view); },
-        save: (id, draft, expected) => mutate(async () => { const previous = characterCards.getActive();
-          await characterCards.updateInPlace(id, draft, { expected, backup: () => backupBeforeUpdate(store.directory, 'characters.json') });
+        save: (id, change, expected) => mutate(async () => { const previous = characterCards.getActive();
+          await characterCards.updateInPlace(id, change, { expected, backup: () => backupBeforeUpdate(store.directory, 'characters.json') });
           return syncCharacter(false, previous); }) });
       for (const [name, operation] of Object.entries(characterUnderstandingHandlers(understanding))) host(name, operation);
       provided = { cardUpdates, importCharacterCardContent, updateCharacterCardContent };
     },
     provides: {
       splitCharacterFromModelAtStartup,
-      adoptCharacterForModel,
+      adoptCharacterForModel, loadedModels,
       importCharacterCardContent: content => registered().importCharacterCardContent(content),
       updateCharacterCardContent: (id, content, expected, options) => registered().updateCharacterCardContent(id, content, expected, options),
       planCharacterCardUpdate: (id, content) => registered().cardUpdates.plan(id, content),

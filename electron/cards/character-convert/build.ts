@@ -5,6 +5,7 @@
 // recollection as her line. That is how a memory is recalled (electron/memory/memory.ts retrieve: tags and title match, the excerpt is
 // her line). The empty user line keeps them out of the chat window (recentConversation), out of the days-known backfill and out
 // of the notebook's queue (no user words to note); they are listed and deletable in 聊天记忆 like any other memory.
+// One whose stretch of chat had words said while 「允许记录」 was off carries `offRecord`: recalled the same, never written from.
 import { randomUUID } from 'node:crypto';
 import type { CardLanguage, CharacterDraft } from '../../../shared/foundation/character-card';
 import { DEFAULT_MEMORY_CONFIG, type MemoryMessage } from '../../../shared/memory';
@@ -17,6 +18,7 @@ import { finishedWeeks, readyMonth } from '../../memory';
 import { PRIVATE_LITERAL } from '../../foundation/private-literal';
 import { relationshipBackfillKey } from '../../memory';
 import { RECORDING_ON_MARKER, profileTextFingerprint, userProfileScopeId, type UserProfileEntry } from '../../memory';
+import { CARD_OPTIONAL_FIELDS, type CardOptionalField } from '../../../shared/cards/card-fields';
 import { addressReferent } from './addresses';
 import { addressTexts, localDay, sourceCorpus, type SourceSnapshot } from './snapshot';
 import { leftOutFormClosure } from './variants';
@@ -129,6 +131,18 @@ export interface BuildInput {
   leftOut?: ReadonlySet<string>;
 }
 
+/**
+ * What a converted card does with each optional field of hers. 'same': her numbers and switches, which no language changes (her sleep, her slips, her
+ * music taste, "off" included). 'words': written again in the new language. 'left': stays behind, and the preview says so
+ * (CONVERSION_NOT_COPIED): her voice is a voice for the old language, and the milestone and the object are declared again on the new card
+ * (docs/claude/2026-11-23-card-milestone.md, 2026-11-19-character-voice-step1.md). A new field has to pick one here to compile.
+ */
+export const CONVERSION_CARD_FIELDS: Readonly<Record<CardOptionalField, 'same' | 'words' | 'left'>> = {
+  mood: 'same', slowWarmUp: 'same', sleepHabit: 'same', musicTaste: 'same', slips: 'same',
+  language: 'words', understandingNotes: 'words',
+  realerEmotions: 'left', voice: 'left', milestone: 'left', object: 'left',
+};
+
 /** Throws when a translation the bundle needs is missing (translateMemories already failed in that case). */
 export function buildConversion(input: BuildInput): ConversionBundle {
   const { snapshot, target, persona, translated, names, newId, providerScope, scopeKey, now } = input;
@@ -143,10 +157,7 @@ export function buildConversion(input: BuildInput): ConversionBundle {
   const draft: CharacterDraft = {
     name: names['her-name'] ?? persona.name, description: persona.description, personality: persona.personality, scenario: persona.scenario,
     greeting: persona.greeting, examples: persona.examples, systemPrompt: persona.systemPrompt, language: target,
-    ...(card.mood ? { mood: structuredClone(card.mood) } : {}),
-    ...(card.slowWarmUp !== undefined ? { slowWarmUp: card.slowWarmUp } : {}), // her choice travels, off included
-    ...(typeof card.sleepHabit === 'number' ? { sleepHabit: card.sleepHabit } : {}), // I-078 第 3 步: how she sleeps is the same her
-    ...(card.slips ? { slips: card.slips } : {}), // 小毛病: so is how often she slips
+    ...Object.fromEntries(CARD_OPTIONAL_FIELDS.filter(key => CONVERSION_CARD_FIELDS[key] === 'same' && card[key] !== undefined).map(key => [key, structuredClone(card[key])])),
     ...(persona.understandingNotes.trim() ? { understandingNotes: persona.understandingNotes } : {}),
   };
   const records: CarrierRecord[] = snapshot.notes.flatMap((note, index): CarrierRecord[] => {
@@ -159,7 +170,7 @@ export function buildConversion(input: BuildInput): ConversionBundle {
       weight: DEFAULT_MEMORY_CONFIG.baseWeight, weightAt: at, mentions: [], sealed: true,
       messages: [
         { id: id(), turnId, role: 'user', content: '', createdAt: at, updatedAt: at, status: 'complete' },
-        { id: id(), turnId, role: 'assistant', content: recollection(value, target), createdAt: at, updatedAt: at, status: 'complete' },
+        { id: id(), turnId, role: 'assistant', content: recollection(value, target), createdAt: at, updatedAt: at, status: 'complete', ...(note.offRecord ? { offRecord: true as const } : {}) },
       ],
     }];
   });

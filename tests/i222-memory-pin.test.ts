@@ -13,8 +13,8 @@ import { storedMemoryPin } from '../electron/settings/memory-pin';
 import { AssetRegistry } from '../electron/foundation/assets';
 import { memoryProviderScope } from '../electron/foundation/memory-provider-scope';
 import { CompanionService } from '../electron/brain/companion';
-import { characterProviderScopes, forgetCharacterMemories, forgettableProviderScopes } from '../electron/cards/character-forget';
-import { characterForgetRegistry } from '../electron/memory/privacy-wiring';
+import { characterProviderScopes, forgettableProviderScopes } from '../electron/cards/character-forget';
+import { deleteHer } from './helpers/delete-her';
 import { UserProfileStore } from '../electron/memory/user-profile';
 import { RpsStore } from '../electron/initiative/rps/store';
 import { followClaudeCodeAfterRefusal } from '../electron/brain/chat-model-fallback';
@@ -90,7 +90,7 @@ for (const [label, stored, pin] of [
     await store.save({ ...publicSettings(store.current), provider: { ...store.current.provider, memoryModel: 'forged' } });
     assert.equal(store.current.provider.memoryModel, pin);
     // 恢复默认设置 and any other host write of whole settings keep it too.
-    await store.persist({ ...structuredClone(DEFAULT_SETTINGS) });
+    await store.update(() => ({ ...structuredClone(DEFAULT_SETTINGS) }));
     assert.equal(store.current.provider.memoryModel, pin);
     assert.equal(memoryProviderScope(store.current.provider), today);
     assert.equal((await disk(directory)).provider.memoryModel, pin);
@@ -101,7 +101,7 @@ for (const [label, stored, pin] of [
     // The automatic switch after a refused Opus keeps the scope (row 1).
     const fallback = followClaudeCodeAfterRefusal(again.current);
     if (fallback) {
-      await again.persist(fallback);
+      await again.update(() => fallback);
       assert.equal(again.current.provider.model, 'follow-default');
       assert.equal(memoryProviderScope(again.current.provider), today, 'the switch to follow Claude Code does not move her memory');
     }
@@ -166,7 +166,7 @@ test('her chats: the same archive and conversation before the upgrade, after it,
     assert.equal(service.conversationId, conversation, 'the conversation goes on');
     assert.equal(service.memory.list(service.currentScope()).records.length, 1, 'after the model change: the same archive');
     // The automatic switch to follow Claude Code (row 1): the same scope and the same scope list.
-    await store.persist(followClaudeCodeAfterRefusal(store.current) ?? withModel(store.current, 'follow-default'));
+    await store.update(() => followClaudeCodeAfterRefusal(store.current) ?? withModel(store.current, 'follow-default'));
     await service.context('card-a', store.current.provider, 'P');
     assert.equal(service.conversationId, conversation);
     assert.deepEqual([...service.memory.providerScopesOf('card-a')], scopes, 'no new connection listed for her');
@@ -193,13 +193,9 @@ test('deleting a character after the pin still reaches every scope she has memor
       const turn = await service.begin(`t-${provider.model}`, `给她的话 ${provider.model}`, 'P', () => {}, {});
       turn.push('delta', '好。'); await turn.finish('complete');
     }
-    const forgotten = await forgetCharacterMemories('card-doomed', {
-      providerScopes: () => characterProviderScopes('card-doomed', listed, id => service.memory.providerScopesOf(id)),
-      providerScopesOf: id => service.memory.providerScopesOf(id),
-      clears: characterForgetRegistry({ memory: service.memory, profiles, relationship: service.relationship, rps, feeding: { forget: () => false },
-        herNote: null, movingMemory: null, songMemory: null, semantic: null, listenTogether: null, watchTogether: null, upcoming: null, hands: null }) });
+    const forgotten = await deleteHer('card-doomed', directory, pinned, { memory: service.memory, profiles, relationship: service.relationship, rps },
+      () => characterProviderScopes('card-doomed', listed, id => service.memory.providerScopesOf(id)));
     assert.deepEqual(forgotten.failed, []);
-    assert.equal(forgotten.records, 2, 'both scopes cleared');
     for (const model of ['sonnet', 'fable'])
       assert.equal(service.memory.list({ characterId: 'card-doomed', providerScope: legacyScope('claude', BASE, model) }).records.length, 0, model);
   } finally { await service.flush().catch(() => {}); profiles.dispose(); }

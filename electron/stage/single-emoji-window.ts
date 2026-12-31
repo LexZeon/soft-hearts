@@ -2,6 +2,7 @@ import { BrowserWindow, ipcMain, screen, type IpcMainEvent, type WebContents } f
 import path from 'node:path';
 import { PET_TOPMOST_LEVEL } from './pet-topmost';
 import { getEmoji, type EmojiId, type EmojiMiss, type EmojiWay } from '../../shared/stage/single-emoji';
+import { runMs } from '../../shared/foundation/run-clock';
 import type { EmojiHead } from '../../shared/stage/emoji-place';
 import { EMOJI_SURFACE_SIZE, layoutEmoji, type EmojiPlacement, type EmojiRect } from './single-emoji-layout';
 import { EMOJI_SHOW_MS, pictureInTime, type SingleEmojiCue } from './single-emoji-cues';
@@ -95,7 +96,7 @@ export class SingleEmojiWindow {
   // destroyed and reading owner.webContents throws "Object has been destroyed".
   private readonly ownerContents: WebContents;
   constructor(private readonly owner: BrowserWindow, private readonly exclusions: () => EmojiRect[],
-    private readonly context: () => string, private readonly now = Date.now,private readonly imageFor?:(id:EmojiId)=>Promise<string|null>,
+    private readonly context: () => string, private readonly now = runMs,private readonly imageFor?:(id:EmojiId)=>Promise<string|null>,
     /** It is on screen now (a preview's answer). */
     private readonly shown?: (cueId: string, way: EmojiWay) => void,
     /** Her head on the screen, or null while it is not in sight. */

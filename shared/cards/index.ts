@@ -5,10 +5,11 @@
 
 // Compiling a card into her persona, its language and mood (chat wiring, control window).
 export { cardLanguageOf, compileCharacterPersona, effectiveCharacterMood } from './character-cards';
+export { cardTraitsText, fillCardMacros, setCalledUserSource, spokenGreeting } from './card-macros';
 export type { CharacterCard, CharacterCardState } from './character-cards';
 // Which model a card uses.
 export { effectiveCardModel, sameModelReference, uniqueCharacterName } from './character-model';
-export { canonicalModelReference, isBundledModelKey } from './bundled-characters';
+export { ambientOnTopOfModelFile, canonicalModelReference, isBundledModelKey } from './bundled-characters';
 export type { CharacterModelDecision } from './character-model';
 // Response style (mood reads applyMoodResponse).
 export { applyMoodResponse } from './character-response';
@@ -45,3 +46,5 @@ export { CARDS_JOURNAL_TYPES, CHARACTER_JOURNAL_EVENTS, buildCardsJournalEntry, 
 export type { CardsJournalInput, CharacterJournalEvent, GreetingWhy } from './journal-entries';
 // I-219 a language tag on card names in the lists where the user picks a character (display only; the base name stays what she is told).
 export { baseCardName, cardDisplayNames, cardsMixLanguages, displayCardName, hasLanguageTag, languageTagText } from './card-language-tag';
+// Before a card is deleted: what becomes of the memories that stay (the user's own Claude asks with the same sentence as the card's page).
+export { MEMORIES_AFTER_EXPIRY } from './card-delete-words';

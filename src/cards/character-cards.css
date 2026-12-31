@@ -1,60 +1,60 @@
 .character-cards[hidden], .character-cards [hidden] { display:none !important; }
 .character-cards .character-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
 .character-cards .character-heading h3 { margin:0; }
-.character-active { max-width:65%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--sh-accent); background:var(--sh-accent-soft); border:1px solid var(--sh-line); border-radius:var(--sh-radius-pill); padding:3px 9px; font-size:9px; }
+.character-active { max-width:65%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--sh-accent); background:var(--sh-accent-soft); border:1px solid var(--sh-line); border-radius:var(--sh-radius-pill); padding:3px 9px; font-size:12px; }
 .character-chooser { display:flex; flex-direction:column; gap:10px; margin:17px 0 19px; }
 .character-select-label { display:flex; align-items:center; gap:12px; }
-.character-select-label>span { flex-shrink:0; font-size:10px; color:var(--sh-muted); }
+.character-select-label>span { flex-shrink:0; font-size:12px; color:var(--sh-muted); }
 .character-select-label select { width:100%; min-width:0; font-size:12px; }
 .character-tools,.character-actions,.character-model-actions { display:flex; flex-wrap:wrap; gap:6px; }
-.character-cards button { font-size:10px; padding:6px 10px; }
+.character-cards button { font-size:12px; padding:6px 10px; }
 .character-tools button { color:var(--sh-text); background:var(--sh-tint); }
 .character-editor { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:13px; }
 .character-editor .character-field { min-width:0; margin:0; }
-.character-editor .character-field>span { color:var(--sh-muted); font-size:10px; margin-bottom:7px; }
-.character-editor input,.character-editor textarea { width:100%; font-size:11px; line-height:1.8; }
+.character-editor .character-field>span { color:var(--sh-muted); font-size:12px; margin-bottom:7px; }
+.character-editor input,.character-editor textarea { width:100%; font-size:12px; line-height:1.8; }
 .character-editor textarea { min-height:78px; resize:vertical; }
 .character-field-name,.character-field-greeting,.character-field-systemPrompt,.character-more { grid-column:1/-1; }
 .character-field-name input { font-size:12px; }
 .character-more { border:1px solid var(--sh-line); border-radius:var(--sh-radius-s); padding:10px 12px; background:var(--sh-tint); }
-.character-more summary { cursor:pointer; font-size:10px; color:var(--sh-muted); list-style-position:inside; }
+.character-more summary { cursor:pointer; font-size:12px; color:var(--sh-muted); list-style-position:inside; }
 .character-more-fields { display:grid; gap:13px; margin-top:14px; }
 .character-more .character-field textarea { min-height:86px; }
-.character-prompt-hint { margin-top:10px!important; font-size:9px!important; }
+.character-prompt-hint { margin-top:10px!important; font-size:12px!important; }
 .character-model { margin-top:18px; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-s); background:var(--sh-tint); }
 .character-model>div:first-child { min-width:0; }
-.character-model strong { display:block; font-size:10px; color:var(--sh-muted); font-weight:500; }
-.character-model small { display:block; font-size:9px; line-height:1.7; color:var(--sh-muted); overflow-wrap:anywhere; margin-top:3px; }
+.character-model strong { display:block; font-size:12px; color:var(--sh-muted); font-weight:500; }
+.character-model small { display:block; font-size:12px; line-height:1.7; color:var(--sh-muted); overflow-wrap:anywhere; margin-top:3px; }
 .character-model-actions { flex-shrink:0; }
-.character-model-actions button { font-size:9px; padding:5px 8px; }
-.character-format-hint { font-size:9px!important; margin-top:8px!important; }
-.character-footer { margin-top:17px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
-.character-count { font-size:9px; color:var(--sh-muted); white-space:nowrap; }
-.character-status { display:block; min-height:18px; margin-top:10px; font-size:10px; line-height:1.8; color:var(--sh-muted); overflow-wrap:anywhere; }
+.character-model-actions button { font-size:12px; padding:5px 8px; }
+.character-format-hint { font-size:12px!important; margin-top:8px!important; }
+.character-footer { margin-top:17px; flex-wrap:wrap; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.character-count { font-size:12px; color:var(--sh-muted); white-space:nowrap; }
+.character-status { display:block; min-height:18px; margin-top:10px; font-size:12px; line-height:1.8; color:var(--sh-muted); overflow-wrap:anywhere; }
 .character-status.character-error { color:var(--sh-danger); }
 .character-cards [disabled] { cursor:not-allowed; }
 .character-mood { margin-top:18px; padding:13px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-s); background:var(--sh-tint); }
 .character-mood-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
-.character-mood-heading strong { font-size:11px; color:var(--sh-text); }
-.character-mood .hint { font-size:9px; line-height:1.8; }
+.character-mood-heading strong { font-size:12px; color:var(--sh-text); }
+.character-mood .hint { font-size:12px; line-height:1.8; }
 .character-mood-table { width:100%; margin-top:13px; border-collapse:collapse; table-layout:fixed; }
-.character-mood-table th { color:var(--sh-muted); font-weight:500; font-size:9px; text-align:left; padding:5px 4px; overflow-wrap:anywhere; }
+.character-mood-table th { color:var(--sh-muted); font-weight:500; font-size:12px; text-align:left; padding:5px 4px; overflow-wrap:anywhere; }
 .character-mood-table th:first-child { width:32px; }
 .character-mood-table td { padding:4px; }
-.character-mood-table input { width:100%; min-width:0; padding:6px; font-size:11px; }
+.character-mood-table input { width:100%; min-width:0; padding:6px; font-size:12px; }
 .character-blush-controls { display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-top:13px; }
-.character-blush-toggle { display:flex; align-items:center; gap:7px; color:var(--sh-text); font-size:10px; }
+.character-blush-toggle { display:flex; align-items:center; gap:7px; color:var(--sh-text); font-size:12px; }
 .character-blush-toggle input { width:15px; height:15px; accent-color:var(--sh-accent); }
-.character-blush-intensity { display:flex; align-items:center; gap:9px; flex:1; min-width:210px; font-size:10px; color:var(--sh-text); }
+.character-blush-intensity { display:flex; align-items:center; gap:9px; flex:1; min-width:min(210px, 100%); font-size:12px; color:var(--sh-text); }
 .character-blush-intensity input { flex:1; min-width:70px; accent-color:var(--sh-accent); }
-.character-blush-intensity output { min-width:45px; font-size:10px; color:var(--sh-muted); }
+.character-blush-intensity output { min-width:45px; font-size:12px; color:var(--sh-muted); }
 .character-mood-advanced { margin-top:12px; padding:10px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-s); }
-.character-mood-advanced summary { cursor:pointer; font-size:10px; line-height:1.7; color:var(--sh-muted); }
-.character-mood-advanced textarea { width:100%; min-height:210px; margin-top:10px; resize:vertical; font:10px/1.65 ui-monospace,Consolas,monospace; tab-size:2; }
-.character-mood-summary { display:block; margin-top:9px; font-size:9px; line-height:1.8; color:var(--sh-muted); overflow-wrap:anywhere; }
+.character-mood-advanced summary { cursor:pointer; font-size:12px; line-height:1.7; color:var(--sh-muted); }
+.character-mood-advanced textarea { width:100%; min-height:210px; margin-top:10px; resize:vertical; font:12px/1.65 ui-monospace,Consolas,monospace; tab-size:2; }
+.character-mood-summary { display:block; margin-top:9px; font-size:12px; line-height:1.8; color:var(--sh-muted); overflow-wrap:anywhere; }
 .personalize-language { margin:14px 0; padding:12px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-m); }
 .personalize-language summary { cursor:pointer; font-weight:600; }
-.personalize-language p, .personalize-language output { font-size:11px; line-height:1.7; overflow-wrap:anywhere; }
+.personalize-language p, .personalize-language output { font-size:12px; line-height:1.7; overflow-wrap:anywhere; }
 .personalize-language label { display:block; margin:10px 0; font-size:12px; }
 .personalize-language textarea { display:block; width:100%; min-height:70px; margin-top:5px; resize:vertical; }
 .personalize-language pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; background:var(--sh-field); border-radius:var(--sh-radius-s); font:inherit; font-size:12px; line-height:1.7; }
@@ -77,12 +77,35 @@
 /* I-162 step 2: 「她的声音」 on the character page */
 .character-voice { margin-top: 13px; }
 .character-voice h3 { margin: 0 0 8px; }
-.character-voice .hint { font-size: 10px; line-height: 1.8; margin: 7px 0; }
-.character-voice-field { display: flex; flex-direction: column; gap: 5px; margin: 9px 0; font-size: 11px; color: var(--sh-text); }
+.character-voice .hint { font-size: 12px; line-height: 1.8; margin: 7px 0; }
+.character-voice-field { display: flex; flex-direction: column; gap: 5px; margin: 9px 0; font-size: 12px; color: var(--sh-text); }
 .character-voice-field select, .character-voice-field input[type="text"], .character-voice-field textarea { width: 100%; box-sizing: border-box; }
 .character-voice-slider { display: flex; align-items: center; gap: 9px; }
 .character-voice-slider input { flex: 1; min-width: 90px; accent-color: var(--sh-accent); }
-.character-voice-slider output { min-width: 45px; font-size: 10px; color: var(--sh-muted); }
+.character-voice-slider output { min-width: 45px; font-size: 12px; color: var(--sh-muted); }
 .character-voice-actions { display: flex; gap: 9px; flex-wrap: wrap; margin: 11px 0 5px; }
-.character-voice-status { display: block; min-height: 1.4em; font-size: 10px; color: var(--sh-muted); }
+.character-voice-status { display: block; min-height: 1.4em; font-size: 12px; color: var(--sh-muted); }
 .character-voice-ready { color: var(--sh-warn); }
+/* I-288 batch 3: her instrument, pitch and preview (src/cards/CharacterVoiceInstrument.ts). Same controls as above; the value needs room for "+12 semitones". */
+.character-voice-instrument { min-width: 0; margin: 4px 0 2px; }
+.character-voice-instrument[hidden] { display: none; }
+.character-voice-instrument .character-voice-slider { flex-wrap: wrap; gap: 5px 9px; }
+.character-voice-instrument .character-voice-slider input { flex: 1 1 110px; height: 18px; min-height: 0; margin: 0; padding: 0; }
+.character-voice-instrument .character-voice-slider { min-height: 0; }
+.character-voice-instrument .character-voice-slider output { min-width: 0; white-space: nowrap; }
+.character-voice-instrument .character-voice-pitch { gap: 3px; margin: 7px 0 5px; }
+.character-voice-instrument .hint { margin: 4px 0; }
+.character-voice-instrument .character-voice-actions { margin: 7px 0 4px; }
+/* 「怎么演」 (CharacterVoicePlayStyle.ts): four choices, two to a row; each is a native radio with its words. */
+.character-voice-play { border: 0; padding: 0; margin: 9px 0; min-width: 0; font-size: 12px; color: var(--sh-text); }
+.character-voice-play legend { padding: 0; margin-bottom: 5px; }
+.character-voice-play-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.character-voice-play-choice { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--sh-line); border-radius: 9px; cursor: pointer; }
+.character-voice-play-choice:has(input:checked) { border-color: var(--sh-accent); box-shadow: inset 0 0 0 1px var(--sh-accent); }
+.character-voice-play-choice:has(input:focus-visible) { outline: 2px solid var(--sh-accent); outline-offset: 2px; }
+.character-voice-play-choice input { width: auto; min-height: 0; margin: 2px 0 0; flex: none; accent-color: var(--sh-accent); }
+.character-voice-play-choice span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.character-voice-play-choice strong { font-size: 13px; }
+.character-voice-play-choice small { font-size: 12px; line-height: 1.5; color: var(--sh-muted); }
+.character-voice-play-elsewhere[hidden] { display: none; }
+.character-voice-play-status:empty { display: none; }

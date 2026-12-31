@@ -11,18 +11,20 @@ export type DataScope =
 
 /** (a) Deleting a character with "同时删除她的记忆" ticked. */
 export type CharacterForgetPolicy =
-  | 'delete'          // cleared by forgetCharacterMemories through the registry (CharacterForgetRegistry)
+  | 'delete'          // removed by deleting her, into the bin first (electron/memory/recycle/character.ts)
   | 'follows'         // leaves together with the row named in `follows` (derived data, or removed inside that row's clear)
   | 'with-card'       // goes whenever the card is deleted, ticked or not
   | 'keep-confirmed'  // kept on purpose, the user confirmed it (C2: text memorials and her own mood stay)
   | 'keep'            // kept: not her memory of the user (settings, her own state, the app's records)
   | 'pending';        // 待用户定: left behind today; see the record for the recommendation
 
-/** (b) "允许记录" turned off (the same callback also runs, for rows with `diaryCleared`, when the user clears the diary). */
+/**
+ * (b) "允许记录" turned off. Nothing is deleted by it; a row that keeps something of it answers in `whileOff` how
+ * it is not read meanwhile. Rows with `diaryCleared` also go when the user clears the diary.
+ */
 export type RecordingOffPolicy =
-  | 'delete'          // cleared through the recording-off registry (RecordingOffRegistry)
-  | 'by-switch'       // deleted by the profile store itself when the switch goes off (UserProfileStore.setEnabled)
-  | 'stops-new'       // nothing new is written; what is there stays
+  | 'kept-unread'     // all of it stays, nobody reads it or is shown it until the switch is on again; 「把已经记下的也删掉」 deletes it (KeptUnreadRegistry)
+  | 'stops-new'       // nothing new is written; what is there stays, she does not read it, and the user can still see and delete it on its own page
   | 'unaffected'      // the switch has nothing to do with it
   | 'pending';        // 待用户定
 
@@ -88,6 +90,8 @@ export interface DataStoreRow {
   /** For 'follows': the row whose clear removes this one too. */
   readonly follows?: string;
   readonly recordingOff: RecordingOffPolicy;
+  /** For 'kept-unread' and 'stops-new': who could use it, and how it is not read while the switch is off (Chinese, for the user). Required (data-map.ts). */
+  readonly whileOff?: string;
   /** Also cleared when the user clears the shown diary (UserProfileManagement 'diary-cleared'). */
   readonly diaryCleared?: boolean;
   readonly agentDelete: AgentDeletePolicy;

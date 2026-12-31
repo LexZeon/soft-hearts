@@ -17,7 +17,7 @@ import { CLAUDE_CHAT_SYSTEM_PROMPT } from '../electron/brain/claude';
  * `result`; the stream-json interrupt control request ends the running turn the
  * way Claude Code 2.1.316 does (control_response, partial assistant message,
  * "[Request interrupted by user]", result error_during_execution).
- * behavior.json: { processes: [ { crashOnTurn, toolsOnTurn, mcpOnTurn, initOnce, ignoreInterrupt, toolOnInterrupt } ] }
+ * behavior.json: { processes: [ { crashOnTurn, toolsOnTurn, mcpOnTurn, initOnce, ignoreInterrupt, lateTextOnInterrupt, toolOnInterrupt } ] }
  * indexed by spawn order. It runs as `node fake-claude.cjs <claude args>` (binaryArgs), so the
  * same fake runs on Windows, where a shebang script cannot be spawned.
  * A current user message containing "#slow" streams
@@ -50,6 +50,9 @@ function handle(message) {
     out({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { still_queued: [] } } });
     if (current) {
       clearInterval(current.timer);
+      if (b.lateTextOnInterrupt) {
+        out({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "停止后的迟到字。" } } });
+      }
       if (b.toolOnInterrupt) {
         out({ type: "stream_event", event: { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "t1", name: "Bash", input: {} } } });
         out({ type: "assistant", message: { id: "m" + turn, role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }] } });
@@ -117,7 +120,7 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
  * Waits for a real condition (a process gone, a spawn seen). 15 s: under a full parallel suite Windows taskkill and
  * process start can take several seconds (3 s timed out there); the condition itself is unchanged.
  */
-async function until(check: () => boolean | Promise<boolean>, ms = 15_000): Promise<void> {
+async function until(check: () => boolean | Promise<boolean>, ms = 60_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!(await check())) {
     if (Date.now() > deadline) throw new Error('timed out waiting');
@@ -148,8 +151,8 @@ function turn(messages: ChatMessage[], options: { key?: string; basePersona?: st
 function manager(script: string, extra: Partial<PersistentClaudeOptions> = {}) {
   const timing: Array<[string, string, ClaudeTimingInfo?]> = [];
   const chat = new PersistentClaudeChat({
-    enabled: true, binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }), chattedBefore: () => true,
-    interruptGraceMs: 300, log: () => {},
+    enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }), chattedBefore: () => true,
+    interruptGraceMs: 60_000, log: () => {}, // the stand-in answers a stop; on a busy computer it once took more than 300 ms, and the process was given up
     timing: { dispatched: (id, info) => timing.push(['dispatch', id, info]), firstDelta: id => timing.push(['first', id]) },
     ...extra,
   });
@@ -296,26 +299,24 @@ test('a crash after text was shown fails the turn instead of answering twice', a
 });
 
 test('stopping mid-turn interrupts through stream-json, drops late deltas and keeps the process warm', async () => {
-  const f = await fake();
+  const f = await fake([{ lateTextOnInterrupt: true }]);
   const { chat, timing } = manager(f.script);
   try {
     await chat.stream(turn([u('你好')]), new AbortController().signal, () => {});
     const controller = new AbortController();
     const stopped = collect();
-    const started = Date.now();
+    // "#slow" streams until interrupted: a stop that waited for the turn to end by itself would never come back.
     await assert.rejects(chat.stream(turn([u('你好'), a('第1轮回复。'), u('#slow 讲个长故事')]), controller.signal, (type, text) => {
       stopped.emit(type, text);
       if (text === '第一句') controller.abort();
     }));
-    assert.ok(Date.now() - started < 1000, 'the host task ends promptly');
-    await new Promise(resolve => setTimeout(resolve, 80));
+    // The renderer kept the partial reply in its history, so the next turn lines up.
+    const next = collect();
+    await chat.stream(turn([u('你好'), a('第1轮回复。'), u('#slow 讲个长故事'), a('第一句'), u('算了，简单说')], { id: 'after' }), new AbortController().signal, next.emit);
     assert.deepEqual(stopped.deltas, ['第一句'], 'nothing after the stop reaches the old turn');
     const interrupts = (await f.inputs()).filter(row => row.message.type === 'control_request');
     assert.equal(interrupts.length, 1);
     assert.equal(interrupts[0].message.request.subtype, 'interrupt');
-    // The renderer kept the partial reply in its history, so the next turn lines up.
-    const next = collect();
-    await chat.stream(turn([u('你好'), a('第1轮回复。'), u('#slow 讲个长故事'), a('第一句'), u('算了，简单说')], { id: 'after' }), new AbortController().signal, next.emit);
     assert.deepEqual(next.deltas, ['第3', '轮回复。'], 'same process, and no late text from the stopped turn');
     assert.equal((await f.spawns()).length, 1);
     const last = (await f.userTexts()).at(-1)!;
@@ -326,7 +327,7 @@ test('stopping mid-turn interrupts through stream-json, drops late deltas and ke
 
 test('an interrupt that is never answered kills the process; the next turn starts fresh and sees no late text', async () => {
   const f = await fake([{ ignoreInterrupt: true }, {}]);
-  const { chat } = manager(f.script);
+  const { chat } = manager(f.script, { interruptGraceMs: 300 });
   try {
     const controller = new AbortController();
     await assert.rejects(chat.stream(turn([u('#slow 讲故事')]), controller.signal, (_type, text) => { if (text === '第一句') controller.abort(); }));

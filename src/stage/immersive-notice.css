@@ -2,3 +2,15 @@
 .notice-detail-panel { position:fixed; right:12px; bottom:110px; z-index:60; max-width:min(460px,calc(100vw - 24px)); max-height:50vh; overflow:auto; padding:12px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-m); background:var(--sh-surface); color:var(--sh-text); box-shadow:var(--sh-shadow); }
 .notice-detail-panel button { float:right; }
 .notice-detail-panel pre { white-space:pre-wrap; overflow-wrap:anywhere; font:11px/1.5 system-ui,sans-serif; user-select:text; }
+
+/* The start failed (src/wiring/shell-wiring.ts showStartupFailure): one page over everything. What is behind it is not wired, so a click
+   there does nothing, and on the companion window the empty-stage line would tell a new user to pick a model (2026-12-26). */
+#startup-recovery { position:fixed; inset:0; z-index:45; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:16px; overflow:auto; text-align:center; color:var(--sh-text); background:var(--sh-bg); }
+#startup-recovery h1, #startup-recovery p { margin:0; max-width:440px; }
+/* no-pet-ok: the companion page's existing class and element id */
+.pet-mode #startup-recovery { inset:8px 8px auto; border:1px solid var(--sh-line); border-radius:var(--sh-radius-m); background:var(--sh-surface); }
+/* no-pet-ok: the companion page's existing class and element id */
+.pet-mode #app:has(#startup-recovery) #pet-empty { display:none; }
+/* no-pet-ok: the companion page's existing class and element id */
+body:not(.pet-mode) #startup-controls { display:none; }
+#app:has(#startup-recovery) #notice-details:not([hidden]) { position:fixed; right:12px; bottom:12px; z-index:46; }

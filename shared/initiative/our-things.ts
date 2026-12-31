@@ -8,7 +8,8 @@
 import { visibleLength } from './inner-loop'; // direct: this file is inside the initiative part (moved from shared/memory/, wiring rewrite step 1)
 
 /** I-087: 'first-hold' — the first time you held hands (kept only while 「允许记录」 is on; dir 'gave', no picture, no words). */
-export const OUR_THING_KINDS = ['snack', 'cushion', 'picture', 'first-hold'] as const;
+/** 半个暗号: 'our-gesture' — the one gesture the two of you came to have (`name`: which, a word of HAND_USES); deleting it forgets it (electron/initiative/hands/half.ts). */
+export const OUR_THING_KINDS = ['snack', 'cushion', 'picture', 'first-hold', 'our-gesture'] as const;
 export type OurThingKind = (typeof OUR_THING_KINDS)[number];
 /** fed：你喂她的；gave：她给你的。 */
 export type OurThingDirection = 'fed' | 'gave';
@@ -38,8 +39,8 @@ export const OUR_THING_LINE_MAX = 60;
 export const OUR_THING_THUMB_MAX_BYTES = 64 * 1024;
 /** 她的一张图（PNG）最多这么大。 */
 export const OUR_THING_PICTURE_MAX_BYTES = 400 * 1024;
-/** 一个角色所有图加起来最多这么大：超出时从最旧的有图记录开始连图一起删。 */
-export const OUR_THINGS_FILES_MAX_BYTES = 16 * 1024 * 1024;
+/** 一个角色所有图加起来最多这么大：超出时从最旧的有图记录开始连图一起删。2026-12-25 由 16 MB 改成 64 MB（留图不再一天一张）。 */
+export const OUR_THINGS_FILES_MAX_BYTES = 64 * 1024 * 1024;
 /** 小图在主机和窗口之间的边长。 */
 export const OUR_THING_THUMB_EDGE = 256;
 
@@ -64,6 +65,7 @@ export function readOurThing(value: unknown): OurThing | null {
   if (!isOurThingId(v.id) || !Number.isSafeInteger(v.at) || (v.at as number) < 0 || (v.dir !== 'fed' && v.dir !== 'gave')
     || !(OUR_THING_KINDS as readonly unknown[]).includes(v.kind)) return null;
   if (v.dir === 'fed' && v.kind !== 'snack') return null;
+  if (v.kind === 'our-gesture' && !isOurGesture(v.name)) return null;
   const name = clip(v.name, OUR_THING_NAME_MAX), line = clip(v.line, OUR_THING_LINE_MAX);
   if (visibleLength(name) > OUR_THING_NAME_MAX) return null;
   const out: { -readonly [K in keyof OurThing]: OurThing[K] } = { id: v.id, at: v.at as number, dir: v.dir, kind: v.kind as OurThingKind, name, line };
@@ -94,7 +96,12 @@ export function addOurThing(list: readonly OurThing[], thing: OurThing, limits =
   if (list.some(item => item.id === thing.id)) return { list: [...list], dropped: [] };
   const next = [...list, thing].sort((a, b) => a.at - b.at);
   const dropped: OurThing[] = [];
-  while (next.length > limits.max) dropped.push(next.shift()!);
+  // The first time you held hands and your one gesture are kept: they are facts between you, not one more picture or snack.
+  const keep = (item: OurThing) => item === thing || item.kind === 'first-hold' || item.kind === 'our-gesture';
+  while (next.length > limits.max) {
+    const oldest = next.findIndex(item => !keep(item));
+    dropped.push(...next.splice(Math.max(0, oldest), 1));
+  }
   let total = next.reduce((sum, item) => sum + (item.bytes ?? 0), 0);
   for (let i = 0; total > limits.bytes && i < next.length;) {
     if (next[i].file && next[i] !== thing) { total -= next[i].bytes ?? 0; dropped.push(next.splice(i, 1)[0]); } else i++;
@@ -125,10 +132,14 @@ export function ourThingView(item: OurThing): OurThingView {
     ...(item.taken !== undefined ? { taken: item.taken } : {}) };
 }
 
+/** The gesture words an 'our-gesture' record may name (the same words as shared/behaviors/hands HAND_USES; a test holds them equal). */
+export const OUR_GESTURES = ['hold', 'pinky', 'high-five'] as const;
+export const isOurGesture = (name: unknown): name is (typeof OUR_GESTURES)[number] => (OUR_GESTURES as readonly unknown[]).includes(name);
+
 const TEXT = {
-  'zh-CN': { title: '我们的小东西', fed: '你喂我的', gave: '我给你的', snack: '点心', cushion: '靠垫', picture: '一张图', 'first-hold': '我们第一次牵手', taken: '你接住了', missed: '你没顾上接',
+  'zh-CN': { title: '我们的小东西', fed: '你喂我的', gave: '我给你的', snack: '点心', cushion: '靠垫', picture: '一张图', 'first-hold': '我们第一次牵手', 'our-gesture': '我们的动作', 'high-five': '击掌', pinky: '拉钩', hold: '碰手心', taken: '你接住了', missed: '你没顾上接',
     note: '（这份是应用替我记的；图存在应用里，可以在"我们的小东西"那页另存。）' },
-  en: { title: 'Our little things', fed: 'You fed me', gave: 'I gave you', snack: 'a snack', cushion: 'the cushion', picture: 'a picture', 'first-hold': 'The first time we held hands', taken: 'you took it', missed: 'you were busy',
+  en: { title: 'Our little things', fed: 'You fed me', gave: 'I gave you', snack: 'a snack', cushion: 'the cushion', picture: 'a picture', 'first-hold': 'The first time we held hands', 'our-gesture': 'Our gesture', 'high-five': 'a high five', pinky: 'a pinky promise', hold: 'touching palms', taken: 'you took it', missed: 'you were busy',
     note: '(The app keeps this list for me; the pictures stay in the app and can be saved from the "Our little things" page.)' },
 } as const;
 
@@ -141,9 +152,10 @@ export function ourThingsText(list: readonly OurThing[], language: 'zh-CN' | 'en
   for (const item of [...list].sort((a, b) => a.at - b.at)) {
     const date = day(item.at);
     if (date !== current) { if (current) lines.push(''); lines.push(`## ${date}`); current = date; }
-    const what = item.kind === 'snack' ? (item.name ? `${t.snack}（${item.name}）` : t.snack) : t[item.kind];
-    const parts = [item.kind === 'first-hold' ? `- ${what}` : `- ${item.dir === 'fed' ? t.fed : t.gave}：${what}`];
-    if (item.dir === 'gave' && item.taken !== undefined && item.kind !== 'first-hold') parts.push(item.taken ? t.taken : t.missed);
+    const ours = item.kind === 'our-gesture', which = ours && isOurGesture(item.name) ? t[item.name] : '';
+    const what = item.kind === 'snack' ? (item.name ? `${t.snack}（${item.name}）` : t.snack) : ours && which ? `${t['our-gesture']}（${which}）` : t[item.kind];
+    const parts = [item.kind === 'first-hold' || ours ? `- ${what}` : `- ${item.dir === 'fed' ? t.fed : t.gave}：${what}`];
+    if (item.dir === 'gave' && item.taken !== undefined && item.kind !== 'first-hold' && !ours) parts.push(item.taken ? t.taken : t.missed);
     if (item.line) parts.push(`"${item.line}"`);
     lines.push(parts.join(language === 'en' ? ' — ' : ' · '));
   }

@@ -29,13 +29,15 @@ export interface PuffInput {
   readonly free: number;
   /** The share of the pout's swelling that stays while she speaks (shared/behaviors/part-mix/knobs.ts poutPuffTalk; none given: 0, it gives way like the rest). */
   readonly poutStay?: number;
+  /** −1..1: the pout is more in one cheek (+ her left); absent: the same in both (I-312, jealous). */
+  readonly lean?: number;
 }
 export const NO_PUFF: PuffInput = Object.freeze({ action: 0, pout: 0, chew: null, free: 1 });
 
 const clamp01 = (value: number): number => Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
 
 /** What a face frame hands over (window-face.ts): the pout expressions showing (the asked-for one and a beat's: the stronger), the chew, the mouth's ease for speech. */
-export type FacePuff = Pick<PuffInput, 'pout' | 'chew' | 'free' | 'poutStay'>;
+export type FacePuff = Pick<PuffInput, 'pout' | 'chew' | 'free' | 'poutStay' | 'lean'>;
 export function facePuff(pouts: readonly number[], chew: PuffInput['chew'] | undefined, free: number, poutStay = 0): FacePuff {
   return { pout: Math.max(0, ...pouts.map(clamp01)), chew: chew ?? null, free: clamp01(free), ...(poutStay > 0 ? { poutStay: clamp01(poutStay) } : {}) };
 }
@@ -45,7 +47,7 @@ export function facePuff(pouts: readonly number[], chew: PuffInput['chew'] | und
  */
 export function composePuff(face: FacePuff | null, action: number, poutAction: number): PuffInput | null {
   const pout = Math.max(clamp01(face?.pout ?? 0), clamp01(poutAction));
-  return face || action > 0 || pout > 0 ? { action: clamp01(action), pout, chew: face?.chew ?? null, free: face ? clamp01(face.free) : 1, ...(face?.poutStay ? { poutStay: clamp01(face.poutStay) } : {}) } : null;
+  return face || action > 0 || pout > 0 ? { action: clamp01(action), pout, chew: face?.chew ?? null, free: face ? clamp01(face.free) : 1, ...(face?.poutStay ? { poutStay: clamp01(face.poutStay) } : {}), ...(face?.lean ? { lean: face.lean } : {}) } : null;
 }
 
 /**
@@ -72,5 +74,7 @@ export function puffTargets(input: PuffInput | null | undefined, ownShape: boole
   // While she speaks: what stays of the pout.
   void own;
   const kept = pout * (free + stay * (1 - free));
+  const lean = !chew && !(input.action > 0) && Number.isFinite(input.lean) ? Math.max(-1, Math.min(1, input.lean!)) : 0;
+  if (lean) return { left: Math.min(1, kept * (1 + (lean > 0 ? 0.3 : 1) * lean)), right: Math.min(1, kept * (1 - (lean < 0 ? 0.3 : 1) * lean)) }; // a pout in one cheek: that one a little over, the other gives
   return { left: Math.max(left * free, kept), right: Math.max(right * free, kept) };
 }

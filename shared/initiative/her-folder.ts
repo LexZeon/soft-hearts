@@ -15,6 +15,8 @@ export const HER_FOLDER_VERSIONS_DIR = '.她的旧版本';
 export const HER_FOLDER_TRASH_DIR = '.她的回收站';
 /** A file name (with its extension) is at most this many characters. */
 export const HER_FOLDER_NAME_MAX = 80;
+/** How much of a named file a turn hands her. A longer one she has only seen the start of: nothing she writes replaces it whole. */
+export const HER_FOLDER_READ_CHARS = 12_000;
 /** Only text. */
 export const HER_FOLDER_EXTENSIONS = ['.md', '.txt'] as const;
 /** The control page lists at most this many recent actions. */
@@ -24,7 +26,7 @@ export const HER_FOLDER_ACTIONS = ['created', 'changed', 'appended', 'trashed', 
 export type HerFolderActionKind = (typeof HER_FOLDER_ACTIONS)[number];
 
 /** Why a block wrote nothing (journal and tests; never shown as her words). */
-export const HER_FOLDER_REFUSALS = ['off', 'stale', 'malformed', 'name', 'extension', 'size', 'total', 'link', 'outside', 'missing', 'not-file', 'moved', 'failed'] as const;
+export const HER_FOLDER_REFUSALS = ['off', 'stale', 'malformed', 'name', 'extension', 'size', 'total', 'link', 'outside', 'missing', 'not-file', 'moved', 'failed', 'partial', 'encoding'] as const;
 export type HerFolderRefusal = (typeof HER_FOLDER_REFUSALS)[number];
 
 /** One thing that happened in her folder, for the control page (names and sizes only, never content). */
@@ -54,6 +56,8 @@ export interface HerFolderView {
   using?: 'own' | 'shared' | null;
   /** I-247 step 2: her own time (the quota, pause, scope and the list of what she made), shown on the page beside this one. */
   ownTime?: import('./own-time').OwnTimeView;
+  /** 寄放她这: the envelopes the user left with her (absent while its switch is off). */
+  left?: import('./left-with-her').LeftView;
 }
 
 /** Host → the window that owns her reply: a small note under it ("已放进她的文件夹：…" with a button), or its removal. */
@@ -61,7 +65,11 @@ export interface HerFolderNoteView {
   kind: 'her-folder-note';
   version: 1;
   noteId: string;
-  action: HerFolderActionKind;
+  /** 'failed': her block of this reply wrote nothing (`why`); the name may be empty (a block that did not parse). */
+  action: HerFolderActionKind | 'failed';
+  why?: HerFolderRefusal;
+  /** 'failed' only: what came to nothing was a delete. */
+  remove?: boolean;
   name: string;
   state: 'open' | 'gone';
 }

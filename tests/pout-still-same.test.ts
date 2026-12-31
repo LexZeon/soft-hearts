@@ -47,11 +47,13 @@ for (const model of MODELS) for (const fps of [60, 30]) {
     const worst = (frames: { gap: number }[]) => max(frames.slice(1).map((f, k) => Math.abs(f.gap - frames[k].gap)));
     assert.ok(worst(pout) <= worst(plain) * 1.2 + 1e-9, `the largest change in a frame ${worst(pout).toFixed(4)} (plain talking ${worst(plain).toFixed(4)})`);
     assert.ok(min(pout.map(f => f.gap)) >= 0 && max(pout.map(f => f.gap)) < 0.3 + 1e-6, 'never past the ceiling');
-    // The weights themselves ease: no morph jumps more in a frame than plain speech's fastest one does.
+    // The weights themselves ease: no morph jumps more in a frame than 0.4 (at 60 fps), or than the same morph does in plain speech when
+    // that is faster (a natural blink closes in about 70 ms, I-301: its steepest frame is a little over 0.4 at 60 fps, pout or not).
     const names = new Set(pout.flatMap(f => Object.keys(f.influences)));
+    const stepOf = (frames: typeof pout, name: string) => { const series = frames.map(f => f.influences[name] ?? 0); return max(series.slice(1).map((v, k) => Math.abs(v - series[k]))); };
     for (const name of names) {
-      const series = pout.map(f => f.influences[name] ?? 0), step = max(series.slice(1).map((v, k) => Math.abs(v - series[k])));
-      assert.ok(step <= 0.4 * 60 / fps, `${name} jumps ${step.toFixed(3)} in a frame`);
+      const step = stepOf(pout, name), limit = Math.max(0.4 * 60 / fps, stepOf(plain, name));
+      assert.ok(step <= limit + 1e-9, `${name} jumps ${step.toFixed(3)} in a frame (plain speech ${stepOf(plain, name).toFixed(3)})`);
     }
   });
 }

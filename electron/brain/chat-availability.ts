@@ -1,4 +1,5 @@
-import { CLAUDE_FAILURE_KINDS, classifyClaudeFailure, type ClaudeFailureKind } from '../../shared/brain/claude-failure';
+import { CLAUDE_FAILURE_KINDS, classifyClaudeFailure, type ClaudeFailure, type ClaudeFailureKind } from '../../shared/brain/claude-failure';
+import { missedLine } from '../../shared/brain/chat-availability';
 import type { ChatAvailabilityView, ChatFailureKind, ChatOutageNotice, OutageLineKind } from '../../shared/brain/chat-availability';
 
 /**
@@ -10,11 +11,15 @@ import type { ChatAvailabilityView, ChatFailureKind, ChatOutageNotice, OutageLin
  * FOR BACKGROUND MODEL CALLS (the inner loop, diary, proactive speech and the like): call `isAvailable()` before
  * making a model call and skip it when false. When the state is `unavailable` it turns true again after a
  * backoff that depends on the cause (the reset time when the failure text gave one), so exactly one call is
- * allowed through per window; report what happened with `success()` or `failure(error)`. A login or a missing
- * Claude Code never turns true on its own; only a working chat turn or a successful retry clears it.
+ * allowed through per window; report what happened with `success()` or `failure(error)`. A login
+ * never turns true on its own; only a working chat turn or a successful retry clears it. A program that was not there (being updated, mostly)
+ * and a broken secure connection are looked at again now and then: such a try asks nothing of the model, and before 2026-12-25 one bad moment
+ * kept everything of hers but the chat quiet for the rest of the run.
  */
 export interface ChatAvailabilityDeps {
   now?: () => number;
+  /** Milliseconds on the monotonic clock, for a network retry delay. */
+  runNow?: () => number;
   /** Zone used to read a reset time that names none (default: the machine's). */
   localZone?: string;
   /** Her own line for this kind from the active card's cache, or null. `pick` varies the choice between outages. */
@@ -26,18 +31,19 @@ export interface ChatAvailabilityDeps {
   worked?: () => void;
 }
 
-interface Decided { kind: ChatFailureKind; notice?: ChatOutageNotice }
+/** `missed`: a quiet failure, the how-many-eth in a row (quietFailure). */
+interface Decided { kind: ChatFailureKind; notice?: ChatOutageNotice; missed?: number }
 
 const MINUTE = 60_000;
 const QUIET_LIMIT = 3;
 /** How long after the last failure a background call may try once more, by cause. */
 const BACKOFF: Record<ChatFailureKind, number | null> = {
-  network: MINUTE, 'rate-limited': MINUTE, quota: 30 * MINUTE, other: 2 * MINUTE, 'login-expired': null, 'not-found': null, certificate: null,
+  network: MINUTE, 'rate-limited': MINUTE, quota: 30 * MINUTE, other: 2 * MINUTE, 'login-expired': null, 'not-found': 2 * MINUTE, certificate: 10 * MINUTE,
 };
 
 export class ChatAvailability {
   private deps: ChatAvailabilityDeps = {};
-  private state: { kind: ChatFailureKind; since: number; lastFailureAt: number; resumeAt?: number } | null = null;
+  private state: { kind: ChatFailureKind; since: number; lastFailureAt: number; lastFailureRun: number; resumeAt?: number; adminDisabled?: true } | null = null;
   private checking = false;
   /** Quiet failures (see quietFailure) since chat last worked. */
   private quietRun = 0;
@@ -54,11 +60,13 @@ export class ChatAvailability {
   attach(deps: ChatAvailabilityDeps): void { this.deps = { ...this.deps, ...deps }; }
 
   private now(): number { return (this.deps.now ?? Date.now)(); }
+  private runNow(): number { return this.deps.runNow?.() ?? performance.now(); }
 
   view(): ChatAvailabilityView {
     const s = this.state;
     if (!s) return { state: 'ok', checking: this.checking, ...(this.recovered ? { recovered: this.recovered } : {}) };
-    return { state: 'unavailable', kind: s.kind, since: s.since, ...(s.resumeAt !== undefined ? { resumeAt: s.resumeAt } : {}), checking: this.checking };
+    return { state: 'unavailable', kind: s.kind, since: s.since, ...(s.resumeAt !== undefined ? { resumeAt: s.resumeAt } : {}),
+      ...(s.adminDisabled ? { adminDisabled: true } : {}), checking: this.checking };
   }
 
   subscribe(listener: (view: ChatAvailabilityView) => void): () => void {
@@ -66,14 +74,21 @@ export class ChatAvailability {
     return () => { this.listeners.delete(listener); };
   }
 
+  /** She could not answer the last time she was asked, and nothing has worked since (unlike isAvailable, a wait that is over changes nothing). */
+  get out(): boolean { return this.state !== null; }
+
   /** Advisory, for work the user did not ask for. The user's own chat messages are never gated by this. */
-  isAvailable(at = this.now()): boolean {
+  isAvailable(at?: number): boolean {
     const s = this.state;
     if (!s) return true;
+    // A network wait is a duration. An explicit wall time projects from the current clock pair.
+    const wall = this.now();
+    at ??= wall;
     // A stated reset time wins; after it, one more try per minute at most (a failed try updates lastFailureAt).
     if (s.resumeAt !== undefined) return at >= s.resumeAt && at >= s.lastFailureAt + MINUTE;
     const backoff = BACKOFF[s.kind];
-    return backoff !== null && at >= s.lastFailureAt + backoff;
+    const elapsed = s.kind === 'network' ? this.runNow() - s.lastFailureRun + (at - wall) : at - s.lastFailureAt;
+    return backoff !== null && elapsed >= backoff;
   }
 
   /**
@@ -86,15 +101,18 @@ export class ChatAvailability {
     if (text === null) return;
     const at = this.now();
     // I-246 step 4: a block the board ran says its failure's kind (chat-slot/one-turn.ts ChatSlotFailureError); the Claude Code text is read as before.
-    const found = slotFailureKind(error) ?? classifyClaudeFailure(text, at, this.deps.localZone);
+    const block = slotFailureKind(error), read = classifyClaudeFailure(text, at, this.deps.localZone);
+    // The block's kind stands; when it is a limit, the time its text names is read all the same.
+    const found: ClaudeFailure = !block ? read : (block.kind === 'quota' || block.kind === 'rate-limited') && read.resumeAt !== undefined ? { kind: block.kind, resumeAt: read.resumeAt } : block;
+    const adminDisabled = found.kind === 'quota' && /usage allocation has been disabled by (?:your |an? )?admin/i.test(text.slice(0, 4000));
     const previous = this.state;
     if (!previous) this.outages++;
     this.state = {
       kind: found.kind,
       since: previous?.since ?? at,
-      lastFailureAt: at,
+      lastFailureAt: at, lastFailureRun: this.runNow(),
       // A reset time seen earlier in this outage still stands while it lies ahead; a stale one is dropped.
-      ...(found.resumeAt !== undefined ? { resumeAt: found.resumeAt }
+      ...(adminDisabled ? { adminDisabled: true as const } : found.resumeAt !== undefined ? { resumeAt: found.resumeAt }
         : previous && previous.kind === found.kind && previous.resumeAt !== undefined && previous.resumeAt > at ? { resumeAt: previous.resumeAt } : {}),
     };
     this.recovered = undefined;
@@ -105,13 +123,18 @@ export class ChatAvailability {
   /**
    * The notice to put on the failed chat's error event: undefined when this error is not an outage. The first
    * failure of each kind (per character) since chat last worked gets `speak: true` and her line; later ones are
-   * quiet. Idempotent for one error.
+   * quiet. A quiet failure is said every time: the user's own words were left without an answer. Idempotent for one error.
    */
   notice(error: unknown): ChatOutageNotice | undefined {
     if (!error || typeof error !== 'object') return undefined;
     const entry = this.decided.get(error);
     if (!entry) return undefined;
     if (entry.notice) return entry.notice;
+    if (entry.missed !== undefined) {
+      let line: string | null = null;
+      try { line = this.deps.line?.(entry.kind, entry.missed - 1) ?? null; } catch { line = null; }
+      return (entry.notice = { kind: entry.kind, speak: true, line: line ?? missedLine(entry.missed) });
+    }
     const key = `${this.safeCardKey()}|${entry.kind}`;
     const speak = !this.spoken.has(key);
     let line: string | null = null;
@@ -125,14 +148,15 @@ export class ChatAvailability {
   /**
    * A reply that came back refused, empty, or nothing but internal draft (electron/brain/reply-draft-guard.ts) is not an outage:
    * chat stays available and nothing else changes. She still answers in her own words ("other" kind), through the same
-   * `notice()` as any failed chat. Returns the error so the caller can throw it.
+   * `notice()` as any failed chat, and says so each time (2026-12-23: the second one in a row used to show nothing at all).
+   * Returns the error so the caller can throw it.
    *
    * Three in a row without one working reply in between stop being a one-off (something is really wrong, and the user
    * should see the "needs attention" panel): the third is recorded as an ordinary failure.
    */
   quietFailure<T extends object>(error: T): T {
     if (++this.quietRun >= QUIET_LIMIT) { this.failure(error); return error; }
-    this.decided.set(error, { kind: 'other' });
+    this.decided.set(error, { kind: 'other', missed: this.quietRun });
     return error;
   }
 
@@ -177,7 +201,7 @@ export class ChatAvailability {
  * reported) must stay visible as itself, and "the conversation changed under this turn" is not Claude's fault.
  */
 /** The kind a block on the board settled on (`failureKind`, one of the known kinds), or null for every other error. */
-export function slotFailureKind(error: unknown): { kind: ClaudeFailureKind; resumeAt?: number } | null {
+export function slotFailureKind(error: unknown): { kind: ClaudeFailureKind } | null {
   const kind = error && typeof error === 'object' ? (error as { failureKind?: unknown }).failureKind : undefined;
   return typeof kind === 'string' && (CLAUDE_FAILURE_KINDS as readonly string[]).includes(kind) ? { kind: kind as ClaudeFailureKind } : null;
 }

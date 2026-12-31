@@ -16,12 +16,14 @@
  * Giving way (musicYieldReason, the old stage's owners: speech, a camera or window move, a touch, a picked head motion; the window adds a pull and her sleep body) is the dance's own
  * presence fade (R29b), never a cut; only a hidden window resets it (nothing is on screen).
  */
-import type { MusicChoiceContext, MusicDancePose, MusicEnergySample, MusicLib, MusicNodOffsets, MusicPresence, MusicVerdictFlip, SongMemoryPort } from '../../stage';
+import type { MusicBodyOwner, MusicChoiceContext, MusicDancePose, MusicFace, MusicEnergySample, MusicLib, MusicNodOffsets, MusicPresence, MusicVerdictFlip, SongMemoryPort } from '../../stage';
 import { normalizeMusicSettings, type MusicSettings, type MusicTaste } from '../../../shared/senses';
-import type { MoodView } from '../../../shared/mood';
+import { hurtShowing, type MoodView } from '../../../shared/mood';
 import type { Bone } from 'three';
 import type { UnderPort, UnderWriter } from './window-under-layer';
 import { MUSIC_YIELD_KNOB_OF, MUSIC_YIELD_KNOBS, type MusicKeep, type MusicYieldReason } from './music-yield/knobs';
+import { earlyOn } from '../../../shared/foundation/early-features';
+import { writeMusicBody, type MusicBodyBones } from './window-music-body';
 
 type Choice = InstanceType<MusicLib['MusicChoice']>;
 type Dance = InstanceType<MusicLib['MusicDance']>;
@@ -29,6 +31,7 @@ type Nod = InstanceType<MusicLib['MusicNod']>;
 type Listen = InstanceType<MusicLib['MusicListenCue']>;
 type Likeness = InstanceType<MusicLib['MusicLikeness']>;
 type React = InstanceType<MusicLib['MusicReactStage']>;
+type Body = InstanceType<MusicLib['MusicBody']>;
 type Tier = 'none' | 'nod' | 'dance';
 type ReactPorts = Parameters<React['step']>[1];
 
@@ -46,12 +49,16 @@ export interface WindowMusicPorts {
   memory?(): SongMemoryPort | null | undefined;
   /** The dance starts: an automatic body motion hands back (the old stage's cancelBodyMotion). */
   danceStarts?(): void;
+  /** Early feature music-body: she was in a song and it ended, and she looked at you (the host's record and mood). */
+  ended?(): void;
   /** Monotonic ms (performance.now) and the wall clock (Date.now); a test's own clocks. */
   now?(): number;
   wall?(): number;
 }
 
 /** This frame's owners of her that the dance yields to (window-stage.ts fills it from the same state as her motions' gates). */
+/** 分级倾听's frame: the real time of it (s) and the rate it lets what she does run at (1: she is not listening). */
+export interface MusicClock { delta: number; rate: number; /** 0..1: how far her eyes are with you because you type or speak (ListenFrame.eyes). */ eyes?: number }
 export interface WindowMusicEnv {
   view: MoodView | null;
   shown: boolean;
@@ -62,6 +69,10 @@ export interface WindowMusicEnv {
   behaviorBlocked: boolean;
   /** A pat, a snack (or one at her mouth), a pinch, a hover, a pull. */
   touched: boolean;
+  /** She thinks about her answer, or her voice is on its way (music-body: her face is yours, not the song's). */
+  answering?: boolean;
+  /** Of `touched`: only the mouse resting on her (music-body: that is no reason to stop). */
+  hoverOnly?: boolean;
   /** A picked motion moves her head. */
   manualHead: boolean;
   /** Her sleep body holds her. */
@@ -138,7 +149,9 @@ export class WindowMusic implements UnderWriter {
   /** This frame's nod (written on her head and chest by write()), or null. */
   private nodOut: Readonly<MusicNodOffsets> | null = null;
   private readonly beatSum = { headX: 0, headZ: 0, bodyZ: 0 };
-  private bones: { center: Bone | null; chest: Bone | null; head: Bone | null; height: number } | null = null;
+  private bones: MusicBodyBones | null = null;
+  /** Early feature music-body (src/stage/music-body/): her body, face and look in the song, in place of the dance and the nod while she chooses for herself. Null: off, everything as before. */
+  private body: Body | null = null;
 
   constructor(private readonly ports: WindowMusicPorts) {}
   private now(): number { return this.ports.now?.() ?? performance.now(); }
@@ -148,6 +161,7 @@ export class WindowMusic implements UnderWriter {
     if (this.lib) return;
     this.lib = lib;
     this.dance = new lib.MusicDance(); this.nod = new lib.MusicNod(); this.likeness = new lib.MusicLikeness(); this.react = new lib.MusicReactStage();
+    if (earlyOn('music-body')) this.body = new lib.MusicBody();
     const hearing = this.hearing, settings = this.settings;
     this.hearing = false;
     if (settings) this.setSettings(settings);
@@ -156,7 +170,7 @@ export class WindowMusic implements UnderWriter {
   get loaded(): boolean { return !!this.lib; }
 
   /** This model's centre, chest and head, and her height (model units), or null without a model. */
-  attach(bones: { center: Bone | null; chest: Bone | null; head: Bone | null; height: number } | null): void {
+  attach(bones: MusicBodyBones | null): void {
     this.bones = bones; this.resetPresentation();
   }
 
@@ -175,6 +189,7 @@ export class WindowMusic implements UnderWriter {
     this.choice?.noteLevel(sample.rms);
     this.likeness?.update(sample);
     this.react?.hear(sample);
+    this.body?.hear(sample, this.now() / 1000);
     this.reportVerdicts();
     if (sample.rms >= this.lib.MUSIC_AUDIBLE_RMS) this.loudAt = this.now();
     if (!this.danceOn) { if (this.nod?.active) this.nod.update(sample); return; }
@@ -191,6 +206,7 @@ export class WindowMusic implements UnderWriter {
       created.setAlways(true); created.setHearing(this.hearing);
       this.choice = created;
     }
+    if (always && !this.choice.isAlways) this.react?.cancelPendingForAlwaysDance();
     this.choice.setAlways(always);
     this.applyTier();
   }
@@ -212,10 +228,14 @@ export class WindowMusic implements UnderWriter {
 
   /** She dances, or the dance is still easing out (the old stage's gates.music: her own life and automatic motions give way). */
   get moving(): boolean { return this.danceOn || this.dance?.getState().releasing === true; }
+  /** She is into a song with her body now: the dance, the nod, or (music-body) her body and face in it. No stolen look then, and no ride on a dragged window. */
+  get song(): boolean { return this.moving || this.nodOut !== null || (this.body !== null && !this.body.still); }
   /** Something of the music shows (the frame pace stays full). */
-  get active(): boolean { return this.showing || this.beatOut !== null || this.nodOut !== null; }
+  get active(): boolean { return this.showing || this.beatOut !== null || this.nodOut !== null || (this.body !== null && !this.body.still); }
   /** This frame's listening look for procedural life, or null (nothing added). The nod is written by write() itself. */
   get beat(): Readonly<MusicNodOffsets> | null { return this.beatOut; }
+  /** Early feature music-body: her face and look in the song this frame (window-music-body.ts lays them), or null. */
+  get face(): Readonly<MusicFace> | null { return this.body && !this.body.faces.still ? this.body.face : null; }
   get yieldReason(): string | null { return this.reason; }
   getState() { return { hearing: this.hearing, danceOn: this.danceOn, reason: this.reason, tier: this.choice?.tier ?? null, dance: this.dance?.getState() ?? null, pose: this.pose,
     nod: this.nod?.getState() ?? null }; }
@@ -224,12 +244,12 @@ export class WindowMusic implements UnderWriter {
     const s = this.getState(), d = s.dance, shares = this.shownShares(), b = this.bones;
     return { hearing: s.hearing, danceOn: s.danceOn, reason: s.reason, tier: s.tier, music: this.likeness?.music === true, presence: this.presence().music,
       dance: d ? { active: d.active, level: d.level, presence: d.presence, suppressed: d.suppressed, releasing: d.releasing, sampleAge: d.sampleAge, held: this.dance?.isHeld ?? false } : null,
-      shown: shares, showing: this.showing, pose: this.pose, bones: b ? { center: !!b.center, chest: !!b.chest, head: !!b.head } : null, writes: this.writes };
+      shown: shares, showing: this.showing, pose: this.pose, bones: b ? { center: !!b.center, chest: !!b.chest, head: !!b.head } : null, writes: this.writes, ...(this.body ? { body: this.body.getState() } : {}) };
   }
   private writes = 0;
 
   /** One frame, before her body's: her choice, the song reactions, who the dance yields to, the dance and the nod for this frame. */
-  frame(delta: number, env: WindowMusicEnv): void {
+  frame(delta: number, env: WindowMusicEnv, clock?: MusicClock): void {
     const lib = this.lib, dance = this.dance;
     if (!lib || !dance) return;
     this.frameChoice(delta, env);
@@ -238,15 +258,18 @@ export class WindowMusic implements UnderWriter {
     if (reason === 'hidden' && this.reason !== 'hidden') this.resetPresentation();
     // I-227 seam: what stays with these owners (music-yield/knobs.ts; all 0 today: both yield, exactly as before).
     const keep = reason === 'hidden' || !blocked ? null : musicKeeps(musicYieldReasons(env));
-    dance.setSuppressed(blocked && keep?.dance !== 1);
-    this.nod?.setSuppressed(blocked && keep?.nod !== 1); // the nod yields to what the dance yields to (R29b hand-off), then comes back
+    // music-body: her body in the song takes the dance's and the nod's place (they ease out as for any owner); "一直跟着跳" keeps the dance.
+    const own = this.body !== null && this.choice !== null && !this.choice.isAlways;
+    dance.setSuppressed(own || (blocked && keep?.dance !== 1));
+    this.nod?.setSuppressed(own || (blocked && keep?.nod !== 1)); // the nod yields to what the dance yields to (R29b hand-off), then comes back
     this.suppressed = blocked && keep?.dance !== 1; this.reason = reason;
     const strength = this.settings?.strength ?? 0.7;
+    if (this.body) this.frameBody(this.body, clock?.delta ?? delta, env, own, strength, clock?.rate ?? 1, clock?.eyes ?? 0);
     this.showing = false;
     if (this.danceOn || dance.getState().releasing) {
       // A yielding dance keeps running underneath and hands its share over (R29b); fully yielded, it writes nothing.
       this.pose = dance.frame(delta, strength);
-      this.showing = !((!this.danceOn && !dance.getState().releasing) || (this.suppressed && !dance.getState().presence));
+      this.showing = !((!this.danceOn && !dance.getState().releasing) || ((this.suppressed || own) && !dance.getState().presence));
     }
     const nod = this.nod;
     this.nodOut = nod && nod.busy ? nod.frame(delta, strength) : null;
@@ -269,6 +292,7 @@ export class WindowMusic implements UnderWriter {
   write(port: UnderPort): void {
     const bones = this.bones;
     if (!bones) return;
+    if (this.body && !this.body.still) writeMusicBody(port, bones, this.body.move, this.body.bow);
     const n = this.nodOut;
     if (n) { if (bones.head) port.rotate(bones.head, n.headX, 0, n.headZ); if (bones.chest) port.rotate(bones.chest, 0, 0, n.bodyZ); }
     if (!this.showing) return;
@@ -322,22 +346,33 @@ export class WindowMusic implements UnderWriter {
     if (!react || !dance) return;
     const music = this.hearing && this.likeness?.music === true;
     react.step(delta, { view: env.view, choosing: !!choice && !choice.isAlways && this.hearing, music, tier: choice?.tier ?? 'none', shown: !this.suppressed,
-      speaking: env.speaking, likeness: music ? this.likeness?.getState() : null, dance, nod: this.nod ?? undefined,
+      speaking: env.speaking, likeness: music ? this.likeness?.getState() : null, dance: this.body ? { setShape: shape => { dance.setShape(shape); this.body!.setShape(shape); } } : dance, nod: this.nod ?? undefined,
       face: () => this.ports.face(), hasFace: this.ports.hasFace(), told: (intent, scale) => { try { this.ports.told?.(intent, scale); } catch { /* a record */ } },
       taste: this.ports.taste?.(), memory: this.ports.memory?.() });
+  }
+  private frameBody(body: Body, delta: number, env: WindowMusicEnv, own: boolean, strength: number, rate: number, eyes: number): void {
+    const owners: MusicBodyOwner[] = musicYieldReasons(env).map(reason => reason === 'direct-interaction' && env.hoverOnly ? 'hover' as const : reason);
+    // I-227 beside 分级倾听: she puts down what she is doing for you; the song in her body is not a thing she does: it runs on, small.
+    if (rate < 0.5 && !env.speaking) owners.push('listening');
+    // You type or speak to her, or she thinks about what to say: her eyes open for you at once, before anything of hers stops.
+    if (eyes > 0.05 || env.answering === true) owners.push('addressed');
+    if (hurtShowing(env.view)) owners.push('hurt');
+    const { ended } = body.frame(delta, { now: this.now() / 1000, view: env.view, on: own && env.view?.expressions !== false && this.hearing && this.likeness?.music === true, tier: this.choice?.tier ?? 'none', owners, strength,
+      period: this.likeness?.getState().features?.period ?? 0 });
+    if (ended) { try { this.ports.ended?.(); } catch { /* a record never changes her */ } }
   }
   /** 2026-11-24: how much of the nod and of the dance is on her now (0..1; nothing while hidden or with no model to move). */
   private shownShares(): { nod: number; dance: number } {
     if (this.reason === 'hidden' || !this.bones) return { nod: 0, dance: 0 };
-    const strength = this.settings?.strength ?? 0.7;
-    return { nod: this.nod?.shownShare ?? 0, dance: (this.dance?.shownShare ?? 0) * Math.min(1, strength / MUSIC_SHOWN_STRENGTH) };
+    const strength = this.settings?.strength ?? 0.7, full = Math.min(1, strength / MUSIC_SHOWN_STRENGTH), body = (this.body?.shownShare ?? 0) * full;
+    return { nod: Math.max(this.nod?.shownShare ?? 0, body), dance: Math.max((this.dance?.shownShare ?? 0) * full, body) };
   }
   private reportVerdicts(): void {
     const flips = this.likeness?.takeFlips();
     if (flips?.length) for (const flip of flips) { try { this.ports.verdict?.(flip); } catch { /* a record never changes the music */ } }
   }
   private resetPresentation(): void {
-    this.dance?.reset(); this.nod?.reset(); this.listen?.reset(); this.react?.reset();
+    this.dance?.reset(); this.nod?.reset(); this.listen?.reset(); this.react?.reset(); this.body?.reset();
     this.pose = ZERO_POSE; this.showing = false; this.beatOut = null; this.nodOut = null;
   }
 }

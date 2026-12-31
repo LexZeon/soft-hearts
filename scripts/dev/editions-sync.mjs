@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseSuiteOutput, renderReport, syncEditions } from './editions-sync-core.mjs';
+import { renderReport, suiteVerdict, syncEditions } from './editions-sync-core.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const NODE = process.execPath;
@@ -55,8 +55,7 @@ function realChecks(dir) {
 
 function realSuite(dir) {
   const r = run(dir, ['scripts/dev/test-all.mjs']);
-  const parsed = parseSuiteOutput(r.out);
-  return { ok: r.status === 0 && parsed.fail === 0, ...parsed };
+  return suiteVerdict(r.status, r.out);
 }
 
 function realCandidate(dir, sha) {

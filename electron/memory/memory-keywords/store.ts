@@ -1,11 +1,15 @@
 // I-049 step 1: the keyword index on disk, one file per character, in its own folder under the directory it is given (the caller
 // passes the character's profile folder; tests pass a temporary one). The note files are never touched. Writes go through the
-// repo's atomic writer and are done one after another, so two updates cannot overwrite each other.
+// repo's atomic writer and are done one after another, so two updates cannot overwrite each other. A file that is there but cannot be used
+// is never written over (foundation/unreadable-file.ts): set aside before the next write, or, when it cannot be opened, not written at all.
 
+import { makeFolder } from '../../foundation/at-once';
+import type { ForgetAround } from '../../foundation/keyed-part';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
+import { readSidecar, removeUnreadable, setUnreadableAside, type SidecarRead } from '../../foundation/unreadable-file';
 import { KeywordIndex } from '../../../shared/memory/memory-keywords/keyword-index';
 import { MEMORY_KEYWORDS_KNOBS, type KeywordSource, type MemoryKeywordsKnobs } from '../../../shared/memory/memory-keywords/knobs';
 
@@ -34,22 +38,26 @@ export class KeywordIndexStore {
     return run;
   }
 
-  private async read(characterId: string): Promise<KeywordIndex> {
-    try { return KeywordIndex.fromFile(JSON.parse(await readFile(this.file(characterId), 'utf8')), this.knobs); }
-    catch { return new KeywordIndex(this.knobs); }
+  private read(file: string): Promise<SidecarRead<KeywordIndex>> {
+    return readSidecar(file, value => KeywordIndex.readable(value) ? KeywordIndex.fromFile(value, this.knobs) : null);
   }
   private async save(characterId: string, index: KeywordIndex): Promise<void> {
-    await mkdir(path.join(this.root, KEYWORD_FOLDER), { recursive: true });
+    await makeFolder(path.join(this.root, KEYWORD_FOLDER));
     await this.write(this.file(characterId), JSON.stringify(index.toFile()));
   }
 
   /** The character's index (empty when there is no file or it cannot be read). */
-  load(characterId: string): Promise<KeywordIndex> { return this.serial(() => this.read(characterId)); }
+  load(characterId: string): Promise<KeywordIndex> {
+    return this.serial(async () => { const read = await this.read(this.file(characterId)); return read.state === 'read' ? read.value : new KeywordIndex(this.knobs); });
+  }
 
-  /** Read, change, write back. Returns what `change` returned. */
+  /** Read, change, write back. Returns what `change` returned. Rejects (nothing written) when the file is there and cannot be opened or moved aside. */
   update<T>(characterId: string, change: (index: KeywordIndex) => T): Promise<T> {
     return this.serial(async () => {
-      const index = await this.read(characterId);
+      const read = await this.read(this.file(characterId));
+      if (read.state === 'locked') throw new Error('the keyword index cannot be opened now; nothing is written over it');
+      if (read.state === 'damaged') await setUnreadableAside(this.file(characterId));
+      const index = read.state === 'read' ? read.value : new KeywordIndex(this.knobs);
       const result = change(index);
       await this.save(characterId, index);
       return result;
@@ -72,8 +80,9 @@ export class KeywordIndexStore {
       for (const name of names) {
         if (!name.endsWith('.json')) continue;
         const file = path.join(this.root, KEYWORD_FOLDER, name);
-        let index: KeywordIndex;
-        try { index = KeywordIndex.fromFile(JSON.parse(await readFile(file, 'utf8')), this.knobs); } catch { continue; }
+        const read = await this.read(file);
+        if (read.state !== 'read') continue;
+        const index = read.value;
         let here = 0;
         for (const id of noteIds) if (index.remove(id)) here++;
         if (!here) continue;
@@ -84,8 +93,8 @@ export class KeywordIndexStore {
     });
   }
 
-  /** Forget the character's whole index file. */
-  forgetCharacter(characterId: string): Promise<void> {
-    return this.serial(() => rm(this.file(characterId), { force: true }));
+  /** Forget the character's whole index file, and any of hers that was set aside (it holds words from her notes). */
+  forgetCharacter(characterId: string, around?: ForgetAround): Promise<void> {
+    return this.serial(async () => { await around?.before?.(); await rm(this.file(characterId), { force: true }); await removeUnreadable(this.file(characterId)); await around?.after?.(); });
   }
 }

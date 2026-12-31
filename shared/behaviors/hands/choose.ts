@@ -9,6 +9,7 @@
  * 全部只读数和标签，不读任何对话、画面或声音内容。
  */
 import { moodLevel, type MoodValues } from '../../foundation/mood';
+import { readOurSigns, type OurSigns } from './half';
 import { HANDS_KNOBS, type HandStyle, type HandUse, type HandWhy } from './knobs';
 
 const finite = (value: unknown, fallback: number): number => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -72,6 +73,8 @@ export interface HandsLedger {
   readonly firstHold: 'kept' | 'held' | null;
   /** 拉过钩的计划（P-001 清单里那件事的编号）和拉钩的时间；只在"允许记录"开着时有。 */
   readonly promises: readonly { readonly planId: string; readonly at: number }[];
+  /** 你们的动作（半个暗号，half.ts）：只在"允许记录"开着时存；没有这一项就是还没有过。 */
+  readonly ours?: OurSigns;
 }
 
 export const PROMISES_MAX = 40;
@@ -86,11 +89,12 @@ export function handsToday(ledger: HandsLedger, now: number): HandsLedger {
 }
 
 /** Where an offer came from (decides which count and gap apply). */
-export type HandsSource = 'own' | 'rest' | 'plan' | 'game' | 'finished';
-export const useOf = (source: HandsSource): HandUse => source === 'plan' ? 'pinky' : source === 'game' || source === 'finished' ? 'high-five' : 'hold';
+export type HandsSource = 'own' | 'rest' | 'plan' | 'game' | 'reply';
+export const useOf = (source: HandsSource): HandUse => source === 'plan' ? 'pinky' : source === 'game' || source === 'reply' ? 'high-five' : 'hold';
 
-/** May an offer from this source start now (counts, gaps; before the mood's chance)? */
+/** May an offer from this source start now (counts, gaps; before the mood's chance)? What she wrote in her reply (high-five.ts) has none: they only hold back what nobody asked for. */
 export function handsAllowed(ledger: HandsLedger, source: HandsSource, now: number, knobs = HANDS_KNOBS): boolean {
+  if (source === 'reply') return true;
   const today = handsToday(ledger, now), since = (at: number) => now - at;
   if (source === 'own') return today.own < knobs.own.perDay && since(today.lastOwnAt) >= knobs.own.gapMs && since(today.lastOfferAt) >= knobs.rest.gapMs
     && since(today.lastNotTakenAt) >= knobs.rest.afterNotTakenMs;
@@ -130,8 +134,12 @@ export function notePromise(ledger: HandsLedger, planIds: readonly string[], now
   return { ...ledger, promises: [...ledger.promises, ...fresh].slice(-PROMISES_MAX) };
 }
 
-/** Recording went off: the promises go with the plans (the plan lists are deleted at the same moment). */
-export const forgetPromises = (ledger: HandsLedger): HandsLedger => ledger.promises.length ? { ...ledger, promises: [] } : ledger;
+/** What was recorded is deleted (the user asked): the promises go with the plans, and what the two of you do (half.ts) with them. */
+export function forgetPromises(ledger: HandsLedger): HandsLedger {
+  if (!ledger.promises.length && !ledger.ours) return ledger;
+  const { ours: _ours, ...rest } = ledger;
+  return { ...rest, promises: [] };
+}
 
 const ID = /^[A-Za-z0-9_:-]{1,128}$/u;
 /** Strict read of a stored ledger; anything off → null (the store then starts empty for that character). */
@@ -148,25 +156,8 @@ export function readHandsLedger(value: unknown): HandsLedger | null {
     if (!r || typeof r !== 'object' || typeof r.planId !== 'string' || !ID.test(r.planId) || !whole(r.at)) return null;
     promises.push({ planId: r.planId, at: r.at as number });
   }
+  const ours = v.ours === undefined ? null : readOurSigns(v.ours); // a broken one is as if there were none; the rest of the ledger stays
   return { day: v.day, own: v.own as number, rest: v.rest as number, pinky: v.pinky as number, highFive: v.highFive as number, lastOfferAt: v.lastOfferAt as number,
-    lastOwnAt: v.lastOwnAt as number, lastHighFiveAt: v.lastHighFiveAt as number, lastNotTakenAt: v.lastNotTakenAt as number, firstHold: v.firstHold as HandsLedger['firstHold'], promises };
-}
-
-/**
- * "你说做完了一件事"：本机的一次字面检查（用户刚发的这句；不存、不记原文，只得到 true / false）。
- * 有"做完了 / 搞定了 / 完成了 / 写完了 / 交了 …"一类的词，并且附近没有"没 / 还没 / 不 / 快"这类否定或未完成。
- */
-const FINISHED = /(?:做完|干完|弄完|写完|改完|考完|画完|学完|看完|跑完|练完|收拾完|忙完|搞定|完成|完工|交了|交上去|提交了|通过了|上线了|发布了|弄好了|做好了|写好了|finished|done|completed|nailed it|shipped|submitted)/iu;
-const NOT_YET = /(?:没|还没|沒|不|别|快|要|准备|打算|能不能|会不会|吗|么|？|\?|not|n't|almost|yet|going to|gonna)/iu;
-export function saysFinished(text: unknown): boolean {
-  if (typeof text !== 'string') return false;
-  const clean = text.trim();
-  if (!clean || clean.length > 120) return false;
-  const match = FINISHED.exec(clean);
-  if (!match) return false;
-  // The few characters right before the word (and a question anywhere) decide: "还没做完", "快写完了", "做完了吗" are not done.
-  const before = clean.slice(Math.max(0, match.index - 4), match.index);
-  if (NOT_YET.test(before)) return false;
-  if (/[？?]|吗|么$|没有?$|沒有?$/u.test(clean)) return false;
-  return true;
+    lastOwnAt: v.lastOwnAt as number, lastHighFiveAt: v.lastHighFiveAt as number, lastNotTakenAt: v.lastNotTakenAt as number, firstHold: v.firstHold as HandsLedger['firstHold'], promises,
+    ...(ours ? { ours } : {}) };
 }

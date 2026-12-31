@@ -6,17 +6,26 @@
 //   anything outside the folder   -> deny without asking
 //   file changes inside the folder and every shell command -> ask the user, one at a time
 //   network and every other tool  -> deny
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import { readFile, readlink, realpath, stat } from 'node:fs/promises';
-import type { CodexTaskApproval, CodexTaskMode } from '../../../shared/safety/codex-tasks';
+import type { CodexTaskApproval, CodexTaskFileChange, CodexTaskMode } from '../../../shared/safety/codex-tasks';
 import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
+import { previewNote } from '../../../shared/foundation/task-preview-notes';
+import { textLines } from './change-lines';
+import { shownChange, type ShownChange } from './change-preview';
+import { plain, plainName, shownPath } from './hidden-characters';
+import { lookalikeWords } from './lookalike';
+
+export { changeSummary } from './change-preview';
 
 export interface PermissionRequest { tool_name: string; input: Record<string, unknown>; tool_use_id?: string }
 export type ApprovalDraft = Pick<CodexTaskApproval, 'kind' | 'reason' | 'command' | 'workingDirectory' | 'files' | 'permissionWarning'>;
 export type PolicyOutcome =
   | { kind: 'allow' }
   | { kind: 'deny'; message: string }
-  | { kind: 'ask'; approval: ApprovalDraft };
+  /** `stillSame`: whether the file is as it was when the card was drawn; asked again when the user presses allow. */
+  | { kind: 'ask'; approval: ApprovalDraft; stillSame?: () => boolean };
 
 export const READ_TOOLS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   Read: ['file_path'], Glob: ['path'], Grep: ['path'], LS: ['path'], NotebookRead: ['notebook_path'],
@@ -41,16 +50,21 @@ export interface PolicyFs {
   realpath(file: string): Promise<string>;
   /** The target written in a link (symlink or junction), not followed; rejects (EINVAL / ENOENT) when `file` is not a link. */
   readlink(file: string): Promise<string>;
-  /** Text of an existing regular file up to `limit` bytes, or null when it does not exist. */
+  /** Text of an existing file up to `limit` bytes (`\0large:<bytes>` above it), or null when it does not exist; rejects when it is there and cannot be read. */
   readText(file: string, limit: number): Promise<string | null>;
+  /** Changes when the file is written, made or removed. Absent: not checked. */
+  stamp?(file: string): string;
 }
 export const nodePolicyFs: PolicyFs = {
   realpath: file => realpath(file),
   readlink: file => readlink(file),
+  stamp(file) {
+    try { const info = statSync(file); return `${info.mtimeMs}:${info.size}:${info.ino}`; } catch (error) { return (error as NodeJS.ErrnoException).code ?? 'unknown'; }
+  },
   async readText(file, limit) {
     let info;
-    try { info = await stat(file); } catch { return null; }
-    if (!info.isFile()) return null;
+    try { info = await stat(file); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+    if (!info.isFile()) throw new Error('not a file');
     if (info.size > limit) return `\0large:${info.size}`;
     return readFile(file, 'utf8');
   },
@@ -169,33 +183,39 @@ export async function classifyPermission(request: PermissionRequest, context: Po
     const paths = await pathsInside(tool, WRITE_TOOLS[tool], input, context);
     if (!paths?.length) return { kind: 'deny', message: DENY_OUTSIDE };
     if (context.mode !== 'workspace-write') return { kind: 'deny', message: DENY_READ_ONLY };
+    // Taken before the file is read, so a change while the card is being drawn counts too.
+    const fs = context.fs ?? nodePolicyFs, stamp = fs.stamp?.(paths[0]);
     const file = await describeFileChange(tool, input, paths[0], context);
-    return { kind: 'ask', approval: {
-      kind: 'file', reason: `${SLOT_AGENTS.tasks.name} 想修改文件夹里的文件。`, files: [file],
-      permissionWarning: sensitivePath(paths[0], context.folder, platform)
-        ? `这个文件会影响以后在这个文件夹里运行的工具（例如 Git、编辑器或 ${SLOT_AGENTS.tasks.program} 的设置），请仔细核对。`
-        : '只允许这一次修改；下次修改还会再问你。',
+    const added = Array.isArray(input.edits) ? input.edits.map(edit => object(edit).new_string) : [input.content, input.new_string, input.new_source];
+    return { kind: 'ask', ...(stamp === undefined ? {} : { stillSame: () => fs.stamp!(paths[0]) === stamp }), approval: {
+      kind: 'file', reason: previewNote('asksFile', SLOT_AGENTS.tasks.name), files: [file],
+      permissionWarning: withLookalikes(sensitivePath(paths[0], context.folder, platform)
+        ? previewNote('affectsTools', SLOT_AGENTS.tasks.program) : previewNote('onlyThisTime'),
+      [path.relative(context.folder, paths[0]), ...added.filter((value): value is string => typeof value === 'string')]),
     } };
   }
   if (COMMAND_TOOLS.includes(tool)) {
     const command = input.command;
     if (typeof command !== 'string' || !command.trim() || command.length > MAX_COMMAND) return { kind: 'deny', message: DENY_TOOL };
     if (input.run_in_background === true) return { kind: 'deny', message: DENY_BACKGROUND };
-    const description = typeof input.description === 'string' ? input.description.slice(0, 400) : '';
+    const description = typeof input.description === 'string' ? plain(input.description.slice(0, 400).replace(/\s+/g, ' ')).trim() : '';
     return { kind: 'ask', approval: {
-      kind: 'command', command, workingDirectory: context.folder,
-      reason: description ? `${SLOT_AGENTS.tasks.name} 想运行命令：${description}` : `${SLOT_AGENTS.tasks.name} 想运行一条命令。`,
-      permissionWarning: commandWarning(platform, context.mode),
+      kind: 'command', command: plain(command.replace(/\r\n/g, '\n')), workingDirectory: plainName(context.folder), // shown only: what runs is the request itself
+      reason: description ? previewNote('asksCommandFor', SLOT_AGENTS.tasks.name, description) : previewNote('asksCommand', SLOT_AGENTS.tasks.name),
+      permissionWarning: withLookalikes(commandWarning(platform, context.mode), [command]),
     } };
   }
   if (NETWORK_TOOLS.includes(tool)) return { kind: 'deny', message: DENY_NETWORK };
   return { kind: 'deny', message: DENY_TOOL };
 }
+/** The warning under a card, with a line for words whose letters only look English. */
+function withLookalikes(warning: string, texts: readonly string[]): string {
+  const words = lookalikeWords(texts);
+  return words.length ? `${warning}\n${previewNote('lookalike', words.join(', '))}` : warning;
+}
 export function commandWarning(platform: NodeJS.Platform, mode: CodexTaskMode): string {
-  const base = platform === 'win32'
-    ? `Windows 上 ${SLOT_AGENTS.tasks.program} 没有沙箱：这条命令会以你的身份直接运行，可能读写所选文件夹以外的文件，也可能联网。只在看懂命令时允许。`
-    : '这条命令会以你的身份运行，可能访问所选文件夹以外的位置，也可能联网。只在看懂命令时允许。';
-  return mode === 'read-only' ? `${base}（只读任务：命令也可能修改文件，请核对。）` : base;
+  const base = platform === 'win32' ? previewNote('noSandbox', SLOT_AGENTS.tasks.program) : previewNote('runsAsYou');
+  return mode === 'read-only' ? `${base}\n${previewNote('readOnlyCommand')}` : base; // one note a line: the page looks each up
 }
 
 function sensitivePath(file: string, folder: string, platform: NodeJS.Platform): boolean {
@@ -206,51 +226,37 @@ function sensitivePath(file: string, folder: string, platform: NodeJS.Platform):
     || ['.mcp.json', 'claude.md', 'agents.md', '.gitattributes', '.gitmodules'].includes(name);
 }
 
-const PREVIEW_LINES = 24;
-const PREVIEW_CHARS = 6_000;
-/** Lines of a text; a final newline does not start another line. */
-const lines = (value: string) => value ? value.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') : [];
-function clip(value: string): string { return value.length > 400 ? `${value.slice(0, 400)}…` : value; }
+/** At most this many places of a MultiEdit are shown one by one; the rest is counted, and in the whole text. */
+const EDITS_SHOWN = 8;
 
-/** A short diff summary: trims the common head and tail, then shows the changed region. */
-export function changeSummary(before: string, after: string, wholeFile = false): string {
-  const a = lines(before), b = lines(after);
-  let head = 0;
-  while (head < a.length && head < b.length && a[head] === b[head]) head++;
-  let tail = 0;
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-  const removed = a.slice(head, a.length - tail), added = b.slice(head, b.length - tail);
-  const out: string[] = [`@@ ${wholeFile ? `第 ${head + 1} 行起：` : ''}删除 ${removed.length} 行，新增 ${added.length} 行 @@`];
-  for (const [sign, part] of [['-', removed], ['+', added]] as const) {
-    for (const line of part.slice(0, PREVIEW_LINES)) out.push(`${sign} ${clip(line)}`);
-    if (part.length > PREVIEW_LINES) out.push(`${sign} …（其余 ${part.length - PREVIEW_LINES} 行未显示）`);
-  }
-  return out.join('\n');
-}
-
-function bounded(text: string): string {
-  return text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}\n…（预览已截断）` : text;
-}
-
-export async function describeFileChange(tool: string, input: Record<string, unknown>, file: string, context: PolicyContext): Promise<{ path: string; diff: string }> {
+export async function describeFileChange(tool: string, input: Record<string, unknown>, file: string, context: PolicyContext): Promise<CodexTaskFileChange> {
   const platform = context.platform ?? process.platform, fs = context.fs ?? nodePolicyFs, api = pathApi(platform);
-  const shown = api.relative(context.folder, file) || api.basename(file);
   const text = (value: unknown) => typeof value === 'string' ? value : '';
-  let diff: string;
+  const named = api.relative(context.folder, file) || api.basename(file), name = shownPath(named), whole = name.left ? { path: plainName(named) } : {};
+  const one = (lead: string, before: string, after: string, numbered = false) => shownChange(lead, [{ title: '', before, after, numbered }], whole);
+  let shown: ShownChange;
   if (tool === 'Write') {
-    const existing = await fs.readText(file, 512 * 1024).catch(() => null);
-    const content = text(input.content);
-    if (existing === null) diff = `新建文件，共 ${lines(content).length} 行。\n${changeSummary('', content)}`;
-    else if (existing.startsWith('\0large:')) diff = `覆盖已有的大文件（${existing.slice(7)} 字节），新内容 ${lines(content).length} 行。\n${changeSummary('', content)}`;
-    else diff = `覆盖已有文件（原 ${lines(existing).length} 行 → 新 ${lines(content).length} 行）。\n${changeSummary(existing, content, true)}`;
+    // Only "there is no such file" is a new file; one that is there and cannot be read is still about to be replaced.
+    const existing = await fs.readText(file, 512 * 1024).catch(() => undefined);
+    const content = text(input.content), count = textLines(content).length;
+    if (existing === null) shown = one(previewNote('created', count), '', content);
+    else if (existing === undefined) shown = one(previewNote('overwrittenUnread', count), '', content);
+    else if (existing.startsWith('\0large:')) shown = one(previewNote('overwrittenLarge', existing.slice(7), count), '', content);
+    else {
+      const old = textLines(existing), lead = previewNote('overwritten', old.length, count), next = textLines(content);
+      if (existing === content) shown = shownChange(`${lead}\n${previewNote('same')}`, [], whole);
+      else if (old.length === next.length && old.every((line, index) => line === next[index])) shown = shownChange(`${lead}\n${previewNote('sameLines')}`, [], whole);
+      else shown = one(lead, existing, content, true);
+    }
   } else if (tool === 'Edit') {
-    diff = `${input.replace_all === true ? '替换所有出现的位置' : '替换一处'}。\n${changeSummary(text(input.old_string), text(input.new_string))}`;
+    shown = one(previewNote(input.replace_all === true ? 'replaceAll' : 'replaceOne'), text(input.old_string), text(input.new_string));
   } else if (tool === 'MultiEdit') {
-    const edits = Array.isArray(input.edits) ? input.edits.map(object) : [];
-    diff = [`共 ${edits.length} 处修改。`, ...edits.slice(0, 8).map((edit, index) => `#${index + 1}${edit.replace_all === true ? '（全部）' : ''}\n${changeSummary(text(edit.old_string), text(edit.new_string))}`),
-      ...(edits.length > 8 ? [`…（其余 ${edits.length - 8} 处未显示）`] : [])].join('\n');
+    const edits = (Array.isArray(input.edits) ? input.edits.map(object) : []).map(edit => ({ all: edit.replace_all === true, before: text(edit.old_string), after: text(edit.new_string) }));
+    shown = shownChange(previewNote('edits', edits.length),
+      edits.map((edit, index) => ({ title: previewNote(edit.all ? 'editAll' : 'edit', index + 1), before: edit.before, after: edit.after })), { listed: EDITS_SHOWN, ...whole });
   } else {
-    diff = `笔记本单元格 ${text(input.cell_id) || '（新单元格）'}，方式：${text(input.edit_mode) || 'replace'}。\n${changeSummary('', text(input.new_source))}`;
+    const word = (value: unknown, length: number) => plain(text(value).replace(/\s+/g, ' ').trim().slice(0, length)); // one line: it stands inside a note
+    shown = one(previewNote('cell', word(input.cell_id, 80) || previewNote('newCell'), word(input.edit_mode, 40) || 'replace'), '', text(input.new_source));
   }
-  return { path: shown, diff: bounded(diff) };
+  return { path: name.path, ...(name.left ? { pathCut: previewNote('pathCut', name.left) } : {}), ...shown };
 }

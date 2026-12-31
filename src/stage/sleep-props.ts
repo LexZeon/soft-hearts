@@ -10,6 +10,8 @@
  */
 import { BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, type Object3D } from 'three';
 import { SLEEP_BODY_KNOBS } from '../../shared/behaviors/sleep-body/knobs';
+import type { Block } from './sleep-styles';
+import { restHairOn, type HairSurface } from './vrm-spring/hair-rest';
 
 const PILLOW_GRID = 22;
 
@@ -65,7 +67,8 @@ export function deskGeometry(width: number, depth: number, height: number): Buff
 
 export interface PropPlan {
   pillow?: { center: { x: number; y: number; z: number }; width: number; depth: number; height: number; yaw: number; sink: number };
-  desk?: { center: { x: number; y: number; z: number }; width: number; depth: number; height: number; yaw: number };
+  /** `away`: how much farther (her front) it stands before she sits at it. */
+  desk?: { center: { x: number; y: number; z: number }; width: number; depth: number; height: number; yaw: number; away?: number };
 }
 export interface PropFrame {
   /** 0..1 shown. */
@@ -74,6 +77,12 @@ export interface PropFrame {
   /** 0..1 how much her head presses now (1 = the planned sink), and the contact point's slide (pillow-local x, model units). */
   press: number;
   pressX: number;
+}
+
+/** How far the desk still stands off at her progress `p` (0 standing, 1 seated, 2 asleep on it): away until her thighs are down, at her as she leans. */
+export function deskAway(p: number, byHand = false): number { // `byHand`: only once her hands are on it, and with them (sleep-desk-way.ts)
+  const u = Math.min(1, Math.max(0, byHand ? (p - 1.34) / 0.4 : (p - 0.94) / 0.42));
+  return 1 - u * u * u * (u * (u * 6 - 15) + 10);
 }
 
 /** Underdamped spring for the dent depth: the pillow rebounds a little when the head leaves (ζ ≈ 0.45). */
@@ -88,21 +97,32 @@ class Rebound {
 }
 
 /** The props of one model: built lazily from a plan, faded and dented each frame through `frame`. */
+/** What her pillow and her desk are drawn with. */
+export const propMaterial = (color: number): MeshLambertMaterial => new MeshLambertMaterial({ color, transparent: true, opacity: 0, depthWrite: true });
 export class SleepProps {
   readonly group = new Group();
   private pillow: Mesh | null = null;
   private desk: Group | null = null;
+  private pillowAt: NonNullable<PropPlan['pillow']> | null = null;
   private pillowKey = '';
   private deskKey = '';
   private dent = new Rebound();
   private shown = { pillow: 0, desk: 0 };
   private readonly materials: MeshLambertMaterial[] = [];
 
-  constructor(private readonly parent: Object3D) { this.group.name = 'sleep-props'; parent.add(this.group); }
+  private surfaces: HairSurface[] = [];
+  private surfaceKey = '';
+  private deskAt: NonNullable<PropPlan['desk']> | null = null;
+  private deskAway = 0;
+  /** A night's own pose (I-308): its props are there, and gone, within a second, always at their own size. */
+  quick = false;
+
+  constructor(private readonly parent: Object3D, private readonly sleeper: object | null = null) { this.group.name = 'sleep-props'; parent.add(this.group); }
 
   /** Place (and re-size) the props for a plan; same plan → nothing rebuilt. */
   place(plan: PropPlan): void {
     const p = plan.pillow;
+    this.pillowAt = p ?? null;
     if (p) {
       const key = [p.width, p.depth, p.height].map(v => v.toFixed(3)).join(',');
       if (key !== this.pillowKey) {
@@ -126,18 +146,26 @@ export class SleepProps {
         for (const geometry of deskGeometry(d.width, d.depth, d.height)) { const mesh = new Mesh(geometry, material); mesh.renderOrder = 1; this.desk.add(mesh); }
         this.group.add(this.desk);
       }
-      this.desk!.position.set(d.center.x, d.center.y, d.center.z); this.desk!.rotation.set(0, d.yaw, 0);
+      this.deskAt = d; this.desk!.rotation.set(0, d.yaw, 0); this.drawUp();
     }
   }
 
+  /** The desk comes up to her once she sits (0: at her; 1: still away) and goes back before she rises. */
+  private drawUp(away = this.deskAway): void {
+    this.deskAway = away;
+    const d = this.deskAt, by = (d?.away ?? 0) * away;
+    if (d) this.desk?.position.set(d.center.x + Math.sin(d.yaw) * by, d.center.y, d.center.z + Math.cos(d.yaw) * by);
+  }
+
   private material(color: number): MeshLambertMaterial {
-    const material = new MeshLambertMaterial({ color, transparent: true, opacity: 0, depthWrite: true });
+    const material = propMaterial(color);
     this.materials.push(material);
     return material;
   }
 
   /** One frame: fade toward the wanted visibility (pillow / desk 0..1) and dent the pillow by the head's press. */
-  frame(delta: number, want: { pillow: number; desk: number; press: number; pressX: number; pressZ?: number }): PropFrame {
+  frame(delta: number, want: { pillow: number; desk: number; press: number; pressX: number; pressZ?: number; deskAway?: number }): PropFrame {
+    if (want.deskAway !== undefined && want.deskAway !== this.deskAway) this.drawUp(want.deskAway);
     const dt = Number.isFinite(delta) ? Math.min(0.1, Math.max(0, delta)) : 0, k = SLEEP_BODY_KNOBS.props;
     const rate = dt / Math.max(0.05, k.fadeSeconds);
     for (const key of ['pillow', 'desk'] as const) {
@@ -147,12 +175,14 @@ export class SleepProps {
       this.shown[key] = now < target ? Math.min(target, now + rate * (0.25 + Math.sin(Math.PI * Math.min(1, now)) * 1.2))
         : Math.max(target, now - rate * (0.25 + Math.sin(Math.PI * Math.min(1, now)) * 1.2));
     }
-    const fade = (object: Object3D | null, value: number) => {
+    const fade = (object: Object3D | null, shown: number) => { // half there one sees her through it, so not for long; growing and shrinking instead, it was a toy desk
       if (!object) return;
+      const u = Math.min(1, Math.max(0, (shown - 0.1) / 0.8)), value = this.quick ? u * u * (3 - 2 * u) : shown;
       object.visible = value > 0.002;
       object.traverse(child => { const m = (child as Mesh).material as MeshLambertMaterial | undefined; if (m && 'opacity' in m) { m.opacity = value; m.transparent = value < 0.999; } });
     };
     fade(this.pillow, this.shown.pillow); fade(this.desk, this.shown.desk);
+    this.holdHair();
     const sink = (this.pillow?.userData.sink as number | undefined) ?? 0;
     const depth = this.dent.step(Math.max(0, want.press) * sink, k.rebound, dt);
     if (this.pillow && this.pillow.visible) {
@@ -160,6 +190,25 @@ export class SleepProps {
       dentPillow(this.pillow.geometry, want.pressX, want.pressZ ?? 0, depth, r * 0.9);
     }
     return { pillow: this.shown.pillow, desk: this.shown.desk, press: sink > 0 ? depth / sink : 0, pressX: want.pressX };
+  }
+
+  /** What her hair comes to rest on: the shown desk's top, the shown pillow's, and the floor they stand on. */
+  private holdHair(): void {
+    if (!this.sleeper) return;
+    const shown = [this.desk, this.pillow].filter((object): object is Group | Mesh => !!object?.visible);
+    const key = shown.map(object => { object.updateMatrixWorld(true); return object.matrixWorld.elements.map(v => v.toFixed(3)).join(); }).join('|');
+    if (key === this.surfaceKey) return;
+    this.surfaceKey = key;
+    this.surfaces = shown.flatMap(object => {
+      const top = (object === this.desk ? object.children[0] : object) as Mesh;
+      top.updateMatrixWorld(true); top.geometry.computeBoundingBox();
+      const box = top.geometry.boundingBox!, matrix = object.matrixWorld.clone(), floor = object.matrixWorld.clone();
+      return [
+        { matrix, inverse: matrix.clone().invert(), halfX: (box.max.x - box.min.x) / 2, halfZ: (box.max.z - box.min.z) / 2, top: object === this.desk ? box.max.y : box.max.y * 0.7, solid: object === this.pillow },
+        { matrix: floor, inverse: floor.clone().invert(), halfX: Infinity, halfZ: Infinity, top: 0 },
+      ];
+    });
+    restHairOn(this.sleeper, this.surfaces, this.quick);
   }
 
   /** The props' corners in world space while shown (the stray-pixel sentinel's reach must include them). */
@@ -182,6 +231,12 @@ export class SleepProps {
     return out;
   }
 
+  /** What of it stands on the floor now, as blocks, and how much each shows (sleep-ground.ts). */
+  blocks(): { block: Block; desk: boolean; shown: number }[] {
+    const out: { block: Block; desk: boolean; shown: number }[] = [], add = (object: Object3D | null, at: Omit<Block, 'center'> | null | undefined, shown: number, desk: boolean) => { if (object?.visible && at && shown > 0.01) out.push({ block: { ...at, center: object.position }, desk, shown }); };
+    add(this.pillow, this.pillowAt, this.shown.pillow, false); add(this.desk, this.deskAt, this.shown.desk, true);
+    return out;
+  }
   get state() { return { pillow: this.shown.pillow, desk: this.shown.desk, dent: this.dent.x }; }
 
   dispose(): void {
@@ -190,5 +245,6 @@ export class SleepProps {
     this.desk?.children.forEach(child => (child as Mesh).geometry.dispose());
     for (const m of this.materials) m.dispose();
     this.pillow = this.desk = null;
+    if (this.sleeper) restHairOn(this.sleeper, []);
   }
 }

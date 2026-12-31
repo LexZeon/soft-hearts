@@ -9,7 +9,8 @@
  *  - the same engine on the synthetic VRM through the standard body;
  *  - the old stage on Gene (tests/helpers/gene-stage-harness.ts; its hand-back already passed the display guard's rates, R29f).
  * Per run: the largest unexpected step and its bone, the largest step, the overshoot (how much further from the run without the
- * gesture the arm gets than it was at the hand-over) and how long the bridge runs. HANDBACK_REPORT=1 prints the numbers in the record.
+ * gesture the arm gets than it was at the hand-over) and how long the bridge runs. The captured clip is measured with her talk moves switched off;
+ * her talk moves, which leave no bridge, all seven at the end of this file (docs/claude/2026-12-30-talk-moves.md 第五节). HANDBACK_REPORT=1 prints the numbers in the record.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,6 +24,7 @@ import { NO_MOTION_BLOCKS } from '../src/unbound/window-mode/window-face-rig';
 import { StageModelProfile } from '../src/stage/model-profile';
 import { MAX_FAST_DRIFT_DEG } from '../src/stage/motion-transition';
 import { ShownRates, rateOf } from '../src/stage/shown-rates';
+import { setTalkMovesOn, TALK_MOVES, talkMoveSeconds, type TalkMove } from '../shared/behaviors/talk-moves';
 import { faceView } from './helpers/window-face-fixture';
 import { windowGene } from './helpers/unbound-window';
 import { standClip } from './helpers/unbound-gene';
@@ -129,9 +131,9 @@ test('shown rates: a bone-local angular velocity (the bridge\'s from · exp(rate
 
 const ARM_GENE = [...TRACKED_BONES, '左手首', '右手首'];
 /** 右腕, 右ひじ, 右手首 in ARM_GENE (rightUpperArm, rightLowerArm, rightHand in the VRM's list). */
-const RIGHT_ARM = [8, 10, 12];
+const RIGHT_ARM = [8, 10, 12], BOTH_ARMS = [7, 8, 9, 10, 11, 12];
 const GESTURE_AT = 0.5;
-interface Run { frames: Quaternion[][]; bridging: boolean[]; names: readonly string[]; fps: number }
+interface Run { frames: Quaternion[][]; bridging: boolean[]; busy: boolean[]; names: readonly string[]; fps: number }
 
 const env = (view = faceView()): WindowMotionEnv => ({ shown: true, typing: false, behaviorBlocked: false, inputBlocked: false, adjusting: false, pat: false,
   feeding: false, hover: false, pinch: false, pulled: false, asleep: false, rps: false, give: false, hands: false, speaking: false, preparing: false,
@@ -150,15 +152,18 @@ const hostWithGesture = (): WindowStageHost => ({ isBehaviorModelSupported: asyn
 /**
  * The window engine's frame loop on `model` ('gene' or the synthetic VRM): a chat gesture from GESTURE_AT; at frame `yieldFrame` typing
  * starts (the gesture gives way on that frame); `gesture: false` runs the same frames without it (the base the bridge goes back to).
+ * `move`: the talk move she makes, the same one in every run (which one she picks is chance, and never the last: talk-moves-frames.test.ts); null: the
+ * captured clip, as with the switch off.
  */
-async function windowRun(model: 'gene' | 'vrm', fps: number, seconds: number, yieldFrame: number | null, gesture = true): Promise<Run> {
+async function windowRun(model: 'gene' | 'vrm', fps: number, seconds: number, yieldFrame: number | null, gesture = true, move: TalkMove | null = null): Promise<Run> {
+  setTalkMovesOn(!!move);
   const bytes = settledVmdBytes(url => /^mmd-asset:\/\/b{32}\/(.+)\.vmd$/.test(url) ? catalogMotionFile('genea-2022-gestures', /\/([^/]+)\.vmd$/.exec(url)![1]) : new URL(url), { delayMs: 2 });
   const view0 = faceView({ primary: 'calm', companion: null });
   const state = { env: env(view0), view: view0 };
   const motions = new WindowMotions(hostWithGesture(), () => state.env, () => 1_000_000 + clock);
   let clock = 0;
   const gene = model === 'gene' ? await windowGene() : null, vrm = model === 'vrm' ? await windowVrm(syntheticVrm({ face: 'full' })) : null;
-  const frames: Quaternion[][] = [], bridging: boolean[] = [];
+  const frames: Quaternion[][] = [], bridging: boolean[] = [], busy: boolean[] = [];
   let names: readonly string[] = [];
   try {
     let bones: Bone[], frame: (dt: number) => void;
@@ -180,6 +185,7 @@ async function windowRun(model: 'gene' | 'vrm', fps: number, seconds: number, yi
       frame = dt => w.body.frame(dt, { pointer: { x: 0, y: 0 }, eyes: { x: 0, y: 0.3 }, follow: false, pat: false });
     }
     motions.setMood(state.view);
+    if (move) { const clips = motions.clips!, play = clips.playTalk.bind(clips); clips.playTalk = input => play({ ...input, move, side: 'right', manner: { size: 1, pace: 1, close: 0 } }); }
     for (let i = 0; i <= Math.round(fps * seconds); i++) {
       const t = i / fps, dt = i ? 1 / fps : 0;
       clock += dt * 1000;
@@ -193,12 +199,12 @@ async function windowRun(model: 'gene' | 'vrm', fps: number, seconds: number, yi
       motions.afterBody(dt);
       (gene?.fixture.mesh ?? vrm!.standard.mesh).updateMatrixWorld(true);
       frames.push(bones.map(b => b.getWorldQuaternion(new Quaternion())));
-      bridging.push(motions.clips?.bridging === true);
+      bridging.push(motions.clips?.bridging === true); busy.push(motions.clips?.moving === true);
       void t;
       await bytes.settle();
     }
-  } finally { bytes.restore(); motions.dispose(); gene?.close(); vrm?.close(); }
-  return { frames, bridging, names, fps };
+  } finally { setTalkMovesOn(null); bytes.restore(); motions.dispose(); gene?.close(); vrm?.close(); }
+  return { frames, bridging, busy, names, fps };
 }
 
 /** Per frame, the largest world step of `bones` (indices into the run's names) from the frame before (°). */
@@ -285,5 +291,37 @@ for (const [engine, runOf] of Object.entries(ENGINES)) for (const fps of [60, 30
     assert.ok(o.surprise < Math.max(limit, ownOrdinary), `ordinary moment: unexpected step ${o.surprise.toFixed(3)}° (${o.bone}), bound ${Math.max(limit, ownOrdinary).toFixed(3)}°`);
     assert.ok(f.overshoot < MAX_FAST_DRIFT_DEG && o.overshoot < MAX_FAST_DRIFT_DEG, `bounded overshoot (${f.overshoot.toFixed(2)}°, ${o.overshoot.toFixed(2)}°)`);
     assert.ok(f.bridgeMs > 0 && f.bridgeMs <= 1000 && o.bridgeMs > 0 && o.bridgeMs <= 1000, `it lands (${f.bridgeMs.toFixed(0)} / ${o.bridgeMs.toFixed(0)} ms)`);
+  });
+}
+
+/**
+ * Her talk moves (shared/behaviors/talk-moves/), each of the seven, let go at the fastest moment of its way out and at the fastest of all. They
+ * leave no bridge: the move itself runs down (src/unbound/talk-moves/player.ts release). The same bounds as the clip's, plus one of their own: a hand
+ * caught on its way up turns round softly, so it still goes on a little, and never further than the move itself would have taken it.
+ */
+for (const fps of [60, 30]) for (const model of ['gene', 'vrm'] as const) {
+  test(`her talk moves, ${model}, ${fps} fps: any of the seven, let go at its fastest moment, leaves at its speed (no stop dead, no fling) and is home soon`, async () => {
+    const seconds = GESTURE_AT + Math.max(...TALK_MOVES.map(talkMoveSeconds)) + 1.6, base = await windowRun(model, fps, seconds, null, false), limit = fps === 60 ? 0.6 : 1.4, wrong: string[] = [];
+    for (const move of TALK_MOVES) {
+      const free = await windowRun(model, fps, seconds, null, true, move), frameAt = (t: number) => Math.round((GESTURE_AT + t) * fps);
+      const fastest = (to: number) => { let best = { i: 0, v: 0 }; for (let i = frameAt(0.1); i < to; i++) { const v = stepAt(free, i, BOTH_ARMS); if (v > best.v) best = { i, v }; } return best; };
+      const own = ownSurprise({ ...free, fps: free.frames.length }, frameAt(talkMoveSeconds(move)) + 3);
+      const say1 = (ok: boolean, text: string) => { if (!ok) wrong.push(`${move.id} ${text}`); };
+      say1(own < (fps === 60 ? 0.8 : 1.4), `by itself: unexpected step ${own.toFixed(3)}°`);
+      for (const [name, top] of [['on its way out', fastest(frameAt(move.end) - 1)], ['of all', fastest(frameAt(talkMoveSeconds(move)))]] as const) {
+        const at = top.i + 1, run = await windowRun(model, fps, seconds, at, true, move), m = measure(run, at, base, 1.6), bound = Math.max(limit, ownSurprise(free, at));
+        let past = 0; // further from her own motion than the move ever is
+        for (let k = 0; k < free.names.length; k++) {
+          const far = Math.max(...free.frames.map((f, i) => f[k].angleTo(base.frames[i][k]) * DEG));
+          for (let i = at; i < run.frames.length; i++) past = Math.max(past, run.frames[i][k].angleTo(base.frames[i][k]) * DEG - far);
+        }
+        const homeMs = (run.busy.indexOf(false, at) - at) / fps * 1000, apart = Math.max(...run.frames.at(-1)!.map((q, k) => q.angleTo(base.frames.at(-1)![k]) * DEG));
+        say(`  ${model} ${fps} ${move.id} · fastest ${name} ${top.v.toFixed(2)}° at ${((at - 1) / fps - GESTURE_AT).toFixed(2)} s · unexpected ${m.surprise.toFixed(3)}° (${m.bone}, +${m.after}) bound ${bound.toFixed(3)} · by itself ${own.toFixed(3)} · goes on ${Math.max(0, m.overshoot).toFixed(1)}° · past ${past.toFixed(1)}° · home ${homeMs.toFixed(0)} ms`);
+        say1(m.surprise < bound && m.surprise < 0.35 * top.v, `${name}: unexpected step ${m.surprise.toFixed(3)}° (${m.bone}), bound ${bound.toFixed(3)}°, a stop dead is ${top.v.toFixed(3)}°`);
+        say1(past < 3, `${name}: ${past.toFixed(1)}° past where the move goes`);
+        say1(homeMs > 0 && homeMs <= 1450 && apart < 0.5, `${name}: home after ${homeMs.toFixed(0)} ms, ${apart.toFixed(2)}° away at the end`);
+      }
+    }
+    assert.deepEqual(wrong, []);
   });
 }

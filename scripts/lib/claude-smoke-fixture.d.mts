@@ -1,6 +1,6 @@
 export declare const FIXTURE_CLAUDE_MODEL: string;
 export declare const FIXTURE_MAX_SPAWNS: number;
-export interface FixtureOwnedPaths { codexHome: string; sentinel: string; claudeHome: string; claudePlaceholder: string }
+export interface FixtureOwnedPaths { codexHome: string; sentinel: string; claudeHome: string; claudePlaceholder: string; home: string }
 export declare function fixtureClaudeProvider(model?: string): { kind: 'claude'; model: string };
 export declare function isolatedClaudeEnvironment(base: Record<string, string | undefined> | undefined, owned: FixtureOwnedPaths): Record<string, string>;
 export interface FixtureConversation { opening: boolean; currentUser: string; history: Array<{ role: string; content: string }> }

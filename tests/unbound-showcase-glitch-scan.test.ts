@@ -1,13 +1,13 @@
 // Round 12 (QA): the showcase glitch scan (scripts/unbound/showcase-glitch-scan.ts) — what it flags on made-up frames, that it
-// flags nothing on a short clean run through the real frame loop, and the blink fix the scan led to (no blink on smile-closed eyes).
+// flags nothing on a short clean run through the real frame loop, and blinks on smile-closed eyes (I-301: she blinks while she smiles,
+// from the squinted lids, never past shut; round 12 had stopped them).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
 import { morphsOf, scanShowcase, type ScanFrame } from '../scripts/unbound/showcase-glitch-scan';
 import { validateBeats } from '../shared/unbound/showcase';
-import { ShowcasePerformer } from '../src/unbound/showcase/performer';
-import { laptopLens } from './helpers/unbound-peek';
 import { runShowcase, SHOWCASE_TRACKED } from './helpers/unbound-showcase';
+import { MORPH_ALIASES } from '../shared/foundation/universal-skeleton';
 
 const AXIS = new Vector3(0, 1, 0);
 /** One bone turning smoothly at `degPerS`, plus whatever `edit` changes in frame i. */
@@ -32,6 +32,8 @@ test('round 12, the glitch scan: a clean stretch is clean; each kind of glitch i
   assert.equal(fight.filter(h => h.kind === 'fight').length, 1, 'one merged finding over the whole stretch');
   const blink = scanShowcase(frames(120, 60, (i, f) => { f.morphs = { ...f.morphs, '笑い': 0.9, 'まばたき': i === 40 ? 0.5 : 0 }; }), opts);
   assert.ok(blink.some(h => h.kind === 'blink-pop'), JSON.stringify(blink));
+  const roomy = scanShowcase(frames(120, 60, (i, f) => { f.morphs = { ...f.morphs, '笑い': 0.7, 'まばたき': i === 40 ? 0.3 : 0 }; }), opts);
+  assert.deepEqual(roomy.filter(h => h.kind === 'blink-pop'), [], 'a blink that closes only the room the smile leaves is a blink, not a glitch');
   const plainBlink = scanShowcase(frames(120, 60, (i, f) => { f.morphs = { ...f.morphs, 'まばたき': i === 40 ? 0.5 : 0 }; }), opts);
   assert.deepEqual(plainBlink, [], 'an ordinary blink is crisp by design, not a glitch');
   const hand = scanShowcase(frames(120, 60, (i, f) => { if (i > 10 && i < 14) f.clearance = -0.004; }), opts);
@@ -52,12 +54,23 @@ test('round 12, the glitch scan on a short run through the real frame loop (30 f
   assert.ok(morphs.some(m => Object.values(m).some(v => v > 0.3)), 'morphs were read');
 });
 
-test('round 12: no blink starts while a big smile holds her eyes closed in arcs (the scan found the lids flicking)', () => {
-  const lens = laptopLens(), p = new ShowcasePerformer({ x: 0, z: -1 }, 0.5, 0.42, 'standing');
-  p.append(validateBeats([{ at: 0, dur: 1, kind: 'notice', intensity: 0.5, feel: '—' }, { at: 1, dur: 20, kind: 'hold-gaze', intensity: 0.5, feel: '—' },
-    { at: 2, dur: 10, kind: 'expression', name: 'laugh', intensity: 0.9, onset: 'quick', feel: '—' }], { from: 0, to: 30 })!.beats); // 10 s: the longest a beat may be
-  for (let i = 0; i < 60 * 16; i++) p.frame(1 / 60, lens);
-  const during = p.blinkTimes.filter(t => t > 2.8 && t < 11.5);
-  assert.deepEqual(during, [], `blinks during the laugh: ${during.map(t => t.toFixed(2)).join(', ')}`);
-  assert.ok(p.blinkTimes.some(t => t > 14.5), 'blinks come back after it');
+test('I-301: she blinks while she smiles, from the squinted lids: never past shut, no pop (a warm smile, a laugh in arcs; Gene, 30 and 60 fps)', async () => {
+  const named = (aliases: readonly string[]) => (m: Record<string, number>) => Math.max(0, ...Object.entries(m).filter(([n]) => aliases.some(a => a.toLowerCase() === n.toLowerCase())).map(([, v]) => v));
+  const smileOf = named(MORPH_ALIASES.smileEyes), blinkOf = named(MORPH_ALIASES.blink);
+  for (const [name, fps] of [['warm-smile', 30], ['warm-smile', 60], ['laugh', 30], ['laugh', 60]] as const) {
+    const beats = validateBeats([{ at: 0, dur: 1, kind: 'notice', intensity: 0.5, feel: '—' }, { at: 1, dur: 20, kind: 'hold-gaze', intensity: 0.5, feel: '—' },
+      { at: 2, dur: 10, kind: 'expression', name, intensity: 0.9, onset: 'quick', feel: '—' }], { from: 0, to: 30 })!.beats; // 10 s: the longest a beat may be
+    const morphs: Record<string, number>[] = [];
+    const run = await runShowcase(fps, 13, beats, { seed: 0.42, onFrame: mesh => morphs.push(morphsOf(mesh)) });
+    const during = run.performer.blinkTimes.filter(t => t > 2.8 && t < 11.5);
+    assert.ok(during.length >= 1, `${name} ${fps} fps: blinks during the smile (${during.length})`);
+    const hits = scanShowcase(run.frames.map((f, i) => ({ ...f, morphs: morphs[i] ?? {} })), { fps, boneNames: SHOWCASE_TRACKED });
+    assert.deepEqual(hits.filter(h => h.kind === 'blink-pop' || (h.kind === 'morph' && MORPH_ALIASES.smileEyes.includes(h.name))), [], `${name} ${fps} fps`);
+    const smiling = morphs.filter(m => smileOf(m) > 0.25);
+    assert.ok(smiling.length > fps * 4, `${name} ${fps} fps: the smile held (${smiling.length} frames)`);
+    const worst = Math.max(...smiling.map(m => smileOf(m) + blinkOf(m)));
+    assert.ok(worst <= 1.05, `${name} ${fps} fps: smile eyes plus the blink stay at most shut (${worst.toFixed(3)}; the ceiling counts Gene's smile eyes by their share of a shut eye, a little under 1)`);
+    // A warm smile's squint leaves room: the blink closes the rest. A laugh's arcs are shut already: the blink has nothing left to show.
+    if (name === 'warm-smile') assert.ok(smiling.some(m => blinkOf(m) > 0.5), `${fps} fps: the blink shows on the smiling lids`);
+  }
 });

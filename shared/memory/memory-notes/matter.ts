@@ -65,5 +65,11 @@ export class RecallCooldown {
     for (const id of recordIds) { this.shown.delete(id); this.shown.set(id, this.turn); }
     while (this.shown.size > this.cap) this.shown.delete(this.shown.keys().next().value!);
   }
+  /** Runs `look` as the next turn would, then puts everything back: a recall read for words she may never answer leaves no mark (I-257). */
+  aside<T>(look: () => T): T {
+    const turn = this.turn, lastText = this.lastText, shown = [...this.shown];
+    try { return look(); }
+    finally { this.turn = turn; this.lastText = lastText; this.shown.clear(); for (const [id, at] of shown) this.shown.set(id, at); }
+  }
   forget(recordIds: Iterable<string>): void { for (const id of recordIds) this.shown.delete(id); }
 }

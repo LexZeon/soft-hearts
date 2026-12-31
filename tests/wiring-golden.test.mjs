@@ -52,9 +52,13 @@ test('the golden is not empty where it matters', () => {
   // 2026-11-25 (docs/claude/2026-11-25-no-interrupt.md): savedCompanionContext waits for her reply when it would restart her chat process (+5 lines), saveStopsSpeech stops only for another model (-2).
   // 2026-11-26 (docs/claude/2026-11-26-click-through-keeps-setting.md): the save notes a click-through change in the journal (+2 lines).
   // I-222 (docs/claude/2026-11-26-chat-model-default.md): another chat model alone restarts her process once she is done (+2 lines).
+  // 2026-12-20 (docs/claude/2026-12-20-deepseek-c604-fixes.md, Codex T-1697, T-1703): the save waits for the card write its voice step started (begin, add, settle: +1 line net).
+  // 2026-12-20 (docs/claude/2026-12-20-deepseek-c604-fixes.md, c605 section 3): the card step moved to electron/wiring/card-voice-owed-wiring.ts; saveCardPersona keeps one call line (-3 lines).
+  // 2026-12-24 (docs/claude/2026-12-24-audit-c637-638-settings.md, the check of it): the form waits for writes still on their way (+1 line).
+  // 2026-12-24 (docs/claude/2026-12-24-review-c641-settings.md): the form is laid on the settings at its turn in the store's queue, inside store.update (+1 line net).
   assert.equal(live.order.saveSettings.length, 59);
   assert.ok(live.order.sync.includes('companionCommands?.refresh()') && live.order.sync.includes('updateTray()') && live.order.sync.length > 60);
-  // Wiring rewrite step 4e: the mood publish (her cue's claim among its steps).
+  // Wiring rewrite step 4e: the mood publish (her cue's claim among its steps). Round 3E: her conversation key is stamped by the mood host itself (electron/mood/view-scope.ts), not here.
   assert.ok(live.order.moodPublish?.some((step) => step.startsWith('const claimant = ')) && live.order.moodPublish.includes("broadcast('desk:mood', withBodyPose(visibleView))"));
   // The cue chain (electron/wiring/initiative-wiring.ts CUE_CHAIN): her hand first, then the opening choice; the publish asks it.
   assert.deepEqual(live.order.cueChain?.map((step) => step.slice(0, step.indexOf(':'))), ['hands', 'opening']);
@@ -69,7 +73,9 @@ test('the privacy order comes from the data map: forgetting, finding back, recor
   assert.deepEqual(p.forgetRemove.slice(0, 3), ['character-avatars', 'character-response', 'character-cards'], 'the card goes first (the one step that may refuse: the last card)');
   assert.equal(p.forgetRestore[0], 'character-cards', 'and comes back first');
   assert.deepEqual(p.forgetRestore.slice(-3), ['memory-keywords', 'memory-vectors', 'recycle-bin'], 'what is rebuilt from the rest goes back last');
-  assert.deepEqual(p.recordingOff, ['upcoming-marks', 'her-note', 'moving-memory', 'rps', 'feeding', 'hands', 'voiceprint']); // Unbound v1 step 3: the voiceprint goes too
+  const kept = ['upcoming-plans', 'upcoming-marks', 'her-note', 'moving-memory', 'rps', 'feeding', 'hands', 'voiceprint'];
+  assert.deepEqual(p.recordingOff, kept.map((id) => `off:${id}`), 'off only stops what is under way: no deletion is called');
+  assert.deepEqual(p.recordedErased, kept.map((id) => `erase:${id}`), 'the user asked for it to be deleted: all of them');
   assert.deepEqual(p.diaryCleared, ['rps', 'feeding']);
 });
 
@@ -104,8 +110,8 @@ test('a swapped data-map row or order rule changes the privacy golden (not the o
   }).forgetRestore, live.privacy.forgetRestore, 'the last-restored rule changed');
   assert.notDeepEqual(copy((root) => {
     const file = path.join(root, 'electron/memory/privacy-wiring.ts');
-    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('for (const id of recordingOffIds()) {', 'for (const id of Object.keys(registry) as RecordingOffId[]) {'));
-  }).recordingOff, live.privacy.recordingOff, 'a runner that walks the registry (the order the stores were registered in) instead of the table');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('each(recordingOffIds().map(id => registry[id].erase))', 'each((Object.keys(registry) as RecordingOffId[]).map(id => registry[id].erase))'));
+  }).recordedErased, live.privacy.recordedErased, 'a runner that walks the registry (the order the stores were registered in) instead of the table');
 });
 
 // ---- the extractor on a small fake repo: moving code between files keeps the golden ------------------------------------------

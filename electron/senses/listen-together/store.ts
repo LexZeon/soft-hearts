@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { readFile, rename, stat } from 'node:fs/promises';
 import { createAtomicFileWriter, type AtomicFileWriter } from '../../foundation/atomic-file';
+import { asideName } from '../../foundation/unreadable-file';
 import { LISTEN_LIMITS, type ListenLanguage, type ListenNote, type ListenPiece, type ListenSegment } from '../../../shared/senses/listen-together';
 import { NOTE_CAPS } from '../../../shared/senses/listen-note';
 import { emptyListenFile, type ListenFile } from './core';
@@ -58,29 +59,47 @@ export class ListenStore {
   private readonly write: AtomicFileWriter;
   /** The largest file load() reads and save() writes (one rule for both: a save that succeeded never turns into a file that does not read). */
   readonly maxBytes: number;
-  constructor(directory: string, options: { writeFile?: AtomicFileWriter; now?: () => number; maxBytes?: number } = {}) {
+  constructor(directory: string, options: { writeFile?: AtomicFileWriter; now?: () => number; maxBytes?: number; moveAside?: (from: string, to: string) => Promise<void> } = {}) {
     this.file = path.join(directory, LISTEN_FILE);
     this.write = options.writeFile ?? createAtomicFileWriter();
     this.now = options.now ?? Date.now;
     this.maxBytes = options.maxBytes ?? MAX_BYTES;
+    this.moveAside = options.moveAside ?? rename;
   }
   private readonly now: () => number;
-  /** True when an unreadable file could not be set aside: nothing is written over it. */
+  private readonly moveAside: (from: string, to: string) => Promise<void>;
+  /** The file is there, and nothing is written over it: it could not be opened, or it is damaged and could not be moved aside (`damaged`). openAgain() tries again. */
   readOnly = false;
+  damaged = false;
 
-  async load(): Promise<ListenFile> {
+  async load(): Promise<ListenFile> { const file = await this.read(); if (!file) this.readOnly = true; return file ?? emptyListenFile(); }
+
+  /**
+   * Reads a file again that was left alone (the user asks for what is in it to go). `take` gets what stood in it all along, once, and from then on it is
+   * written like any other; while it still does not open, or cannot be moved aside, it stays as it is.
+   */
+  async openAgain(take: (file: ListenFile) => void): Promise<void> {
+    if (!this.readOnly) return;
+    const file = await this.read();
+    if (!file || !this.readOnly) return; // still not; or another click was here first, and what was read here is old by now
+    this.readOnly = false; take(file);
+  }
+
+  /** What is in the file (nothing when there is none, or a damaged one was moved aside); null: it is to be left alone. */
+  private async read(): Promise<ListenFile | null> {
+    this.damaged = false;
     let text: string;
     try {
       if ((await stat(this.file)).size > this.maxBytes) throw Object.assign(new Error('too large'), { code: 'EBIG' });
       text = await readFile(this.file, 'utf8');
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyListenFile();
-      await this.setAside(); return emptyListenFile();
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === 'ENOENT') return emptyListenFile();
+      return code === 'EBIG' ? this.setAside() : null; // held by another program: it may be whole, so it stays where it is
     }
     let parsed: ListenFile | null = null;
     try { parsed = validateListenFile(JSON.parse(text)); } catch { parsed = null; }
-    if (!parsed) { await this.setAside(); return emptyListenFile(); }
-    return parsed;
+    return parsed ?? this.setAside();
   }
 
   save(file: ListenFile): Promise<void> {
@@ -92,7 +111,8 @@ export class ListenStore {
   }
 
   /** Keep the unreadable file for the user (renamed beside it), so the next save cannot overwrite it. */
-  private async setAside(): Promise<void> {
-    try { await rename(this.file, `${this.file}.unreadable-${this.now()}`); } catch { this.readOnly = true; /* left where it is, never overwritten */ }
+  private async setAside(): Promise<ListenFile | null> {
+    try { await this.moveAside(this.file, await asideName(this.file, this.now())); return emptyListenFile(); }
+    catch { this.damaged = true; return null; /* left where it is, never overwritten */ }
   }
 }

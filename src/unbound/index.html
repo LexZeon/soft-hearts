@@ -11,6 +11,8 @@
     <link rel="stylesheet" href="../foundation/theme.css" />
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+      /* Without a named family, a page marked English falls back to a serif face. */
+      body { font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
       #unbound { position: fixed; inset: 0; }
       #unbound canvas.unbound-stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; }
       .unbound-bubble { position: absolute; left: 0; top: 0; width: max-content; max-width: 340px; max-height: 46vh; overflow: hidden; box-sizing: border-box; padding: 9px 13px; border-radius: var(--sh-radius-l);
@@ -18,6 +20,12 @@
         box-shadow: 0 0 0 1px var(--sh-line), var(--sh-shadow); pointer-events: none; white-space: pre-wrap; word-break: break-word;
         transition: opacity 600ms ease; opacity: 1; }
       .unbound-bubble.fading { opacity: 0; }
+      /* Her reply has no words yet: the small window's dots in a bubble of its size (their look and motion: shared/brain/reply-waiting-presentation.ts), in the text colour: their pale green cannot be seen on a light bubble. */
+      .unbound-bubble.reply-waiting { width: 72px; height: 44px; justify-content: center; color: var(--sh-text); }
+      .unbound-bubble.held, .unbound-bubble.opened { pointer-events: auto; }
+      .unbound-bubble.held { cursor: pointer; }
+      .unbound-bubble.held:hover { box-shadow: 0 0 0 1px var(--sh-text), var(--sh-shadow); }
+      .unbound-bubble.opened { overflow-y: auto; scrollbar-width: thin; }
       .unbound-said { position: absolute; left: 0; top: 0; max-width: 260px; padding: 3px 10px; border-radius: 10px; background: var(--sh-overlay); color: var(--sh-text);
         font: 12px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .unbound-emoji { position: absolute; left: 0; top: 0; display: grid; place-items: center; font-family: "Segoe UI Emoji", sans-serif; line-height: 1;
@@ -30,8 +38,21 @@
       .unbound-sense-dot[data-sense="microphone"] { background: var(--sh-sense-microphone); }
       .unbound-sense-dot[data-sense="screen"] { background: var(--sh-sense-screen); }
       .unbound-sense-dot[data-sense="audio"] { background: var(--sh-sense-audio); }
-      .unbound-senses-tip { position: absolute; left: 0; top: 0; padding: 4px 9px; border-radius: 8px; background: var(--sh-surface); color: var(--sh-text);
-        font: 12px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; white-space: pre; pointer-events: none; }
+      .unbound-senses-tip { position: absolute; left: 0; top: 0; padding: 7px 11px; border-radius: 10px; background: var(--sh-surface); color: var(--sh-text);
+        box-shadow: 0 0 0 1px var(--sh-line), var(--sh-shadow-s); font: 12px/1.6 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
+      .unbound-legend-row { display: flex; align-items: center; gap: 8px; }
+      .unbound-legend-row .unbound-sense-dot { flex: none; box-sizing: border-box; }
+      .unbound-legend-row.off { color: var(--sh-muted); }
+      .unbound-legend-row.off .unbound-sense-dot { background: transparent; border: 1.5px solid var(--sh-muted); }
+      .unbound-legend-state { margin-left: auto; padding-left: 14px; }
+      .unbound-legend-hint { margin-top: 4px; color: var(--sh-muted); }
+      .unbound-call { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 10px; padding: 3px 3px 3px 12px; border-radius: 999px; background: var(--sh-overlay); color: var(--sh-text);
+        box-shadow: 0 0 0 1px var(--sh-line), var(--sh-shadow-s); font: 12px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; white-space: nowrap; }
+      .unbound-call-end { flex: none; border: 0; border-radius: 999px; padding: 3px 11px; font: inherit; color: var(--sh-on-danger); background: var(--sh-danger); cursor: pointer; }
+      .unbound-call-end:hover { filter: brightness(1.08); }
+      .unbound-call-end:disabled { opacity: .55; cursor: default; }
+      .unbound-call-end:focus-visible { outline: 2px solid var(--sh-text); outline-offset: 1px; }
+      .unbound-press-fog { pointer-events: none; will-change: transform, opacity; }
       [hidden] { display: none !important; }
       .unbound-debug-capsules { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
       .unbound-debug-line { position: absolute; left: 12px; bottom: 12px; padding: 4px 8px; border-radius: 6px; background: var(--sh-overlay);

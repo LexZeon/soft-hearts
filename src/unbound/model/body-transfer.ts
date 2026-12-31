@@ -20,8 +20,10 @@ import type { LoadedModel, MorphBind } from '../../stage';
 
 type VrmLookAtRange = NonNullable<LoadedModel['lookAt']>['ranges']['horizontalInner'];
 import type { StandardBoneSpec, StandardMorphSpec } from './standard-skeleton';
+import { TWIST_SHARE, twistShare } from './twist-share';
 
-interface Driven { bone: Bone; standard: number; rest: Quaternion; eye: 'left' | 'right' | null }
+/** twist: a standard twist part right below this bone that the model has not (its index, its own line), whose turn this bone shares. */
+interface Driven { bone: Bone; standard: number; rest: Quaternion; eye: 'left' | 'right' | null; twist: { part: number; axis: Vector3 } | null }
 interface Chained { bone: Bone; parent: number; parentRest: Quaternion; driven: Driven | null }
 
 const DEG = 180 / Math.PI;
@@ -29,9 +31,9 @@ const DEG = 180 / Math.PI;
 export const lookRange = (range: VrmLookAtRange, degrees: number): number =>
   Math.sign(degrees) * range.outputScale * Math.min(1, Math.abs(degrees) / range.inputMaxValue);
 
-/** The model's binds a standard morph writes: its slot's expression, or (I-164) the named face shape it stands for. */
+/** The model's binds a standard morph writes: its own (a smile taken apart), else its slot's expression, or (I-164) the named face shape it stands for. */
 export function standardMorphBinds(model: Pick<LoadedModel, 'expression' | 'faceShape'>, morph: StandardMorphSpec): readonly MorphBind[] {
-  return morph.slot ? model.expression(morph.slot) : morph.shape ? model.faceShape?.(morph.shape) ?? [] : [];
+  return morph.binds ?? (morph.slot ? model.expression(morph.slot) : morph.shape ? model.faceShape?.(morph.shape) ?? [] : []);
 }
 
 /** I-164: the smaller of a range map's eye turn and the room's share of the look (degrees, the turn's own sign). */
@@ -84,7 +86,12 @@ export class BodyTransfer {
       // A bone laid into the standard skeleton turned (a T-pose arm at Gene's angle): at its standard rest the model's bone is turned the same.
       const rest = restOf(target).normalize();
       if (spec.restTurn) rest.premultiply(spec.restTurn).normalize();
-      driven.set(target, { bone: target, standard: i, rest, eye });
+      // A forearm without 手捩 shares its turn with the hand (twist-share.ts, round 8); its line runs to the wrist below it.
+      const part = specs.findIndex((s, j) => j > i && s.parent === i && !s.drives && (s.slot === 'wristTwistLeft' || s.slot === 'wristTwistRight'));
+      const below = part >= 0 ? specs.findIndex(s => s.parent === part) : -1;
+      const axis = below >= 0 ? bones[below].position.clone() : null;
+      const twist = axis && axis.lengthSq() > 1e-12 ? { part, axis: axis.normalize() } : null;
+      driven.set(target, { bone: target, standard: i, rest, eye, twist });
     });
     // The model bones on the way: every driven bone and its ancestors below the model's root, parents first.
     const root = model.object, members = new Set<Bone>();
@@ -131,7 +138,11 @@ export class BodyTransfer {
       if (!driven) { this.world[i].copy(parentWorld).multiply(entry.bone.quaternion); continue; }
       const target = this.world[i];
       if (driven.eye) target.copy(this.standardQ[this.headIndex]).multiply(this.eyeTurn(driven.eye)).multiply(driven.rest);
-      else target.copy(this.standardQ[driven.standard]).multiply(driven.rest);
+      else {
+        target.copy(this.standardQ[driven.standard]);
+        if (driven.twist) target.multiply(twistShare(bones[driven.twist.part].quaternion, driven.twist.axis, TWIST_SHARE.wrist, this.q));
+        target.multiply(driven.rest);
+      }
       entry.bone.quaternion.copy(this.q.copy(parentWorld).invert().multiply(target)).normalize();
     }
     if (this.hips) this.hips.bone.position.copy(this.v.copy(this.standardP[this.hips.standard]).applyMatrix4(this.hips.parentInverse));

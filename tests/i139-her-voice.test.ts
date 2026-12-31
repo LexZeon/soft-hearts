@@ -144,7 +144,7 @@ test('ambient comment: off is the old text; on is her situation with the freedom
 test('listening together: on is her situation, "这个人", the note stays data; off unchanged', () => {
   const note = { id: 'n', what: '一首歌', gist: '轻快', mood: '开心', points: ['副歌'], hook: '节奏', kind: 'music', mention: true } as never;
   const off = listenSpeakPrompt('P', 'M', note, 'ended', '');
-  assert.match(off, /应用的主动说话冷却和配额允许你开口/);
+  assert.match(off, /你可以说一句，也可以不说。/);
   const on = listenSpeakPrompt('P', 'M', note, 'ended', '', true);
   assert.doesNotMatch(on, /冷却|配额/);
   assert.match(on, /你和这个人刚一起听完一首歌（你只是听到了声音，没看到画面）/);
@@ -281,7 +281,7 @@ function rig(relaxed: boolean, now: { value: number }, messages: Timed[]) {
   const writer = new HerNoteWriter({
     enabled: () => true, profiles: { diaryTicket: () => ticket, diaryTicketValid: t => t === ticket }, store, scope: () => scope,
     messages: (_s, start, end) => messages.filter(m => m.createdAt >= start && m.createdAt < end),
-    character: () => ({ persona: 'PERSONA' }), model: () => 'sonnet',
+    character: () => ({ persona: 'PERSONA', english: false }), model: () => 'sonnet',
     ask: async input => { asks.push(input); return '我注意到：你累了会说没事。'; }, lastChatAt: () => null,
     now: () => now.value, relaxed: () => relaxed, minNewMessages: 10,
   });
@@ -311,7 +311,7 @@ test('her note writer: switched on over an old page, the next write is raw once,
   const writer = new HerNoteWriter({
     enabled: () => true, profiles: { diaryTicket: () => ticket, diaryTicketValid: t => t === ticket }, store: old.store, scope: () => scope,
     messages: (_s, start, end) => messages.filter(m => m.createdAt >= start && m.createdAt < end),
-    character: () => ({ persona: 'PERSONA' }), model: () => 'sonnet',
+    character: () => ({ persona: 'PERSONA', english: false }), model: () => 'sonnet',
     ask: async input => { asked.push(input); return '我注意到：你累了会说没事。'; }, lastChatAt: () => null, now: () => now.value, relaxed: () => true,
   });
   const asked: HerNoteAskInput[] = [];

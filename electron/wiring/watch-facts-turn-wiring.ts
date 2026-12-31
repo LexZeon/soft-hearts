@@ -5,12 +5,13 @@
 // No module-level side effects: nothing is made before wireInitiativeLook calls it.
 import { cardLanguageOf, compileCharacterPersona, personalizeLanguageContext } from '../../shared/cards';
 import { chatAvailability } from '../brain';
-import { WatchFactsTurn, deliverSenseLine, senseLineFree, senseLineWithClaude } from '../senses';
+import { WatchFactsTurn, deliverSenseLine, senseLineFree, senseLineWithClaude, voiceSpeakerFor } from '../senses';
 import { broadcast } from './shell-wiring';
-import { userInputUntil } from './senses-wiring';
+import { faceCheck, userInputUntil } from './senses-wiring';
 import { rps } from './initiative-together-wiring';
 import { unbound } from './unbound-wiring';
 import { proactiveChatFor } from './proactive-chat-wiring';
+import { saidRevision } from './said-words-wiring';
 import { proactiveSpeechGate, type InitiativeNeeds } from './initiative-wiring';
 
 export function createWatchFactsTurn(needs: () => InitiativeNeeds): WatchFactsTurn {
@@ -21,7 +22,8 @@ export function createWatchFactsTurn(needs: () => InitiativeNeeds): WatchFactsTu
     character: () => { const card = needs().characterCards.getActive(); return { id: card.id, persona: compileCharacterPersona(card), language: personalizeLanguageContext(needs().personalizeLanguage?.effectiveProfile(card.id)), speech: cardLanguageOf(card) }; },
     mood: () => needs().companion?.mood.chatContext() ?? '',
     recentChat,
-    identity: () => { try { return speechScope(); } catch { return ''; } },
+    visitor: () => !!voiceSpeakerFor(faceCheck),
+    identity: () => { try { return `${speechScope()}|${saidRevision(needs().characterCards.getActive().id)}`; } catch { return ''; } }, // I-309: words of the user's taken away meanwhile: this line read them, so it is dropped
     available: () => chatAvailability.isAvailable(),
     line: (prompt, model, signal) => senseLineWithClaude(prompt, model, signal),
     // She can be seen and heard now (the companion window shown, or out in Unbound with her bubble able to show) and nothing of hers going on: the sense router's rule.

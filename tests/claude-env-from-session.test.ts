@@ -137,6 +137,7 @@ const CLAUDE_SPAWNS: { file: string; name: string; env: RegExp; spawns?: false }
   // I-246 shared pieces, item 6: the chat slot's own plain variables go on top (chat-slot/launch.ts withLaunchEnvironment; none for Claude Code).
   { file: 'electron/brain/claude.ts', name: 'one-shot chat and helpers (streamClaude)', env: /launchClaude\(binary, \[\.\.\.leadingArgs, \.\.\.args\], \{[^}]*env: withLaunchEnvironment\(claudeEnvironment\(\), launch\?\.env\),/ },
   { file: 'electron/brain/claude-process.ts', name: 'long-lived chat, spare, voice', env: /\(options\.spawn \?\? launchClaude\)\([^;]*env: withLaunchEnvironment\(claudeEnvironment\(\), options\.launchEnv\),/ },
+  { file: 'electron/brain/claude-login-address.ts', name: 'claude auth status (which address is the login\'s)', env: /launchClaude\(program, \['auth', 'status'\], \{[^}]*env: claudeEnvironment\(\) \}\)/ },
   { file: 'electron/safety/assistant/service.ts', name: 'Claude assistant', env: /spawn\(binary, args, \{[^}]*env: this\.options\.env\?\.\(\) \?\? assistantEnvironment\(\) \}\)/ },
   { file: 'electron/safety/assistant/process.ts', name: 'assistantEnvironment (the env the assistant spawn above uses)', spawns: false, env: /return \{ \.\.\.claudeEnvironment\(source\), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' \};/ },
   { file: 'electron/safety/claude-tasks/service.ts', name: 'task executor', env: /spawn\(binary, args, \{[^}]*env: \(this\.options\.environment \?\? claudeEnvironment\)\(\),/ },
@@ -157,6 +158,7 @@ const OTHER_PROCESSES = [
   'electron/senses/face/electron-wiring.ts', 'electron/senses/face/worker.ts', 'electron/senses/foreground-app.ts', 'electron/senses/now-playing/service.ts',
   'electron/senses/pose/electron-wiring.ts', 'electron/senses/pose/protocol.ts', 'electron/senses/pose/worker.ts',
   'electron/senses/voiceprint/electron-wiring.ts', 'electron/senses/voiceprint/worker.ts', 'electron/wiring/startup-wait-wiring.ts',
+  'electron/voice/system-shadow/engine.ts' /* I-286 step 4: the system voice shadow (PowerShell via ./pipe.ts on Windows, say on macOS) */,
 ];
 
 /** What counts as starting a process in a source file (the scan below). */

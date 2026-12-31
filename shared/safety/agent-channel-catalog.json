@@ -6,7 +6,7 @@
       "name": "get_status",
       "title": "读取状态",
       "tier": "read",
-      "description": "读取 soft hearts 当前状态：版本、当前角色、模型名、语音方案、是否朗读回复、桌宠和控制窗口是否可见。不含聊天内容、路径和密钥。",
+      "description": "读取 soft hearts 当前状态：版本、当前角色、模型名、她用哪个声音读（花不花钱）、是否朗读回复、桌宠和控制窗口是否可见。不含聊天内容、路径和密钥。",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     },
     {
@@ -27,7 +27,7 @@
       "name": "list_settings",
       "title": "列出可调设置",
       "tier": "read",
-      "description": "列出可以通过 set_setting 调整的设置：中文名、一句说明、当前值、允许的取值（带中文名）或数值范围和单位、权限级别。不含密钥。用户的要求不明确时，先用它把选项列给用户选。",
+      "description": "列出可以通过 set_setting 调整的设置：中文名、一句说明、当前值、允许的取值（带中文名）或数值范围和单位、权限级别。choices 和 presets 的每一项是 [值, 中文名]；kind 是 boolean 的不列 choices，值就是 true（开）或 false（关）；没写 tier 的就是 reversible（可撤回，直接执行并提示）。不含密钥。用户的要求不明确时，先用它把选项列给用户选。",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     },
     {
@@ -38,7 +38,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "category": { "type": "string", "enum": ["window", "chat", "characters", "appearance", "memory", "providers", "agent", "privacy"], "description": "window 桌宠与预览、chat 陪伴对话、characters 角色、appearance 模型与镜头、memory 聊天记忆、providers 连接与声音、agent Claude 任务、privacy 隐私与设置" },
+          "category": { "type": "string", "enum": ["window", "chat", "characters", "appearance", "memory", "providers", "agent", "privacy"], "description": "window 桌宠与预览、chat 陪伴对话、characters 角色、appearance 模型、动作与画面、memory 聊天记忆、providers 聊天模型与声音、agent Claude 任务、privacy 开关、隐私与数据" },
           "doc": { "type": "string", "maxLength": 80, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?$", "description": "文档编号，见不带参数时的文档目录，例如 character-card-guide（写角色卡和数值）、knobs（旋钮表）、voice-design-guide（给她设计声音）、handbook/features（功能与状态）" },
           "section": { "type": "integer", "minimum": 0, "description": "和 doc 一起用：第几节（见文档目录）" },
           "part": { "type": "integer", "minimum": 1, "description": "和 doc、section 一起用：长的一节的第几段" },
@@ -70,7 +70,7 @@
       "name": "set_read_aloud",
       "title": "朗读开关",
       "tier": "reversible",
-      "description": "打开或关闭“朗读回复”。只改开关，不切换语音方案。",
+      "description": "打开或关闭“朗读回复”。只改开关，不切换语音方案；打开时返回她现在用哪个声音读、花不花钱。",
       "inputSchema": {
         "type": "object",
         "properties": { "state": { "type": "string", "enum": ["on", "off"] } },
@@ -86,7 +86,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "enum": ["read_aloud", "readout_volume", "pet_visible", "always_on_top", "follow_mouse", "breath", "fps", "slow_warm_up", "realer_emotions", "experience_journal", "voice_provider", "drama3_monthly_limit", "recycle_bin_days", "voice_input", "voice_call", "local_asr", "click_through", "ui_language", "developer_mode", "music_strength", "music_always_dance", "voice_rate", "voice_mood_influence", "voice_first_chunk", "pause_talk", "chat_model", "proactive_vision", "feed_recognition", "pose_sensing", "physics_hair", "physics_chest", "physics_quality", "mood_judge", "user_activity", "new_reactions", "proactive_talk", "self_look", "crisis_region", "appearance", "head_rhythm", "soft_layer", "soft_feel", "soft_grab", "soft_grab_amount", "soft_grab_rebound", "soft_puff", "soft_puff_amount", "soft_spot", "soft_spot_amount", "soft_spot_rebound", "soft_box", "soft_box_amount", "soft_box_breath", "unbound_default_place", "her_own_time_quota"] },
+          "id": { "type": "string", "enum": ["read_aloud", "readout_volume", "pet_visible", "always_on_top", "follow_mouse", "breath", "fps", "slow_warm_up", "realer_emotions", "her_day", "experience_journal", "voice_provider", "drama3_monthly_limit", "recycle_bin_days", "voice_input", "voice_call", "voice_call_hang_up", "local_asr", "click_through", "ui_language", "developer_mode", "music_strength", "music_always_dance", "voice_rate", "character_voice_rate", "voice_mood_influence", "voice_first_chunk", "voice_instrument_style", "pause_talk", "chat_model", "proactive_vision", "feed_recognition", "pose_sensing", "physics_hair", "physics_chest", "physics_quality", "mood_judge", "user_activity", "window_places", "new_reactions", "proactive_talk", "self_look", "smile_eyes_on_return", "early_feature", "easy_stand", "ground_shadow", "delete_shots_on_share_off", "call_early_think", "wait_for_answer", "crisis_region", "appearance", "head_rhythm", "soft_layer", "soft_feel", "soft_grab", "soft_grab_amount", "soft_grab_rebound", "soft_puff", "soft_puff_amount", "soft_spot", "soft_spot_amount", "soft_spot_rebound", "soft_box", "soft_box_amount", "soft_box_breath", "soft_press", "soft_press_amount", "soft_eyes", "soft_eyes_amount", "soft_sway", "soft_sway_amount", "soft_sway_rebound", "unbound_default_place", "her_own_time_quota"] },
           "value": { "description": "布尔、整数或枚举值，见 list_settings" },
           "duration": { "type": "string", "enum": ["day", "week", "month", "forever"], "description": "只在打开更真实的情绪（realer_emotions true）时用：开多久，day 一天、week 一周、month 一个月、forever 一直开。不填就是一周。到时间它会自己关掉，不弹窗，她也不会提；用户说了开多久就照用户的，没说就不填。" },
           "userWords": { "type": "string", "maxLength": 2000, "description": "三方互通打开时必填：用户在这次对话里说的原话，原样复制（不要改写，不要替用户编）。没有原话就先问用户。三方互通关着时可以省略（会弹窗确认）。" }
@@ -185,7 +185,7 @@
       "tier": "reversible",
       "description": "打开 soft hearts 的控制窗口并跳到某一页，带用户去那里自己操作（和她聊天里的「带我去」是同一件事）。只导航：不改任何设置，不开任何权限，不填任何东西。I-173：手册（read_handbook）里每一项都有 goTo；通道改不了的（write 写着“还不能”或“不开放”，包括密钥和百炼的连接地址），用 {\"item\": \"手册里的 id\"} 带用户直接到那一项，那一项会闪一下高亮，比如 {\"item\": \"tts_fish_key\"}（Drama 3 的 Key）、{\"item\": \"character_voice\"}（「角色」页「她的声音」）、{\"item\": \"speech_beats\"}。删除角色卡带上 character（角色卡 id）：{\"item\": \"character_delete\", \"character\": \"…\"} 会打开那张卡的「更多」菜单。也可以只给 page：bailian-key（百炼语音）、fish-key（Drama 3 语音）、voice-scheme（朗读声音）、character-voice（她的声音）、delete-character（角色卡片的「更多 → 删除」）、chat-page（聊天页）、her-folder、import-character、import-model、delete-memory、delete-data、screen、camera、mic、listen、claude-tasks、task-folder、developer-mode、physics-lab、unbound-lab、trial-features、unbound-entry、touch-soft、companion-window、voiceprint、user-profile、touching-help、characters-page、character-persona、motion、physics、stage-camera、face-check、ui-language、agent-channel、journal 等。打开开发者模式里的页只是带过去，不会替用户打开开发者模式；隐私、花钱、权限的开关仍然只由用户自己点或按各自的规矩。",
       "inputSchema": { "type": "object", "properties": {
-        "page": { "type": "string", "enum": ["task-folder", "claude-tasks", "screen", "camera", "mic", "listen", "bailian-key", "fish-key", "voice-scheme", "delete-memory", "delete-data", "import-character", "import-model", "her-folder", "convert-character", "claude-assistant", "chat-page", "developer-mode", "physics-lab", "unbound-lab", "trial-features", "unbound-entry", "touch-soft", "soft-layer", "companion-window", "voiceprint", "voice-input", "user-profile", "moving-memory", "our-things", "people-things", "memory-search", "touching-help", "delete-character", "characters-page", "character-voice", "character-persona", "character-response", "blush-calibration", "reaction-dispositions", "bundled-model", "motion", "physics", "stage-camera", "head-rhythm", "single-emoji", "natural-motion", "chat-model", "face-check", "pose-sensing", "ui-language", "theme", "agent-channel", "feed-recognition", "proactive-talk", "crisis-region", "user-activity", "mood-judge", "reactions", "journal"] },
+        "page": { "type": "string", "enum": ["task-folder", "claude-tasks", "screen", "camera", "mic", "listen", "bailian-key", "fish-key", "voice-scheme", "delete-memory", "delete-data", "import-character", "import-model", "her-folder", "convert-character", "claude-assistant", "chat-page", "developer-mode", "physics-lab", "unbound-lab", "trial-features", "unbound-entry", "touch-soft", "soft-layer", "companion-window", "voiceprint", "voice-input", "user-profile", "moving-memory", "her-day", "our-things", "people-things", "memory-search", "touching-help", "delete-character", "characters-page", "character-voice", "character-persona", "character-response", "blush-calibration", "reaction-dispositions", "bundled-model", "motion", "physics", "stage-camera", "head-rhythm", "single-emoji", "natural-motion", "chat-model", "face-check", "pose-sensing", "ui-language", "theme", "agent-channel", "feed-recognition", "proactive-talk", "crisis-region", "user-activity", "window-places", "mood-judge", "reactions", "journal"] },
         "item": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9_]*$", "description": "手册（read_handbook）里那一项的 id，比如 tts_fish_key、character_voice；给了就不用 page（也可以一起给，要对得上）" },
         "character": { "type": "string", "description": "角色卡 id（UUID，来自 list_characters），只和 item: character_delete 或 page: delete-character 一起用：打开那张卡的「更多」菜单" }
       }, "additionalProperties": false }
@@ -194,15 +194,17 @@
       "name": "set_voice_style",
       "title": "设置朗读声音的模型、音色和风格",
       "tier": "reversible",
-      "description": "改云端朗读的声音设置：百炼的模型（所有角色共用），当前角色和当前模型专属的音色、情绪、风格文字、语速（语速百炼和 Drama 3 共用）；以及 Drama 3 当前角色（和当前模型）专属的声音编号 voiceId（Fish Audio 的 reference_id，空字符串表示用 Drama 3 自带的声音；这个角色没设过时退回控制窗口里全局的声音编号）和表演提示 actingStyle（一段不超过 300 字的话，描述她怎么演，比如“像萌系动画女主角那样演：可爱、表情丰富、句尾俏皮上扬”，中文、英文、日文都可以；方括号和尖括号会被去掉；空字符串表示不加）。voiceId 和 actingStyle 只改这个角色的声音编号和表演提示，不碰 Key 和每月上限；她自己的声音（「角色」页「她的声音」）已经是 Drama 3 时，voiceId 也会一起填进那里（不是新的花钱决定，用户自己选的 Drama 3）。和控制窗口朗读设置里是同一套。至少给一项，没给的不变。不碰任何 Key（百炼的和 Fish Audio 的都不碰，读不到也写不了）、连接地址、地域和 Drama 3 的每月上限：Key、连接地址和地域只能用户自己在控制窗口里填，可以先用 open_control_page（page: bailian-key 或 fish-key）带用户过去；每月上限用 set_setting 的 drama3_monthly_limit（要用户原话，会弹窗）。不切换语音方案：新角色的默认声音用 set_setting 的 voice_provider，某个角色自己的声音用 set_character_voice（换成百炼或 Drama 3 会花钱，要用户原话，会弹窗）。本身不合成声音、不花钱；想听效果用 voice_preview（会花一次钱，要用户原话）。能用 undo_last_action 撤回。",
+      "description": "改云端朗读的声音设置：百炼的模型（所有角色共用），当前角色和当前模型专属的音色、情绪、风格文字、语速（语速百炼和 Drama 3 共用）；以及 Drama 3 当前角色（和当前模型）专属的声音编号 voiceId（Fish Audio 的 reference_id，空字符串表示拿掉编号；没有编号时先用别的声音读，不会用 Drama 3 自带的声音）和表演提示 actingStyle（一段不超过 300 字的话，描述她怎么演，比如“像萌系动画女主角那样演：可爱、表情丰富、句尾俏皮上扬”，中文、英文、日文都可以；方括号和尖括号会被去掉；空字符串表示不加）。voiceId 和 actingStyle 只改这个角色的声音编号和表演提示，不碰 Key 和每月上限；她自己的声音（「角色」页「她的声音」）已经是 Drama 3 时，voiceId 也会一起填进那里。provider 可选，只能设 follow（这个角色和这个模型不再单独记服务商）、instrument（她自己的乐器声）或 system（系统声音）。会让朗读从不花钱变成花钱的改动（比如给还没有编号的 Drama 3 填上第一个编号）：调用前先告诉用户会花钱，带上 userWords（用户的原话），没有就不执行；带了 soft hearts 也会弹窗，弹窗里写着是哪家、会花钱、每月上限，用户点“允许”才改，点“拒绝”什么都不变。本来就在用付费声音、只换编号的不弹窗。和控制窗口朗读设置里是同一套。至少给一项，没给的不变。不碰任何 Key（百炼的和 Fish Audio 的都不碰，读不到也写不了）、连接地址、地域和 Drama 3 的每月上限：Key、连接地址和地域只能用户自己在控制窗口里填，可以先用 open_control_page（page: bailian-key 或 fish-key）带用户过去；每月上限用 set_setting 的 drama3_monthly_limit（要用户原话，会弹窗）。不切换语音方案：新角色的默认声音用 set_setting 的 voice_provider，某个角色自己的声音用 set_character_voice（换成百炼或 Drama 3 会花钱，要用户原话，会弹窗）。本身不合成声音；想听效果用 voice_preview（会花一次钱，要用户原话）。返回里的 provider、speaksWith、paid 是她现在真的用哪个声音读、花不花钱。能用 undo_last_action 撤回；从付费声音换成免费的（包括拿掉 Drama 3 的编号）不能撤回。",
       "inputSchema": { "type": "object", "properties": {
         "model": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9._-]+$", "description": "百炼的语音合成模型 id，比如 qwen-audio-3.1-tts-flash" },
         "voice": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9._-]+$", "description": "音色 id，比如 longanlingxin_v3.1" },
         "emotion": { "type": "string", "enum": ["custom", "gentle", "cheerful", "calm", "focused", "sad"], "description": "情绪预设：custom 自然/自定义、gentle 温柔、cheerful 轻快、calm 平静、focused 工作/利落、sad 低落" },
         "instruction": { "type": "string", "maxLength": 1000, "description": "风格文字（给百炼的表达风格说明），空字符串表示不加" },
         "rate": { "type": "number", "minimum": 0.5, "maximum": 2, "description": "语速，1 是正常" },
-        "voiceId": { "type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9_-]*$", "description": "Drama 3 当前角色专属的声音编号（Fish Audio 的 reference_id），空字符串表示用 Drama 3 自带的声音" },
-        "actingStyle": { "type": "string", "maxLength": 300, "description": "Drama 3 当前角色专属的表演提示：一段话，描述她怎么演。空字符串表示不加" }
+        "voiceId": { "type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9_-]*$", "description": "Drama 3 当前角色专属的声音编号（Fish Audio 的 reference_id），空字符串表示拿掉编号（没有编号时先用别的声音读）" },
+        "actingStyle": { "type": "string", "maxLength": 300, "description": "Drama 3 当前角色专属的表演提示：一段话，描述她怎么演。空字符串表示不加" },
+        "provider": { "type": "string", "enum": ["follow", "instrument", "system"], "description": "可选：这个角色和这个模型记的朗读服务商：follow（不单独记）、instrument（她自己的乐器声，免费）或 system（系统声音，免费）。百炼和 Drama 3 用 set_character_voice" },
+        "userWords": { "type": "string", "maxLength": 2000, "description": "这一下会让朗读从不花钱变成花钱时必填（三方互通打开时）：用户在这次对话里说的原话，原样复制（不要改写，不要替用户编）。其他改动不需要。" }
       }, "additionalProperties": false }
     },
     {
@@ -210,13 +212,15 @@
       "title": "换某个角色自己的声音",
       "tier": "reversible",
       "interconnectOnly": true,
-      "description": "换一个角色自己的声音服务商（和「角色」页「她的声音」里选服务商是同一件事），可以是任何一张角色卡，不只是现在陪着用户的那个。provider：system（系统声音，免费）、bailian（百炼，按次付费：她每读一句都会用用户的百炼账号产生一次费用）、fish（Drama 3，按字节付费）、default（不用自己的声音，跟随「新角色的默认声音」）。voiceId 可选：那家的声音编号（百炼的音色 id、Drama 3 的 reference_id、系统声音的名字）；不给时换了服务商就按她的声音描述自动挑（Drama 3 没有声音编号时先用系统声音读，不会用 Drama 3 自带的声音）。她的语速、声音描述和读法不变；只改选择，不马上读，也不碰任何 Key。结果是百炼或 Drama 3（包括 default 而默认声音是付费的）就是花钱的决定：调用前先告诉用户会花钱，带上 userWords（用户的原话），没有就不执行；带了 soft hearts 也会弹窗，弹窗里写着按什么计费、每月上限和本月花了多少，用户点“允许”才换；这种不能用 undo_last_action 撤回。换成免费的声音直接换，能撤回（原来也是免费的才能撤回）。Key 没填时照样能选，填好之前她先用别的声音读。每个角色现在用什么声音看 list_settings 的 voices.characters。只在“三方互通”打开时开放。",
+      "description": "换一个角色自己的声音服务商（和「角色」页「她的声音」里选服务商是同一件事），可以是任何一张角色卡，不只是现在陪着用户的那个。provider：instrument（她自己的乐器声，免费：这台电脑上现合成的一串乐器音，不念字，新角色的默认）、system（系统声音，免费）、bailian（百炼，按次付费：她每读一句都会用用户的百炼账号产生一次费用）、fish（Drama 3，按字节付费）、default（不用自己的声音，跟随「新角色的默认声音」）。voiceId 可选：那家的声音编号（百炼的音色 id、Drama 3 的 reference_id、系统声音的名字）；不给时换了服务商就按她的声音描述自动挑（Drama 3 没有声音编号时先用她自己的乐器声，不会用 Drama 3 自带的声音）；她自己的乐器声没有 voiceId。instrument 可选：她的乐器 square（8bit 方波）、hum（哼哼）、ocarina（陶笛），pitch 可选：音高，-12 到 12 的整数半音（正数高、负数低）；不给就按卡上的（卡上没写时是方波，音高按她的声音描述定）。乐器和音高对任何服务商都能设（付费声音用不了时她就用这个乐器说），设它们免费、不弹窗，provider 是 default 时不能设。她的语速、声音描述和读法不变（provider 是 default 时例外：卡上她自己的声音整个拿掉；里面写了声音描述或读法时算删除，同样要带 userWords，soft hearts 还会弹窗）；只改选择，不马上读，也不碰任何 Key。结果是百炼或 Drama 3（包括 default 而默认声音是付费的）就是花钱的决定：调用前先告诉用户会花钱，带上 userWords（用户的原话），没有就不执行；带了 soft hearts 也会弹窗，弹窗里写着按什么计费、每月上限和本月花了多少，用户点“允许”才换；这种不能用 undo_last_action 撤回。换成免费的声音直接换，能撤回（原来也是免费的才能撤回）。Key 没填时照样能选，填好之前她先用她自己的乐器声说（新角色的默认声音是系统声音时用系统声音）。每个角色现在用什么声音看 list_settings 的 voices.characters。只在“三方互通”打开时开放。",
       "inputSchema": {
         "type": "object",
         "properties": {
           "id": { "type": "string", "description": "角色卡 id（UUID，来自 list_characters）" },
-          "provider": { "type": "string", "enum": ["system", "bailian", "fish", "default"] },
-          "voiceId": { "type": "string", "maxLength": 200, "description": "可选：那家的声音编号。不给就按声音描述自动挑；provider 是 default 时不用给" },
+          "provider": { "type": "string", "enum": ["instrument", "system", "bailian", "fish", "default"] },
+          "voiceId": { "type": "string", "maxLength": 200, "description": "可选：那家的声音编号。不给就按声音描述自动挑；provider 是 default 或 instrument 时不用给" },
+          "instrument": { "type": "string", "enum": ["square", "hum", "ocarina", "cello"], "description": "可选：她的乐器：square 8bit 方波、hum 哼哼、ocarina 陶笛、cello 大提琴。免费" },
+          "pitch": { "type": "integer", "minimum": -12, "maximum": 12, "description": "可选：她乐器声的音高，半音，正数高、负数低。免费" },
           "userWords": { "type": "string", "maxLength": 2000, "description": "换成百炼或 Drama 3 时必填（三方互通打开时）：用户在这次对话里说的原话，原样复制（不要改写，不要替用户编）。换成免费的声音不需要。" }
         },
         "required": ["id", "provider"],
@@ -227,7 +231,7 @@
       "name": "undo_last_action",
       "title": "撤回上一步",
       "tier": "reversible",
-      "description": "撤回 Claude 最近一次能撤回的操作（30 分钟内）：改设置、切换角色、显示桌宠、载入模型、开关感知、删除记忆（从回收站放回）。那一项之后又被改过时不会覆盖，返回说明。导入角色卡、原地更新角色卡、关联模型和试听不能这样撤回。",
+      "description": "撤回 Claude 最近一次能撤回的操作（30 分钟内）：改设置、切换角色、显示桌宠、载入模型、改朗读声音、开关感知、删除记忆（从回收站放回）；只看、试听或改成一样的值不影响它。那一项之后又被改过时不会覆盖，返回说明。导入角色卡、原地更新角色卡、关联模型和试听不能这样撤回。",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     },
     {
@@ -283,10 +287,11 @@
       "name": "load_model",
       "title": "载入模型",
       "tier": "confirm",
-      "description": "载入一个本机模型（MMD 的 .pmx / .pmd，贴图留在原目录；或 VRM 的 .vrm，贴图在文件里；都是绝对路径），会替换当前模型并清除当前动作；之后可以用 undo_last_action 换回原来的模型。只在用户本人要求时调用。三方互通打开时（默认）要带上 userWords（用户的原话），没有就不执行；有了 soft hearts 也照样弹窗（弹窗里给用户看这句原话）。用户在弹窗里点“允许”后才载入。",
+      "description": "载入一个本机模型（MMD 的 .pmx / .pmd，贴图留在原目录；或 VRM 的 .vrm，贴图在文件里；都是绝对路径），会替换当前模型并清除当前动作；之后可以用 undo_last_action 换回原来的模型。给现在这个角色换一个新的模型文件（同一个角色的新版本）时带上 character，模型直接关联到她，不新建角色卡；不带时模型自己挑角色卡：关联过它的、名字对得上的，都没有就新建一张并换成她。分不清是哪种就先问用户。只在用户本人要求时调用。三方互通打开时（默认）要带上 userWords（用户的原话），没有就不执行；有了 soft hearts 也照样弹窗（弹窗里给用户看这句原话）。用户在弹窗里点“允许”后才载入。",
       "inputSchema": {
         "type": "object",
         "properties": { "path": { "type": "string", "description": ".pmx、.pmd 或 .vrm 文件的绝对路径" },
+          "character": { "type": "string", "description": "只在这个文件是当前角色的新模型时给：当前角色卡的 id（list_characters 的 activeId）。她的人设、记忆和声音不变" },
           "userWords": { "type": "string", "maxLength": 2000, "description": "三方互通打开时必填：用户在这次对话里说的原话，原样复制（不要改写，不要替用户编）。没有原话就先问用户。三方互通关着时可以省略（会弹窗确认）。" }
         },
         "required": ["path", "userWords"],
@@ -311,7 +316,7 @@
       "name": "voice_preview",
       "title": "试听语音",
       "tier": "confirm",
-      "description": "用当前语音方案试听一句固定的话。语音方案是百炼时会产生一次付费调用：调用前先告诉用户会花钱。三方互通打开时（默认）要带上 userWords（用户的原话），没有就不执行；百炼或 Drama 3 会花钱，带了 userWords soft hearts 也照样弹窗（弹窗里给用户看这句原话），系统声音免费，带了 userWords 就直接试听；关掉三方互通时都要用户在弹窗里确认。",
+      "description": "用当前语音方案试听一句固定的话。语音方案是百炼时会产生一次付费调用：调用前先告诉用户会花钱。三方互通打开时（默认）要带上 userWords（用户的原话），没有就不执行；百炼或 Drama 3 会花钱，带了 userWords soft hearts 也照样弹窗（弹窗里给用户看这句原话），她自己的乐器声和系统声音免费，带了 userWords 就直接试听；关掉三方互通时都要用户在弹窗里确认。",
       "inputSchema": { "type": "object", "properties": { "userWords": { "type": "string", "maxLength": 2000, "description": "三方互通打开时必填：用户在这次对话里说的原话，原样复制（不要改写，不要替用户编）。没有原话就先问用户。三方互通关着时可以省略（会弹窗确认）。" } }, "required": ["userWords"], "additionalProperties": false }
     },
     {
@@ -503,7 +508,7 @@
     {
       "id": "breath",
       "label": "呼吸幅度",
-      "description": "待机时呼吸起伏的大小，0 为不呼吸。",
+      "description": "待机时上身随着呼吸前后轻轻起伏的大小，0 为不呼吸。肩膀往上抬、胸口往前鼓多少是另一项（软软的：呼吸看得见多少）。",
       "kind": "number",
       "tier": "reversible",
       "min": 0, "max": 100, "step": 1, "unit": "%",
@@ -536,6 +541,15 @@
       "choices": [{ "value": true, "label": "更真实" }, { "value": false, "label": "照常" }]
     },
     {
+      "id": "her_day",
+      "chat": false,
+      "label": "当前角色的「她的一天」",
+      "description": "只改当前角色的「她的一天」自己的开关：开着时，用户不在、她被关起来的那些时候，她会按自己的样子把一天写下来（只存本机，用户在「她的一天」页里能看、能改、能删）；关掉后她不再写，已经写的不删。这页要用户在记忆里的「允许记录」开着、并且这一版已经放出这个功能才用得上。用户要在「允许记录」开着的前提下才能打开。删除她写的、改她写的、重新开始一份坏掉的文件都不经内部通道，请用户自己在「她的一天」页里点。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "让她写自己的一天" }, { "value": false, "label": "不写" }]
+    },
+    {
       "id": "experience_journal",
       "chat": false,
       "label": "保留体验记录",
@@ -551,10 +565,10 @@
       "consent": "spending",
       "interconnectOnly": true,
       "label": "新角色的默认声音（语音服务商）",
-      "description": "新角色（和还没有自己声音的角色）默认用的语音服务商；已有的角色用自己卡上的声音，不受它影响（每个角色自己的声音在控制窗口「角色」页的「她的声音」里设，或用 set_character_voice）。系统声音免费；百炼按次付费（每读一句都会产生费用），要先在控制窗口设好百炼的连接和密钥；Drama 3（Fish Audio）按字节付费，情绪最自然，要先由用户自己在控制窗口填好 Fish Audio 的 API Key，默认不设每月上限（花多少由用户 Fish Audio 账号里预充的余额决定；上限可以在控制窗口设，也可以用 drama3_monthly_limit 设，到了自动换回系统声音）。切到百炼或 Drama 3 前先告诉用户会花钱，并带上 userWords（用户的原话）。这里只看得到“有没有存 Key”，Key 本身永远不经过内部通道。只在“三方互通”打开时开放。",
+      "description": "新角色（和还没有自己声音的角色）默认用的语音服务商；已有的角色用自己卡上的声音，不受它影响（每个角色自己的声音在控制窗口「角色」页的「她的声音」里设，或用 set_character_voice）。她自己的乐器声（默认：这台电脑上现合成的一串乐器音，不念字）和系统声音免费；百炼按次付费（每读一句都会产生费用），要先在控制窗口设好百炼的连接和密钥；Drama 3（Fish Audio）按字节付费，情绪最自然，要先由用户自己在控制窗口填好 Fish Audio 的 API Key，默认不设每月上限（花多少由用户 Fish Audio 账号里预充的余额决定；上限可以在控制窗口设，也可以用 drama3_monthly_limit 设，到了自动换成她自己的乐器声）。切到百炼或 Drama 3 前先告诉用户会花钱，并带上 userWords（用户的原话）。这里只看得到“有没有存 Key”，Key 本身永远不经过内部通道。只在“三方互通”打开时开放。",
       "kind": "enum",
       "tier": "reversible",
-      "choices": [{ "value": "system", "label": "系统声音（免费）" }, { "value": "bailian", "label": "百炼（按次付费）" }, { "value": "fish", "label": "Drama 3（Fish Audio，按字节付费）" }]
+      "choices": [{ "value": "instrument", "label": "她自己的乐器声（免费）" }, { "value": "system", "label": "系统声音（免费）" }, { "value": "bailian", "label": "百炼（按次付费）" }, { "value": "fish", "label": "Drama 3（Fish Audio，按字节付费）" }]
     },
     {
       "id": "drama3_monthly_limit",
@@ -562,7 +576,7 @@
       "consent": "spending",
       "interconnectOnly": true,
       "label": "Drama 3 每月上限",
-      "description": "Drama 3（Fish Audio）一个自然月最多花多少美元：到了就自动换回系统声音（免费），下个月重新计；0 表示不设上限（花多少由用户 Fish Audio 账号里预充的余额决定，新装默认不设）。和控制窗口「Drama 3 语音」里的「每月上限」是同一个值，范围也一样（0，或 1～500 的整数）。本月已经花了多少、到没到上限，看 list_settings 的 voices.drama3（只有数字）。每次改都是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；不能用 undo_last_action 撤回（改回去也要用户原话）。不碰 Key。只在“三方互通”打开时开放。",
+      "description": "Drama 3（Fish Audio）一个自然月最多花多少美元：到了就自动换成她自己的乐器声（免费；正在念的这条会念完，所以可能比上限多一点），下个月重新计；0 表示不设上限（花多少由用户 Fish Audio 账号里预充的余额决定，新装默认不设）。和控制窗口「Drama 3 语音」里的「每月上限」是同一个值，范围也一样（0，或 1～500 的整数）。本月已经花了多少、到没到上限，看 list_settings 的 voices.drama3（只有数字）。每次改都是花钱的决定：要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；不能用 undo_last_action 撤回（改回去也要用户原话）。不碰 Key。只在“三方互通”打开时开放。",
       "kind": "number",
       "tier": "confirm",
       "min": 0, "max": 500, "step": 1, "unit": "美元",
@@ -573,7 +587,9 @@
       "chat": false,
       "interconnectOnly": true,
       "label": "回收站保留天数",
-      "description": "通过内部通道删除的记忆在回收站里留几天，到期才真正清理。改短会让已经在回收站里的东西更早清理。",
+      "description": "通过内部通道删除的记忆在回收站里留几天，到期才真正清理。改短只管以后删的：已经在回收站里的照原来的日子留着，这里改不会马上删掉任何东西（要马上删，只能用户自己在回收站里做：改天数时勾，或点某一项的「永久删除」）。改短要带 userWords（用户的原话），soft hearts 还会弹窗给用户看这句原话，用户点“允许”才改；改长直接改。",
+      "consent": "delete",
+      "confirmWhen": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29],
       "kind": "number",
       "tier": "reversible",
       "min": 1, "max": 30, "step": 1, "unit": "天",
@@ -587,7 +603,7 @@
       "consent": "privacy",
       "cardConsent": true,
       "label": "语音输入（麦克风）",
-      "description": "从麦克风识别用户说的话，停顿时自动转写。打开就是打开麦克风：只在用户本人明确要求时打开（三方互通打开时要带上用户的原话 userWords），随时可以关。要先有本机语音识别（local_asr）或在控制窗口设好兼容接口；桌宠要显示着。",
+      "description": "从麦克风识别用户说的话，停顿时自动转写。用户自己锁屏时先停，解锁再接着（电脑没人动自己锁的照旧，分不清时当成用户自己锁的）。打开就是打开麦克风：只在用户本人明确要求时打开（三方互通打开时要带上用户的原话 userWords），随时可以关。要先有本机语音识别（local_asr）或在控制窗口设好兼容接口；桌宠要显示着。",
       "kind": "boolean",
       "tier": "reversible",
       "choices": [{ "value": true, "label": "打开（会用麦克风）" }, { "value": false, "label": "关闭" }]
@@ -595,15 +611,25 @@
     {
       "id": "voice_call",
       "chat": "turn",
-      "chatWords": ["打电话", "通话", "语音通话", "挂电话", "挂了吧", "挂断", "\\b(?:voice call|call me|hang up)\\b"],
+      "chatWords": ["打(?:一?[个個通次]|一?会儿?|下)?[电電][话話]", "来一?[个個通][电電]话", "[电電]话(?:里)?(?:聊|说)", "[电電][话話].{0,3}(?:挂|切)", "挂.{0,4}[电電]话", "挂了吧", "挂[断掉]", "通[话話]", "電話(?:し|かけ)", "[连連]一?[个個]?[麦麥]", "打给我", "挂线", "煲电话", "[开打]一?个?语音", "[和跟与]你语音", "语音(?:聊|吧)", "\\b(?:voice|phone|video) ?call", "\\bcall me\\b", "\\b(?:can|could|shall|should) (?:we|i) call\\b", "\\blet['’]?s call\\b(?! it)", "\\b(?:have|start|make|take|hop on|get on|give me|on|end) (?:a|the|this|our) (?:quick |little |short )?call\\b", "\\bon the phone\\b", "\\b(?:phone|ring) me\\b", "\\b(?:on|off) the line\\b", "\\bhang up\\b"],
       "confirmWhen": [true],
       "consent": "privacy",
       "cardConsent": true,
       "label": "和她通话（麦克风一直听）",
-      "description": "像打语音电话一样聊天：通话时麦克风一直听（不用按 T），用户说完她就接，她说话时用户一开口她就停下来听；很久没人说话会自动挂断。开始通话就是打开麦克风：只在用户本人明确要求时开始（三方互通打开时要带上用户的原话 userWords，还会弹窗），挂断随时可以。要先有本机语音识别（local_asr）；桌宠要显示着。",
+      "description": "像打语音电话一样聊天：通话时麦克风一直听（不用按 T），用户说完她就接，她说话时用户开口，她会放轻声音听着，听出完整的一句话才停，一声「嗯」她会接着说；默认不会因为没人说话而挂断（「多久没人说话就挂断」voice_call_hang_up 可以改成几分钟）。用户自己锁屏时麦克风和摄像头先停、解锁再接着，不挂断；电脑没人动自己锁的照旧听，分不清时当成用户自己锁的（靠锁屏那一刻读一次多久没动键盘鼠标来分清，不保存、不发出去）。开始通话就是打开麦克风：只在用户本人明确要求时开始（三方互通打开时要带上用户的原话 userWords，还会弹窗），挂断随时可以。要先有本机语音识别（local_asr）；桌宠要显示着。",
       "kind": "boolean",
       "tier": "reversible",
       "choices": [{ "value": true, "label": "开始通话（麦克风一直听）" }, { "value": false, "label": "挂断" }]
+    },
+    {
+      "id": "voice_call_hang_up",
+      "chat": "turn",
+      "chatWords": ["通话.{0,8}(自动)?挂", "(多久|多长时间).{0,6}(没|不).{0,4}(说话|出声).{0,4}挂", "没人说话.{0,6}挂", "电话.{0,6}(自动|自己)挂", "别.{0,4}(自动|自己)挂电话", "不要.{0,4}(自动|自己)挂"],
+      "label": "通话多久没人说话就挂断",
+      "description": "通话时，用户和她都没出声满这么久，通话就自动挂断（用户开口或她开始出声都会重新算）。0 永不（默认，不会因为没人说话而挂断）；2 / 5 / 15 / 30：对应的分钟数。改了对已经在打的通话也马上生效。不管选哪个，用户自己挂断、语音输入被关、桌宠被藏起来或最小化、她睡着、关掉软件都照样挂断；换角色不会挂断。不涉及隐私和用量，可以直接改，随时改回。",
+      "kind": "enum",
+      "tier": "reversible",
+      "choices": [{ "value": 0, "label": "永不（默认）" }, { "value": 2, "label": "2 分钟" }, { "value": 5, "label": "5 分钟" }, { "value": 15, "label": "15 分钟" }, { "value": 30, "label": "30 分钟" }]
     },
     {
       "id": "local_asr",
@@ -613,7 +639,7 @@
       "consent": "files",
       "cardConsent": true,
       "label": "本机语音识别组件",
-      "description": "语音输入用的本机识别组件：SenseVoice 识别模型（Hugging Face 上 sherpa-onnx 转换的版本）。下载后免费，声音只在这台电脑上识别、不上传。installed：开始下载（先告诉用户要下载多大、从哪里下，list_settings 的 detail 里有实际大小）；not-installed：取消正在进行的下载，或删除已下载的组件（不动聊天记录）。两者都需要用户的原话（userWords）。下载在后台进行，进度在控制窗口「连接与声音 → 语音输入」。",
+      "description": "语音输入用的本机识别组件：SenseVoice 识别模型（Hugging Face 上 sherpa-onnx 转换的版本）。下载后免费，声音只在这台电脑上识别、不上传。installed：开始下载（先告诉用户要下载多大、从哪里下，list_settings 的 detail 里有实际大小）；not-installed：取消正在进行的下载，或删除已下载的组件（不动聊天记录）。两者都需要用户的原话（userWords）。下载在后台进行，进度在控制窗口「声音与感知 → 语音输入」。",
       "kind": "enum",
       "tier": "reversible",
       "choices": [{ "value": "installed", "label": "下载" }, { "value": "not-installed", "label": "不要（取消下载或删除组件）" }]
@@ -671,13 +697,24 @@
     {
       "id": "voice_rate",
       "chat": "turn",
-      "chatWords": ["语速", "读得?(?:太)?(?:快|慢)", "说(?:得)?(?:快|慢)(?:一)?点", "念(?:得)?(?:快|慢)"],
+      "chatWords": ["语速", "读得?(?:太)?(?:快|慢)", "说(?:得)?(?:快|慢)(?:一)?点", "[念说]得太(?:快|慢)", "念(?:得)?(?:快|慢)"],
       "label": "系统声音语速",
-      "description": "用系统声音朗读时的语速，100% 为正常。百炼的语速在百炼的风格设置里。",
+      "description": "用系统声音朗读时的语速，100% 为正常，所有角色共用。百炼和 Drama 3 的语速是 character_voice_rate。",
       "kind": "number",
       "tier": "reversible",
       "min": 50, "max": 200, "step": 10, "unit": "%",
       "presets": [{ "value": 80, "label": "慢一点 80%" }, { "value": 100, "label": "正常 100%" }, { "value": 130, "label": "快一点 130%" }, { "value": 160, "label": "很快 160%" }]
+    },
+    {
+      "id": "character_voice_rate",
+      "chat": "turn",
+      "chatWords": ["语速", "读得?(?:太)?(?:快|慢)", "说(?:得)?(?:快|慢)(?:一)?点", "[念说]得太(?:快|慢)", "念(?:得)?(?:快|慢)"],
+      "label": "她声音的语速",
+      "description": "当前角色朗读的语速，100% 为正常。就是「角色」页「她的声音」里的语速，只改她一个人；她用百炼、Drama 3 或自己的系统声音时才有，用乐器声时没有。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 50, "max": 200, "step": 5, "unit": "%",
+      "presets": [{ "value": 85, "label": "慢一点 85%" }, { "value": 100, "label": "正常 100%" }, { "value": 115, "label": "快一点 115%" }]
     },
     {
       "id": "voice_mood_influence",
@@ -698,6 +735,16 @@
       "kind": "enum",
       "tier": "reversible",
       "choices": [{ "value": "sentence", "label": "整句读（默认）" }, { "value": "comma", "label": "第一句遇到逗号先读" }]
+    },
+    {
+      "id": "voice_instrument_style",
+      "chat": "turn",
+      "chatWords": ["乐器声.{0,10}(?:旋律|和声|逐字|原来|以前|老)", "(?:旋律|和声|逐字).{0,8}(?:乐器声|说话声|声音)", "(?:换回|变回|用回).{0,6}(?:原来|以前|老).{0,4}(?:乐器声|声音)", "instrument voice.{0,16}\\b(?:melody|harmony|letter|original|old)"],
+      "label": "乐器声怎么演",
+      "description": "她用乐器声说话时怎么演（只管她自己的乐器声，通话和喂食的短声、系统声音、百炼和 Drama 3 不受影响）。letters 逐字（默认）：一个字一个短声，音高几乎不动，标点处喘气；melody 旋律：按乐句写旋律，音在音阶上，句尾按标点收，一条回复到最后一句才完全落定；harmony 旋律加和声：旋律的长音底下多一层很轻的和声；legacy 原来的：I-299 以前的演法，一个采样都没变。四个乐器都适用，从下一条回复起生效。不涉及隐私和用量，可以直接改，随时改回。",
+      "kind": "enum",
+      "tier": "reversible",
+      "choices": [{ "value": "letters", "label": "逐字（默认）" }, { "value": "melody", "label": "旋律" }, { "value": "harmony", "label": "旋律加和声" }, { "value": "legacy", "label": "原来的" }]
     },
     {
       "id": "pause_talk",
@@ -733,7 +780,7 @@
       "consent": "privacy",
       "cardConsent": true,
       "label": "根据画面主动聊天",
-      "description": "屏幕共享开着时，她会看画面主动找话题（画面会交给你的 Claude）。默认关；打开要用户同意（三方互通打开时带上 userWords）。",
+      "description": "屏幕共享或摄像头「发图片」开着时，她会看画面主动找话题（画面会交给你的 Claude）。默认关；打开要用户同意（三方互通打开时带上 userWords）。",
       "kind": "boolean",
       "tier": "reversible",
       "choices": [{ "value": true, "label": "打开（她会看画面找话题）" }, { "value": false, "label": "关闭" }]
@@ -800,7 +847,7 @@
       "consent": "spending",
       "cardConsent": true,
       "label": "心情调整员",
-      "description": "她身上发生的事（你说的话、摸头、喂食、睡醒、很久没人理……）照常马上起作用；过一两分钟，再交给你 Claude 里的 haiku 按她的性格和此刻的心情微调一下心情数（会用你的 Claude 用量，每天最多 200 次）。默认关；打开要用户同意（三方互通打开时带上 userWords）。",
+      "description": "她身上发生的事（你说的话、摸头、喂食、睡醒、很久没人理……）照常马上起作用；过一两分钟，再交给你 Claude 里的 haiku 按她的性格和此刻的心情微调一下心情数（会用你的 Claude 用量，每天最多 800 次）。默认开；打开要用户同意（三方互通打开时带上 userWords）。",
       "kind": "boolean",
       "tier": "reversible",
       "choices": [{ "value": true, "label": "打开（haiku 帮她再想一想）" }, { "value": false, "label": "关闭" }]
@@ -813,10 +860,23 @@
       "consent": "privacy",
       "cardConsent": true,
       "label": "知道你是不是在忙",
-      "description": "每秒读一次“距你上次动键盘鼠标过了多少秒”，加上有没有锁屏、电脑有没有睡眠、她的窗口有没有焦点；你专心做事时她安静下来做自己的事。不知道你按了什么、在哪个窗口，不存记录。默认开；关掉直接改，重新打开要用户同意（三方互通打开时带上 userWords）。",
+      "description": "每秒读一次“距你上次动键盘鼠标过了多少秒”，加上有没有锁屏、电脑有没有睡眠、她的窗口有没有焦点；你专心做事时她安静下来做自己的事。不读你按了什么、在哪个窗口；秒数不保存、不发出去，结论会写成一句话跟着聊天发出去，锁屏和睡眠的时间可能记在本机；屏幕共享也开着时可能多看一张很小的屏幕图。默认开；关掉直接改，重新打开要用户同意（三方互通打开时带上 userWords）。关着时不读，只有一处例外：麦克风（通话、语音输入）或摄像头开着时电脑锁屏，那一刻读一次多久没动键盘鼠标，用来分清是用户自己锁的还是电脑自己锁的（分不清时当成用户自己锁的），不保存、不发出去、不告诉她。",
       "kind": "boolean",
       "tier": "reversible",
-      "choices": [{ "value": true, "label": "打开（她知道你是不是在忙）" }, { "value": false, "label": "关闭（一次都不读）" }]
+      "choices": [{ "value": true, "label": "打开（她知道你是不是在忙）" }, { "value": false, "label": "关闭（不读；只在麦克风或摄像头开着时锁屏那一刻读一次）" }]
+    },
+    {
+      "id": "window_places",
+      "chat": "turn",
+      "chatWords": ["窗口在哪", "(?:知道|看得到|看得见|看到).{0,8}窗口", "窗口(?:的)?位置", "\\bwhere my windows are\\b"],
+      "confirmWhen": [true],
+      "consent": "privacy",
+      "cardConsent": true,
+      "label": "知道你别的程序的窗口在哪",
+      "description": "只读别的程序的窗口的位置、大小和前后，让她真的往那边看一眼；不读标题、程序名、内容，不截图、不保存、不外传（这里也读不到）。打开要用户同意。「她真的看过去」关着时不会读。只有 Windows。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开（只有位置）" }, { "value": false, "label": "关闭" }]
     },
     {
       "id": "new_reactions",
@@ -824,7 +884,7 @@
       "confirmWhen": [true],
       "consent": "spending",
       "label": "新的反应方式",
-      "description": "被夸、报喜、撒娇、被关心、摸头、捏脸、喂点心时，她按自己的六项反应倾向更敏感地反应（脸红、害羞、开心、点头、比心……）。每条消息会多问一次你 Claude 里的 haiku（和她的回答同时，第一个字不等它；会用你的 Claude 用量，每天最多 800 次），它替她从反应清单里挑 0～2 个，并给这句话的心情变化；开着时「心情调整员」不再重复看消息。所有版本默认开；打开要用户同意（三方互通打开时带上 userWords），关掉直接改。",
+      "description": "被夸、报喜、撒娇、被关心、摸头、捏脸、喂点心时，她按自己的六项反应倾向更敏感地反应（脸红、害羞、开心、点头、比心……）。每条消息会多问一次你 Claude 里的 haiku（和她的回答同时，第一个字不等它；会用你的 Claude 用量，每天最多 800 次），它替她从反应清单里挑 0～2 个，并给这句话的心情变化；开着时「心情调整员」不再单独看你的每条消息；摸头、喂食这类事发生时，它还会带上最近几句聊天。所有版本默认开；打开要用户同意（三方互通打开时带上 userWords），关掉直接改。",
       "kind": "boolean",
       "tier": "reversible",
       "choices": [{ "value": true, "label": "打开（新的反应方式）" }, { "value": false, "label": "关闭（照原来的规则）" }]
@@ -845,10 +905,182 @@
       "confirmWhen": [true],
       "consent": "spending",
       "label": "她自己看一眼",
-      "description": "摄像头的「发图片」开着时，她想你、好奇、担心或无聊到一定程度，会自己用摄像头看你一眼；你们聊天时，她手里没有新鲜的那句看到的话时，你发完一句她也会在后台看一眼（这一句不等它，下一句才用）。都是取一张画面交给你 Claude 里的 haiku 写一句话（你在做什么、表情），画面不保存，这句话只在内存里留 10 分钟、只给她当背景。每看一次是一次 haiku，用你的 Claude 用量：不限次数，最多大约每分钟一次（2026-11-21 用户“不用限制”）。她睡着了时不看；你在打字时她不会自己起意看你；你说“别看”她自己会听，真不想让她看就关「发图片」；不会替你打开任何感知。默认开；打开要用户同意（三方互通打开时带上 userWords），关掉直接改。",
+      "description": "摄像头的「发图片」开着时，她想你、好奇、担心或无聊到一定程度，会自己用摄像头看你一眼；你们聊天时，如果你发的那句没带上摄像头图、她手里也没有新鲜的那句看到的话，她也会在后台看一眼（这一句不等它，下一句才用）。都是取一张画面交给你 Claude 里的 haiku 写一句话（你在做什么、表情），画面不保存，这句话只在内存里留 10 分钟、只给她当背景。每看一次是一次 haiku，用你的 Claude 用量：不限次数，最多大约每分钟一次（2026-11-21 用户“不用限制”）。她睡着了时不看；你在打字时她不会自己起意看你；你说“别看”她自己会听，真不想让她看就关「发图片」；不会替你打开任何感知。默认开；打开要用户同意（三方互通打开时带上 userWords），关掉直接改。",
       "kind": "boolean",
       "tier": "reversible",
-      "choices": [{ "value": true, "label": "打开（她想看时自己看一眼）" }, { "value": false, "label": "关闭（只在你叫她看时才看）" }]
+      "choices": [{ "value": true, "label": "打开（她想看时自己看一眼）" }, { "value": false, "label": "关闭（她不自己起意看你）" }]
+    },
+    {
+      "id": "smile_eyes_on_return",
+      "chat": "turn",
+      "chatWords": ["笑眼", "眯眯眼", "眯着眼", "(?:回头|回看|看回).{0,8}(?:笑|眼)", "\\bsmil(?:e|ing)\\b.{0,12}\\beyes?\\b", "\\bsmile.eyes\\b"],
+      "label": "她回头看你时，笑眼先松一点",
+      "description": "她笑着（暖笑、轻笑、满足那一拍）看向旁边，你的鼠标回来时，眯着的笑眼先松开一点，头和上身晚一点才跟上。试验中，只在桌宠小窗里，默认关；只是表情，不碰隐私和用量，改了马上生效。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭（默认）" }]
+    },
+    {
+      "id": "early_feature",
+      "chat": false,
+      "confirmWhen": ["smile-eyes:on", "quiet-content-roll:on", "cheek-peek:on", "hair-pinch:on", "motion-style:on", "motion-join:on", "soft-box:on", "soft-press:on", "soft-eyes:on", "soft-sway:on", "caught-looking:on", "jelly-follow:on", "jelly-soft:on", "music-body:on", "hurt:on", "reads-you:on", "wants-you:on", "knows-others:on", "window-inertia:on", "body-acts:on", "negative-looks:on", "mood-show:on", "secret-signal:on", "said-words:on", "left-with-her:on", "asked-plain:on", "call-listen:on", "watch-together:on", "forehead:on", "real-looking:on", "camera-unbound:on", "own-folder:on", "half-gesture:on", "falling-asleep:on", "hair-physics:on", "bed-way:on", "bed-night:on", "model-parts:on", "read-on:on", "ground-shadow:on", "nearly-said:on", "mmd-springs:on", "watch-pace:on", "refused-key-said:on"],
+      "consent": "behavior",
+      "label": "实验功能",
+      "description": "最近做好、还在打磨的新功能在这里开关；有的默认开，有的默认关。现在的值是开着的那几项的编号（用逗号隔开，全关是 none）。一次开关一项，值是「编号:on」或「编号:off」；打开要带用户这次说的原话（userWords），关掉直接改；用户关掉的以后不会又自己打开。会多用用户额度的几项在这里只能关：要打开，pause-talk、wait-for-answer、call-early-think 用它们自己的设置（pause_talk 等，会弹窗由用户点），her-alarms、her-day、mood-words、paid-short-lines（花声音的钱）请用户自己在控制窗口里点。在控制窗口「还在试用的功能」里也能点。",
+      "kind": "enum",
+      "tier": "reversible",
+      "choices": [
+        { "value": "smile-eyes:on", "label": "打开「她回头看你时，笑眼先松一点」" },
+        { "value": "smile-eyes:off", "label": "关掉「她回头看你时，笑眼先松一点」" },
+        { "value": "quiet-content-roll:on", "label": "打开「满足时头少歪一点」" },
+        { "value": "quiet-content-roll:off", "label": "关掉「满足时头少歪一点」" },
+        { "value": "cheek-peek:on", "label": "打开「捏脸时她松手前先睁一点眼」" },
+        { "value": "cheek-peek:off", "label": "关掉「捏脸时她松手前先睁一点眼」" },
+        { "value": "hair-pinch:on", "label": "打开「捏头发」" },
+        { "value": "hair-pinch:off", "label": "关掉「捏头发」" },
+        { "value": "motion-style:on", "label": "打开「动法跟着角色性格」" },
+        { "value": "motion-style:off", "label": "关掉「动法跟着角色性格」" },
+        { "value": "motion-join:on", "label": "打开「你拖过的性格倾向改动作」" },
+        { "value": "motion-join:off", "label": "关掉「你拖过的性格倾向改动作」" },
+        { "value": "soft-box:on", "label": "打开「软软的：头和上身有点肉」" },
+        { "value": "soft-box:off", "label": "关掉「软软的：头和上身有点肉」" },
+        { "value": "soft-press:on", "label": "打开「软软的：亲亲贴上屏幕」" },
+        { "value": "soft-press:off", "label": "关掉「软软的：亲亲贴上屏幕」" },
+        { "value": "soft-eyes:on", "label": "打开「软软的：眼睛更活」" },
+        { "value": "soft-eyes:off", "label": "关掉「软软的：眼睛更活」" },
+        { "value": "soft-sway:on", "label": "打开「软软的：没物理的头发也会晃」" },
+        { "value": "soft-sway:off", "label": "关掉「软软的：没物理的头发也会晃」" },
+        { "value": "caught-looking:on", "label": "打开「她偷看你，被你抓到」" },
+        { "value": "caught-looking:off", "label": "关掉「她偷看你，被你抓到」" },
+        { "value": "jelly-follow:on", "label": "打开「全身果冻：动作有余韵」" },
+        { "value": "jelly-follow:off", "label": "关掉「全身果冻：动作有余韵」" },
+        { "value": "jelly-soft:on", "label": "打开「全身果冻：软的地方会颤」" },
+        { "value": "jelly-soft:off", "label": "关掉「全身果冻：软的地方会颤」" },
+        { "value": "music-body:on", "label": "打开「听歌时整个人跟着歌走」" },
+        { "value": "music-body:off", "label": "关掉「听歌时整个人跟着歌走」" },
+        { "value": "hurt:on", "label": "打开「她会受伤、能哄好」" },
+        { "value": "hurt:off", "label": "关掉「她会受伤、能哄好」" },
+        { "value": "reads-you:on", "label": "打开「她读得懂你心里没底」" },
+        { "value": "reads-you:off", "label": "关掉「她读得懂你心里没底」" },
+        { "value": "wants-you:on", "label": "打开「她也希望你多陪陪她」" },
+        { "value": "wants-you:off", "label": "关掉「她也希望你多陪陪她」" },
+        { "value": "knows-others:on", "label": "打开「她知道你和别的角色聊过」" },
+        { "value": "knows-others:off", "label": "关掉「她知道你和别的角色聊过」" },
+        { "value": "window-inertia:on", "label": "打开「拖小窗时她有分量」" },
+        { "value": "window-inertia:off", "label": "关掉「拖小窗时她有分量」" },
+        { "value": "body-acts:on", "label": "打开「她会转一圈、用身子指给你看」" },
+        { "value": "body-acts:off", "label": "关掉「她会转一圈、用身子指给你看」" },
+        { "value": "negative-looks:on", "label": "打开「不高兴和惊讶一眼看得出」" },
+        { "value": "negative-looks:off", "label": "关掉「不高兴和惊讶一眼看得出」" },
+        { "value": "mood-show:on", "label": "打开「一眼看得出她的心情」" },
+        { "value": "mood-show:off", "label": "关掉「一眼看得出她的心情」" },
+        { "value": "secret-signal:on", "label": "打开「只有你们懂的暗号」" },
+        { "value": "secret-signal:off", "label": "关掉「只有你们懂的暗号」" },
+        { "value": "said-words:on", "label": "打开「她留着你说过的话」" },
+        { "value": "said-words:off", "label": "关掉「她留着你说过的话」" },
+        { "value": "left-with-her:on", "label": "打开「先放你这儿：封好的信先放她那儿」" },
+        { "value": "left-with-her:off", "label": "关掉「先放你这儿：封好的信先放她那儿」" },
+        { "value": "asked-plain:on", "label": "打开「想不想开口，由她自己定」" },
+        { "value": "asked-plain:off", "label": "关掉「想不想开口，由她自己定」" },
+        { "value": "call-listen:on", "label": "打开「打电话时更会听」" },
+        { "value": "call-listen:off", "label": "关掉「打电话时更会听」" },
+        { "value": "watch-together:on", "label": "打开「一起看，像坐在旁边」" },
+        { "value": "watch-together:off", "label": "关掉「一起看，像坐在旁边」" },
+        { "value": "forehead:on", "label": "打开「抵额头」" },
+        { "value": "forehead:off", "label": "关掉「抵额头」" },
+        { "value": "real-looking:on", "label": "打开「她真的看过去」" },
+        { "value": "real-looking:off", "label": "关掉「她真的看过去」" },
+        { "value": "camera-unbound:on", "label": "打开「全屏里也能调镜头」" },
+        { "value": "camera-unbound:off", "label": "关掉「全屏里也能调镜头」" },
+        { "value": "own-folder:on", "label": "打开「她可以向你要一个自己的文件夹」" },
+        { "value": "own-folder:off", "label": "关掉「她可以向你要一个自己的文件夹」" },
+        { "value": "half-gesture:on", "label": "打开「半个暗号：走的时候她伸出一半」" },
+        { "value": "half-gesture:off", "label": "关掉「半个暗号：走的时候她伸出一半」" },
+        { "value": "falling-asleep:on", "label": "打开「她慢慢睡过去，迷糊一下才认出你」" },
+        { "value": "falling-asleep:off", "label": "关掉「她慢慢睡过去，迷糊一下才认出你」" },
+        { "value": "hair-physics:on", "label": "打开「头发物理」" },
+        { "value": "hair-physics:off", "label": "关掉「头发物理」" },
+        { "value": "pause-talk:off", "label": "关掉「停停说说」" },
+        { "value": "wait-for-answer:off", "label": "关掉「她会等你回答」" },
+        { "value": "call-early-think:off", "label": "关掉「打电话时先想好」" },
+        { "value": "her-alarms:off", "label": "关掉「让她自己留心（闹钟）」" },
+        { "value": "her-day:off", "label": "关掉「她的一天」" },
+        { "value": "bed-way:on", "label": "打开「全屏里她面朝着你退去睡」" },
+        { "value": "bed-way:off", "label": "关掉「全屏里她面朝着你退去睡」" },
+        { "value": "bed-night:on", "label": "打开「她侧着睡，或者趴桌子睡」" },
+        { "value": "bed-night:off", "label": "关掉「她侧着睡，或者趴桌子睡」" },
+        { "value": "model-parts:on", "label": "打开「上传的模型认不出部位时指给她」" },
+        { "value": "model-parts:off", "label": "关掉「上传的模型认不出部位时指给她」" },
+        { "value": "read-on:on", "label": "打开「进出全屏，她接着念」" },
+        { "value": "read-on:off", "label": "关掉「进出全屏，她接着念」" },
+        { "value": "ground-shadow:on", "label": "打开「脚下的影子」" },
+        { "value": "ground-shadow:off", "label": "关掉「脚下的影子」" },
+        { "value": "nearly-said:on", "label": "打开「话到嘴边」" },
+        { "value": "nearly-said:off", "label": "关掉「话到嘴边」" },
+        { "value": "mmd-springs:on", "label": "打开「没带物理的模型，头发和裙摆也会动」" },
+        { "value": "mmd-springs:off", "label": "关掉「没带物理的模型，头发和裙摆也会动」" },
+        { "value": "hears-settings:off", "label": "关掉「她听懂你想改什么」" },
+        { "value": "reminder-by-ear:off", "label": "关掉「提醒让小模型来听」" },
+        { "value": "paid-short-lines:off", "label": "关掉「短回话也用收费的声音念」" },
+        { "value": "watch-pace:on", "label": "打开「一起看时，看画面的次数摊匀」" },
+        { "value": "watch-pace:off", "label": "关掉「一起看时，看画面的次数摊匀」" },
+        { "value": "refused-key-said:on", "label": "打开「声音的 Key 不能用了，告诉你一声」" },
+        { "value": "refused-key-said:off", "label": "关掉「声音的 Key 不能用了，告诉你一声」" },
+        { "value": "mood-words:off", "label": "关掉「话里听得出她的心情」" }
+      ]
+    },
+    {
+      "id": "easy_stand",
+      "chat": "turn",
+      "chatWords": ["站姿", "站法", "站得.{0,6}(?:直|松|僵|随意|放松)", "(?:笔直|直挺挺|立正)", "\\bposture\\b", "\\bstand(?:s|ing)?\\b.{0,16}\\b(?:straight|stiff|relaxed|ease)\\b"],
+      "label": "她站着时松一点",
+      "description": "她站着时重心放在一条腿上，累了换一边；用户在说、她在想、她开口、她说完时，身子各有各的动法，大小和快慢跟着角色的性格倾向。默认开，只在桌宠小窗里；关掉她缓缓回到以前的站法。只是动作，不碰隐私和用量，改了马上生效。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开（默认）" }, { "value": false, "label": "关闭（以前的站法）" }]
+    },
+    {
+      "id": "ground_shadow",
+      "chat": "turn",
+      "chatWords": ["(?:脚下|地上|她的).{0,4}影子", "影子.{0,4}(?:打开|开启|开一下|开开|开着|开了|关掉|关闭|关上|关一下|关了|去掉|不要|加上)", "(?:打开|开启|开一下|开个|开开|关掉|关闭|关上|关一下|加上|加个|去掉|不要).{0,8}影子", "\\bshadow\\b.{0,16}\\b(?:feet|foot|on|off)\\b", "\\b(?:turn|switch)\\b.{0,8}\\bshadow\\b"],
+      "label": "脚下的影子",
+      "description": "她站着、走着时，脚下有一小片柔和的影子。默认关；小窗和全屏都有。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭（默认）" }]
+    },
+    {
+      "id": "delete_shots_on_share_off",
+      "chat": false,
+      "confirmWhen": [true],
+      "consent": "delete",
+      "label": "关掉屏幕共享就马上删截图",
+      "description": "和她一起看时拍的截图。默认关：最多留约 30 分钟，退出也删。打开后，关掉屏幕共享或说「别看」就马上删。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭（默认）" }]
+    },
+    {
+      "id": "call_early_think",
+      "chat": false,
+      "confirmWhen": [true],
+      "consent": "spending",
+      "label": "打电话时先想好",
+      "description": "通话里用户一停顿，她就先想说到一半的话，说完才出声（开口快一点）。要用本机识别；共享屏幕、摄像头时不做。用户接着说就作废（不念不记），但多用用户的 Claude 用量。默认关；打开要用户同意，关掉直接改。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开（你一停顿她就先想）" }, { "value": false, "label": "关闭（默认）" }]
+    },
+    {
+      "id": "wait_for_answer",
+      "chat": false,
+      "confirmWhen": [true],
+      "consent": "spending",
+      "label": "她会等你回答",
+      "description": "打开后，她说完一句话可以自己决定要不要等你回、等多久（30 秒到 30 分钟）。从你听完、看完她的话算起，到时你还没回，应用把这件事告诉她一次，她可能再说一句，也可能不说；你发消息、说话或开始通话就取消。你不在电脑前、她在安静时段时都不会补。每次等待最多多用一次你的 Claude 用量；另外，她每回你一句，多半会多用一次小的，用来判断等不等。默认关；打开要用户同意（三方互通打开时带上 userWords），关掉直接改。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开（她可以等你回答）" }, { "value": false, "label": "关闭（默认）" }]
     },
     {
       "id": "crisis_region",
@@ -1011,11 +1243,85 @@
       "chat": "turn",
       "chatWords": ["软软的", "(?:头|身体|脸|胸口|肩).{0,4}(?:肉感|肉肉的)", "肉感", "(?:呼吸).{0,6}(?:看得见|看得到|看不见|明显|幅度|起伏|浅一点|深一点)", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:body|head|layer)", "\\bbreath(?:ing)?\\b.{0,14}\\b(?:show|visible|see|deeper|shallower)"],
       "label": "软软的：呼吸看得见多少",
-      "description": "她呼吸时胸口往前、肩往上动多少，0 到 100，默认 50；0 是看不见。快慢跟着她自己的呼吸（困了、睡着了也是），这里不改。",
+      "description": "她呼吸时肩膀往上抬、胸口往前鼓多少（打开了软软的头和身体才有），0 到 100，默认 50；0 是看不见。快慢跟着她自己的呼吸（困了、睡着了也是），这里不改。",
       "kind": "number",
       "tier": "reversible",
       "min": 0, "max": 100, "step": 5, "unit": "%",
       "presets": [{ "value": 0, "label": "看不见 0" }, { "value": 50, "label": "适中 50" }, { "value": 100, "label": "最多 100" }]
+    },
+    {
+      "id": "soft_press",
+      "chat": "turn",
+      "chatWords": ["软软的", "贴(?:到|着|在)?屏幕", "(?:脸|脸颊|额头|嘴).{0,6}(?:压扁|压平|贴(?:到|着|在)?(?:屏幕|玻璃))", "(?:亲亲|抱抱).{0,8}(?:贴|压扁|压平|再近一点|更近)", "\\bpress(?:ed)?\\b.{0,12}\\b(?:screen|glass|face)", "\\bface\\b.{0,12}\\b(?:against|on)\\b.{0,8}\\b(?:screen|glass)"],
+      "label": "软软的：贴到屏幕",
+      "description": "全屏里亲亲时她再靠近一点，鼻尖和嘴碰到屏幕这一面被轻轻压平一点（要先打开软软的总开关才看得见；眼睛不压扁，头发不动，离镜头的安全距离不变；抱抱时脸侧得多、先碰到眼角，所以不压；关掉就停在和现在一样的地方）。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭" }]
+    },
+    {
+      "id": "soft_press_amount",
+      "chat": "turn",
+      "chatWords": ["软软的", "贴(?:到|着|在)?屏幕", "(?:脸|脸颊|额头|嘴).{0,6}(?:压扁|压平|贴(?:到|着|在)?(?:屏幕|玻璃))", "(?:亲亲|抱抱).{0,8}(?:贴|压扁|压平|再近一点|更近)", "\\bpress(?:ed)?\\b.{0,12}\\b(?:screen|glass|face)", "\\bface\\b.{0,12}\\b(?:against|on)\\b.{0,8}\\b(?:screen|glass)"],
+      "label": "软软的：贴到屏幕再靠近多少",
+      "description": "亲亲时她比平时再靠近多少、压平多深，单位是她头宽的百分之几，2 到 8，默认 5（大约 1 厘米）；离镜头的安全距离不变，安全距离不够时就靠近得少一点。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 2, "max": 8, "step": 1, "unit": "% 头宽",
+      "presets": [{ "value": 3, "label": "轻 3" }, { "value": 5, "label": "适中 5" }, { "value": 8, "label": "最多 8" }]
+    },
+    {
+      "id": "soft_eyes",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:眼睛|眼珠|瞳孔|亮点|高光).{0,6}(?:更活|灵动|发颤|颤|收|晚一拍|晚半拍|跟着|开|关)", "眼睛更活", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:eyes?|highlight|pupil)", "(?:eyes?|highlight|pupil).{0,14}\\b(?:livelier|tremble|lag|shrink|soft layer)"],
+      "label": "软软的：眼睛更活",
+      "description": "近看时眼睛更活：眼珠转过去，眼睛里的亮点晚一点跟上、过一点点再回来；她难过时亮点轻轻发颤；惊讶时瞳孔和虹膜收一下再慢慢放开（要先打开软软的总开关才看得见；都很小，只动眼睛这一小块，闭眼和眨眼时不动；认不出眼睛的模型上用不了）。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭" }]
+    },
+    {
+      "id": "soft_eyes_amount",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:眼睛|眼珠|瞳孔|亮点|高光).{0,6}(?:更活|灵动|发颤|颤|收|晚一拍|晚半拍|跟着|开|关)", "眼睛更活", "\\bsoft(?:ness)?\\b.{0,12}\\b(?:eyes?|highlight|pupil)", "(?:eyes?|highlight|pupil).{0,14}\\b(?:livelier|tremble|lag|shrink|soft layer)"],
+      "label": "软软的：眼睛更活多少",
+      "description": "眼睛更活有多少，0 到 100，默认 50（100 是默认的两倍，仍然很小）。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 0, "max": 100, "step": 5, "unit": "%",
+      "presets": [{ "value": 25, "label": "轻 25" }, { "value": 50, "label": "适中 50" }, { "value": 100, "label": "最多 100" }]
+    },
+    {
+      "id": "soft_sway",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:头发|发梢|发尾).{0,6}(?:晃|飘|甩|摆)", "(?:晃|飘).{0,3}(?:头发|发梢)", "\\bhair\\b.{0,12}\\b(?:sway|swing|bounce|float|trail)", "\\bsway\\b.{0,12}\\bhair\\b"],
+      "label": "软软的：头发晃一晃",
+      "description": "没有物理带着的头发：她转头、点头、走动时发梢慢半拍、轻轻晃回来（要先打开软软的总开关才看得见；发根不动，髋部以下不动；模型的头发都由物理带着时这一样用不了）。",
+      "kind": "boolean",
+      "tier": "reversible",
+      "choices": [{ "value": true, "label": "打开" }, { "value": false, "label": "关闭" }]
+    },
+    {
+      "id": "soft_sway_amount",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:头发|发梢|发尾).{0,6}(?:晃|飘|甩|摆)", "(?:晃|飘).{0,3}(?:头发|发梢)", "\\bhair\\b.{0,12}\\b(?:sway|swing|bounce|float|trail)", "\\bsway\\b.{0,12}\\bhair\\b"],
+      "label": "软软的：头发晃多少",
+      "description": "头发晃一晃的幅度，0 到 100，默认 60（100 也不超过她头宽的 3%；和肉感一起开时合起来也不超）。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 0, "max": 100, "step": 5, "unit": "%",
+      "presets": [{ "value": 30, "label": "轻 30" }, { "value": 60, "label": "适中 60" }, { "value": 100, "label": "最多 100" }]
+    },
+    {
+      "id": "soft_sway_rebound",
+      "chat": "turn",
+      "chatWords": ["软软的", "(?:头发|发梢|发尾).{0,6}(?:晃|飘|甩|摆)", "(?:晃|飘).{0,3}(?:头发|发梢)", "\\bhair\\b.{0,12}\\b(?:sway|swing|bounce|float|trail)", "\\bsway\\b.{0,12}\\bhair\\b"],
+      "label": "软软的：头发晃回来快慢",
+      "description": "发梢晃回来有多快，0 最慢（松一点、飘一点），100 最快（利落一点），默认 50。",
+      "kind": "number",
+      "tier": "reversible",
+      "min": 0, "max": 100, "step": 5, "unit": "%",
+      "presets": [{ "value": 15, "label": "慢 15" }, { "value": 50, "label": "适中 50" }, { "value": 85, "label": "快 85" }]
     },
     {
       "id": "unbound_default_place",

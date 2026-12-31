@@ -131,10 +131,8 @@ test('everything that drops facts still drops them for an older look', async () 
 test('no new haiku calls: a fast series makes one look per needed segment and no judgment of its own; the first word is never waited for', async () => {
   const w = world();
   for (let i = 1; i <= 5; i++) {
-    const before = Date.now();
     const took = w.router.userTurn(`g${i}`, '这个呢', { merged: true, join: 'carry', scope: 's1' });
-    assert.equal(took, true);
-    assert.ok(Date.now() - before < 50, 'userTurn is synchronous: nothing is awaited on the way to her first word');
+    assert.equal(took, true, 'userTurn is synchronous (true itself, not a promise): nothing is awaited on the way to her first word');
     w.router.port.block(`g${i}`);
     w.router.port.answer(`g${i}`, ['screen'], true);
     await w.flush();

@@ -12,6 +12,7 @@
  * 一律不抛错给调用方。
  */
 import type { MoodContext, MoodTendency, MoodValues } from '../../../shared/foundation/mood';
+import { moveTimes } from '../../../shared/foundation/mood-clock';
 import type { CardSlips } from '../../../shared/foundation/character-card';
 import type { PresenceView } from '../../../shared/senses';
 import type { ProactiveTalk } from '../../../shared/foundation/settings';
@@ -34,6 +35,8 @@ export interface ImpulseMoodRead {
   /** The card's 小毛病 switch (shared/cards/card-slips.ts); absent or null = the default. */
   readonly cardSlips?: CardSlips | null;
   readonly lastInteractionAt: number | null;
+  /** When the user last answered her without words (MoodMoments.answeredAt: her hand, a high five, what she gave, a wave). */
+  readonly answeredAt?: number | null;
   /** MoodState.unansweredSpeech. */
   readonly unanswered: number;
   readonly primary: string;
@@ -99,7 +102,8 @@ interface CharacterState {
   offeredPlan: string | null;
   slip: SlipMemory;
   openings: string[];
-  spoken: { at: number; key: string; topic: TopicKind | null; deadline: number } | null;
+  /** `free`: the line asked for no answer (shared/behaviors/impulse/answered.ts). */
+  spoken: { at: number; key: string; topic: TopicKind | null; deadline: number; free: boolean } | null;
   declinedAt: number | null;
 }
 
@@ -122,6 +126,7 @@ export class ImpulseHost {
     if (!m || !Number.isFinite(now)) return;
     const st = this.state(m.characterId);
     const dt = st.lastTick === null ? 1_000 : Math.max(0, Math.min(10_000, now - st.lastTick));
+    if (st.lastTick !== null && now < st.lastTick) this.comeAlong(st, st.lastTick - now);
     st.lastTick = now;
     this.settle(m, st, now);
     let quiet: { asleep: boolean; quiet: boolean };
@@ -147,7 +152,7 @@ export class ImpulseHost {
     if (!m || m.characterId !== characterId) return null;
     const now = this.now(), st = this.state(characterId), leans = impulseLeans(this.impulse(m, st, now));
     // An invitation turned down a little while ago: not again soon (the invite candidate is pressed hard for the quiet hours).
-    if (st.declinedAt !== null && now - st.declinedAt < this.knobs.topic.quietHours * HOUR && leans.play)
+    if (st.declinedAt !== null && now >= st.declinedAt && now - st.declinedAt < this.knobs.topic.quietHours * HOUR && leans.play)
       leans.play = [...leans.play, { text: '刚说过下次', factor: 0.2 }];
     return leans;
   }
@@ -184,16 +189,15 @@ export class ImpulseHost {
     } catch { return ''; }
   }
 
-  /** Her mood's recent reason when it was a good or warm moment (never a let-down, never the default). */
+  /** Her mood's recent reason when it was a good or warm moment (never a let-down). */
   recentEvent(): string {
     const m = this.mood();
     if (!m || (m.context !== 'positive' && m.context !== 'support')) return '';
-    const reason = String(m.reason ?? '').trim();
-    return reason && reason !== '安静陪伴' ? reason.slice(0, 40) : '';
+    return String(m.reason ?? '').trim().slice(0, 40);
   }
 
   /** Her own line was really shown (the inner loop's archive): wait for the user's answer. The text is read only for how it opens. */
-  spoke(text: string, key?: string): void {
+  spoke(text: string, key?: string, noAnswer = false): void {
     const m = this.mood();
     if (!m) return;
     const now = this.now(), st = this.state(m.characterId);
@@ -204,11 +208,13 @@ export class ImpulseHost {
     st.given = null;
     // The plan topic came out as her line: that plan is asked, once (even if she then chose not to name it: she may not ask twice).
     if (live?.plan) { try { this.options.plan?.asked(live.plan); } catch { /* nothing */ } }
+    // It does not take the place of a line that still waits for its answer.
+    if (noAnswer && st.spoken && !st.spoken.free) return;
     // In the quiet hours the only line she says is the night's rest reminder: no answer is expected, so nothing waits for one.
     let quiet = true;
     try { quiet = this.options.quiet().quiet === true; } catch { quiet = true; }
     if (quiet) return;
-    st.spoken = { at: now, key: safeKey(key ?? `${now}-${++this.seq}`), topic, deadline: now + this.knobs.outcome.answerMinutes * MINUTE };
+    st.spoken = { at: now, key: safeKey(key ?? `${now}-${++this.seq}`), topic, deadline: now + this.knobs.outcome.answerMinutes * MINUTE, free: noAnswer };
   }
 
   /** "来！" or "下次吧" on her invitation (electron/initiative/rps/host.ts respond). */
@@ -221,15 +227,37 @@ export class ImpulseHost {
     this.lift('invite-declined', characterId, id);
   }
 
+  /**
+   * A step back too small to be told of as a moved clock (under CLOCK_MOVED_MS): her waits come along. A line still waiting for its answer is let go (neither answered nor ignored): an answer
+   * given now would read as older than the line, and she would end up feeling ignored.
+   */
+  private comeAlong(st: CharacterState, back: number): void {
+    st.refractoryUntil -= back; st.round = null; st.spoken = null; st.slip = { ...st.slip, until: st.slip.until - back };
+    for (const kind of Object.keys(st.topics.quietUntil) as TopicKind[]) st.topics.quietUntil[kind] = st.topics.quietUntil[kind]! - back;
+    if (st.declinedAt !== null) st.declinedAt -= back;
+  }
+
+  /**
+   * The computer's clock was moved, either way (electron/mood/mood-clock.ts; her mood's own times have moved already): the same round, the same line
+   * waiting for its answer, for as long as they had left. `lastTick` too: the next tick must not take the same move for a second one (comeAlong).
+   */
+  clockMoved(by: number): void {
+    for (const st of this.states.values()) {
+      moveTimes(by, st, 'lastTick', 'refractoryUntil', 'declinedAt'); moveTimes(by, st.given, 'at'); moveTimes(by, st.round, 'from', 'quietUntil');
+      moveTimes(by, st.spoken, 'at', 'deadline'); moveTimes(by, st.topics.quietUntil, ...Object.keys(st.topics.quietUntil) as TopicKind[]);
+      st.slip = { ...st.slip, until: st.slip.until + by };
+    }
+  }
+
   private settle(m: ImpulseMoodRead, st: CharacterState, now: number): void {
     const spoken = st.spoken;
     if (!spoken) return;
-    const seen = m.lastInteractionAt;
-    if (typeof seen === 'number' && Number.isFinite(seen) && seen > spoken.at) {
+    if ([m.lastInteractionAt, m.answeredAt].some(seen => typeof seen === 'number' && Number.isFinite(seen) && seen > spoken.at)) {
       st.spoken = null;
       this.lift('spoke-answered', m.characterId, spoken.key);
     } else if (now >= spoken.deadline) {
       st.spoken = null;
+      if (spoken.free) return;
       // Not taken: that kind of topic rests a few hours (she does not bring it up again soon).
       if (spoken.topic) st.topics.quietUntil[spoken.topic] = now + this.knobs.topic.quietHours * HOUR;
       this.lift('spoke-unanswered', m.characterId, spoken.key);

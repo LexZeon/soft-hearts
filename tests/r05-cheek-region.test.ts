@@ -104,3 +104,21 @@ test('new guarded admission keeps the actual held reference unit, drag cancellat
   }
   evidence.tests.push({ name: 'tracker admission/hold', events: events.length, activeMs: events[0].activeMs, originalReferenceWidth: 100 });
 });
+
+test('a turned head keeps both cheeks: the mouth guard follows the skin, so it does not reach across the cheek she shows', () => {
+  // 2026-12-22: the deep mouth box covered the middle of both cheeks from about 0.3 rad, and a press there became a pull.
+  const view = camera(40);
+  for (const pitch of [-.2, 0, .2]) for (const yaw of [-.45, -.3, -.15, 0, .15, .3, .45]) {
+    reset(); gene.head.quaternion.multiply(new (originalQ.constructor as any)().setFromEuler(new Euler(pitch, yaw, 0))); gene.head.updateWorldMatrix(true, true);
+    const regions = projectCheekRegions(gene.anchors, gene.head, view, 400, 560, 100, true);
+    assert.equal(regions.length, 2);
+    for (const region of regions) {
+      assert.ok(hitCheek(region.x, region.y, regions), `centre of the ${region.side} cheek at yaw ${yaw} pitch ${pitch}`);
+      let all = 0, open = 0;
+      for (let u = -1; u <= 1; u += .1) for (let v = -1; v <= 1; v += .1) if (u * u + v * v <= 1) {
+        all++; if (hitCheek(region.x + u * region.axisXX + v * region.axisYX, region.y + u * region.axisXY + v * region.axisYY, regions)) open++;
+      }
+      assert.ok(open / all > .45, `${region.side} cheek at yaw ${yaw} pitch ${pitch}: ${(open / all * 100).toFixed(0)}% open`);
+    }
+  }
+});

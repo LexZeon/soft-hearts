@@ -79,6 +79,7 @@ async function init(): Promise<void> {
   setPageLanguage(interfaceLanguage.language);
   document.documentElement.lang = interfaceLanguage.language;
   await loadSettings();
+  warmAudioOutput(); // first: a cold sound device needs 13 s from here, in the background
   wireTtsBudget();
   wirePetVisibilityIntent();
   if (isPet) mountPetWindow();
@@ -102,7 +103,6 @@ async function init(): Promise<void> {
   wirePetRecovery(petRecovered);
   createMotionPreview();
   applyStage();
-  warmAudioOutput(); // after the model load has begun: the stall overlaps loading instead of her first words
   updateSummary();
   await mountControlTools();
   wireSettingsUpdates();

@@ -64,7 +64,7 @@ test('Mumi and One inside the app\'s own archive: a stable key (the content\'s s
   try {
     const mumi = path.join(w.archive, ...MUMI.split('/')), one = path.join(w.archive, ...ONE.split('/'));
     const store = await w.store(true);
-    const first = await store.keyForModel(mumi);
+    const first = await store.keyForModel(mumi).catch(error => assert.fail(error.message));
     assert.equal(first, sha(w.inner.get(mumi)!), 'the key is the content hash, as for every model');
     assert.equal(await store.keyForModel(mumi), first, 'the same key on the next call (the inner times changed meanwhile)');
     assert.equal(w.reads(), 1, 'read once: the second call is answered from the identity cache');

@@ -10,6 +10,7 @@ import { FeedRecognitionPanel } from '../../src/senses/FeedRecognitionPanel';
 import { MoodJudgePanel } from '../../src/mood/MoodJudgePanel';
 import { ReactionDispositionsPanel, ReactionsPanel } from '../../src/mood/ReactionsPanel';
 import { UserActivityPanel } from '../../src/senses/UserActivityPanel';
+import { WindowPlacesPanel } from '../../src/senses/WindowPlacesPanel';
 import { ChannelGatesPanel } from '../../src/settings/channel-gates-panel';
 import { ThemeSetting } from '../../src/settings/theme-setting'; // I-264
 import { HeadRhythmSetting } from '../../src/settings/head-rhythm-setting'; // I-269
@@ -22,6 +23,8 @@ import { SpeechBeatsSwitch } from '../../src/settings/speech-beats-switch';
 import { JournalPanel } from '../../src/memory/JournalPanel';
 import { HerFolderPanel } from '../../src/initiative/HerFolderPanel'; // I-050
 import { OwnTimePanel } from '../../src/initiative/OwnTimePanel'; // I-247 step 2
+import { HerDayPanel } from '../../src/memory/HerDayPanel'; // I-287 step 1: 她的一天
+import { fullPage } from './her-day-page-view';
 import { MovingMemoryPanel } from '../../src/memory/MovingMemoryPanel'; // I-139 A3
 import { OurThingsPanel } from '../../src/memory/OurThingsPanel'; // I-086
 import { PeopleThingsPanel } from '../../src/memory/PeopleThingsPanel'; // I-088
@@ -31,8 +34,11 @@ import { LocalAsrPanel } from '../../src/senses/LocalAsrPanel';
 import { PoseSensingPanel } from '../../src/senses/PoseSensingPanel';
 import { FaceCheckPanel } from '../../src/senses/FaceCheckPanel';
 import { ChatAvailabilityNotice } from '../../src/brain/ChatAvailabilityNotice';
+import { ChannelLinkNotice } from '../../src/safety/ChannelLinkNotice';
 import { PartHealthNotice } from '../../src/safety/PartHealthNotice'; // overhaul step 7
 import { UserProfilePanel } from '../../src/memory/UserProfilePanel';
+import { WaitForAnswerSection } from '../../src/memory/WaitForAnswerSection';
+import { EraseRecordedOption } from '../../src/memory/EraseRecordedOption';
 import { TextMemorialPanel } from '../../src/memory/TextMemorialPanel';
 import { MemoryPanel } from '../../src/memory/MemoryPanel';
 import { ListenTogetherPanel } from '../../src/senses/ListenTogetherPanel';
@@ -50,6 +56,8 @@ import { DEFAULT_SETTINGS } from '../../shared/foundation/defaults';
 import { DEFAULT_TTS_CONFIG } from '../../shared/voice/tts';
 import { defaultCharacterMoodTemplate, type CharacterCardState } from '../../shared/cards/character-cards';
 import type { ControlDescriptor } from '../../shared/settings/capability-controls';
+import { PANEL_SECTIONS } from '../../src/settings/panel-registry';
+import { focusSection, type FocusElement } from '../../src/settings/panel-focus';
 
 const ID = '11111111-2222-4333-8444-555555555555';
 const SECOND = '22222222-3333-4444-8555-666666666666';
@@ -112,6 +120,7 @@ export const FIXTURES = {
     items: [{ id: 'shy', label: '害羞', hint: '' }, { id: 'clingy', label: '黏人', hint: '' }, { id: 'lively', label: '活泼', hint: '' },
       { id: 'soothable', label: '好哄', hint: '' }, { id: 'volatile', label: '情绪起伏', hint: '' }, { id: 'restrained', label: '克制', hint: '' }] },
   userActivity: { enabled: true },
+  windowPlaces: { enabled: false, state: 'off' },
 };
 
 /** Answers for the host calls the panels make while mounting. Anything not listed never settles. */
@@ -170,8 +179,9 @@ export async function mountControlWindow(app: HTMLElement): Promise<MountedContr
   await mount('single-emoji', () => new SingleEmojiControls($('single-emoji-controls'), { get: pending, save: pending, preview: pending, changed: () => () => {} } as any));
   await mount('character-stickers', () => new CharacterStickerControls($('single-emoji-controls'), new Proxy({}, { get: (_t, n) => n === 'changed' ? () => () => {} : pending }) as any));
   await mount('feed-recognition', () => new FeedRecognitionPanel($('feed-recognition'), { get: answer(FIXTURES.feed) as any, set: pending, changed: () => () => {}, error }));
+  await mount('window-places', () => new WindowPlacesPanel($('window-places'), { get: answer(FIXTURES.windowPlaces) as any, set: pending, changed: () => () => {}, error }));
   await mount('user-activity', () => new UserActivityPanel($('user-activity'), { get: answer(FIXTURES.userActivity) as any, set: pending, changed: () => () => {}, error }));
-  await mount('channel-gates', () => new ChannelGatesPanel($('channel-gates'), { get: pending as any, set: pending as any, error }));
+  await mount('channel-gates', () => new ChannelGatesPanel($('channel-gates'), { get: (async () => ({ ...channelGatesView(undefined, ''), early: { broken: false, rows: [{ id: 'hair-pinch', on: true, since: '2026-12-14', restart: true }] } })) as any, set: pending as any, error })); // I-307: with the early section, so its ticks are scanned
   await mount('speech-beats-switch', () => new SpeechBeatsSwitch($('speech-beats-switch'), { get: pending as any, set: pending as any, error })); // 边说边演
   await mount('head-rhythm-setting', () => new HeadRhythmSetting($('head-rhythm-setting'), { get: () => 'mid', set: () => {} })); // I-269
   // 「软软的」 (2026-12-01): the fullest state: a model looked at, every tool usable, developer mode on (the lab button shows), then 「碰了才软」 beside it.
@@ -187,6 +197,8 @@ export async function mountControlWindow(app: HTMLElement): Promise<MountedContr
   await mount('journal', () => new JournalPanel($('experience-journal'), { get: answer(FIXTURES.journal) as any, setEnabled: pending, changed: () => () => {}, error }));
   await mount('her-folder', () => new HerFolderPanel($('her-folder'), { get: answer(FIXTURES.herFolder) as any, choose: pending, turnOff: pending, restore: pending, open: pending, changed: () => () => {}, error }));
   await mount('her-own-time', () => new OwnTimePanel($('her-own-time'), { get: answer(FIXTURES.ownTime) as any, control: pending, changed: () => () => {}, error }));
+  // 她的一天 (I-287 step 1): the fullest page (every part has something, a damaged file offers 「重新开始」), shown as a build that has it would.
+  await mount('her-day', () => new HerDayPanel($('her-day'), { get: answer(fullPage()) as any, change: pending as any, changed: () => () => {}, characterChanged: () => () => {}, currentCharacterId: () => 'gene', error }));
   await mount('moving-memory', () => new MovingMemoryPanel($('moving-memory'), { get: () => Promise.resolve({ active: true, versions: [{ date: '2026-11-03', text: '今天面试过了', why: null, chosenAt: 0, current: true }, { date: '2026-11-01', text: '你说想我了', why: '那句很轻', chosenAt: 0, current: false }] }), remove: pending as any, restore: pending as any, recycle: fakeDesktop as any, currentCharacterId: () => ID, error })); // I-139 A3
   await mount('our-things',() => new OurThingsPanel($('our-things'), { get: () => Promise.resolve({ characterId: 'gene', items: [] }), picture: pending, remove: pending, save: pending, changed: () => () => {}, error }));
   await mount('people-things', () => new PeopleThingsPanel($('people-things'), { get: () => Promise.resolve({ rows: [], total: 0, pending: [] }), change: pending, changed: () => () => {}, error })); // I-088
@@ -195,7 +207,7 @@ export async function mountControlWindow(app: HTMLElement): Promise<MountedContr
   await mount('agent-channel', () => new AgentChannelPanel($('agent-channel'), { get: answer(FIXTURES.agentChannel) as any, setEnabled: pending, changed: () => () => {}, copy: pending, error,
     setInterconnect: pending, relink: pending, undo: pending }));
   await mount('local-asr', () => new LocalAsrPanel($('local-asr'), { get: pending, changed: () => () => {}, download: pending, cancel: pending, dismiss: pending,
-    importFiles: pending, remove: pending, reveal: () => {}, error }));
+    importFiles: pending, remove: pending, listening: () => false, onListening: () => {}, reveal: () => {}, error }));
   await mount('pose-sensing', () => new PoseSensingPanel($('pose-sensing'), { get: pending, changed: () => () => {}, download: pending, cancel: pending, dismiss: pending,
     importFiles: pending, remove: pending, redetect: pending, diagnostics: pending, reveal: () => {}, error }, $('runtime-camera').closest('label')));
   await mount('face-check', () => new FaceCheckPanel($('face-check'), { get: pending, changed: () => () => {}, set: pending, download: pending, cancelDownload: pending, // I-135
@@ -205,9 +217,13 @@ export async function mountControlWindow(app: HTMLElement): Promise<MountedContr
   // Overhaul step 7: the banner for a part that is off (one unit off, so the scan sees its lines; it has no controls of its own).
   await mount('part-health', () => new PartHealthNotice($('part-health'), { get: async () => ({ mode: 'isolate', started: [], off: [{ part: 'senses', unit: 'face-check', category: 'start', when: 'start', reason: 'start:TypeError', at: 1 }] }),
     changed: () => () => {} }));
+  // The user's own agent still starts another version: the banner with its two buttons.
+  await mount('channel-link', () => new ChannelLinkNotice($('channel-link'), { get: async () => ({ ...FIXTURES.agentChannel, interconnect: { enabled: true, claudeCode: { state: 'failed', name: '', message: '' } } }) as any,
+    changed: () => () => {}, relink: pending, error }));
   await mount('user-profile', () => {
     const panel = new UserProfilePanel($('user-profile-panel'), $('user-profile-toggle') as HTMLButtonElement, fakeDesktop as any, error);
     panel.setMemorials(new TextMemorialPanel(fakeDesktop as any, () => {}));
+    panel.setWaitForAnswer(new WaitForAnswerSection(document, { get: () => false, set: () => {} })); // I-304
     panel.open();
   });
   await mount('memory', () => new MemoryPanel($('memory-panel'), { list: answer(FIXTURES.memories), read: answer(FIXTURES.memoryRecord), edit: pending, remove: pending, note: pending, removeNote: pending, recycle: fakeDesktop as any, currentCharacterId: () => ID,
@@ -256,24 +272,59 @@ export async function mountControlWindow(app: HTMLElement): Promise<MountedContr
   for (const selector of ['#memory-list [data-record-id]', '#ambient-transcript-list [data-record-id]'])
     document.querySelector<HTMLElement>(selector)?.click();
   await new Promise(resolve => setTimeout(resolve, 150));
+  // The fixture's switch is on; what the page has while it is off, before and after the first click of 「把已经记下的也删掉」.
+  const off = () => new EraseRecordedOption(document, () => {}, problem => error(String(problem)), pending).render({ ...FIXTURES.profile, enabled: false } as any, false);
+  const asked = new EraseRecordedOption(document, () => {}, problem => error(String(problem)), pending), page = { ...FIXTURES.profile, enabled: false } as any;
+  asked.render(page, false)[0].querySelector<HTMLButtonElement>('#erase-recorded')!.click();
+  $('user-profile-panel').append(...off(), ...asked.render(page, false));
   const still = new Set(placeholders(app));
   return { mounted, placeholders: empty, unfilled: empty.filter(id => still.has(id) && !NOT_PANELS.includes(id)) };
 }
 
 const LABEL_LIMIT = 80;
 /** Every interactive element of the control window, read the way a person finds it (shared/settings/capability-controls.ts). */
+const CONTROLS = 'button, input, select, textarea, summary, a[href], [role=switch], [role=button], [contenteditable="true"]';
 export function collectControls(root: ParentNode = document): ControlDescriptor[] {
-  const nodes = root.querySelectorAll<HTMLElement>('button, input, select, textarea, summary, a[href], [role=switch], [role=button], [contenteditable="true"]');
-  return [...nodes].map(node => {
-    const within: string[] = [];
-    for (let parent = node.parentElement; parent; parent = parent.parentElement) if (parent.id) within.push(parent.id);
-    const data: Record<string, string> = {};
-    for (const attribute of [...node.attributes]) if (attribute.name.startsWith('data-')) data[attribute.name.slice(5)] = attribute.value;
-    const text = node.getAttribute('aria-label') || node.textContent || node.getAttribute('placeholder') || node.getAttribute('title')
-      || node.closest('label')?.textContent || '';
-    return { tag: node.tagName.toLowerCase(), type: (node as HTMLInputElement).type ?? '', id: node.id, data, within,
-      label: text.replace(/\s+/gu, ' ').trim().slice(0, LABEL_LIMIT) };
-  });
+  return [...root.querySelectorAll<HTMLElement>(CONTROLS)].map(describeNode);
+}
+
+/** Controls inside a page's panel that no section of the sidebar shows: each section opened in turn as src/settings/panel-view.ts opens it
+ *  (the rest of its panel put away), a control counts once some section leaves it out. A panel mounted where no section lists it was put away
+ *  for good (12-06: the I-024 model check-up, so its 闭眼修整 row, since the one-section view of 11-30). */
+export function unreachableControls(): ControlDescriptor[] {
+  const world = { byId: (id: string) => document.getElementById(id) as unknown as FocusElement | null,
+    away: () => document.querySelectorAll('.panel-off') as unknown as Iterable<FocusElement> };
+  const panels = [...new Set(PANEL_SECTIONS.map(entry => entry.tab))].map(tab => document.getElementById(`tab-${tab}`)).filter((panel): panel is HTMLElement => !!panel);
+  const nodes = [...document.querySelectorAll<HTMLElement>(CONTROLS)].filter(node => panels.some(panel => panel.contains(node)));
+  const reached = new Set<HTMLElement>();
+  for (const entry of PANEL_SECTIONS) {
+    const panel = document.getElementById(`tab-${entry.tab}`); if (!panel) continue;
+    focusSection(world, panel as unknown as FocusElement, entry, PANEL_SECTIONS);
+    for (const node of nodes) if (panel.contains(node) && !node.closest('.panel-off')) reached.add(node);
+  }
+  for (const node of [...document.querySelectorAll('.panel-off')]) node.classList.remove('panel-off');
+  return nodes.filter(node => !reached.has(node)).map(describeNode);
+}
+
+function describeNode(node: HTMLElement): ControlDescriptor {
+  const within: string[] = [];
+  for (let parent = node.parentElement; parent; parent = parent.parentElement) if (parent.id) within.push(parent.id);
+  const data: Record<string, string> = {};
+  for (const attribute of [...node.attributes]) if (attribute.name.startsWith('data-')) data[attribute.name.slice(5)] = attribute.value;
+  const text = node.getAttribute('aria-label') || node.textContent || node.getAttribute('placeholder') || node.getAttribute('title')
+    || node.closest('label')?.textContent || '';
+  return { tag: node.tagName.toLowerCase(), type: (node as HTMLInputElement).type ?? '', id: node.id, data, within,
+    label: text.replace(/\s+/gu, ' ').trim().slice(0, LABEL_LIMIT) };
+}
+
+/** The reachability check's deliberate omission: a switch in a block of the 她 panel that no section lists (as the check-up was). Returns
+ *  what the check says with it there, then takes it away again. */
+export function unreachableWithPlant(): ControlDescriptor[] {
+  const block = document.createElement('div'); block.className = 'settings-section';
+  const label = document.createElement('label'); label.className = 'toggle-row';
+  const input = document.createElement('input'); input.id = 'planted-unreachable-switch'; input.type = 'checkbox'; input.setAttribute('role', 'switch');
+  label.append('一个哪一节都没列的开关', input); block.append(label); $('tab-characters').append(block);
+  try { return unreachableControls(); } finally { block.remove(); }
 }
 
 /** I-025's deliberate omission: a switch nobody put in the capability list, as a new feature would arrive. */
@@ -284,4 +335,4 @@ export function plantUnregisteredControl(): void {
   $('privacy-window').append(label);
 }
 
-Object.assign(window as any, { mountControlWindow, collectControls, plantUnregisteredControl });
+Object.assign(window as any, { mountControlWindow, collectControls, unreachableControls, unreachableWithPlant, plantUnregisteredControl });

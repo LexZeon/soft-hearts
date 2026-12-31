@@ -6,8 +6,9 @@
 import path from 'node:path';
 import { readFile, rename, stat } from 'node:fs/promises';
 import { createAtomicFileWriter, type AtomicFileWriter } from '../../foundation/atomic-file';
+import { asideName } from '../../foundation/unreadable-file';
 import type { MemoryNote } from '../../../shared/memory/memory-notes/interface';
-import { NOTE_CAPS, readChanges } from '../../../shared/memory/memory-notes/note';
+import { NOTE_CAPS, readChanges, readLife } from '../../../shared/memory/memory-notes/note';
 
 export const MEMORY_NOTES_FILE = 'memory-notes.json';
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -45,6 +46,8 @@ function note(value: unknown): MemoryNote | null {
     || !strings(b.plans, NOTE_CAPS.plans, NOTE_CAPS.plan) || !strings(b.tags, NOTE_CAPS.tagsMax, NOTE_CAPS.tag, 1)) return null;
   return { recordId: v.recordId, source: v.source, segmentAt: v.segmentAt, writtenAt: v.writtenAt,
     body: { title: b.title, summary: b.summary, people: [...b.people], things: [...b.things], mood: b.mood, plans: [...b.plans], tags: [...b.tags],
+      // optional: an old note has none; an empty list is kept (it says nothing here is the user's)
+      ...(readLife(b.life) ? { life: readLife(b.life)! } : {}),
       // I-089: optional; an old note has none, and anything not 0..3 is read as none
       ...(b.felt === 0 || b.felt === 1 || b.felt === 2 || b.felt === 3 ? { felt: b.felt } : {}),
       // I-089 item 2: optional; a bad entry is dropped, the note stays
@@ -91,7 +94,8 @@ export class MemoryNotesStore {
       if ((await stat(this.file)).size > this.maxBytes) throw Object.assign(new Error('too large'), { code: 'EBIG' });
       text = await readFile(this.file, 'utf8');
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyMemoryNotesFile();
+      if ((error as NodeJS.ErrnoException).code !== 'EBIG' && (error as NodeJS.ErrnoException).code !== 'ENOENT') this.readOnly = true; // held by another program: it may be whole, so it stays where it is
+      if (this.readOnly || (error as NodeJS.ErrnoException).code === 'ENOENT') return emptyMemoryNotesFile();
       await this.setAside(); return emptyMemoryNotesFile();
     }
     let parsed: MemoryNotesFile | null = null;
@@ -110,6 +114,6 @@ export class MemoryNotesStore {
 
   /** Keep the unreadable file for the user (renamed beside it), so the next save cannot overwrite it. */
   private async setAside(): Promise<void> {
-    try { await rename(this.file, `${this.file}.unreadable-${this.now()}`); } catch { this.readOnly = true; /* left where it is, never overwritten */ }
+    try { await rename(this.file, await asideName(this.file, this.now())); } catch { this.readOnly = true; /* left where it is, never overwritten */ }
   }
 }

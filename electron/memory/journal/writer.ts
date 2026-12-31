@@ -3,9 +3,11 @@
 // daily ceiling (8 MiB, the marker included) gets one `truncated` line and nothing more that day, and everything written before
 // stays as it was.
 // A failed write is remembered for the panel and never reaches the caller: the companion goes on exactly as before.
-import { appendFile, mkdir, open, readdir, stat } from 'node:fs/promises';
+import { open, readdir, stat } from 'node:fs/promises';
+import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { JOURNAL_DAY_LIMIT_BYTES, JOURNAL_RECENT, buildJournalEntry, readJournalLine, type JournalEntry, type JournalInput } from '../../../shared/memory/journal';
+import { appendWhole, lastWrites, makeFolder } from '../../foundation/at-once';
 import { localDateKey } from '../diary/diary-dates';
 
 /** The few file operations the writer uses (tests replace them to make a write fail). */
@@ -19,19 +21,31 @@ export interface JournalFs {
   list(directory: string): Promise<string[]>;
 }
 
+function noFile(error: unknown): null { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+async function tailOf(file: string, bytes: number): Promise<string> {
+  let handle;
+  try { handle = await open(file, 'r'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''; throw error; }
+  try {
+    const { size } = await handle.stat(), length = Math.min(size, bytes), buffer = Buffer.alloc(length);
+    await handle.read(buffer, 0, length, size - length);
+    return buffer.toString('utf8');
+  } finally { await handle.close(); }
+}
+function tailAtOnce(file: string, bytes: number): string {
+  const handle = openSync(file, 'r');
+  try {
+    const size = statSync(file).size, buffer = Buffer.alloc(Math.min(bytes, size));
+    return buffer.subarray(0, readSync(handle, buffer, 0, buffer.length, size - buffer.length)).toString('utf8');
+  } finally { closeSync(handle); }
+}
+
 export const nodeJournalFs: JournalFs = {
-  mkdir: directory => mkdir(directory, { recursive: true, mode: 0o700 }),
-  append: (file, text) => appendFile(file, text, { encoding: 'utf8', mode: 0o600 }),
-  size: async file => { try { return (await stat(file)).size; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; } },
-  tail: async (file, bytes) => {
-    let handle;
-    try { handle = await open(file, 'r'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''; throw error; }
-    try {
-      const { size } = await handle.stat(), length = Math.min(size, bytes), buffer = Buffer.alloc(length);
-      await handle.read(buffer, 0, length, size - length);
-      return buffer.toString('utf8');
-    } finally { await handle.close(); }
-  },
+  // Windows may be ending the session while a day's first line is on its way: nothing asked of the disk's threads would come back (at-once.ts).
+  mkdir: directory => makeFolder(directory, lastWrites, 0o700),
+  append: (file, text) => appendWhole(file, text),
+  size: file => lastWrites.run(async () => { try { return (await stat(file)).size; } catch (error) { return noFile(error); } },
+    () => { try { return statSync(file).size; } catch (error) { return noFile(error); } }),
+  tail: (file, bytes) => lastWrites.run(() => tailOf(file, bytes), () => tailAtOnce(file, bytes)),
   list: async directory => { try { return await readdir(directory); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; } },
 };
 
@@ -112,8 +126,12 @@ export class JournalWriter {
       // day. The next thing written starts a fresh line (counted against the ceiling like any byte); the damaged one stays exactly
       // as it is (this writer only ever appends). A write that failed in this run forgets the day (below), so the next one checks again.
       const unterminated = size > 0 && await this.fs.tail(file, 1) !== '\n';
-      // A file near the ceiling may already end with this day's marker (an earlier run wrote it).
-      const truncated = size + 4096 > this.limit() && (await this.fs.tail(file, 2048)).includes('"type":"truncated"');
+      // A file near the ceiling may already end with this day's marker (an earlier run wrote it). Only a whole marker counts: one cut off while
+      // it was written would otherwise keep every later line of the day out (Codex T-657).
+      const truncated = size + 4096 > this.limit() && (await this.fs.tail(file, 2048)).split('\n').some(line => {
+        const marker = readJournalLine(line);
+        return marker?.type === 'truncated' && marker.day === day;
+      });
       state = { size, truncated, unterminated };
       this.days.set(day, state);
     }

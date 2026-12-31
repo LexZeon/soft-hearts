@@ -8,6 +8,7 @@
  *
  * Electron-free; the brain's turn (electron/brain/speech-beats/turn.ts) comes in through `begin`, so this part never imports that one.
  */
+import type { MemoryScope } from '../../../shared/memory';
 import { SpeechBeatFilter, type SpeechBeat, type SpeechBeatsEvent } from '../../../shared/brain';
 
 /** What a call leg needs of the brain's SpeechBeatTurn (it satisfies this as it is). */
@@ -19,7 +20,12 @@ export interface CallBeatTurn {
   shown(delta: string): void;
   complete(shownText: string): { beats: readonly SpeechBeat[]; performanceOnly: boolean; line: string; history: string | null };
   cancel(): void;
+  /** The bodies of her ⟪…⟫ marks. */
+  alarmMarkers?(): readonly string[];
 }
+
+/** The user's turn a leg answers, in the chat archive (every leg of one utterance has the same). */
+export interface CallBeatReply { readonly id: string; readonly scope: MemoryScope; /** This leg's words. */ readonly said?: string }
 
 export interface CallBeatPorts {
   /** A turn for one reply; `on` is the switch as it is now (read once per leg). */
@@ -28,6 +34,17 @@ export interface CallBeatPorts {
   enabled(): boolean;
   /** A finished reply that had beats goes in the beats file (its grey line, and for the long window); never throws into the call. */
   record(scope: unknown, replyId: string, outcome: { beats: readonly SpeechBeat[]; line: string; performanceOnly: boolean }): void;
+  /** What you two can agree on out loud too (a quiet together, a secret signal), and what the user said that she keeps: the lines a spoken turn gets ('' while
+   * those are off; null: someone else is speaking, nothing is agreed). `reply`: left out while the words are in no archive (a line thought ahead at the user's pause). */
+  agreements?(reply?: CallBeatReply): string | null;
+  /** For words taken for someone else's: what she is told the app did not do with them ('' for nothing to tell). */
+  notTaken?(said: string, reply?: CallBeatReply): string;
+  /** A spoken reply to the user finished: what this turn was told with it has reached her. */
+  told?(): void;
+  /** Her marks of a finished spoken reply, and which turn of the user's it answers; the grey line to show under it, or null. */
+  marked?(bodies: readonly string[], reply?: CallBeatReply): string | null;
+  /** Her marks in a finished spoken reply to someone else: nobody is handed them; she is told so on the user's next turn. */
+  unmarked?(bodies: readonly string[]): void;
 }
 
 /**
@@ -38,15 +55,21 @@ export class CallBeats {
   private readonly turn: CallBeatTurn | null;
   private readonly filter = new SpeechBeatFilter();
   private done = false;
+  /** Someone other than the user is being answered: her marks still leave the words, and nobody is handed them. */
+  private visitor = false;
 
-  constructor(private readonly ports: CallBeatPorts | undefined, call: boolean, send: (event: SpeechBeatsEvent) => void) {
+  constructor(private readonly ports: CallBeatPorts | undefined, call: boolean, private readonly send: (event: SpeechBeatsEvent) => void, private readonly reply?: CallBeatReply) {
     let on = false;
     try { on = call && !!ports && ports.enabled() === true; } catch { on = false; }
     this.turn = call && ports ? ports.begin(on, send) : null;
   }
 
-  /** The line added to this leg's persona (she may write the markers); empty when the switch is off or this is not a call. */
-  sentence(): string { return this.turn?.sentence(true) ?? ''; }
+  /** The lines added to this leg's persona: how she may write the beat markers (a call, the switch on), and what can be agreed out loud. */
+  sentence(): string {
+    let agreed = '';
+    try { const lines = this.ports?.agreements?.(this.reply); this.visitor = lines === null; agreed = lines ?? this.ports?.notTaken?.(this.reply?.said ?? '', this.reply) ?? ''; } catch { agreed = ''; }
+    return (this.turn?.sentence(true) ?? '') + (agreed ? '\n\n' + agreed : '');
+  }
 
   /** The stream's push: her markers leave first; the clean words go on. */
   input(push: (type: 'delta', text: string) => void): (type: 'delta', text: string) => void {
@@ -70,8 +93,16 @@ export class CallBeats {
    * `scope`: the chat archive's scope.
    */
   complete(shownText: string, scope: unknown, fileAs: string | null): void {
-    if (!this.turn || this.done) return;
+    if (this.done) return;
     this.done = true;
+    try {
+      const marks = this.turn ? this.turn.alarmMarkers?.() ?? [] : this.filter.summary().alarms ?? [];
+      if (this.visitor && marks.length) this.ports?.unmarked?.(marks);
+      if (!this.visitor) this.ports?.told?.();
+      const note = this.visitor ? null : this.ports?.marked?.(marks, this.reply);
+      if (note) this.send({ note });
+    } catch { /* what was said stands */ }
+    if (!this.turn) return;
     const outcome = this.turn.complete(shownText);
     if (fileAs && outcome.beats.length) { try { this.ports?.record(scope, fileAs, outcome); } catch { /* the file only keeps what her long window and the grey line need */ } }
   }

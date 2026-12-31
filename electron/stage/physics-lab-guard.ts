@@ -1,6 +1,6 @@
 /**
  * R01 物理调参台: the lab's two gates, apart from Electron so a test can break them (scripts/dev/mutations/stage.json).
- * - It opens, and a tuning is saved, only in developer mode.
+ * - It opens, and a tuning is saved or removed, only in developer mode.
  * - A lab request is answered only from the lab window's own main frame.
  */
 export function labAllowed(developerMode: boolean): void {

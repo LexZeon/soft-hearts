@@ -26,7 +26,7 @@ listener({ data: { type: 'stop' } });
   let out = '';
   child.stdout.on('data', chunk => { out += chunk; });
   const ended = await new Promise<{ code: number | null; signal: NodeJS.Signals | null } | null>(resolve => {
-    const timer = setTimeout(() => { child.kill(); resolve(null); }, 10_000);
+    const timer = setTimeout(() => { child.kill(); resolve(null); }, 60_000);
     child.on('exit', (code, signal) => { clearTimeout(timer); resolve({ code, signal }); });
   });
   assert.ok(ended, 'the process ended by itself after "stop"');

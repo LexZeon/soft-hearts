@@ -17,13 +17,13 @@ import { PlaceKeeper } from '../electron/unbound/place-keeper';
 import { HerPlace } from '../electron/unbound/her-place';
 import { applyPlaceMark } from '../electron/unbound/place-marks';
 import { panelPlace, type PanelPlaceRow } from '../electron/unbound/place-panel';
-import { clearStartX, type StartBody } from '../shared/unbound/company/start-clear';
+import { seenBoth, standBeside, type Standing } from '../shared/unbound/company/side-by-side';
 import { HER_POSITION_KNOBS, firstWaistUpSize, herPosition, herSeen, nearestWalkSize } from '../shared/unbound/her-position';
 import { lookOfPlacement, placementOfLook, SCREEN_TERMS_KNOBS, type ScreenFrame } from '../shared/unbound/screen-terms';
 import { buildStageJournalEntry } from '../shared/stage/journal-entries';
-import { placementAcross } from '../shared/unbound/world';
 import { UNBOUND_REQUESTS, type UnboundScene } from '../shared/unbound/scene';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
+import { until } from './helpers/until';
 
 class FakeWindow implements UnboundWindowLike {
   readonly frame = {}; visible = false; destroyed = false; private gone: (() => void)[] = [];
@@ -56,7 +56,7 @@ function world(dir: string, options: { id?: () => string; display?: typeof LAPTO
   } as never);
   const enter = async (modelHeightM = 1.6) => {
     const before = windows.length; host.enter();
-    for (let i = 0; i < 200 && windows.length === before; i++) await new Promise(resolve => setTimeout(resolve, 10)); // the keeper reads the real files first
+    await until(() => windows.length !== before); // the keeper reads the real files first
     await flush();
     const win = windows.at(-1)!;
     await handlers.get(UNBOUND_REQUESTS.ready)!(win.event(), { ok: true, modelHeightM }); await flush();
@@ -196,6 +196,7 @@ test('a last place wins over the first appearance, and a default place wins over
     assert.ok(Math.abs(look.size - lastBook.places['card-a']!.size) < 1e-6 && look.size < 1, `the last place (not the near first appearance): ${JSON.stringify(look)}`);
     await second.pullTo(back.win, -0.3, 2);
     assert.equal((await second.panel.set(true)).set, true);
+    assert.equal(await second.host.places.persisted(), true); // a loaded disk can outlast the panel's wait: the next one reads the file only once it is there
     await second.pullTo(back.win, 0.5, 9); // she is moved on; her last place changes, the default does not
     await second.leave(); second.host.quit();
     const third = world(dir), again = await third.enter(), now = lookOfPlacement(again.frame, 1.6, again.scene())!;
@@ -214,24 +215,22 @@ test('the old fixed first size is only the fallback when the framing cannot be w
 test('three on stage: each comes out from the waist up and they stand clear of each other (faces do not overlap), inside the screen', () => {
   for (const display of Object.values(SCREENS)) for (const heightM of [1.1, 1.6, 1.95]) {
     const frame = { screen: { widthM: display === LAPTOP ? 0.345 : 0.598, heightM: display === LAPTOP ? 0.194 : 0.336, source: 'measured' as const, detail: 'test' }, display: display.bounds, workArea: display.workArea, viewerDistanceM: 0.55 };
-    const bodies = new Map<string, StartBody>();
+    const bodies = new Map<string, Standing>();
     const standing: Array<{ xM: number; depthM: number }> = [], seenAll: string[] = [];
     for (const [i, key] of ['main', 'x', 'y'].entries()) {
       const her = new HerPlace(new PlaceKeeper(() => ({}), () => null, () => key), () => frame as never);
       her.heightM = heightM;
-      her.clearStart = (at, f) => clearStartX(bodies.values(), at, { minX: placementAcross(f, 0.07, at.depthM).xM, maxX: placementAcross(f, 0.93, at.depthM).xM });
+      her.clearStart = (at, f, body) => standBeside(f, { ...at, heightM: body.heightM, halfM: body.halfM }, [...bodies.values()], { whole: body.whole });
       const at = her.place(frame, true);
-      bodies.set(key, { xM: at.xM, depthM: at.depthM, radiusM: 0.25 });
+      bodies.set(key, { xM: at.xM, depthM: at.depthM, heightM });
       standing.push(at);
       const seen = herSeen(frame, { heightM }, at.depthM)?.seen;
       seenAll.push(seen!);
       assert.ok(i === 0 ? seen === "waist-up" : ["waist-up", "knees-up", "whole"].includes(seen!), `${key} #${i} sees ${seen}`);
     }
     assert.ok(seenAll.filter(s => s === "waist-up").length >= (heightM >= 1.6 ? 3 : 2), `${heightM} m: ${seenAll.join(",")}`); // a narrow screen near the glass may send the third one a row back, never on top of someone
-    for (let i = 0; i < standing.length; i++) for (let j = i + 1; j < standing.length; j++) {
-      const gap = Math.hypot(standing[i]!.xM - standing[j]!.xM, standing[i]!.depthM - standing[j]!.depthM);
-      assert.ok(gap >= 0.65 - 1e-9, `${heightM} m: two of them ${gap.toFixed(2)} m apart (faces overlap below 0.65)`);
-    }
+    // 2026-12-25: as you see them, not only on the floor (docs/claude/2026-12-25-stand-side-by-side.md).
+    for (let i = 0; i < standing.length; i++) for (let j = i + 1; j < standing.length; j++) assert.ok(seenBoth(frame, { ...standing[i]!, heightM }, { ...standing[j]!, heightM }), `${heightM} m: ${JSON.stringify(standing)}`);
     for (const at of standing) {
       const across = lookOfPlacement(frame, heightM, at)!.across;
       assert.ok(across >= 0.06 && across <= 0.94, `inside the screen: ${across}`);

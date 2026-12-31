@@ -157,7 +157,7 @@ function rig(options: { messages?: Timed[]; enabled?: boolean; consent?: boolean
     profiles: { diaryTicket: () => state.consent ? ticket : null, diaryTicketValid: t => state.consent && t === ticket },
     store, scope: () => scope,
     messages: (_scope, start, end) => state.messages.filter(m => m.createdAt >= start && m.createdAt < end),
-    character: () => ({ persona: 'PERSONA-TEXT' }), model: () => 'sonnet',
+    character: () => ({ persona: 'PERSONA-TEXT', english: false }), model: () => 'sonnet',
     ask: async input => { asks.push(input); const next = answers.shift() ?? '{"keep":true}'; if (next instanceof Error) throw next; return next; },
     busy: options.busy, timers, now: () => options.now.value, report: event => events.push(event),
   });
@@ -227,6 +227,46 @@ test('handoff: an invented quote or a wrong date changes nothing; a failing call
     assert.equal(r.asks.length, 2, 'the failed day is spent');
     assert.equal(r.store.current(scope)?.text, '原来的那件事');
   } finally { rmSync(r.dir, { recursive: true, force: true }); }
+});
+
+// c637-16 (docs/claude/2026-12-24-audit-c637-638-consent.md): the place she had read up to moved before the call, so a day whose call failed
+// (or whose answer could not be used) was never looked at again.
+test('handoff: only an answer she could use moves the place she read up to; a day that failed is read again the next day, still one call a day', async () => {
+  const bad = '{"date":"2026-11-03","quote":"你说过要和我去看极光"}';
+  for (const [first, name] of [[new Error('network down'), 'failed'], [bad, 'rejected']] as const) {
+    const now = { value: at(5, 9) };
+    const lines: Timed[] = [...ARCHIVE, { role: 'user', content: '今天去看了海，想起你。', createdAt: at(5, 8) }];
+    const r = rig({ now, messages: lines, answers: [first, '{"keep":true}', '{"keep":true}'] });
+    try {
+      await r.store.add(scope, version('原来的那件事', 3));
+      await r.store.noteHandoff(scope, '2026-11-04', at(4, 23));
+      r.handoff.noteNewProcess(); await r.fire();
+      assert.equal(r.events.at(-1)?.type, name);
+      assert.equal(r.store.state(scope).lastHandoffDay, '2026-11-05', 'the day is spent (spend cap)');
+      assert.equal(r.store.state(scope).lastHandoffCutoffAt, at(4, 23), `${name}: the place she had read up to stays`);
+      r.handoff.noteNewProcess(); await r.fire();
+      assert.equal(r.asks.length, 1, 'not again the same day');
+      now.value = at(6, 9);
+      r.handoff.noteNewProcess(); await r.fire();
+      assert.match(r.asks[1]!.prompt, /今天去看了海/u, 'the next day she still reads it');
+      assert.equal(r.store.state(scope).lastHandoffCutoffAt, at(5, 8), 'kept: now it is read');
+      now.value = at(7, 9);
+      r.handoff.noteNewProcess(); await r.fire();
+      assert.equal(r.asks.length, 2); assert.deepEqual(r.events.at(-1), { type: 'skipped', why: 'nothing-new' });
+    } finally { rmSync(r.dir, { recursive: true, force: true }); }
+  }
+});
+test('handoff: a swap that was saved moves the place; one that could not be saved, or consent gone while it was saved, does not', async () => {
+  for (const how of ['saved', 'refused', 'consent'] as const) {
+    const r = rig({ now: { value: at(5, 9) }, answers: [CHOSEN] });
+    try {
+      const add = r.store.add.bind(r.store);
+      r.store.add = async (...args: Parameters<typeof add>) => { if (how === 'refused') return false; const ok = await add(...args); if (how === 'consent') { r.state.consent = false; await r.store.clear(scope); } return ok; };
+      r.handoff.noteNewProcess(); await r.fire();
+      assert.equal(r.store.state(scope).lastHandoffCutoffAt, how === 'saved' ? at(4, 23) : 0, how);
+      if (how === 'consent') assert.equal(existsSync(r.store.file(scope)), false, 'nothing is written after the switch-off took the file');
+    } finally { rmSync(r.dir, { recursive: true, force: true }); }
+  }
 });
 
 test('handoff: while she is busy it waits, and it gives up quietly rather than compete with a reply', async () => {
@@ -331,7 +371,7 @@ test('host: openingFor and the view are silent while the switch is off, and dele
   const dir = tmp(), flag = { on: false };
   try {
     const host = createMovingMemory(dir, { enabled: () => flag.on, profiles: { diaryTicket: () => ticket, diaryTicketValid: () => true }, scope: () => scope, messages: () => [],
-      character: () => ({ persona: '' }), model: () => 'sonnet', ask: async () => '{"keep":true}' });
+      character: () => ({ persona: '', english: false }), model: () => 'sonnet', ask: async () => '{"keep":true}' });
     await host.store.add(scope, version('第一件事', 3));
     await host.store.add(scope, version('第二件事', 4));
     assert.equal(host.openingFor(scope), null);
@@ -382,7 +422,7 @@ test('session: onNewProcess fires once for a new process, not for turns on it, a
   const root = await mkdtemp(path.join(os.tmpdir(), 'moving-memory-session-'));
   await writeFile(path.join(root, 'fake-claude.cjs'), FAKE);
   let created = 0;
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [path.join(root, 'fake-claude.cjs')],
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [path.join(root, 'fake-claude.cjs')],
     provider: () => ({ kind: 'claude', model: 'haiku' }), chattedBefore: () => false, interruptGraceMs: 300, log: () => {},
     onNewProcess: () => { created++; if (created === 2) throw new Error('host failed'); } });
   const histories = new Map<string, { role: 'user' | 'assistant'; content: string }[]>();

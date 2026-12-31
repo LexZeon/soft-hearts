@@ -120,12 +120,16 @@ export interface StageDesktopAPI {
   reportSoft(report: SoftReport): Promise<boolean>;
   onSoft(callback: (message: { kind: 'report'; report: SoftReport } | { kind: 'try'; request: SoftTry }) => void): () => void;
   savePetView(view: { camera?: CameraConfig; scale?: number }): Promise<AppSettings>;
-  recoverPet(): Promise<AppSettings>;
+  recoverPet(): Promise<AppSettings & { recovered?: import('./recovery').RecoveryStep[] }>;
   onPetRecovered(callback: () => void): () => void;
   /** Controls only; entries stay empty unless developer diagnostics are on. */
   getPetWindowDiagnostics(): Promise<PetWindowDiagnosticsView>;
   /** Companion only; diagnostic report, never a command. */
   reportPetPresentation(sample: PetPresentationSample): Promise<void>;
+  /** This window's page about its own stage: loading a model now (true), or its stage is there or has nothing to load (false). While it loads, its silence is not taken for a stuck page. `shown`: who a finished load left there. */
+  noteStageWork(loading: boolean, shown?: import('../foundation/model-shown').ModelShown): Promise<void>;
+  /** Companion only: its page is hidden (document.visibilityState), also when other windows cover all of the window. */
+  notePageHidden(hidden: boolean): Promise<void>;
   setPetWindowOperation(operation: PetWindowOperation | null): Promise<void>;
   /** Companion only, click-through: take the mouse while the pointer is over her or a visible control. Resolves whether the window now receives it. */
   setPetPointerInput(receive: boolean): Promise<boolean>;

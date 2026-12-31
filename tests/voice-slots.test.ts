@@ -1,18 +1,20 @@
 import * as uiCopy from '../src/foundation/ui-language';
-import { SENSE_DOTS_MARKUP, morePanelMarkup, toolbarInnerMarkup } from '../src/stage/window-controls/registry';
+import { CALL_DOT_MARKUP, SENSE_DOTS_MARKUP, morePanelMarkup, toolbarInnerMarkup } from '../src/stage/window-controls/registry';
 const { uiText, uiHtml, uiMarkup, uiTemplate } = uiCopy;
 import {test} from 'node:test';
 import {strict as assert} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import {transformSync} from 'esbuild';
+import {renderControlsHtml} from './helpers/settings-layout';
 
 function render(path:string,name:string): string {
+  if(name==='renderControls')return renderControlsHtml(); // the real controls page (tests/helpers/settings-layout.ts)
   const source=readFileSync(new URL(path,import.meta.url),'utf8');
   const ast=ts.createSourceFile(path,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
   const fn=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name);assert.ok(fn);
   const code=transformSync(fn.getText(ast).replace(/^export\s+/,''),{loader:'ts'}).code;
-  const f=new Function('uiText','uiHtml','uiMarkup','uiTemplate','icon', 'button', 'toggle', 'number', 'range', 'renderControlNavigation', 'renderPanelNavigation', 'toolbarInnerMarkup','SENSE_DOTS_MARKUP','morePanelMarkup', `${code}; return ${name}`).bind(null, uiText, uiHtml, uiMarkup, uiTemplate)(()=>'',(id:string)=>`<button id="${id}" type="button"></button>`,()=>'',()=>'',()=>'',()=>'',()=>'',toolbarInnerMarkup,SENSE_DOTS_MARKUP,morePanelMarkup);
+  const f=new Function('uiText','uiHtml','uiMarkup','uiTemplate','icon', 'button', 'toggle', 'number', 'range', 'renderControlNavigation', 'renderPanelNavigation', 'toolbarInnerMarkup','SENSE_DOTS_MARKUP','CALL_DOT_MARKUP','morePanelMarkup', `${code}; return ${name}`).bind(null, uiText, uiHtml, uiMarkup, uiTemplate)(()=>'',(id:string)=>`<button id="${id}" type="button"></button>`,()=>'',()=>'',()=>'',()=>'',()=>'',toolbarInnerMarkup,SENSE_DOTS_MARKUP,CALL_DOT_MARKUP,morePanelMarkup);
   const app={innerHTML:''};f(app);return app.innerHTML;
 }
 function elements(html:string): {id:string; ancestors:string[]}[] {

@@ -14,14 +14,16 @@
  * publishPhysicsState); as the control window's preview (previewOnly) no physics runs, only the model's support is read.
  * I-152 step 3 (docs/claude/2026-11-21-vrm-physics.md): a VRM brings its own springs (StandardBody.springs, run by present()): the same
  * switches go to them, hidden pauses them, the form shows their support, and no Ammo world is made for its standard skeleton.
+ * I-318 (docs/claude/2026-12-29-springs-for-mmd.md): an MMD model with no physics gets guessed ones (src/stage/mmd-spring/) by the same path.
  */
 import type { Bone, Camera, SkinnedMesh } from 'three';
 import { normalizeModelPhysicsSettings, type ModelPhysicsSettings, type ModelPhysicsState } from '../../../shared/stage';
-import { buildPhysicsRigPlan, LocalModelPhysics, loadAmmoForEngine, probeModelPhysicsSupport, type AmmoModule, type VrmSpringPhysics } from '../../stage';
+import { buildPhysicsRigPlan, guessSprings, LocalModelPhysics, loadAmmoForEngine, probeModelPhysicsSupport, type AmmoModule, type MmdSprings, type VrmSpringPhysics } from '../../stage';
 
 /** What this needs of a VRM's springs (src/stage/vrm-spring/vrm-springs.ts). */
-export type WindowSprings = Pick<VrmSpringPhysics, 'configure' | 'setVisible' | 'support' | 'running' | 'bones'>;
+export type WindowSprings = Pick<VrmSpringPhysics, 'configure' | 'setVisible' | 'support' | 'running' | 'bones'> & Partial<Pick<VrmSpringPhysics, 'setPush' | 'carried'>>;
 import { uiText } from '../../foundation/ui-language';
+import type { FigurePhysics } from '../figure-soft';
 
 type ModelPhysicsSupport = ModelPhysicsState['support'];
 
@@ -29,7 +31,7 @@ type ModelPhysicsSupport = ModelPhysicsState['support'];
 export interface WindowPhysicsFigure {
   readonly mesh: SkinnedMesh;
   configureJelly(settings: ModelPhysicsSettings): void;
-  attachPhysics(physics: LocalModelPhysics | null): void;
+  attachPhysics(physics: FigurePhysics | null): void;
   hidePhysics(): void;
 }
 
@@ -59,6 +61,7 @@ export class WindowPhysics {
   private outputs: { hair: readonly number[]; chest: readonly number[] } | null = null;
   private shown = true;
   private springs: WindowSprings | null = null;
+  private guessed: MmdSprings | null = null;
 
   constructor(private readonly runtime: WindowPhysicsRuntime = ENGINE_PHYSICS_RUNTIME) {}
 
@@ -77,9 +80,11 @@ export class WindowPhysics {
   /** A new figure (or none): its physics starts from nothing (the old figure disposed its own). `springs`: a VRM's own (null for MMD). */
   attach(figure: WindowPhysicsFigure | null, springs: WindowSprings | null = null): Promise<void> {
     this.figure = figure; this.physics = null; this.outputs = null; this.generation++; this.pending = null; this.failed = false;
-    this.springs = figure ? springs : null;
+    this.guessed = figure && !springs ? guessSprings(figure.mesh) : null; // I-318: an MMD model with no physics of its own
+    this.springs = figure ? springs ?? this.guessed : null;
     try { this.support = !figure ? null : this.springs ? this.springs.support() : this.runtime.support(figure.mesh); } catch { this.support = null; }
     this.springs?.configure(this.springSettings());
+    if (this.guessed) figure!.attachPhysics(this.guessed); // it runs in the figure's own frame, where LocalModelPhysics does
     figure?.configureJelly(this.settingsNow);
     return this.ensure();
   }
@@ -96,6 +101,11 @@ export class WindowPhysics {
     if (!shown) { this.figure?.hidePhysics(); this.springs?.setVisible(false); } else void this.ensure();
   }
 
+  /** Her small window dragged (window-inertia.ts): a push on her hair, in gravities on world axes; zero: as before. */
+  push(x: number, y: number, z: number): void { this.physics?.setPush(x, y, z); this.springs?.setPush?.(x, y, z); }
+  /** The same drag carried her hips and head this far since the last frame (VRM springs; a PMX body's hair hangs on short, capped joints). */
+  carried(...by: Parameters<VrmSpringPhysics['carried']>): void { this.springs?.carried?.(...by); }
+  get allowsHairPinch(): boolean { const h = this.settingsNow.hair; return !this.previewOnly && h.enabled && h.strength > 0; }
   get settings(): ModelPhysicsSettings { return structuredClone(this.settingsNow); }
   get running(): boolean { return this.physics !== null || this.springsRunning; }
   private get springsRunning(): boolean { return !!this.springs && this.springs.running && !this.previewOnly; }
@@ -111,7 +121,7 @@ export class WindowPhysics {
     const support = this.support ?? { hair: unavailable, chest: unavailable };
     const requested = s.hair.enabled || s.chest.enabled, supported = (s.hair.enabled && support.hair.supported) || (s.chest.enabled && support.chest.supported);
     return { support: structuredClone(support), enabled: { hair: s.hair.enabled, chest: s.chest.enabled }, running: this.running, quality: s.quality,
-      bodyCount: 0, constraintCount: 0, steps: 0, liveObjects: 0, avgStepMs: 0,
+      ...(this.guessed ? { guessed: { strings: this.guessed.counts(), on: s.hair.enabled && s.hair.strength > 0 } } : {}), bodyCount: 0, constraintCount: 0, steps: 0, liveObjects: 0, avgStepMs: 0,
       status: disposed ? 'disposed' : this.failed ? 'error' : !this.figure || !requested ? 'off' : !this.shown ? 'hidden' : !supported ? 'unsupported'
         : this.running ? 'running' : 'ready' };
   }
@@ -123,7 +133,7 @@ export class WindowPhysics {
   /** Tells `report` the state when what the form shows changed (support, switches, quality, status), as the old stage's publishPhysicsState. */
   publish(report: ((state: ModelPhysicsState) => void) | undefined, disposed: boolean): void {
     if (!report) return;
-    const state = this.state(disposed), signature = JSON.stringify([state.support, state.enabled, state.quality, state.status]);
+    const state = this.state(disposed), signature = JSON.stringify([state.support, state.guessed, state.enabled, state.quality, state.status]);
     if (signature === this.signature) return;
     this.signature = signature;
     try { report(state); } catch { /* the form's own */ }
@@ -163,4 +173,13 @@ export class WindowPhysics {
     return this.outputKey.bones;
   }
   private outputKey: { key: string; from: object; bones: readonly number[] } | null = null;
+  /** The bones physics moves now, as bones (the frame pace measures them): a VRM's spring bones, or the MMD output bones of the attached figure;
+   *  cached until the switches or the model change. */
+  movingBones(): readonly Bone[] {
+    const from = this.outputBones(), mesh = this.figure?.mesh;
+    if (!from || !mesh) return this.springBones() ?? []; // a VRM: its spring bones (I-152 step 3)
+    if (this.movingOf?.from !== from || this.movingOf.mesh !== mesh) this.movingOf = { from, mesh, bones: from.map(index => mesh.skeleton.bones[index]).filter(Boolean) };
+    return this.movingOf.bones;
+  }
+  private movingOf: { from: readonly number[]; mesh: SkinnedMesh; bones: Bone[] } | null = null;
 }

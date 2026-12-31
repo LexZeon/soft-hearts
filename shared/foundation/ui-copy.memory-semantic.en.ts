@@ -17,4 +17,6 @@ export const ENGLISH_MEMORY_SEMANTIC_UI_COPY: Readonly<Record<string, string>> =
   '删除本机模型': 'Delete local model',
   '已安装 {0} MB · BGE-small-zh-v1.5（智源 BAAI，MIT 许可；ONNX 转换：Xenova）· 只在你的电脑上算，处理器':
     'Installed {0} MB · BGE-small-zh-v1.5 (BAAI, MIT licence; ONNX conversion: Xenova) · computed on your computer only, CPU',
+  // 关掉不等于删掉 (docs/claude/2026-12-25-kept-voice-sticker-models.md)
+  '删除本机模型会把它从聊天里算出的结果（所有角色的）一起删掉；聊天记录本身不动。以后再打开要重新下载、重新算，要一点时间。': 'Deleting the local model also deletes what it computed from your chats (for all characters); the chats themselves stay. Turning this on again means downloading and computing again, which takes a while.',
 };

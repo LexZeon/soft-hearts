@@ -1,12 +1,15 @@
+import type { ForgetAround } from '../../foundation/keyed-part';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { makeFolder } from '../../foundation/at-once';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { KeptFields, splitUnknownFields, type KnownFields } from '../../foundation/unknown-fields';
 import {
   RELATIONSHIP_LIMITS, cleanNickname, emptyRelationship, isDateKey, type ObjectNote, type RelationshipData,
 } from '../../../shared/memory/relationship';
 import { cleanHerNicknames } from '../../../shared/memory/nickname-table';
+import { readRenamed } from './name-news';
 import { NOTE_LIMITS, NOTE_PAGE_MAX, cleanNoteText } from '../../../shared/cards';
 
 const MAX_FILE_BYTES = 400_000;
@@ -17,7 +20,7 @@ const MAX_FILE_BYTES = 400_000;
  * whole value: it starts over every day, so a newer version's part of it must not move on to another day.
  */
 const RELATIONSHIP_KNOWN_FIELDS: KnownFields = { version: true, metDate: true, days: true, qualityDays: true, today: true,
-  backfilled: true, nickname: true, herNickname: true, herNicknames: true, nicknameAsked: true, milestones: true, cardMilestone: true, objectNotes: true };
+  backfilled: true, nickname: true, herNickname: true, herNicknames: true, nicknameAsked: true, milestones: true, cardMilestone: true, objectNotes: true, renamed: true, heard: true, sawScreen: true };
 
 /** A file name for any character id: the id itself when it is a plain token, a hash of it otherwise. */
 export function relationshipFileName(characterId: string): string {
@@ -54,7 +57,7 @@ export function readObjectNotes(value: unknown): ObjectNote[] {
 export function validateRelationship(value: unknown): RelationshipData {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('关系数据格式不正确。');
   const input = value as Record<string, unknown>;
-  const keys = ['version', 'metDate', 'days', 'qualityDays', 'today', 'backfilled', 'nickname', 'herNickname', 'herNicknames', 'nicknameAsked', 'milestones', 'cardMilestone', 'objectNotes'];
+  const keys = ['version', 'metDate', 'days', 'qualityDays', 'today', 'backfilled', 'nickname', 'herNickname', 'herNicknames', 'nicknameAsked', 'milestones', 'cardMilestone', 'objectNotes', 'renamed', 'heard', 'sawScreen'];
   if (input.version !== 1 || Object.keys(input).some(key => !keys.includes(key)) || !isDateKey(input.metDate)) throw Error('关系数据格式不正确。');
   const today = input.today as Record<string, unknown> | undefined;
   if (!today || typeof today !== 'object' || !isDateKey(today.date) || !Number.isSafeInteger(today.rounds) || (today.rounds as number) < 0
@@ -75,15 +78,21 @@ export function validateRelationship(value: unknown): RelationshipData {
   const cardMilestone = input.cardMilestone as Record<string, unknown> | undefined; // I-207: absent = not yet
   if (cardMilestone !== undefined && (!cardMilestone || typeof cardMilestone !== 'object' || Array.isArray(cardMilestone) || Object.keys(cardMilestone).some(key => key !== 'date') || !isDateKey(cardMilestone.date)))
     throw Error('关系数据格式不正确。');
+  const renamed = readRenamed(input.renamed); // I-303: tolerant too
   const objectNotes = readObjectNotes(input.objectNotes); // I-208: tolerant (a damaged note is left out; it never refuses the whole file)
   return {
     version: 1, metDate: input.metDate, days: dates(input.days, RELATIONSHIP_LIMITS.days), qualityDays: dates(input.qualityDays, RELATIONSHIP_LIMITS.days),
     today: { date: today.date as string, rounds: today.rounds as number, touched: today.touched as boolean },
     backfilled: [...backfilled] as string[], nickname, herNickname, ...(herNicknames ? { herNicknames } : {}), nicknameAsked: input.nicknameAsked, milestones: [...milestones] as string[],
     ...(cardMilestone ? { cardMilestone: { date: cardMilestone.date as string } } : {}),
-    ...(objectNotes.length ? { objectNotes } : {}),
+    ...(objectNotes.length ? { objectNotes } : {}), ...(renamed ? { renamed } : {}), ...(input.heard === true ? { heard: true as const } : {}),
+    ...(typeof input.sawScreen === 'number' && Number.isFinite(input.sawScreen) && input.sawScreen > 0 ? { sawScreen: input.sawScreen } : {}),
   };
 }
+
+/** A change that had to reach the disk and did not; nothing was changed. */
+export class RelationshipNotSaved extends Error {}
+export class RelationshipUnreadable extends RelationshipNotSaved {}
 
 /**
  * One small file per character (`<profile>/relationship/<id>.json`): how long they have known each
@@ -115,18 +124,25 @@ export class RelationshipStore {
     return this.serialize(async () => this.read(characterId));
   }
 
-  /** Applies a pure change, caches it, and writes the file. Resolves to the new data. */
-  update(characterId: string, change: (data: RelationshipData) => RelationshipData): Promise<RelationshipData> {
+  /**
+   * Applies a pure change, caches it, and writes the file. Resolves to the new data. `must`: 'write' (the user deletes something: when the file cannot be
+   * written nothing changes and it throws), 'file' (something comes back from the bin: also when this file is one we do not touch, so it could never be kept).
+   */
+  update(characterId: string, change: (data: RelationshipData) => RelationshipData, must?: 'write' | 'file'): Promise<RelationshipData> {
     return this.serialize(async () => {
       const before = await this.read(characterId);
+      if (must === 'file' && this.readOnly.has(characterId)) throw new RelationshipUnreadable('the file does not read and is left alone');
       const after = change(structuredClone(before));
       this.cache.set(characterId, after);
-      if (JSON.stringify(after) !== JSON.stringify(before) && !this.readOnly.has(characterId)) {
+      if ((must || JSON.stringify(after) !== JSON.stringify(before)) && !this.readOnly.has(characterId)) {
         try {
-          await mkdir(this.directory, { recursive: true });
+          await makeFolder(this.directory);
           const stored = (this.kept.get(characterId) ?? KeptFields.none).writeInto(after);
           await (this.options.write ?? atomicWriteFile)(this.file(characterId), JSON.stringify(stored, null, 2));
-        } catch { /* Counting goes on from memory; the next change tries the file again. */ }
+        } catch (cause) {
+          if (must) { this.cache.set(characterId, before); throw new RelationshipNotSaved('not written', { cause }); }
+          /* Counting goes on from memory; the next change tries the file again. */
+        }
       }
       return structuredClone(after);
     });
@@ -161,13 +177,19 @@ export class RelationshipStore {
   }
 
   /** C2 删除角色时"同时删除她的记忆": this character's file (days, nickname, milestones) goes. */
-  forget(characterId: string): Promise<void> {
+  forget(characterId: string, around?: ForgetAround): Promise<void> {
+    const drop = () => { this.cache.delete(characterId); this.readOnly.delete(characterId); this.kept.delete(characterId); };
     return this.serialize(async () => {
       const file = this.file(characterId);
-      this.cache.delete(characterId); this.readOnly.delete(characterId); this.kept.delete(characterId);
+      await around?.before?.();
+      drop();
       await rm(file, { force: true });
+      if (around?.after) { await around.after(); drop(); }
     });
   }
 
-  flush(): Promise<void> { return this.queue.then(() => {}, () => {}); }
+  /** Until nothing is queued any more: a change that has to read the file first queues its write only once that read is back, and quitting then lost it. */
+  async flush(): Promise<void> {
+    for (let last: Promise<unknown> | null = null; last !== this.queue;) { last = this.queue; await last; }
+  }
 }

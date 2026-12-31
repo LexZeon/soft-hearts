@@ -3,8 +3,10 @@
 // edition and profile, including old profiles that never had the file; a user who turned it off keeps it off.
 // The file holds no secret: `<profile>/interconnect.json` = { version, chosen, enabled, autoRegistered, repointing? }.
 // No Electron import: tests drive it with a temporary folder.
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { makeFolder } from '../../foundation/at-once';
+import { atomicWriteFile } from '../../foundation/atomic-file';
 
 export const INTERCONNECT_FILE = 'interconnect.json';
 /** The default for a profile whose user never chose (I-014: on). */
@@ -110,13 +112,10 @@ export class InterconnectStore {
   }
 
   private async write(state: InterconnectState): Promise<void> {
-    await mkdir(path.dirname(this.file), { recursive: true });
-    const temporary = `${this.file}.${process.pid}.${Date.now()}.tmp`;
+    await makeFolder(path.dirname(this.file));
     const data = { version: 1, chosen: state.explicit, enabled: state.enabled, autoRegistered: state.autoRegistered,
       ...(state.repointing?.length ? { repointing: state.repointing } : {}) };
-    await writeFile(temporary, JSON.stringify(data) + '\n', { encoding: 'utf8', mode: 0o600 });
-    try { await rename(temporary, this.file); }
-    catch (error) { await rm(temporary, { force: true }).catch(() => {}); throw error; }
+    await atomicWriteFile(this.file, JSON.stringify(data) + '\n');
   }
 
   private serial<T>(operation: () => Promise<T>): Promise<T> {

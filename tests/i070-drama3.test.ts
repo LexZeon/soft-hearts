@@ -1,5 +1,7 @@
 // I-070: Fish Audio's Drama 3 as a third reading voice. Everything here runs on fakes:
 // a fake fetch (no request ever leaves this machine), a fake secret store, temporary profile folders.
+import * as preloadActivity from '../electron/safety/preload-activity';
+import * as preloadSubscribe from '../electron/safety/preload-subscribe';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -127,10 +129,11 @@ test('failures are plain Chinese with a closed category: wrong key, no balance (
   ];
   for (const [status, message, failure] of cases) {
     const fake = fakeFetch({ status });
-    const accepted: number[] = [];
-    await assert.rejects(synthesizeFishSpeech(fishConfig(), '嗯', new AbortController().signal, () => {}, { accepted: b => accepted.push(b) }, { fetch: fake.fetch }),
+    const kept: boolean[] = [];
+    const charge = () => ({ written: Promise.resolve(), unkept: () => false, settle: () => { kept.push(true); }, refund: () => { kept.push(false); } });
+    await assert.rejects(synthesizeFishSpeech(fishConfig(), '嗯', new AbortController().signal, () => {}, { charge }, { fetch: fake.fetch }),
       (error: unknown) => error instanceof TtsError && message.test(error.publicMessage) && error.failure === failure && !error.publicMessage.includes(KEY));
-    assert.deepEqual(accepted, [], `HTTP ${status} is not billed`);
+    assert.deepEqual(kept, [status === 500], `HTTP ${status}: taken back unless it may have generated`);
   }
   const offline = fakeFetch({ fail: true });
   await assert.rejects(synthesizeFishSpeech(fishConfig(), '嗯', new AbortController().signal, () => {}, {}, { fetch: offline.fetch }),
@@ -243,7 +246,7 @@ test('monthly limit: under it every request goes; the crossing reply finishes; t
   assert.equal(new FishBudget({ directory: () => null }).admit(cap, 'x'), false);
 });
 
-test('the budgeted synthesizer refuses plainly once the month is used up, and bills only requests the service accepted', async t => {
+test('the budgeted synthesizer refuses plainly once the month is used up, and takes back a request the service refused', async t => {
   const directory = await tempProfile(t);
   const budget = new FishBudget({ directory: () => directory, now: () => new Date('2026-11-10T10:00:00') });
   const fake = fakeFetch();
@@ -267,7 +270,7 @@ test('the budgeted synthesizer refuses plainly once the month is used up, and bi
   await budget.flush();
 });
 
-test('the window switches to the system voice between readings only, and back when the month or the limit allows', () => {
+test('the window switches to her instrument voice (I-288 batch 2; the system voice before) between readings only, and back when the month or the limit allows', () => {
   let now = new Date('2026-11-20T10:00:00');
   const fallback = new FishVoiceFallback(() => now);
   const config = fishConfig({ fishMonthlyCapUsd: 10 });
@@ -276,13 +279,13 @@ test('the window switches to the system voice between readings only, and back wh
   assert.ok(fallback.update({ month: '2026-11', bytes: 1, spentMicroUsd: 10_000_000, notice: true }));
   assert.equal(fallback.speaking(config).provider, 'fish', 'the reply being read finishes in Drama 3');
   fallback.playback('idle');
-  assert.equal(fallback.speaking(config).provider, 'system', 'next reading: system voice');
+  assert.equal(fallback.speaking(config).provider, 'instrument', 'next reading: her instrument voice');
   assert.equal(config.provider, 'fish', 'the user’s own choice is untouched');
   fallback.playback('loading');
-  assert.equal(fallback.speaking({ ...config, fishMonthlyCapUsd: 20 }).provider, 'system', 'a system reading in progress stays system');
+  assert.equal(fallback.speaking({ ...config, fishMonthlyCapUsd: 20 }).provider, 'instrument', 'an instrument reading in progress stays the instrument');
   fallback.playback('idle');
   assert.equal(fallback.speaking({ ...config, fishMonthlyCapUsd: 20 }).provider, 'fish', 'limit raised: Drama 3 again');
-  assert.equal(fallback.speaking(config).provider, 'system');
+  assert.equal(fallback.speaking(config).provider, 'instrument');
   now = new Date('2026-12-01T00:00:01');
   assert.equal(fallback.speaking(config).provider, 'fish', 'a new month: Drama 3 again');
   assert.equal(fallback.update({ month: 'x', bytes: -1 }), null, 'malformed pushes are ignored');
@@ -303,9 +306,11 @@ const secrets: SecretStorage = {
 
 test('config validation: fish is only a choice, voice id and limit are bounded, an absent key means "keep"', () => {
   assert.equal(validateTtsConfig({ provider: 'fish' }).provider, 'fish');
-  assert.equal(validateTtsConfig({ provider: 'elevenlabs' }).provider, 'system');
-  assert.equal(validateTtsConfig({}).provider, 'system', 'off unless chosen');
-  assert.equal(DEFAULT_TTS_CONFIG.provider, 'system');
+  // I-288 batch 2: anything not chosen reads as the free default, her instrument voice (the system voice before).
+  assert.equal(validateTtsConfig({ provider: 'elevenlabs' }).provider, 'instrument');
+  assert.equal(validateTtsConfig({}).provider, 'instrument', 'off unless chosen');
+  assert.equal(DEFAULT_TTS_CONFIG.provider, 'instrument');
+  assert.equal(validateTtsConfig({ provider: 'system' }).provider, 'system', 'the system voice stays a choice');
   assert.equal(validateTtsConfig({ fishVoiceId: 'abc_DEF-123' }).fishVoiceId, 'abc_DEF-123');
   for (const bad of ['has space', 'a/b', '../x', 'x'.repeat(129), 'a\u0000b'])
     assert.throws(() => validateTtsConfig({ fishVoiceId: bad }), TtsError, bad);
@@ -451,7 +456,7 @@ test('preload: the Drama 3 operations forward only their fixed channel and drop 
   const ts = (await import('typescript')).default;
   const source = await read(new URL('../electron/safety/preload.ts', import.meta.url), 'utf8');
   let api: any; const invokes: unknown[][] = [], subscriptions: unknown[][] = [];
-  const context = { process: { platform: 'win32' }, require: () => ({
+  const context = { process: { platform: 'win32' }, require: (name: string) => name==='./preload-activity'?preloadActivity:name === './preload-subscribe' ? preloadSubscribe : ({
     contextBridge: { exposeInMainWorld: (_key: string, value: unknown) => { api = value; } },
     ipcRenderer: { invoke: (...args: unknown[]) => { invokes.push(args); return Promise.resolve(); },
       on: (...args: unknown[]) => { subscriptions.push(args); }, removeListener: () => {} } }), exports: {} };

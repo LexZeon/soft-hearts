@@ -1,8 +1,11 @@
+import * as preloadActivity from '../electron/safety/preload-activity';
+import * as preloadSubscribe from '../electron/safety/preload-subscribe';
 import * as uiCopy from '../src/foundation/ui-language';
 const { uiText, uiHtml, uiMarkup, uiTemplate } = uiCopy;
 import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import ts from 'typescript';
 import {SurprisePreviewHost} from '../electron/initiative/surprise-preview-host';import {MotionPreviewSession} from '../src/actions/motion-preview';import {DEFAULT_SETTINGS} from '../shared/foundation/defaults';
 import {bindPreviewCardButtons} from '../src/stage/ExpressionPreviewButtons';import {showSupport,type ShowCapabilities} from '../src/stage/expression-show';
+import { renderControlsHtml } from './helpers/settings-layout';
 import { ipcGuardSource } from './helpers/wiring-source';
 
 const parse=(name:string,text:string)=>ts.createSourceFile(name,text,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
@@ -30,7 +33,7 @@ test('actual preload exposes only fixed surprise routes and removes its exact ca
  const tree=parse('preload.ts',await readFile(new URL('../electron/safety/preload.ts',import.meta.url),'utf8'));
  const variable=(name:string)=>{const row=tree.statements.find((n):n is ts.VariableStatement=>ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(tree)===name));assert.ok(row);return row.getText(tree);};
  const calls:any[][]=[],listeners=new Map<string,Function>();const ipcRenderer={invoke:(...a:any[])=>{calls.push(a);return Promise.resolve(null);},on:(key:string,f:Function)=>listeners.set(key,f),removeListener:(key:string,f:Function)=>{assert.equal(listeners.get(key),f);listeners.delete(key);}};
- const api=evaluate<any>(`${variable('invoke')}\n${fn(tree,'subscribe').getText(tree)}\n${variable('api')}\nreturn api;`,{ipcRenderer});
+ const api=evaluate<any>(`${variable('invoke')}\n${variable('subscribe')}\n${variable('api')}\nreturn api;`,{ipcRenderer,createSubscriber:preloadSubscribe.createSubscriber, activityApi: preloadActivity.activityApi, profileApi: preloadActivity.profileApi});
  await api.beginSurprisePreview();await api.beginSurprisePreview('shy');await api.resolveSurprisePreview('lease',7);await api.stopSurprisePreview('lease');
  assert.deepEqual(calls,[['desk:beginSurprisePreview'],['desk:beginSurprisePreview','shy'],['desk:resolveSurprisePreview','lease',7],['desk:stopSurprisePreview','lease']]);
  const seen:any[]=[],unsubscribe=api.onSurprisePreviewCancelled((x:any)=>seen.push(x));listeners.get('desk:surprise-preview-cancelled')!({}, {id:'lease'});assert.deepEqual(seen,[{id:'lease'}]);unsubscribe();assert.equal(listeners.size,0);
@@ -54,12 +57,9 @@ test('E1: the preview card buttons play the model-agnostic show on any model, na
 });
 
 test('actual controls layout exposes distinct surprise and shy buttons and one stop',async()=>{
- const tree=parse('layout.ts',await readFile(new URL('../src/settings/layout.ts',import.meta.url),'utf8'));
- const definitions=['button','toggle','number','range','renderControls'].map(name=>fn(tree,name).getText(tree).replace(/^export\s+/,''));
- const render=evaluate<(app:{innerHTML:string})=>void>(`${definitions.join('\n')}\nreturn renderControls;`,{icon:()=>'',renderControlNavigation:()=>'',renderPanelNavigation:()=>''});
- const app={innerHTML:''};render(app);
- for(const id of ['surprise-preview','shy-preview','surprise-stop'])assert.equal((app.innerHTML.match(new RegExp(`id="${id}"`,'g'))??[]).length,1);
- assert.match(app.innerHTML,/害羞试作/);assert.match(app.innerHTML,/惊喜试作/);
+ const html=renderControlsHtml();
+ for(const id of ['surprise-preview','shy-preview','surprise-stop'])assert.equal((html.match(new RegExp(`id="${id}"`,'g'))??[]).length,1);
+ assert.match(html,/害羞试作/);assert.match(html,/惊喜试作/);
 });
 
 test('E1: a failed relay is a notice, never a saved motion or a thrown handler',async()=>{

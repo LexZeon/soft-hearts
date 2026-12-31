@@ -17,7 +17,7 @@
  */
 import { LIFE_BODY, LIFE_CHANNELS, LIFE_REST, S5, parseLifeCommand, planEnd, sampleKeys, type LifeChannel, type LifeCommand, type LifePlan, type LifeReport } from '../../../shared/unbound/life/types';
 import { REST_TARGETS, type BodySense, type PoseTargets } from '../motion/generator';
-import { toHerFrame, type LensView } from '../motion/lens-align';
+import { toHerFrame, viewerEye, type LensView } from '../motion/lens-align';
 
 export interface LifeBody { readonly sense: BodySense | null; setPoseTargets(targets: PoseTargets): void }
 export interface LifeFrameWorld { lens: LensView }
@@ -76,6 +76,12 @@ export class LifePlayer {
    * does eases out now, a walk brakes to a stop just ahead (the host's arbiter, where playing ranks one under a pull, agrees within its beat).
    */
   yieldNow(): void { this.ease(); }
+
+  /** I-297: her floor's metres mean another screen now: her walk goes on to the same spot as you see it. */
+  changeFloor(carry: (point: { x: number; z: number }) => { x: number; z: number }): void {
+    if (this.current?.goal) this.current.goal = carry(this.current.goal);
+    this.lastRoot = null; // the change is not a speed
+  }
 
   /** The host's command (checked again here). */
   command(value: unknown): void {
@@ -219,7 +225,7 @@ export class LifePlayer {
       tempo: 'calm',
     };
     if (look > 1e-3 && sense?.head) {
-      const d = toHerFrame({ x: world.lens.camera.x - sense.head.x, y: world.lens.camera.y - sense.head.y, z: world.lens.camera.z - sense.head.z }, sense.root.heading);
+      const d = toHerFrame({ x: viewerEye(world.lens).x - sense.head.x, y: viewerEye(world.lens).y - sense.head.y, z: viewerEye(world.lens).z - sense.head.z }, sense.root.heading);
       const yaw = Math.atan2(d.x, d.z), pitch = Math.max(-1.2, Math.min(1.2, Math.atan2(-d.y, Math.hypot(d.x, d.z))));
       targets.eyes = { yaw: yaw * look, pitch: pitch * look };
     }

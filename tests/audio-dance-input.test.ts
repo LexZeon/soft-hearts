@@ -45,7 +45,7 @@ test('microphone dance shares controls chat/ambient and never releases another c
   assert.equal(f.descriptor('system-audio').dance, true);
   await lease.release(); f.host.setChat(null);
   assert.equal(f.descriptor('microphone'), null);
-  assert.throws(() => f.host.setDance(true, 'microphone'), /release/);
+  f.host.setDance(true, 'microphone'); assert.equal(f.descriptor('microphone'), null, 'nothing new before the release is certified; it waits');
   assert.equal(f.host.ack('controls', { id: original.id, source: 'microphone', revision: f.last.microphone.revision, phase: 'released' }), true);
   f.host.setDance(true, 'microphone'); assert.notEqual(f.descriptor('microphone').id, original.id);
 });
@@ -137,11 +137,11 @@ test('actual host dance IPC routes only finite current-owner energy and visible-
   const pet = { webContents: { id: 1, send: (_channel: string, frame: unknown) => sent.push(frame) }, isDestroyed: () => false, isVisible: () => true, isMinimized: () => false };
   const run = new Function('scopedHost', 'audioCapture', 'pet', 'ownerFor', 'parseAudioDanceIntent', 'relayDance', ts.transpile(statements.join('\n'), { target: ts.ScriptTarget.ES2022 }));
   run((name: string, callback: Function) => { callbacks[name] = callback; }, f.host, pet, (id: number) => id === 1 ? 'pet' : 'controls', parseAudioDanceIntent, (frame: unknown) => relayed.push(frame));
-  assert.throws(() => callbacks.setAudioDanceSourceIntent(2, { source: 'microphone', enabled: true }));
-  callbacks.setAudioDanceSourceIntent(1, { source: 'microphone', enabled: true }); f.ready('microphone');
+  assert.throws(() => callbacks.setAudioDanceSourceIntent(2, { source: 'microphone', enabled: true })); callbacks.setAudioDanceSourceIntent(1, { source: 'microphone', enabled: true }); f.ready('microphone');
   assert.equal(callbacks.submitAudioDanceSample(2, f.frame('microphone')), false);
   assert.equal(callbacks.submitAudioDanceSample(1, f.frame('microphone')), true); assert.equal(sent.length, 1);
-  f.host.setDance(false, 'microphone'); f.advance();
+  callbacks.setAudioDanceSourceIntent(2, { source: 'microphone', enabled: false }); f.advance(); // off is allowed from any window of hers (「这些全关」)
+  assert.notEqual(f.host.getState().slots.microphone?.dance, true);
   assert.equal(callbacks.submitAudioDanceSample(1, sent[0]), false); assert.equal(sent.length, 1);
   assert.deepEqual(relayed, [sent[0]], 'batch F: only the accepted frame is offered to her full-screen page (the sense bridge decides the rest)');
 });

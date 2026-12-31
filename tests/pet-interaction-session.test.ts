@@ -18,7 +18,7 @@ test('rapid immediate reentry cancels only unsubmitted old tail and the real hos
     return Promise.resolve(host.interaction(input));
   }, () => {}, message => errors.push(message));
   try {
-    await host.load(); host.activate('gene'); queue.setToken(host.get().token);
+    await host.load(); host.activate('gene'); queue.setContext(host.get());
     const head = { x: 100, y: 100, radius: 50, referenceWidth: 100 };
     const tracker = new PetInteractionTracker({
       onState: value => {

@@ -1,10 +1,13 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { makeFolder } from '../../foundation/at-once';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { appendBounded } from '../../brain';
+import type { HeldFile } from '../../foundation/held-file';
 import type { FatiguePhase } from '../../../shared/mood/fatigue';
 import { innerLoopQuiet } from '../../../shared/initiative';
 import { localDateKey } from '../../memory';
+import { moveTimes } from '../../../shared/foundation/mood-clock';
 import type { MoodParameters, MoodPhase, MoodValues } from '../../../shared/foundation/mood';
 import {
   HER_NEED_TABLE, createHerNeedState, herNeedRelief, herNeedSpeechLine, herNeedView, isHerNeedId, noteHerNeedInteraction, readHerNeedSaved, restoreHerNeedState,
@@ -93,7 +96,7 @@ export class HerNeedsHost {
   private readonly saved = new Map<string, HerNeedSaved>();
   private readonly recentDiagnostics: HerNeedDiagnostic[] = [];
   /** This run of the app began now: the warm-up and "ignored" count from here, never from the time the app was closed. */
-  private readonly startedAt: number;
+  private startedAt: number;
   constructor(private readonly options: HerNeedsHostOptions) { this.startedAt = this.now(); }
 
   private now(): number { return (this.options.clock ?? Date.now)(); }
@@ -107,7 +110,7 @@ export class HerNeedsHost {
       const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
       const rows = value?.characters;
       if (!value || value.version !== 1 || !rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error('Invalid her-needs file');
-      for (const [id, row] of Object.entries(rows as Record<string, unknown>).slice(0, 128)) {
+      for (const [id, row] of Object.entries(rows as Record<string, unknown>)) {
         const saved = validId(id) ? readHerNeedSaved(row) : null;
         if (saved) this.saved.set(id, saved);
       }
@@ -201,6 +204,18 @@ export class HerNeedsHost {
     return true;
   }
 
+  /** The computer's clock was moved (../mood-clock.ts): a need she has goes on as it was, and none is waited for longer or skipped. */
+  clockMoved(by: number): void {
+    this.startedAt += by;
+    for (const entry of this.characters.values()) {
+      const state = entry.state = structuredClone(entry.state);
+      moveTimes(by, entry, 'lastTouch', 'sleepingSince'); moveTimes(by, entry.wake, 'at');
+      moveTimes(by, state, 'lastStartAt', 'lastStepAt', 'dreamUntil', 'wokeRolled'); moveTimes(by, state.active, 'since'); moveTimes(by, state.glow, 'since');
+      for (const snub of Object.values(state.snubs)) moveTimes(by, snub, 'at');
+    }
+    if (this.characters.size) this.scheduleSave();
+  }
+
   /** One chat turn: counts as a message to her and returns the one private line for this turn ('' when there is none). */
   chatTurn(characterId: string, now = this.now()): string {
     if (!validId(characterId) || !Number.isFinite(now)) return '';
@@ -279,16 +294,37 @@ export class HerNeedsHost {
     const file = this.options.file();
     // Never write before the stored file was read (or found missing), and never over an unreadable one.
     if (!file || this.loaded !== 'ready') return;
+    const write = this.options.write ?? atomicWriteFile;
+    this.queue = this.queue.then(async () => { await makeFolder(path.dirname(file)); await write(file, this.text()); }).catch(() => {});
+    await this.queue;
+  }
+
+  /** What the file holds, made when its turn in the queue comes: a character taken out meanwhile (the recycle bin) is not written back. */
+  private text(): string {
     const characters: Record<string, HerNeedSaved> = Object.fromEntries(this.saved);
     for (const [id, entry] of this.characters) characters[id] = serializeHerNeedState(entry.state);
-    const data = JSON.stringify({ version: 1, characters });
-    const write = this.options.write ?? atomicWriteFile;
-    this.queue = this.queue.then(async () => { await mkdir(path.dirname(file), { recursive: true }); await write(file, data); }).catch(() => {});
-    await this.queue;
+    return JSON.stringify({ version: 1, characters });
   }
 
   /** A pending save is written now and a write in flight is awaited; unchanged state writes nothing (CompanionService.flush). */
   settle(): Promise<void> { return this.saveTimer ? this.flush() : this.queue; }
+
+  /** Deleting a character (foundation/held-file.ts): her counts leave the file and come back with her. */
+  get recyclable(): HeldFile {
+    return {
+      hold: async run => {
+        await this.settle();
+        const result = this.queue.then(run);
+        this.queue = result.then(() => undefined, () => undefined);
+        return result;
+      },
+      held: (id, value) => {
+        const saved = value === undefined ? null : readHerNeedSaved(value);
+        this.characters.delete(id);
+        if (saved) this.saved.set(id, saved); else this.saved.delete(id);
+      },
+    };
+  }
 
   dispose(): void { if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; } }
 }

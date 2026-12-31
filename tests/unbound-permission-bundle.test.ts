@@ -1,8 +1,11 @@
 // Unbound v1 step 1 (I-136): the permission bundle (electron/unbound/permission-bundle.ts), the entry (entry.ts), its profile file
 // (entry-store.ts) and the switches it shares with the internal channel (agent-channel/bridge.ts createPerceptionSwitches).
 // Fake switches, fake clock: what turns on, what goes back, what the user changed by hand, a reply being written, a crash.
+import { voiceChatSlot } from '../electron/voice/voice-chat-slot';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import ts from 'typescript';
+import { wiringFunction, wiringNodes } from './helpers/wiring-source';
 import {
   BUNDLE_ITEMS, BUNDLE_SIGNATURE, PermissionBundle, REOPEN_TRIES, bundleDialog, bundleFactsFrom, bundleSwitch, faceReadinessFrom, notOpenedNotice,
   parseBundleSession, type BundleFacts, type BundleItem, type BundlePorts, type BundleSession, type FaceReadiness,
@@ -26,8 +29,6 @@ class FakeSwitches {
   calls: string[] = [];
   refuse = new Set<BundleItem>();
   saved: (BundleSession | null)[] = [];
-  reply = false;
-  waits = 0;
   ticker: (() => void) | null = null;
   face: FaceReadiness = READY_FACE;
   constructor(initial: Partial<BundleFacts> = {}) { this.facts = { ...OFF, ...initial }; }
@@ -39,9 +40,7 @@ class FakeSwitches {
       face: () => this.face,
       set: async (item, on) => { this.calls.push(`${item}:${on ? 'on' : 'off'}`); await tick(); if (!(on && this.refuse.has(item))) this.facts[item] = on; },
       save: async session => { this.saved.push(session ? structuredClone(session) : null); },
-      replyRunning: () => this.reply,
       every: (_ms, run) => { this.ticker = run; return () => { this.ticker = null; }; },
-      wait: async () => { this.waits++; if (this.waits >= 3) this.reply = false; },
     };
   }
 }
@@ -54,14 +53,27 @@ test('the page: one line per sense with what she uses it for, 已经开着 marke
   assert.match(lines[1], /^· 摄像头（发图片）：/);
   assert.match(lines[2], /^· 麦克风：.*（已经开着）$/);
   assert.ok(!lines[0].includes('已经开着') && !lines[1].includes('已经开着') && !lines[3].includes('已经开着'));
-  assert.match(page.detail, /她在外面时，这些一直开着（暂时不能单独关）；回到小窗时，会恢复成你进来前的设置，任何一项随时都能在设置里自己关掉。/);
+  assert.match(page.detail, /右键点她单独关掉.*你关掉的不会自己再打开，下次出来也先不开，直到你再打开。回到小窗时，没动过的恢复成你进来前的样子，你亲手开关过的照你选的。/);
   assert.match(page.detail, new RegExp(`百炼.*${ASSISTANT_NAME} 任务执行和密钥不会因为这里打开`));
   assert.equal(page.checkbox, '以后直接进，不再问');
   assert.ok(!/窗口位置/.test(page.detail), 'reading window positions is not in this bundle (not built yet)');
-  assert.match(bundleDialog(OFF, { supported: true, installed: true, enrolled: 0 }).detail, /认出是不是你（Beta）：.*（你还没登记自己的脸，登记之前它什么都不做）/);
-  assert.match(bundleDialog(OFF, { supported: true, installed: false, enrolled: 0 }).detail, /认出是不是你（Beta）：.*这里不会替你下载，这一项先不开/);
+  assert.match(bundleDialog(OFF, { supported: true, installed: true, enrolled: 0 }).detail, /认出是不是你：.*（你还没登记自己的脸，登记之前它什么都不做）/);
+  assert.match(bundleDialog(OFF, { supported: true, installed: false, enrolled: 0 }).detail, /认出是不是你：.*这里不会替你下载，这一项先不开/);
   assert.equal(bundleDialog(OFF, { supported: false, installed: false, enrolled: 0 }).detail.split('\n').filter(line => line.startsWith('· ')).length, 5, 'no face line where it cannot run');
   assert.equal(bundleDialog(null, READY_FACE).detail.includes('已经开着'), false, 'unknown switches are not claimed on');
+});
+
+test('the page says where the voice goes: on this computer, or to the address the user filled in; Chinese and English', () => {
+  const line = (away: boolean, translate?: typeof t) => bundleDialog(OFF, READY_FACE, translate, [], [], away).detail.split('\n').find(text => /^· (?:麦克风|Microphone)/.test(text))!;
+  assert.match(line(false), /你的声音在本机转成文字/);
+  assert.doesNotMatch(line(true), /本机转成文字/, 'an outside recognizer: nothing about this computer');
+  assert.match(line(true), /录音会发到你填的识别服务地址.*不保存录音/);
+  setUiLanguage('en');
+  try {
+    assert.match(line(false, t), /on this computer/);
+    assert.doesNotMatch(line(true, t), /on this computer|[一-鿿]/);
+    assert.match(line(true, t), /recording is sent to the recognition address you entered/);
+  } finally { setUiLanguage('zh-CN'); }
 });
 
 test('facts and switches: the bundle\'s levels are 姿势识别, 发图片, 和她一起听 (music), and each item maps to the user\'s own switch', () => {
@@ -87,10 +99,10 @@ test('apply: only what is off turns on, through the switches; the session is sav
   const outcome = await bundle.apply();
   assert.deepEqual(s.calls, ['camera:on', 'images:on', 'screen:on', 'listen:on', 'face:on'], 'the microphone was already on: untouched');
   assert.deepEqual(s.saved[0], { signature: BUNDLE_SIGNATURE, attempted: ['camera', 'images', 'screen', 'listen', 'face'], baseline: {}, touched: [] }, 'saved first');
-  assert.deepEqual(outcome, { alreadyOn: ['microphone'], opened: ['images', 'screen', 'listen', 'face'], notOpened: ['camera'], skipped: [] });
+  assert.deepEqual(outcome, { alreadyOn: ['microphone'], opened: ['images', 'screen', 'listen', 'face'], notOpened: ['camera'], skipped: [], keptOff: [] });
   assert.deepEqual(bundle.current!.baseline, { camera: false, images: true, screen: true, listen: true, face: true });
-  assert.deepEqual(notOpenedNotice(outcome), { title: '她出来了', detail: '这几样没打开：摄像头（姿势识别）。可能缺少本机组件，或者还没设置好；可以在设置的「输入与共享」和「隐私」里看看。' });
-  assert.equal(notOpenedNotice({ alreadyOn: [], opened: ['screen'], notOpened: [], skipped: [] }), null);
+  assert.deepEqual(notOpenedNotice(outcome), { title: '她出来了', detail: '这几样没打开：摄像头（姿势识别）。可能缺少本机组件，或者还没设置好；可以在控制窗口的「声音与感知」里看看。' });
+  assert.equal(notOpenedNotice({ alreadyOn: [], opened: ['screen'], notOpened: [], skipped: [], keptOff: [] }), null);
   assert.ok(s.ticker, 'watching, to keep them on while she is out');
 });
 
@@ -149,21 +161,54 @@ test('the way back (I-159 A): the bundle\'s items go back off, items that were o
   assert.equal(bundle.active, false);
 });
 
-test('the way back waits for a reply being written (turning screen sharing off would end it), but not forever', async () => {
+test('the way back closes everything at once: nothing waits for a reply (no switch going off cuts her any more, I-221)', async () => {
   const s = new FakeSwitches();
   const bundle = new PermissionBundle(s.ports());
   await bundle.apply();
-  s.reply = true; s.calls.length = 0;
+  s.calls.length = 0;
+  const back = bundle.restore('exit');
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  await back;
+  assert.deepEqual(s.calls, ['camera:off', 'images:off', 'microphone:off', 'screen:off', 'listen:off', 'face:off']);
+});
+
+test('the way back while she is answering what you said: everything else at once, the microphone after the reply (it would be cut), a minute at most', async () => {
+  const s = new FakeSwitches();
+  let writing = true, waits = 0;
+  const atFirstWait: string[] = [];
+  const bundle = new PermissionBundle({ ...s.ports(), voiceReplyRunning: () => writing, wait: async () => { if (!waits++) atFirstWait.push(...s.calls); if (waits === 3) writing = false; } });
+  await bundle.apply();
+  s.calls.length = 0;
   await bundle.restore('exit');
-  assert.equal(s.waits, 3, 'waited until the reply was done');
-  assert.ok(s.calls.includes('screen:off'));
-  const stuck = new FakeSwitches();
-  const ports = stuck.ports();
-  const never = new PermissionBundle({ ...ports, replyRunning: () => true, wait: async () => { stuck.waits++; } });
-  await never.apply();
-  await never.restore('exit');
-  assert.equal(stuck.waits, 240, 'one minute at most');
-  assert.ok(stuck.calls.includes('screen:off'));
+  assert.deepEqual(atFirstWait, ['camera:off', 'images:off', 'screen:off', 'listen:off', 'face:off']);
+  assert.equal(waits, 3);
+  assert.equal(s.calls.at(-1), 'microphone:off');
+  // never done: it still closes
+  writing = true; waits = -1000;
+  await bundle.apply();
+  await bundle.restore('exit');
+  assert.equal(waits, -760);
+  assert.equal(s.facts.microphone, false);
+});
+
+test('back to the small window while the entry is still opening: nothing further is turned on, and what had opened is closed', async () => {
+  const s = new FakeSwitches();
+  const ports = s.ports(), set = ports.set;
+  let back: Promise<void> | null = null;
+  const bundle = new PermissionBundle({ ...ports, set: async (item, on, guard) => {
+    if (on && item === 'images' && !back) back = bundle.restore('exit'); // the user goes back while this one opens
+    guard();
+    await set(item, on, guard);
+  } });
+  const outcome = await bundle.apply();
+  await back;
+  assert.deepEqual(s.calls.filter(call => call.endsWith(':on')), ['camera:on'], 'the one being opened and those after it stay closed');
+  assert.deepEqual(s.facts, OFF);
+  assert.deepEqual(outcome.notOpened, [], 'and no notice says they did not open');
+  assert.deepEqual(outcome.opened, []);
+  // a later entry opens as usual
+  const again = await bundle.apply();
+  assert.deepEqual(again.opened, ['camera', 'images', 'microphone', 'screen', 'listen', 'face']);
 });
 
 test('quitting while out: only the face check goes back now; the session stays for the next start to check', async () => {
@@ -218,7 +263,7 @@ test('a saved session is read strictly', () => {
 
 test('the profile file: one write at a time, the last state wins, a missing file is a fresh start', async () => {
   const files = new Map<string, string>();
-  const store = new UnboundEntryStore('C:\\profile', { read: async file => { const text = files.get(file); if (text === undefined) throw new Error('ENOENT'); return text; },
+  const store = new UnboundEntryStore('C:\\profile', { read: async file => { const text = files.get(file); if (text === undefined) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); return text; },
     write: async (file, data) => { await tick(); files.set(file, data); } });
   assert.deepEqual(await store.ready, { version: 1, skipAsk: null, session: null });
   void store.setSkipAsk(BUNDLE_SIGNATURE);
@@ -250,22 +295,22 @@ test('the shared switches go through the user\'s own handlers, as the pet window
 
 // ---- the entry ---------------------------------------------------------------------------------------------------------------
 
-function entrySetup(options: { answer?: { confirmed: boolean; remember: boolean }; skip?: string | null } = {}) {
+function entrySetup(options: { answer?: { confirmed: boolean; remember: boolean }; skip?: string | null; away?: () => boolean } = {}) {
   const s = new FakeSwitches();
   const bundle = new PermissionBundle(s.ports());
   let state: UnboundState = 'normal', skip: string | null = options.skip ?? null;
-  const log: string[] = [];
+  const log: string[] = [], pages: string[] = [];
   let answer = options.answer ?? { confirmed: true, remember: false };
   let pending: ((value: { confirmed: boolean; remember: boolean }) => void) | null = null;
   let holdNext = false;
   const entry = new UnboundEntry({
     state: () => state, enter: () => { log.push('enter'); state = 'entering'; }, exit: () => { log.push('exit'); state = 'normal'; },
-    ask: page => { log.push(`ask:${page.message}`); return holdNext ? new Promise(resolve => { pending = resolve; }) : Promise.resolve(answer); },
+    ask: page => { log.push(`ask:${page.message}`); pages.push(page.detail); return holdNext ? new Promise(resolve => { pending = resolve; }) : Promise.resolve(answer); },
     skipAsk: () => skip, setSkipAsk: async value => { log.push(`remember:${value}`); skip = value; },
-    bundle, read: () => ({ ...s.facts }), face: () => s.face, outcome: outcome => log.push(`outcome:${outcome.opened.length}`),
+    bundle, read: () => ({ ...s.facts }), face: () => s.face, ...(options.away ? { voiceAway: options.away } : {}), outcome: outcome => log.push(`outcome:${outcome.opened.length}`),
     failed: () => log.push('failed'),
   });
-  return { s, bundle, entry, log, set state(value: UnboundState) { state = value; }, get state() { return state; },
+  return { s, bundle, entry, log, pages, set state(value: UnboundState) { state = value; }, get state() { return state; },
     setAnswer: (value: typeof answer) => { answer = value; }, hold: () => { holdNext = true; }, release: (value: typeof answer) => { holdNext = false; pending?.(value); } };
 }
 
@@ -307,6 +352,24 @@ test('entry: 「以后直接进，不再问」 skips the page for this list only
   const older = entrySetup({ skip: 'unbound-bundle-0:camera' });
   await older.entry.toggle();
   assert.equal(older.log[0], 'ask:让她出来，在你的电脑上生活');
+});
+
+test('entry: 「以后直接进，不再问」 given while the voice stayed here does not cover an outside address; one given for the address covers both', async () => {
+  let away = false;
+  const t = entrySetup({ answer: { confirmed: true, remember: true }, away: () => away });
+  const again = async () => { t.state = 'normal'; t.log.length = 0; await t.entry.toggle(); return t.log.some(line => line.startsWith('ask')); };
+  assert.equal(await again(), true);
+  assert.equal(await again(), false, 'remembered');
+  away = true;
+  assert.equal(await again(), true, 'the user switched to an outside address since');
+  assert.match(t.pages.at(-1)!, /录音会发到你填的识别服务地址/);
+  assert.equal(await again(), false, 'remembered for the address');
+  away = false;
+  assert.equal(await again(), false, 'back on this computer: nothing new to ask');
+  const broken = entrySetup({ skip: BUNDLE_SIGNATURE, away: () => { throw new Error('no settings'); } });
+  await broken.entry.toggle();
+  assert.equal(broken.pages.length, 1, 'not known: asked, and nothing is claimed about this computer');
+  assert.doesNotMatch(broken.pages[0]!, /本机转成文字/);
 });
 
 test('entry: the developer switch enters without the bundle; any return to normal still puts back a bundle that was on', async () => {
@@ -370,4 +433,17 @@ test('entry: quitting while out puts the face check back', async () => {
   t.s.calls.length = 0;
   await t.entry.quit();
   assert.deepEqual(t.s.calls, ['face:off']);
+});
+
+test('which reply counts: the one a spoken sentence reserves, not a typed one', () => {
+  const pending = new Map<string, unknown>();
+  const { reserveChat } = voiceChatSlot(() => pending as never, () => false); // the wiring's ports (electron/voice/voice-chat-slot.ts)
+  const code = ts.transpileModule(`${wiringFunction('voiceReplyRunning')}
+    return { voiceReplyRunning };`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+  const wired = new Function('pending', code)(pending) as { voiceReplyRunning(): boolean };
+  pending.set('typed', { kind: 'chat' });
+  assert.equal(wired.voiceReplyRunning(), false);
+  pending.clear();
+  assert.equal(reserveChat('spoken', new AbortController(), 1), true);
+  assert.equal(wired.voiceReplyRunning(), true);
 });

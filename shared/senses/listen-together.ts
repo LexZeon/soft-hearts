@@ -8,6 +8,12 @@
 import type { AudioReadingView } from '../voice';
 
 /** Every bound of the feature in one place (all trial values; the record says why each is what it is). */
+/** 「清空原文」 when the file could not be written (the page's own error; English in ui-copy.listen.en.ts). */
+export const LISTEN_NOT_CLEARED = '没清掉：文件没写成，存下的原文还在这台电脑上。请再点一次「清空原文」。';
+/** The same click while the file does not open (the next one reads it again), and while it is damaged and cannot be moved aside (it is never written over). */
+export const LISTEN_NOT_OPEN = '没清完：这次听到的已经清掉，但存原文的文件打不开（可能正被别的程序占着），以前存下的可能还在里面。等那个程序放开它，再点「清空原文」会重新读一次。';
+export const LISTEN_DAMAGED = '没清完：这次听到的已经清掉，但存原文的文件坏了，也挪不开，软件不会改动它，以前存下的可能还在里面。它是配置文件夹里的 listen-together.json；重开应用或再点一次，会再试着把它挪开。';
+
 export const LISTEN_LIMITS = Object.freeze({
   /** Raw text: keep at least the latest this many segments… */
   keepSegments: 20,
@@ -109,7 +115,9 @@ export interface ListenNote extends ListenNoteBody {
 
 /** The control window's view: counts of raw material and the notes (newest first). No raw text. */
 export interface ListenTogetherView {
-  raw: { segments: number; characters: number; oldestAt: number | null };
+  /** `lately`: words of "just talk" (or not judged yet) are in memory: never saved, but they may go with the user's next message, and the clear takes them too.
+   * `left`: the user cleared, and the file could not be written: the old text may still be in it. `unopened`: the file could not be opened (yet). */
+  raw: { segments: number; characters: number; oldestAt: number | null; lately?: true; left?: true; unopened?: true };
   notes: ListenNoteView[];
   total: number;
 }
@@ -169,4 +177,21 @@ export function listenMusicSwitchOn(view: Pick<AudioReadingView, 'sources'> | nu
 export function listenWordsOn(view: Pick<AudioReadingView, 'sources'> | null | undefined): boolean {
   const system = view?.sources?.['system-audio'];
   return system?.music?.intent === true || system?.movie?.intent === true;
+}
+
+/** The note button (「和她一起听」) in words: it opens the panel with the switch, so it says what the switch there says (2026-12-30, docs/claude/2026-12-30-says-true.md). */
+export const LISTEN_BUTTON_TOOLTIPS = Object.freeze({
+  on: '和她一起听：开着，点开面板可以关掉',
+  starting: '和她一起听：正在连接',
+  error: '和她一起听：没能听到电脑的声音，点开面板关掉再打开',
+  off: '和她一起听：关着，点开面板可以打开',
+  watching: '和她一起听：关着，在听台词的是「和她一起看」。点开面板可以打开',
+} as const);
+export interface ListenButtonLook { on: boolean; tooltip: string }
+/** Lit exactly while the switch in its panel is on: 一起看's dialogue is another switch's (the eye button), and never lights this one. */
+export function listenButtonLook(view: Pick<AudioReadingView, 'sources'> | null | undefined, systemDance: boolean): ListenButtonLook {
+  const system = view?.sources?.['system-audio'];
+  if (!listenMusicSwitchOn(view, systemDance)) return { on: false, tooltip: system?.movie?.intent === true ? LISTEN_BUTTON_TOOLTIPS.watching : LISTEN_BUTTON_TOOLTIPS.off };
+  const phase = listenWordsOn(view) ? system?.capture?.phase : 'ready'; // the rhythm alone has no words to wait for
+  return { on: true, tooltip: phase === 'error' ? LISTEN_BUTTON_TOOLTIPS.error : phase === 'ready' || phase === 'paused' ? LISTEN_BUTTON_TOOLTIPS.on : LISTEN_BUTTON_TOOLTIPS.starting };
 }

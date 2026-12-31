@@ -12,8 +12,10 @@ import type { UnboundState } from '../../shared/unbound/scene';
 import type { HeadSpot, UnboundTouchReport } from '../../shared/unbound/typing';
 import { INPUT_BOX_SIZE, INPUT_PANEL_SIZE, placeInputBox } from '../../shared/unbound/typing';
 import type { Rect } from '../../shared/unbound/world';
+import { joinMarked, readPastedMarks, trimMarked, type PastedMarks } from '../../shared/foundation/pasted-marks';
 import { SEND_DROP_HINT, SEND_DROP_KNOBS } from '../../shared/brain';
 import type { SayHeard, UnboundSayAcks } from './say-ack';
+import type { CardRoom } from '../../shared/unbound/card-room';
 import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
 import { globalAccelerator } from '../../shared/foundation/ui-language';
 
@@ -23,12 +25,12 @@ export const TYPING_SHORTCUT = globalAccelerator('T'); // Ctrl+Alt+T; ⌃⌥T on
 /** 'sent': handed to the control window (whether it really went out comes back as an ack, electron/unbound/say-ack.ts). */
 export type SayResult = 'sent' | 'unavailable';
 export const SUBMIT_HINTS = Object.freeze({
-  empty: '', unavailable: `现在发不出去（${ASSISTANT_NAME} 暂时用不了），过一会儿再试。`, away: '她已经回小窗了。', dropped: SEND_DROP_HINT,
+  empty: '', moved: '她不在台上了，这句还没发。再按一次回车发出去。', unavailable: `现在发不出去（${ASSISTANT_NAME} 暂时用不了），过一会儿再试。`, away: '她已经回小窗了。', dropped: SEND_DROP_HINT, long: '这句超过两千字，没发出去。',
 });
 /** The line's number and its submit time, handed on with it (electron/unbound/say-line.ts). */
-export interface SayTag { line: number; sentAt: number }
+export interface SayTag { line: number; sentAt: number; /** 2026-12-26: a sentence you said, not typed. */ spoken?: true; /** I-316: what of the line was pasted into the box. */ pasted?: PastedMarks }
 /** A line that did not go out, put back in the box (2026-11-22). */
-export interface BoxRefill { text: string; hint: string }
+export interface BoxRefill { text: string; hint: string; /** I-316: what of it was pasted. */ pasted?: PastedMarks; /** The box's words were written to someone else than it is for now. */ moved?: true; /** The box is open now: what is being typed in it stays, after the line. */ keep?: true }
 
 export interface InputBoxPort {
   /**
@@ -37,6 +39,8 @@ export interface InputBoxPort {
    */
   open(rect: Rect, panel?: boolean, refill?: BoxRefill): void;
   close(): void;
+  /** What stands half typed goes to the small window (she is leaving); true: all the box held went. */
+  carry?(): boolean;
   destroy(): void;
   /** Step 4: the box is on screen now (it also hides itself when it loses focus). */
   isOpen?(): boolean;
@@ -46,37 +50,58 @@ export interface TypingPorts {
   touch(value: unknown): boolean;
   /** The chat path (electron/main.ts): the same host `chat` request the chat boxes make, through the window that owns the reading. */
   say(text: string, tag?: SayTag): SayResult;
+  /** 2026-12-25: she could not answer the last time she was asked (ChatAvailability's state). A line sent then that finds nobody either opens the box again. */
+  outage?(): boolean;
   /** 2026-11-22: the control window's word on each line (sent / dropped); without it a handed-on line counts as sent, as before. */
   acks?: UnboundSayAcks;
   /** How long the box waits for that word before it closes anyway (SEND_DROP_KNOBS.unboundAckWaitMs). */
   ackWaitMs?: number;
   shortcut: { register(accelerator: string, run: () => void): boolean; unregister(accelerator: string): void };
   input: InputBoxPort;
+  /** T-1991: the help card stands where it is; the box opens out from under it. */
+  room?: CardRoom;
   state(): UnboundState;
   /** The Unbound window's rectangle and the work area it covers (screen coordinates); null when she has no window. */
   window(): Rect | null;
   /** Asks the page where her head is now (null: no answer in time, or her head is not on the window). */
   askHead(): Promise<HeadSpot | null>;
-  /** The line the user sent, shown briefly near her. */
-  said(text: string): void;
+  /** I-209: whom a line typed now is for, and turning the box back to that one (null: the first one); absent: only her. */
+  addressee?: { get(): string | null; set(id: string | null): void };
+  primary?(): string | null;
+  /** The line the user sent, shown briefly near the one it was sent to (`to`; null: the first one), whoever you clicked since. */
+  said(text: string, to: string | null): void;
   clock(): number;
 }
 
 /** 2026-11-23: a key in her box this recently (ms) counts as you typing now (her kiss / hug gate); the box merely open does not. */
 export const TYPING_RECENT_MS = 2_000;
 
+/** The longest line her box holds (src/unbound/input.html). */
+const LINE_MAX = 2_000;
+
 export class UnboundTyping {
   private registered = false;
   private opening = 0;
   private typedAt = -Infinity;
+  /** Whom the box was last opened for (null: the first one), and when. */
+  private boxFor: string | null = null;
+  private boxAt = 0;
+  private boxRect: Rect | null = null;
+  /** 2026-12-23: lines that did not go out and are not in the box yet, each with whom it was for. */
+  private back: { line: string; pasted?: PastedMarks; to: string | null; hint?: string; home?: () => void }[] = [];
+  /** 2026-12-26: spoken sentences standing in her box, and those returned() has just put together for it: each one's way home. */
+  private inBox: (() => void)[] = [];
+  private taken: (() => void)[] = [];
+  /** Lines the box is waiting for now (it shows the last one until it hears). */
+  private waiting = 0;
   constructor(private readonly ports: TypingPorts) {}
 
   /** A click on her. The page has checked that it was a click (shared/unbound/click.ts); the host checks she is out. */
-  click(report: UnboundTouchReport): void {
+  click(report: UnboundTouchReport, other?: (value: unknown) => unknown): void {
     if (this.ports.state() !== 'unbound') return;
     if (report.menu) { this.openAt(report.head, true); return; } // I-190: a right click opens the senses panel; it is not a touch
     // I-194: a click that opens the box is wanting to talk, not a touch. It is a touch only while the box is already open, or a press held still (`hold`).
-    if (report.hold === true || this.boxOpen) this.ports.touch({ kind: 'click', part: report.part, side: report.side, where: 'unbound', at: this.ports.clock() });
+    if (report.hold === true || this.boxOpen) (other ?? ((value: unknown) => this.ports.touch(value)))({ kind: 'click', part: report.part, side: report.side, where: 'unbound', at: this.ports.clock() });
     if (report.hold !== true) this.openAt(report.head);
   }
 
@@ -97,43 +122,123 @@ export class UnboundTyping {
    * 2026-11-23: the host decides the line's end itself (the request carrying its number was accepted, or it was taken back and is refused
    * from then on), so the box never says "没发出去" about a line that still goes out; still on its way, the line shows near her only once sent.
    */
-  async submit(text: unknown): Promise<{ ok: boolean; hint?: string }> {
+  async submit(text: unknown, gone: () => boolean = () => false, home?: () => void, marks?: unknown): Promise<{ ok: boolean; hint?: string }> {
     if (this.ports.state() !== 'unbound') { this.close(); return { ok: false, hint: SUBMIT_HINTS.away }; }
-    const line = typeof text === 'string' ? text.replace(/\r\n?/g, '\n').trim().slice(0, 2_000) : '';
+    const whole = typeof text === 'string' ? text.replace(/\r\n?/g, '\n') : '';
+    const { text: line, pasted } = trimMarked(whole, readPastedMarks(marks, whole.length)), part = pasted ? { pasted } : {};
     if (!line) return { ok: false, hint: SUBMIT_HINTS.empty };
-    this.typedAt = -Infinity; // 2026-11-23: the keys of the line being sent are not "typing now": her reply to it is never gated by them
-    const acks = this.ports.acks, tag = acks?.start(heard => this.ended(line, heard));
+    if (line.length > LINE_MAX) return { ok: false, hint: SUBMIT_HINTS.long }; // lines that came back and new words, together too long: nothing is cut off, all stays in the box
+    // Spoken sentences standing in the box go out with this line; while it is not sent they are still there, with their way home.
+    const mine = home ? [] : this.inBox, stays = () => { this.inBox = [...mine, ...this.inBox]; };
+    const way = home ?? (mine.length ? () => { for (const go of mine) go(); } : undefined);
+    if (!home) this.inBox = [];
+    if (!home) this.typedAt = -Infinity; // 2026-11-23: the keys of the line being sent are not "typing now": her reply to it is never gated by them
+    const to = this.recipient();
+    // 2026-12-26: written for one who is no longer the one it would go to (she stepped down): not sent on this Enter; the box says whom it is for now.
+    if (!home && this.boxRect && this.boxFor !== to) {
+      stays(); this.boxFor = to;
+      this.ports.input.open(this.boxRect, false, { text: line, hint: SUBMIT_HINTS.moved, moved: true, ...part });
+      return { ok: false, hint: SUBMIT_HINTS.moved };
+    }
+    const outage = this.ports.outage?.() === true;
+    const acks = this.ports.acks, tag = acks?.start(heard => this.ended({ line, ...part }, to, heard, way),
+      // Sent, but she could not answer (Claude failed): in the box when the user opens it next; nothing opens by itself, she has said why. Known to be out already: she says it once, so this time the box does.
+      () => { if (outage) this.refill({ line, ...part }, to, SUBMIT_HINTS.unavailable, way); else if (way && this.ports.state() !== 'unbound') way(); else this.back.push({ line, ...part, to, ...(way ? { home: way } : {}) }); }, !!home);
     let result: SayResult;
-    try { result = this.ports.say(line, tag); } catch (error) { if (tag) acks!.forget(tag.line); throw error; } // the box says it could not send
-    if (result === 'unavailable') { if (tag) acks!.forget(tag.line); return { ok: false, hint: SUBMIT_HINTS.unavailable }; }
-    const heard = tag ? await acks!.wait(tag.line, this.ports.ackWaitMs ?? SEND_DROP_KNOBS.unboundAckWaitMs) : 'sent';
+    try { result = this.ports.say(line, tag && { ...tag, ...(home ? { spoken: true as const } : {}), ...part }); } catch (error) { if (tag) acks!.forget(tag.line); stays(); throw error; } // the box says it could not send
+    if (result === 'unavailable') { if (tag) acks!.forget(tag.line); stays(); return { ok: false, hint: SUBMIT_HINTS.unavailable }; }
+    const box = this.opening; // the box as it stands: opened or closed since, its field no longer shows this line
+    this.waiting++;
+    let heard: SayHeard | null = 'sent';
+    try { if (tag) heard = await acks!.wait(tag.line, this.ports.ackWaitMs ?? SEND_DROP_KNOBS.unboundAckWaitMs); } finally { this.waiting--; }
     if (heard && heard !== 'sent') {
-      if (this.boxOpen && this.ports.state() === 'unbound') return { ok: false, hint: SUBMIT_HINTS.dropped };
-      this.refill(line);
+      const shows = !gone() && box === this.opening && this.boxOpen && !this.waiting && this.ports.state() === 'unbound';
+      if (shows && !this.back.length) { stays(); return { ok: false, hint: SUBMIT_HINTS.dropped }; }
+      if (shows) this.close(); // an earlier line came back too: the box opens again with both, in their order
+      this.refill({ line, ...part }, to, undefined, way);
       return { ok: false };
     }
     // 2026-11-23: still on its way (null) is not a failure: the box closes, and the line shows near her only once it really went out.
-    if (heard === 'sent') this.shown(line);
-    this.close();
+    if (heard === 'sent') this.shown(line, to);
+    if (box === this.opening && !gone()) this.close(); // opened again since, or a new page: the next line is being typed in it
+    this.giveBack(); // an earlier line came back meanwhile
     return { ok: true };
   }
 
+  /**
+   * 2026-12-26: a sentence of voice input for `to`, the one you clicked: her turn, exactly as a line typed to her. What stands in the box
+   * stays there; a sentence that does not go out comes back in her box like a typed one. `home`: she or the full screen is not there to take
+   * it (now, or while it still waits or stands in the box): the words go back to the small window's input box. Nothing you said is lost.
+   */
+  async spoken(text: string, to: string, home: () => void): Promise<void> {
+    if (this.ports.state() !== 'unbound') { home(); return; }
+    const at = () => this.ports.addressee?.get() ?? null, was = at();
+    try { this.ports.addressee?.set(to); } catch { /* she left the stage */ }
+    if (at() !== to) { home(); return; } // she left the stage: never sent to someone else in her place
+    const sending = this.submit(text, () => true, home); // reads whom it is for before its first wait
+    if (was !== to) try { this.ports.addressee?.set(was); } catch { /* she left the stage */ }
+    const result = await sending;
+    if (!result.ok && result.hint) this.refill({ line: text }, to, result.hint, home);
+  }
+
   /** How a line ended after the box stopped waiting (electron/unbound/say-ack.ts, exactly once): shown as said, or back in the box. */
-  private ended(line: string, heard: SayHeard): void { if (heard === 'sent') this.shown(line); else this.refill(line); }
+  private ended(said: { line: string; pasted?: PastedMarks }, to: string | null, heard: SayHeard, home?: () => void): void { if (heard === 'sent') this.shown(said.line, to); else this.refill(said, to, undefined, home); }
 
-  private shown(line: string): void { try { this.ports.said(line.slice(0, 200)); } catch { /* the line is a courtesy */ } }
+  private shown(line: string, to: string | null): void { try { this.ports.said(line.slice(0, 200), to === this.ports.primary?.() ? null : to); } catch { /* the line is a courtesy */ } }
 
-  /** A line that did not go out comes back in the box with the hint, beside her head, while she is still out. */
-  private refill(line: string): void {
-    if (this.ports.state() !== 'unbound') return;
-    const ticket = ++this.opening;
+  /**
+   * A line that did not go out comes back in the box with the hint, beside her head. 2026-12-23: it is kept until it stands in the box. Before,
+   * another line closing the box, or one coming back a moment later, dropped it without a word. While a line is still being sent the box is
+   * that line's; she went home: it is there the next time the box opens.
+   */
+  private refill(said: { line: string; pasted?: PastedMarks }, to: string | null, hint?: string, home?: () => void): void {
+    if (home && this.ports.state() !== 'unbound') { home(); return; }
+    this.back.push({ ...said, to, ...(hint ? { hint } : {}), ...(home ? { home } : {}) }); this.giveBack();
+  }
+
+  /** The full screen is gone: every spoken sentence still held here goes to the small window. */
+  private sendHome(): void {
+    if (this.ports.input.carry?.()) this.inBox = []; // the spoken sentences in the box went with it: not a second time
+    const homes = [...this.inBox, ...this.back.flatMap(item => item.home ? [item.home] : [])];
+    this.inBox = []; this.back = this.back.filter(item => !item.home);
+    for (const home of homes) { try { home(); } catch { /* the window is closing */ } }
+  }
+
+  // Resolve the stage's first-seat alias before waiting. The next main character shares the seat, never the queue.
+  private recipient(): string | null { return this.ports.addressee?.get() ?? this.ports.primary?.() ?? null; }
+
+  private giveBack(): void {
+    if (!this.back.length || this.waiting || this.ports.state() !== 'unbound') return;
     void Promise.resolve().then(() => this.ports.askHead()).catch(() => null).then(head => {
-      if (ticket !== this.opening || this.ports.state() !== 'unbound') return;
-      this.openAt(head, false, { text: line, hint: SUBMIT_HINTS.dropped });
+      if (this.waiting || this.ports.state() !== 'unbound' || !this.back.length) return;
+      // T-1972: a box open for someone else is left as it is (the next Enter would send what stands in it to the line's one); the line waits.
+      // (`returned` below takes only the lines of the one the box is for.)
+      if (!this.boxOpen) try { this.ports.addressee?.set(this.back[0].to === this.ports.primary?.() ? null : this.back[0].to); } catch { /* she left the stage: the box is the first one's */ }
+      const first = this.back[0];
+      if (!this.boxOpen && first.home && (this.recipient()) !== first.to) { this.back.shift(); first.home(); this.giveBack(); return; } // she left
+      const refill = this.returned();
+      if (refill) this.openAt(head, false, refill);
     });
   }
 
-  cancel(): void { this.close(); }
+  /** The lines that came back for the one the box is for now, in the order they were sent; none: undefined. */
+  private returned(): BoxRefill | undefined {
+    const to = this.recipient(), mine: typeof this.back = [];
+    let room = LINE_MAX;
+    for (const item of this.back) { if (item.to !== to) continue; room -= item.line.length + 1; if (mine.length && room < 0) break; mine.push(item); } // more than one box holds: the rest next time
+    if (!mine.length) return undefined;
+    this.back = this.back.filter(item => !mine.includes(item));
+    this.taken = mine.flatMap(item => item.home ? [item.home] : []);
+    return { ...joinMarked(mine.map(item => ({ text: item.line, pasted: item.pasted })), ' '), hint: mine.find(item => item.hint)?.hint ?? SUBMIT_HINTS.dropped, ...(this.boxOpen && !(this.boxFor !== to && this.typedAt >= this.boxAt) ? { keep: true as const } : {}) }; // T-1972: words typed for someone else do not go along
+  }
+
+  /** Esc. A line that waited while the box was someone else's comes up now. */
+  cancel(): void {
+    const was = this.recipient();
+    this.inBox = []; // Esc: you dropped what stood there
+    this.close();
+    if (this.back.some(item => item.to !== was)) this.giveBack();
+  }
 
   /** Every change of state: the shortcut lives exactly while she is out; the box never outlives her. */
   modeChanged(state: UnboundState): void {
@@ -141,6 +246,7 @@ export class UnboundTyping {
       if (!this.registered) this.registered = this.ports.shortcut.register(TYPING_SHORTCUT, () => { void this.openFromShortcut(); });
       return;
     }
+    this.sendHome();
     if (this.registered || state === 'normal') { try { this.ports.shortcut.unregister(TYPING_SHORTCUT); } catch { /* already gone */ } this.registered = false; }
     this.close();
     if (state === 'normal') this.ports.input.destroy();
@@ -150,25 +256,39 @@ export class UnboundTyping {
   /** Step 4: her input box is open (you are typing to her): her own life yields to you. */
   get boxOpen(): boolean { try { return this.ports.input.isOpen?.() === true; } catch { return false; } }
   /** 2026-11-23 (the box had come back open with a line that had not gone out, and nobody typed): a key went in just now. */
-  typed(): void { this.typedAt = this.ports.clock(); }
+  typed(emptied = false): void { this.typedAt = this.ports.clock(); if (emptied) this.inBox = []; } // deleted by you: it goes nowhere
   /** You are typing to her now: the box is open and a key went in within TYPING_RECENT_MS. */
-  get typingNow(): boolean { const now = this.ports.clock(); return this.boxOpen && now >= this.typedAt && now - this.typedAt < TYPING_RECENT_MS; }
+  get typingNow(): boolean { return this.typedWithin(TYPING_RECENT_MS); }
+  /** The box is open and a key went in within `ms` (her answer to a touch waits longer than her kiss does: knobs boxTypingMs). */
+  typedWithin(ms: number): boolean { const now = this.ports.clock(); return this.boxOpen && now >= this.typedAt && now - this.typedAt < ms; }
 
   quit(): void {
+    this.sendHome();
     try { this.ports.shortcut.unregister(TYPING_SHORTCUT); } catch { /* quitting */ }
     this.registered = false;
     this.ports.input.destroy();
   }
 
-  private close(): void { this.opening++; try { this.ports.input.close(); } catch { /* a closing window */ } }
+  private close(): void { this.boxRect = null; this.opening++; try { this.ports.input.close(); } catch { /* a closing window */ } }
 
   private openAt(head: HeadSpot | null, panel = false, refill?: BoxRefill): void {
     const window = this.ports.window();
-    if (!window) return;
+    if (!window) {
+      const homes = this.taken; this.taken = [];
+      if (refill) this.back.unshift({ line: refill.text, ...(refill.pasted ? { pasted: refill.pasted } : {}), to: this.recipient(), ...(homes.length ? { home: () => { for (const home of homes) home(); } } : {}) });
+      return;
+    }
+    refill ??= this.returned(); // whatever opens the box, a line that came back is in it
+    const homes = this.taken; this.taken = [];
+    this.inBox.push(...homes);
     const spot = head ? { x: window.x + head.x, y: window.y + head.y, r: head.r } : null;
-    const rect = placeInputBox(spot, window, panel ? INPUT_PANEL_SIZE : INPUT_BOX_SIZE);
+    const beside = placeInputBox(spot, window, panel ? INPUT_PANEL_SIZE : INPUT_BOX_SIZE);
+    const rect = this.ports.room?.place('box', beside, window, spot) ?? beside;
     this.opening++;
+    this.boxFor = this.recipient();
+    this.boxAt = this.ports.clock();
     const at = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    this.boxRect = at;
     if (refill) this.ports.input.open(at, panel, refill);
     else if (panel) this.ports.input.open(at, true);
     else this.ports.input.open(at);

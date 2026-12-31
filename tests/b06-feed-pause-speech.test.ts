@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import ts from 'typescript';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import { DEFAULT_TTS_CONFIG, type ApprovedReplySpeechSegment, type TtsConfig, type TtsStreamEvent } from '../shared/voice/tts';
 import { validateSpeechDiagnosticRecord, type SpeechDiagnosticRecord } from '../shared/voice/speech-diagnostics';
@@ -12,6 +13,8 @@ import { ReplyPresentationState } from '../src/brain/reply-presentation';
 import { CANCEL_SETTLE_MS, PAUSE_CONFIRM_MS, RESUME_CONFIRM_MS, SpeechOutput, type SystemSpeechEvent } from '../src/voice/speech';
 import { flush, pcm } from './helpers/r02-audio-world';
 import { pausableEngine, pauseAudioWorld, type PlayedSpan } from './helpers/feed-pause-audio';
+import { expression } from './helpers/chat-world';
+import { rendererSource } from './helpers/renderer-source';
 
 /*
  * B06 × R02 A snack at her mouth pauses speech and
@@ -405,4 +408,24 @@ test('B06 bubble: the paced reveal freezes, keeps the rest of its hold, and show
   advance(10_000);
   assert.equal(paints.at(-1)!.text, more);
   assert.equal(drained, 1, 'the reply still drains exactly once');
+});
+
+test('B06 as wired: the other window is told to hold its reading, and with read-aloud off she eats without a sound', async t => {
+  const e = pausableEngine(t), sent: unknown[] = [], cues: string[] = [], voice = { enabled: true };
+  const ast = ts.createSourceFile('renderer.ts', rendererSource(), ts.ScriptTarget.Latest, true), made: ts.NewExpression[] = [];
+  const visit = (node: ts.Node): void => { if (ts.isNewExpression(node) && node.expression.getText(ast) === 'FeedSpeechPause') made.push(node); ts.forEachChild(node, visit); };
+  visit(ast);
+  assert.equal(made.length, 1);
+  const options = expression<ConstructorParameters<typeof FeedSpeechPause>[0]>(made[0].arguments![0].getText(ast), {
+    sharedPause: { as: () => ({ pause() {}, resume() {} }) }, feedPauseChannel: { postMessage: (message: unknown) => sent.push(message) }, settings: { voice },
+    chosenFeedCues: { play: async (kind: string) => { cues.push(kind); return null; }, stop() {} } });
+  const pause = new FeedSpeechPause({ ...options, timers: e.timers, now: e.now });
+  pause.feedback(feed(1)); await e.advance(100);
+  assert.deepEqual(sent, [{ paused: true }], 'the reading may be in the other window');
+  assert.deepEqual(cues, ['ah']);
+  pause.feedback(feed(0)); await e.advance(FEED_RESUME_DELAY_MS);
+  assert.deepEqual(sent.at(-1), { paused: false });
+  voice.enabled = false;
+  pause.feedback(feed(1)); await e.advance(100);
+  assert.deepEqual(cues, ['ah'], 'read-aloud is off: her mouth opens, nothing sounds');
 });

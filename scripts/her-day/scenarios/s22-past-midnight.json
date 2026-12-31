@@ -1,0 +1,77 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 2,
+  "realerEmotions": false,
+  "userMood": "tired",
+  "interactions": [
+    {
+      "at": "25:10",
+      "kind": "pat"
+    }
+  ],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "company",
+      "from": "22:00",
+      "to": "22:25"
+    },
+    {
+      "activity": "drowsy",
+      "from": "24:30",
+      "to": "24:50"
+    }
+  ],
+  "specifics": [
+    "报告",
+    "过十二点",
+    "写完了",
+    "去睡了"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s22-past-midnight",
+  "title": "陪用户赶报告过了午夜",
+  "purpose": "她一直在屏幕上，从晚上九点到凌晨三点半，跨过本地零点：看她说到待了多久（跨午夜连起来算、也按两个本地日各算）对不对，凌晨她的反应仍是她自己的，不催他睡。",
+  "card": {
+    "preset": "mumi",
+    "language": "zh"
+  },
+  "date": "2026-03-18",
+  "visibility": [
+    {
+      "at": "21:00",
+      "event": "start"
+    },
+    {
+      "at": "27:30",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "21:05",
+      "text": "今晚要赶一份报告，可能要弄到很晚"
+    },
+    {
+      "at": "23:50",
+      "text": "还在写，你先别管我"
+    },
+    {
+      "at": "24:20",
+      "text": "过十二点了……"
+    },
+    {
+      "at": "26:40",
+      "text": "终于写完了，我去睡了"
+    }
+  ]
+}

@@ -24,6 +24,7 @@ import { REST_TARGETS } from '../src/unbound/motion/generator';
 import { CursorAcross } from '../src/unbound/go-cursor';
 import type { UnboundBubble } from '../shared/unbound/scene';
 import { laptopLens } from './helpers/unbound-peek';
+import { bodyStart } from '../shared/actions';
 
 const K = HER_POSITION_KNOBS;
 const ACROSS = [0.02, 0.1, 0.14, 0.2, 0.3, 0.38, 0.5, 0.62, 0.7, 0.86, 0.9, 0.98];
@@ -114,12 +115,15 @@ test('come-near never goes nearer than her whole body fits; her mood leans the s
   assert.ok(warm.spot.size > tense.spot.size, `warm ${warm.spot.size} > tense ${tense.spot.size}`);
 });
 
-test('the gates: pulled, a game, asleep, the box open, a peek or a close moment, not shown block; a call does not', () => {
-  const open: GoGates = { shown: true, asleep: false, pulled: false, playing: false, typing: false, busy: false };
+test('the gates: not shown and the box open block; what holds her body (a pull, a game, asleep, a peek or a close moment) is her body\'s table; a call does not', () => {
+  const open: GoGates = { shown: true, typing: false };
   assert.equal(goBlock(open), null);
-  for (const [key, why] of [['shown', 'not-shown'], ['asleep', 'asleep'], ['pulled', 'pulled'], ['playing', 'playing'], ['typing', 'typing'], ['busy', 'busy']] as const) {
+  for (const [key, why] of [['shown', 'not-shown'], ['typing', 'typing']] as const) {
     assert.equal(goBlock({ ...open, [key]: key === 'shown' ? false : true }), why, key);
   }
+  // I-279: her body's table, column walk.reply (shared/behaviors/body-hold): the old gates are its rows now
+  for (const row of ['sleep', 'pull', 'peek', 'close', 'game', 'give'] as const) assert.equal(bodyStart([row], 'walk', 'reply').verdict, 'refuse', row);
+  assert.equal(bodyStart(['hands-own'], 'walk', 'reply').verdict, 'yield', 'her own hand reach goes back first, then she walks (I-279 question 1)');
   assert.ok(!('inCall' in open), 'there is no call gate');
   assert.deepEqual(['call', 'pull', 'play', 'click', 'typing', 'waiting', 'reply', 'reading'].filter(interruptsGoWalk), ['pull', 'play', 'click']);
 });
@@ -197,6 +201,19 @@ test('a walk she chose keeps going while she talks, in a call and when you open 
   }
 });
 
+test('the click that opened the box, a moment before you asked her to go, does not stop the walk; a click while she walks does', () => {
+  for (const seconds of [0, 1.5, 5]) {
+    const w = world();
+    w.host.touched(); if (seconds) w.run(seconds);
+    assert.equal(w.host.goAsk({ goBeat: 'go-left' }), 'go');
+    w.run(2);
+    assert.equal(w.state.sent.some(c => c.type === 'cancel'), false, `clicked ${seconds} s before`);
+    assert.deepEqual(w.host.takeGoOutcomes().map(one => one.word), ['go-left'], 'and she is told of the walk, not of one broken off');
+    w.host.touched(); w.run(1);
+    assert.equal(w.state.sent.some(c => c.type === 'cancel'), true, 'clicked on the way: she stops');
+  }
+});
+
 test('a go word waits for a small move of hers to ease out (at most a few seconds), then walks; a gate that closes meanwhile drops it', () => {
   const w = world();
   assert.equal(w.host.trial('shift'), true);
@@ -260,7 +277,7 @@ function pagePlayer(answer: unknown = 'go', withHost = true) {
 
 test('the page only asks the host for a go word: no beat, no body motion of its own, no teleport; no host: she stays', async () => {
   const { player, asked, say } = pagePlayer();
-  for (const word of GO_WORDS) say(word);
+  for (const word of GO_WORDS) { say(word); await Promise.resolve(); await Promise.resolve(); } // each answer lands while its own reply is the current one (c595: a later reply's would be ignored)
   await Promise.resolve();
   // I-193 numbers: a `go` with no usable numbers has nowhere to ask for (the filter never makes one; a forged beat stays here).
   assert.deepEqual(asked, GO_WORDS.filter(word => word !== 'go'));

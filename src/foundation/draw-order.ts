@@ -17,6 +17,7 @@
 import type { Material, WebGLRenderer } from 'three';
 
 const places = new WeakMap<Material, number>();
+const originals = new WeakMap<Material, Material>();
 
 /** The material's place in the draw order: its own id, or the place of the material it stands in for. */
 export function drawPlace(material: Material): number {
@@ -25,8 +26,12 @@ export function drawPlace(material: Material): number {
 
 /** `stand` (a clone, a patched copy) is drawn where `original` was. Chains: a stand-in for a stand-in keeps the first place. */
 export function keepDrawPlace(stand: Material, original: Material): void {
-  if (stand !== original) places.set(stand, drawPlace(original));
+  if (stand === original) return;
+  places.set(stand, drawPlace(original)); originals.set(stand, drawOriginal(original));
 }
+
+/** The model's own material this one stands in for (itself: it stands for no other). */
+export const drawOriginal = (material: Material): Material => originals.get(material) ?? material;
 
 /** The fields of three's render item the opaque sort reads. */
 export interface SortableRenderItem { groupOrder: number; renderOrder: number; material: Material; z: number; id: number }

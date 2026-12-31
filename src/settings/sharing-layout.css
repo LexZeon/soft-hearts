@@ -1,0 +1,58 @@
+/* The settings window's microphone, screen and camera section only. Keep the existing
+   labels clickable, the native switch order, and every disclosure visible. */
+#tab-privacy #privacy-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 14px 16px;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+  & > div { display: contents; }
+  & > svg { margin: 0; }
+  & p { grid-column: 1 / -1; margin: 0; line-height: 1.6; color: var(--sh-note); }
+}
+@media (max-width: 1100px) {
+  #tab-privacy #privacy-card { margin-inline: 12px; }
+}
+
+/* The pose and face panels share this parent but hide its heading via panel-focus.ts. */
+#tab-privacy #privacy-sharing:has(> h3:not(.panel-off)) {
+  border-top: 0;
+  padding-block: 16px;
+  & > h3 { margin: 0 0 4px; }
+  & > .field:has(> #call-hang-up) {
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin: 0;
+    & > span { flex: 1 1 14em; overflow-wrap: anywhere; }
+    & > select { flex: 0 1 auto; width: auto; min-width: 165px; max-width: 100%; }
+  }
+  & > #call-hang-up-hint { margin: 6px 0 10px; overflow-wrap: anywhere; }
+  & > #camera-sharing-group {
+    padding: 16px 0 0;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--sh-line);
+    background: transparent;
+    border-radius: 0;
+    overflow-wrap: anywhere;
+    & > strong { display: block; font-size: 15px; font-weight: 600; }
+    & > small { display: block; margin: 4px 0 6px; color: var(--sh-note); }
+  }
+  & > .toggle-row:has(> #runtime-screen) { border-top: 1px solid var(--sh-line); padding-top: 16px; }
+  & > .toggle-row, & > #camera-sharing-group > .toggle-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    align-items: center;
+    margin: 0;
+    padding: 10px 0;
+    overflow-wrap: anywhere;
+    & > span { display: contents; }
+    & > span > strong { grid-area: 1 / 1; }
+    & > input[role="switch"] { grid-area: 1 / 2; margin: 0; }
+    & > span > small { grid-column: 1 / -1; margin: 0; color: var(--sh-note); }
+    & > input:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 3px; }
+  }
+}

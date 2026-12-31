@@ -29,7 +29,7 @@ async function rig(run: (window: Window) => Promise<void>): Promise<void> {
     const hold = createGreetingHold(() => { asks++; asked = archive.remember(); }, () => generation);
     const greeted = new Set<string>();
     const present = () => presentGreetingLine({ card: () => ({ id: 'gene', greeting: 'Hi, I am here.' }), companionBubble: null, row: () => {}, mayVoice: () => false,
-      stopSpeech: () => {}, speak: async () => {}, ended: () => {}, remember: () => hold.hold(), newId: () => 'x' }, greeted);
+      stopSpeech: () => {}, hostVoice: async () => true, speechTurn: () => 0, speak: async () => {}, ended: () => {}, remember: () => hold.hold(), newId: () => 'x' }, greeted);
     await run({
       asks: () => asks, idle: () => asked,
       click() { generation++; historyLength = 0; present(); historyLength = 1; }, // clearChat(true, true): the greeting seeds history

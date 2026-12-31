@@ -1,9 +1,12 @@
 // I-088 第 1 条 她的"这阵子"回顾: the control window's panel shows the look-backs next to the diary (months first, then weeks, newest first),
 // each editable and deletable (a confirmation first), as text only, and nothing is sent by opening it. Same light DOM stand-in as
 // tests/diary-panel.test.ts.
+import { EraseRecordedOption } from '../src/memory/EraseRecordedOption';
+import { closeDrawerOnEscape } from '../src/memory/drawer-escape';
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
+import { focusBack } from '../src/foundation/focus-back';
 import { transformSync } from 'esbuild';
 import { uiText, uiTemplate } from '../src/foundation/ui-language';
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
@@ -26,7 +29,7 @@ const tick = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); 
 function PanelCtor() {
   const source = readFileSync(new URL('../src/memory/UserProfilePanel.ts', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '').replace('export class UserProfilePanel', 'class UserProfilePanel');
   const js = transformSync(source, { loader: 'ts', target: 'es2022' }).code;
-  return new Function('ProfileViewGate', 'uiText', 'uiTemplate', `${js};return UserProfilePanel`)(ProfileViewGate, uiText, uiTemplate);
+  return new Function('ProfileViewGate', 'focusBack', 'uiText', 'uiTemplate', 'EraseRecordedOption', 'closeDrawerOnEscape', `${js};return UserProfilePanel`)(ProfileViewGate, focusBack, uiText, uiTemplate, EraseRecordedOption, closeDrawerOnEscape);
 }
 type Review = { kind: 'week' | 'month'; key: string; text: string; writtenAt: number; editedAt?: number };
 const REVIEWS: Review[] = [

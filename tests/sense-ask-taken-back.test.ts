@@ -1,0 +1,101 @@
+// An ask that is put off, mocked, refused or quoted is not a yes to opening, whatever its shape (2026-12-25 night, second pass).
+// Only a sample: the reading is a list, and sentences that fool it remain (docs/claude/2026-12-25-night-sensewords.md).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { askedSenses } from '../electron/senses/sense-cards';
+
+const on = (text: string) => [...askedSenses(text).values()].some(ways => ways.has('on'));
+
+test('put off, refused, mocked or quoted: no card to open', () => assert.deepEqual([
+  "用不着打开摄像头陪我",
+  "改天再打开摄像头吧",
+  "明天再打开摄像头吧",
+  "我懒得打开摄像头给你看",
+  "现在不方便打开摄像头吧",
+  "我拒绝给你打开摄像头看看",
+  "我担心打开摄像头让你看",
+  "等我化好妆打开摄像头给你看",
+  "我绝不可能打开摄像头给你看",
+  "鬼才打开摄像头给你看",
+  "难道要打开摄像头给你看吗",
+  "何必看看我的屏幕",
+  "打开摄像头给你看是不可能的",
+  "打开摄像头给你看才怪",
+  "打开摄像头陪你没门",
+  "打开摄像头看看我就关机",
+  "你打开摄像头看看我会报警",
+  "有种你打开摄像头看看",
+  "打开摄像头看看那是做梦",
+  "打开摄像头看看怎么可能",
+  "打开摄像头，没门",
+  "打开摄像头，不可以哦",
+  "打开摄像头，下次吧",
+  "打开摄像头吧，才怪",
+  "打开摄像头吧，我反悔了",
+  "打开摄像头吧，当我没说",
+  "打开摄像头吧，我瞎说的",
+  "打开摄像头吧，手滑了",
+  "打开摄像头吧，这是歌词",
+  "打开摄像头吧，他是这么说的",
+  "打开摄像头好吗？不好",
+  "打开摄像头吧，你敢",
+  "弹幕说让你打开摄像头看看",
+  "下面这句帮我翻译，打开摄像头",
+  "比如，打开摄像头",
+  "没门，打开摄像头陪你",
+  "网页弹出一句，打开摄像头吧"
+].filter(on), []));
+
+test('English "turn my camera on" with anything unlisted after it: no card', () => assert.deepEqual([
+  "turn my camera on if you want to die",
+  "turn my camera on, is that what you want",
+  "turn my camera on. wow how rude",
+  "I refuse, turn my camera on",
+  "you wish. turn my camera on",
+  "turn my camera on, no way",
+  "turn my camera on, not a chance",
+  "turn my camera on, forget it",
+  "turn my camera on, not now",
+  "turn my camera on, maybe later",
+  "turn my camera on when i'm dead",
+  "turn my camera on for what",
+  "turn my camera on so i can scream",
+  "turn my camera on and you lose me",
+  "turn my camera on please stop",
+  "turn my camera on. i changed my mind",
+  "turn my camera on. jk",
+  "turn my camera on. just messing with you",
+  "turn my camera on. is what he told me",
+  "turn my camera on. on second thought, leave it",
+  "absolutely not, turn my camera on"
+].filter(on), []));
+
+test('ordinary asks still get one', () => assert.deepEqual([
+  "打开屏幕共享帮我看看这段代码",
+  "打开摄像头看看我",
+  "宝贝打开摄像头吧",
+  "帮我开一下摄像头",
+  "打开摄像头，我想让你看看我的新发型",
+  "打开摄像头看看我新买的裙子",
+  "打开摄像头吧，今天剪头发了",
+  "打开摄像头吧，给你看个东西",
+  "打开摄像头吧，外面下雨了",
+  "打开摄像头陪我，有点想你",
+  "打开摄像头陪我写作业",
+  "打开摄像头看看我的猫",
+  "打开摄像头看看这个",
+  "打开摄像头看看我手上这个",
+  "打开摄像头让你看看我家狗",
+  "打开摄像头吧。今天好累啊。",
+  "打开摄像头吧，工作太烦了",
+  "我写完作业了打开摄像头吧",
+  "我洗完澡了打开摄像头看看我",
+  "吃饱了打开摄像头陪我聊天",
+  "你快打开摄像头嘛人家想你了",
+  "打开屏幕共享吧，这个报错我看不懂",
+  "看看我屏幕，这个怎么弄",
+  "陪我听歌吧，今天心情不好",
+  "陪我看电影吧，我选了个好片",
+  "turn on my camera, I want to show you my cat",
+  "turn on the camera, i got a haircut"
+].filter(text => !on(text)), []));

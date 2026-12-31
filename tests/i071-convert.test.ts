@@ -152,7 +152,7 @@ test('cancel while translating: stops, leaves nothing behind, the profile folder
   const before = await filesOf(directory);
   const cardsBefore = fixture.cards.publicState().cards.length;
   await fixture.service.start({ characterId: fixture.sourceId, language: 'en', names: ALL_KEPT });
-  for (let i = 0; i < 100 && !release; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  for (let i = 0; i < 6_000 && !release; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(release, 'the memory call started');
   assert.equal(fixture.service.cancel(), true);
   await fixture.service.idle();
@@ -249,7 +249,7 @@ test('one conversion at a time; the preview tells counts, names and cost before 
   fixture.model.current = async (prompt, system, signal) => { await new Promise<void>(resolve => { release = resolve; }); return prefixTranslation(prompt, system, signal); };
   await fixture.service.start({ characterId: fixture.sourceId, language: 'en', names: ALL_KEPT });
   await assert.rejects(fixture.service.start({ characterId: fixture.sourceId, language: 'en', names: ALL_KEPT }), /已经有一个转换/);
-  for (let i = 0; i < 100 && !release; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  for (let i = 0; i < 6_000 && !release; i++) await new Promise(resolve => setTimeout(resolve, 10));
   fixture.model.current = prefixTranslation; release();
   await fixture.service.idle();
 }));

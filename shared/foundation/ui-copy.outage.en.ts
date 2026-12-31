@@ -1,13 +1,15 @@
 /** Fixed application copy for "chat is not available" (shared/brain/chat-availability.ts, src/brain/ChatAvailabilityNotice.ts). */
 export const ENGLISH_OUTAGE_UI_COPY: Readonly<Record<string, string>> = {
   // Her generic sentences, used until a line in her own voice has been prepared for the active card.
-  '我好像认不出自己的登录了……可以去设置里帮我看一眼吗？': 'I think I lost my sign-in... could you check the settings for me?',
+  '我好像认不出自己的登录了……可以到「控制窗口」的「需要处理」帮我看一眼吗？': 'I think I lost my sign-in... could you look at “Needs attention” in the control window for me?',
   '我今天说得有点多，要先歇一会儿啦。': 'I have talked a lot today. I need to rest for a little while.',
   '好像连不上网了……等网络好了，我再陪你说话。': 'It looks like we are offline... I will talk with you again once the network is back.',
-  '网络好像被什么拦住了，连不上安全的连接……可以去设置里看看说明吗？': 'Something seems to be blocking the secure connection... could you check the guide in the settings?',
-  '我现在没办法好好思考……可以去设置里帮我看一眼吗？': 'I cannot think properly right now... could you check the settings for me?',
+  '网络好像被什么拦住了，连不上安全的连接……可以到「控制窗口」的「需要处理」看看说明吗？': 'Something seems to be blocking the secure connection... could you read the guide under “Needs attention” in the control window?',
+  '我现在没办法好好思考……可以到「控制窗口」的「需要处理」帮我看一眼吗？': 'I cannot think properly right now... could you look at “Needs attention” in the control window for me?',
   '我有点转不过来了，让我缓一小会儿，好吗？': 'It is a bit too much at once. Give me a moment, okay?',
   '刚才好像出了点小问题，没能回答你……再试一次好吗？': 'Something went a little wrong just now and I could not answer... shall we try again?',
+  '唔，刚才那句我没接上……你再跟我说一次，好不好？': 'Mm, I missed that one... will you tell me again?',
+  '又没接上……你换个说法，再跟我说一次好吗？': 'I missed it again... could you tell me once more, in other words?',
   '我回来啦。': 'I am back.',
   // The control window's status.
   '需要处理': 'Needs attention',
@@ -17,15 +19,17 @@ export const ENGLISH_OUTAGE_UI_COPY: Readonly<Record<string, string>> = {
   '查看公司代理和证书的说明': 'Proxy and certificate guide',
   '已经恢复，可以继续聊天了。': 'Chat is back. You can keep talking.',
   '还是不行，上面是最新的原因。': 'Still not working. The latest reason is above.',
-  'Claude Code 的登录过期了': 'The Claude Code sign-in has expired',
-  '需要重新登录一次：看一下说明，在终端运行 claude 完成登录，然后点「重试」。': 'Sign in once more: read the guide, run claude in a terminal to sign in, then press Try again.',
+  'Claude Code 还没登录，或者登录过期了': 'Claude Code is not signed in, or the sign-in has expired',
+  '需要登录一次：看一下说明，在终端运行 claude 完成登录，然后点「重试」。': 'Sign in first: read the guide, run claude in a terminal to sign in, then press Try again.',
   // I-246 shared pieces: the same two hints on another edition, with its own command (shared/brain/chat-availability.ts).
-  '需要重新登录一次：看一下说明，在终端运行 {0} 完成登录，然后点「重试」。': 'Sign in once more: read the guide, run {0} in a terminal to sign in, then press Try again.',
+  '需要登录一次：看一下说明，在终端运行 {0} 完成登录，然后点「重试」。': 'Sign in first: read the guide, run {0} in a terminal to sign in, then press Try again.',
   '请安装 {1}，并在终端运行一次 {0} 登录，然后点「重试」。': 'Install {1} and sign in once by running {0} in a terminal, then press Try again.',
   // I-246 deep: an edition whose program has a direct agent with a key as the fallback says where it is (chat-availability.ts withKeyFallback).
   '也可以在设置的「聊天连接」里改用 {0} 的 API 密钥直连。': ' You can also switch to the direct {0} API key under Settings > Chat connection.',
   // I-246 fifth batch: an edition's block moved her chat to another model by itself (shared/brain/claude-model.ts CHAT_MODEL_SWITCH_TEMPLATE).
   '聊天模型自动换成了「{0}」（你的账号能用的模型或用量有变化）。想固定一个，在设置的「聊天模型」里选。': 'The chat model switched to “{0}” by itself (the models or usage your account allows changed). To keep one, choose it in Settings, Chat model.',
+  '管理员已停用你的 Claude 使用额度': 'Your administrator has disabled your Claude usage allowance',
+  '请联系组织管理员重新启用额度，然后点「重试」。': 'Ask your organization’s administrator to restore your allowance, then press Try again.',
   'Claude 的使用额度暂时用完了':'Your Claude usage allowance is used up for now',
   '没有读到恢复时间，额度刷新后点「重试」就行。': 'No reset time was reported. Press Try again after your allowance refreshes.',
   '连不上 Claude，网络可能断开了': 'Cannot reach Claude. The network may be down.',

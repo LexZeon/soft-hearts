@@ -18,6 +18,8 @@ export interface AlarmKnobs {
   readonly sittingMinutes: number;
   readonly markersPerReply: number;
   readonly defaultHour: number;
+  /** I-304: she waits for the user's answer (wait.ts). */
+  readonly wait: { readonly minSeconds: number; readonly maxMinutes: number; readonly graceMinutes: number; readonly unheardMinutes: number; readonly awayKeepHours: number };
 }
 
 export const ALARM_KNOBS: AlarmKnobs = {
@@ -47,4 +49,22 @@ export const ALARM_KNOBS: AlarmKnobs = {
   // 用户可能怎么说：她只定了哪一天、没写几点时，按几点
   // 怎么调：小时，0～23
   defaultHour: 9,
+  // I-304 她等你回答，等久了再开口（开关「她会等你回答」在用户画像页，默认关；等不等、等多久由她自己定，这里只是上下限）
+  wait: {
+    // 用户可能怎么说：她等我回答，最短等多久才会再开口（太短像在催）
+    // 怎么调：秒；她定得比这短就按这个算
+    minSeconds: 30,
+    // 用户可能怎么说：她等我回答，最长能等多久
+    // 怎么调：分钟；她定得比这长就按这个算
+    maxMinutes: 30,
+    // 用户可能怎么说：她等的时间到了，可我正在打字或开会，她还会再等多久找机会补一句
+    // 怎么调：分钟；过了就不补了
+    graceMinutes: 3,
+    // 用户可能怎么说：她那句话一直没念完、没显示完，她还会不会等我
+    // 怎么调：分钟；过了这么久还不知道你有没有听完看完，就当没这回事，不补
+    unheardMinutes: 10,
+    // 用户可能怎么说：我不在时她等过我，过多久再回来她就不提了
+    // 怎么调：小时；这段时间里你回来说第一句话时，应用会把"等过你"这件事告诉她
+    awayKeepHours: 12,
+  },
 };

@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { SettingsStore } from '../electron/settings/settings';
-import { clickThroughChange, noteClickThrough, rescueFromTray, toggledVisibility, trayRescue, type ClickThroughVia } from '../electron/settings/click-through';
+import { clickThroughChange, noteClickThrough, rescueFromTray, shownOrHidden, trayRescue, type ClickThroughVia } from '../electron/settings/click-through';
 import { AssetRegistry } from '../electron/foundation/assets';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import type { AppSettings } from '../shared/foundation/settings';
@@ -25,11 +25,11 @@ const reopen = async (directory: string) => { const store = new SettingsStore(di
 for (const clickThrough of [true, false]) {
   test(`hide then show keeps click-through ${clickThrough ? 'on' : 'off'}, in memory and on disk`, async () => inProfile(async directory => {
     const store = await reopen(directory);
-    await store.persist(withClickThrough(clickThrough));
-    await store.persist(toggledVisibility(store.current)); // tray item / Ctrl+Alt+P / window close: hide
+    await store.update(() => withClickThrough(clickThrough));
+    await store.update(current => shownOrHidden(current, false)); // tray item / Ctrl+Alt+P / window close: hide
     assert.equal(store.current.pet.visible, false);
     assert.equal(store.current.pet.clickThrough, clickThrough);
-    await store.persist(toggledVisibility(store.current)); // and show again
+    await store.update(current => shownOrHidden(current, true)); // and show again
     assert.equal(store.current.pet.visible, true);
     assert.equal(store.current.pet.clickThrough, clickThrough);
     const next = await reopen(directory); // the next launch still sees the user's choice
@@ -37,11 +37,11 @@ for (const clickThrough of [true, false]) {
   }));
 }
 
-test('Ctrl+Alt+P is a plain toggle: hidden shows, shown hides, nothing else changes', () => {
+test('Ctrl+Alt+P: hidden shows, shown hides, nothing else changes', () => {
   const hidden = withClickThrough(true, false);
-  assert.deepEqual(toggledVisibility(hidden), { ...hidden, pet: { ...hidden.pet, visible: true } });
+  assert.deepEqual(shownOrHidden(hidden, true), { ...hidden, pet: { ...hidden.pet, visible: true } });
   const shown = withClickThrough(true, true);
-  assert.deepEqual(toggledVisibility(shown), { ...shown, pet: { ...shown.pet, visible: false } });
+  assert.deepEqual(shownOrHidden(shown, false), { ...shown, pet: { ...shown.pet, visible: false } });
 });
 
 test('the tray rescue (恢复鼠标交互) shows her and turns click-through off', () => {
@@ -55,7 +55,7 @@ test('the tray rescue as one step: saved off, shown, and one journal row "tray";
   const rows: unknown[][] = [];
   const journal = { setting: (...args: unknown[]) => { rows.push(args); } };
   const store = await reopen(directory);
-  await store.persist(withClickThrough(true, false));
+  await store.update(() => withClickThrough(true, false));
   await rescueFromTray(store, journal, 'gene');
   assert.deepEqual(store.current.pet, { ...DEFAULT_SETTINGS.pet, visible: true, clickThrough: false });
   assert.deepEqual(rows, [['click_through', true, false, 'tray', 'gene']]);
@@ -68,7 +68,7 @@ test('the tray rescue as one step: saved off, shown, and one journal row "tray";
 test('a fresh profile starts with click-through on; a profile saved with it off starts with it off', async () => inProfile(async directory => {
   assert.equal((await reopen(directory)).current.pet.clickThrough, true);
   const store = await reopen(directory);
-  await store.persist(withClickThrough(false));
+  await store.update(() => withClickThrough(false));
   assert.equal((await reopen(directory)).current.pet.clickThrough, false);
 }));
 

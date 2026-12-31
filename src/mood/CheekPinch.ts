@@ -19,6 +19,8 @@ export interface CheekRegion {
   referenceWidth: number;
   /** Initial hover/press admission only; held drag keeps its original contract. */
   exclusions?: readonly CheekExclusion[];
+  /** Not her cheek: a held lock of hair (hair-hold.ts). Absent: a cheek. */
+  part?: 'hair';
 }
 
 /** Where in the cheek's ellipse a pinch was pressed (I-256: the soft layer takes hold there). Frozen, one object per press; judges nothing. */
@@ -31,6 +33,11 @@ export interface CheekSpot {
   readonly width: number;
 }
 
+// Local-only identity. A press already owns a frozen hit point until release.
+// Keep the session out of feedback, coordinates and serialized contacts.
+const pressSessions = new WeakMap<CheekSpot, string>();
+export function cheekSessionOf(spot: CheekSpot): string | undefined { return pressSessions.get(spot); }
+
 export interface CheekPinchFeedback {
   hover: boolean;
   pinching: boolean;
@@ -40,11 +47,15 @@ export interface CheekPinchFeedback {
   y: number;
   /** Added by the touch input while pinching (the tracker's own `spot`). */
   spot?: CheekSpot | null;
+  part?: 'hair';
 }
 
 export interface CheekPinchState {
   phase: 'idle' | 'cheek-hover' | 'cheek';
   sessionId: string | null;
+  /** Only after renew(): the session this hold began as. Her face for it goes on (the host carries it over). */
+  press?: string;
+  part?: 'hair';
 }
 
 export interface CheekPinchEvent {
@@ -54,6 +65,7 @@ export interface CheekPinchEvent {
   activeMs: number;
   /** I-256: how far the held cheek was pulled (0–1); the touch input adds it from the soft layer when it forwards the release. */
   strength?: number;
+  part?: 'hair';
 }
 
 interface Callbacks {
@@ -72,6 +84,8 @@ interface Sweep {
 }
 interface Hold {
   id: string;
+  /** The id it was pressed with: it stays through renew(). */
+  press: string;
   side: CheekSide;
   origin: Point;
   width: number;
@@ -79,6 +93,8 @@ interface Hold {
   activeMs: number;
   sweep: Sweep | null;
   spot: CheekSpot;
+  /** `{ part }` for her hair, else empty: spread onto what is told of the hold. */
+  part: { part?: 'hair' };
 }
 
 /** Trial defaults, not portable character parameters or current mood state. */
@@ -168,6 +184,8 @@ export class CheekPinchTracker {
   get feedback(): CheekPinchFeedback { return { ...this.value }; }
   /** Where the held pinch was pressed (the same object for the whole hold), or null. */
   get spot(): CheekSpot | null { return this.hold?.spot ?? null; }
+  /** The measured movement of the held pinch so far (ms), what its release reports; 0: none held. */
+  get activeMs(): number { return this.hold?.activeMs ?? 0; }
 
   hover(x: number, y: number, regions: readonly CheekRegion[] | null | undefined): void {
     if (this.hold) return;
@@ -184,11 +202,12 @@ export class CheekPinchTracker {
     const point = { x, y, at: now };
     const id = `${this.identity}-${++this.sequence}`;
     this.generation++;
-    this.hold = { id, side: region.side, origin: { ...point }, width: region.referenceWidth,
+    this.hold = { id, press: id, side: region.side, origin: { ...point }, width: region.referenceWidth,
       last: point, activeMs: 0, sweep: null,
-      spot: Object.freeze({ x, y, ...ellipsePoint(x, y, region)!, width: region.referenceWidth }) };
+      spot: Object.freeze({ x, y, ...ellipsePoint(x, y, region)!, width: region.referenceWidth }), part: region.part ? { part: region.part } : {} };
+    pressSessions.set(this.hold.spot, id);
     this.setState('cheek', id);
-    this.report({ hover: false, pinching: true, side: region.side, x: 0, y: 0 });
+    this.report({ hover: false, pinching: true, side: region.side, x: 0, y: 0, ...this.hold.part });
     return true;
   }
 
@@ -202,7 +221,7 @@ export class CheekPinchTracker {
     hold.last = { x, y, at: now };
     this.report({ hover: false, pinching: true, side: hold.side,
       x: clampDisplacement((x - hold.origin.x) / hold.width),
-      y: clampDisplacement((y - hold.origin.y) / hold.width) });
+      y: clampDisplacement((y - hold.origin.y) / hold.width), ...hold.part });
     const elapsed = now - previous.at;
     const dx = x - previous.x, dy = y - previous.y;
     const speed = Math.hypot(dx, dy) / hold.width / (elapsed / 1000);
@@ -228,13 +247,31 @@ export class CheekPinchTracker {
     }
   }
 
-  release(now: number): void {
+  /**
+   * The context moved while her cheek is held (shared/mood/mood-context.ts handStays): the hand stays where it is, the hold becomes a new
+   * pinch (a new session, nothing measured yet) that names the press it began as. Nothing is reported to her body: the pinch it shows goes on,
+   * with the face she has for it. False: nothing held or hovered.
+   */
+  renew(now: number): boolean {
+    const hold = this.hold;
+    if (!hold) return this.current.phase !== 'idle';
+    hold.id = `${this.identity}-${++this.sequence}`;
+    hold.activeMs = 0; hold.sweep = null;
+    if (now > hold.last.at) hold.last = { ...hold.last, at: now };
+    pressSessions.set(hold.spot, hold.id);
+    this.setState('cheek', hold.id, hold.press);
+    return true;
+  }
+
+  /** `most`: no more than this much of the measured movement is reported (a late report cut short); under the minimum, none. */
+  release(now: number, most = Infinity): void {
     const hold = this.hold;
     if (!hold) return;
     if (!Number.isFinite(now)) { this.cancel(); return; }
     if (now < hold.last.at) return;
-    const event: CheekPinchEvent | null = hold.activeMs >= CHEEK_PINCH_INPUT.minActiveMs
-      ? { type: 'cheek', id: `${hold.id}-release`, sessionId: hold.id, activeMs: hold.activeMs } : null;
+    const activeMs = Math.min(hold.activeMs, most);
+    const event: CheekPinchEvent | null = activeMs >= CHEEK_PINCH_INPUT.minActiveMs
+      ? { type: 'cheek', id: `${hold.id}-release`, sessionId: hold.id, activeMs, ...hold.part } : null;
     // Consume before invoking a callback, including reentrant/throwing callbacks.
     this.hold = null; this.current = { phase: 'idle', sessionId: null }; this.value = empty();
     const generation = ++this.generation;
@@ -255,10 +292,10 @@ export class CheekPinchTracker {
     if (changed) { this.callbacks.onState(this.state); this.callbacks.onFeedback(this.feedback); }
   }
 
-  private setState(phase: CheekPinchState['phase'], sessionId: string | null): void {
+  private setState(phase: CheekPinchState['phase'], sessionId: string | null, press?: string): void {
     if (phase === this.current.phase && sessionId === this.current.sessionId) return;
     this.generation++;
-    this.current = { phase, sessionId };
+    this.current = { phase, sessionId, ...(press ? { press } : {}), ...(sessionId ? this.hold?.part : {}) };
     this.callbacks.onState(this.state);
   }
   private report(value: CheekPinchFeedback): void { this.value = value; this.callbacks.onFeedback(this.feedback); }

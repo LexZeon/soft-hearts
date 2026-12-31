@@ -22,13 +22,16 @@
  */
 import type { PeekCancelReason, PeekCommand, PeekPhase } from '../../../shared/unbound/director';
 import {
-  HoldFrames, PuckerGate, REST_CHANNELS, SETTLE_FADE_S, backChannels, backLength, leanChannels, settleChannels, type CloseChannels, type CloseMomentPlan,
+  nuzzleAt, HoldFrames, PuckerGate, REST_CHANNELS, SETTLE_FADE_S, backChannels, backLength, leanChannels, settleChannels, type CloseChannels, type CloseMomentPlan,
 } from '../../../shared/unbound/close-moments';
-import { ARRIVAL_KNOBS, HoldClock, axisPlace, headPointNow, holdGoesOn, usableFace, windowPoint, type HeadOffset, type ScreenSpot } from '../../../shared/unbound/arrival';
+import { ARRIVAL_KNOBS, HoldClock, axisPlace, dipToFit, headPointNow, holdGoesOn, usableFace, windowPoint, type HeadOffset, type ScreenSpot } from '../../../shared/unbound/arrival';
+import { dipWant } from '../../../shared/unbound/arrival';
 import type { BodySense, MotionIntent } from '../motion/generator';
 import { FaceArrivalCheck, faceAimNow } from '../motion/arrive';
+import { eyeLineNow, eyesSeenNow } from '../motion/eye-line';
 import { CLOSE_AWAY, closeFace, closeHands } from './close-pose';
 import { closeTarget } from './close-target';
+import { ClosePress, pressesIn } from './close-press';
 export { hugArm } from './close-pose'; // I-185: moved there (the window and the lighter hug share it)
 import type { NearStations } from '../pull-near';
 import type { DirectorAction, DirectorBody, DirectorWorld, Performance } from './director';
@@ -47,6 +50,8 @@ export interface CloseMomentHooks {
    * says so (the host records the hug with its arms still). Absent: not known.
    */
   armsCan?(): boolean;
+  /** The soft layer's press (close-press.ts): how much closer her face may stop (m; 0 or absent: as before). Read when she decides and every frame. */
+  pressM?(): number;
 }
 
 export const CLOSE_BEATS = Object.freeze({
@@ -142,12 +147,17 @@ class CloseMomentPerformance implements Performance {
   private readonly yaw: number;
   /** I-192 follow-up: whether her face really got there (eyes and mouth / the hug's ear in the window, out of the camera); null: no face arrival. */
   private check: FaceArrivalCheck | null = null;
+  /** The press (close-press.ts): planned when she decides; null while there is no face arrival. */
+  private press: ClosePress | null = null;
 
   constructor(readonly id: string, private readonly plan: CloseMomentPlan, world: DirectorWorld, private readonly hooks: CloseMomentHooks) {
     this.home = { ...world.home };
     this.side = plan.tiltRad >= 0 ? 1 : -1;
     this.yaw = plan.yawRad;
   }
+  private pressNow(): number { if (!pressesIn(this.plan.kind)) return 0; try { return this.hooks.pressM?.() ?? 0; } catch { return 0; } }
+  /** How much closer than usual her face is now (m), for the soft layer's press (Director.softPressM). */
+  get pressM(): number { return this.press?.shown ?? 0; }
   private armsCan(): boolean | null { try { const can = this.hooks.armsCan?.(); return typeof can === 'boolean' ? can : null; } catch { return null; } }
   /**
    * I-192 follow-up (Codex T-261): for the host's report, whether her arms can move on this model at all. A hug on a model whose arms the
@@ -170,6 +180,15 @@ class CloseMomentPerformance implements Performance {
   /** 2026-11-23: a large pull took her: this performance stops placing her (the pull walks her); its way back still eases her face and body. */
   private placeFree = false;
   yieldPlace(): void { this.placeFree = true; this.stand = null; }
+  /** I-297: another screen: her places come along, and where her face goes is solved again for that screen's camera, so a kiss or a hug goes on. */
+  private solveAgain = false;
+  changeFloor(carry: (point: { x: number; z: number }) => { x: number; z: number }): void {
+    this.home = carry(this.home);
+    if (this.stand) this.stand = carry(this.stand);
+    if (this.start) this.start = carry(this.start);
+    if (this.stepBack) this.stepBack = carry(this.stepBack);
+    this.solveAgain = this.phase === 'lean' || this.phase === 'hold';
+  }
 
   /**
    * I-203 frames from her reply (the host relays what the page reached): ⟦let-go⟧ ends her hold at that point in her words (written before
@@ -199,6 +218,7 @@ class CloseMomentPerformance implements Performance {
     this.t += step;
     this.lastSense = sense;
     const plan = this.plan, mouth = this.hooks.mouth();
+    if (this.solveAgain && sense) { this.solveAgain = false; if (this.stand) this.solve(world, sense); }
     let channels: CloseChannels = this.shown, place: { x: number; z: number } | null = null;
     switch (this.phase) {
       case 'notice':
@@ -255,6 +275,7 @@ class CloseMomentPerformance implements Performance {
         place = this.stand;
         if (sense && !sense.moving) this.toesGate = Math.min(1, this.toesGate + step / CLOSE_BEATS.toesAfterStepS);
         channels = this.scaled(leanChannels(plan, plan.approachS));
+        channels.nuzzle = nuzzleAt(plan, this.beat); // I-278: a slow small rub, when she chose it
         // Only an arrived face holds (T-264): it keeps her eyes and mouth in the window (out only).
         if (this.check && sense && this.face?.arrived) this.check.frame(step, world.lens, sense, this.face!.dropM, this.face!.mouthDropM, usableFace(sense.face), true); // keeps her in the window
         this.hold.frame(step, mouth.speaking);
@@ -286,6 +307,7 @@ class CloseMomentPerformance implements Performance {
     // Her arms give way (eased) while a game, an offer or her reach holds them; they never fight those.
     this.armsOk = clamp01(this.armsOk + (this.hooks.armsFree() ? 1 : -1) * step / CLOSE_BEATS.armsGateS);
     this.updateDip(step, world, sense);
+    if (this.press && this.face) this.press.frame(step, this.pressNow(), this.check?.framedM ?? this.face.framedM, channels.reach);
     return { intent: this.intent(world, channels, place), t: this.t };
   }
 
@@ -301,15 +323,27 @@ class CloseMomentPerformance implements Performance {
   get cameraDipM(): number { return this.dip; }
   private updateDip(step: number, world: DirectorWorld, sense: BodySense | null): void {
     const f = this.face, a = this.plan.approachS;
-    if (this.plan.kind !== 'kiss' || !f) { this.dip = 0; return; }
+    const bowed = this.plan.kind === 'forehead'; // I-278: her head is lower when it bows: the camera meets it, or she slid up on her toes halfway through the hold
+    if ((this.plan.kind !== 'kiss' && !bowed) || !f) { this.dip = 0; return; }
     if (this.phase === 'back' || this.phase === 'settle') {
       this.dip = this.phase === 'back' ? this.dipAtBack * (1 - S5(this.beat / Math.max(0.3, CLOSE_BEATS.dipOutShare * this.plan.backS))) : 0;
       return;
     }
-    const aim = sense && ((this.phase === 'lean' && this.leanClock >= CLOSE_BEATS.checkFrom * a) || this.phase === 'hold') ? faceAimNow(sense.eyes, f.dropM) : null;
-    if (!aim || !sense) return;
+    // T-1265 follow-up: her aim and mouth from her eye line (a one-eyed model's stand-in counts), only her real eyes kept in the window.
+    const line = sense && ((this.phase === 'lean' && this.leanClock >= CLOSE_BEATS.checkFrom * a) || this.phase === 'hold') ? eyeLineNow(sense) : null, eyes = sense && eyesSeenNow(sense);
+    const aim = line && (bowed && f.point ? headPointNow(line, f.point) : faceAimNow(line, f.dropM));
+    if (!aim || !line || !eyes || !sense) return;
     const short = windowPoint(world.lens, f.framedM, f.spot).y - aim.y, toesLeft = Math.max(0, sense.tiptoeRise * S5(this.toesGate) - sense.offsets.up);
-    const change = Math.max(-CLOSE_BEATS.dipRateMps, Math.min(CLOSE_BEATS.dipRateMps, CLOSE_BEATS.dipGain * (short - CLOSE_BEATS.dipToesShare * toesLeft - 0.002))) * step;
+    // The toes' share is left to her toes, but they rise slowly (their spring, after the loop asks for them): while they are on their way the
+    // camera never rises so far that her eyes or her mouth leave the window (the storyboard's frame), and it comes down to keep them in.
+    // Judged where her face will be once it has come the rest of the way in, at its height now: her mouth would leave the bottom edge as
+    // her face comes the last centimetres closer, so the camera meets it before (docs/claude/2026-12-14-i192-arrival-after-gait.md).
+    const mouth = bowed ? null : faceAimNow(line, f.mouthDropM), ahead = Math.max(0, axisPlace(world.lens, aim).along - f.framedM), axis = world.lens.axis;
+    const fit = mouth
+      ? dipToFit(world.lens, [...eyes, mouth].map(p => ({ x: p.x - axis.x * ahead, y: p.y - axis.y * ahead, z: p.z - axis.z * ahead })), ARRIVAL_KNOBS.frameInset) : null;
+    const want = dipWant(short - (bowed ? 0 : CLOSE_BEATS.dipToesShare * toesLeft) - 0.002, fit); // C-578 item 8: inside the frame (the middle when it cannot all fit), never NaN
+    if (want === null) return;
+    const change = Math.max(-CLOSE_BEATS.dipRateMps, Math.min(CLOSE_BEATS.dipRateMps, CLOSE_BEATS.dipGain * want)) * step;
     this.dip = Math.min(ARRIVAL_KNOBS.kissDipMaxM, Math.max(0, this.dip + change));
   }
 
@@ -338,11 +372,12 @@ class CloseMomentPerformance implements Performance {
   private decide(world: DirectorWorld, sense: BodySense): void {
     if (this.plan.kind === 'shy') { this.stand = { x: sense.root.x, z: sense.root.z }; this.startLean(world, sense); return; }
     const lens = world.lens;
-    const target = closeTarget(this.plan, lens, sense, this.yaw, CLOSE_BEATS.tiptoeShare);
+    const target = closeTarget(this.plan, lens, sense, this.yaw, CLOSE_BEATS.tiptoeShare, this.pressNow());
     if (!target) { this.stand = { x: lens.camera.x, z: -(this.hooks.near()?.faceDepthM ?? 0.9) }; this.go('walk'); return; } // no eyes: the old face station
     this.face = { distanceM: target.distanceM, dropM: target.dropM, mouthDropM: target.mouthDropM, lean: target.lean, fitM: target.fitM, clipped: target.clipped,
       framedM: target.distanceM, arrived: null, waitS: 0, point: target.point, spot: target.spot, start: target.start, walkedToStart: target.walkToStart, headM: target.headM };
     this.check = new FaceArrivalCheck(target.distanceM, undefined, target.spot, target.point);
+    this.press = new ClosePress(target.usualM, target.pressM);
     this.stand = target.stand;
     this.start = target.start;
     if (target.walkToStart) this.go('walk');
@@ -351,14 +386,7 @@ class CloseMomentPerformance implements Performance {
 
   /** The lean begins (the storyboard's 01): the step in to the stand point is a walk of about stepShare of the lean. */
   private startLean(world: DirectorWorld, sense: BodySense): void {
-    // I-203: solved again from where she begins, with the camera as it is now (the floor framing moves it as she comes).
-    const again = this.face ? closeTarget(this.plan, world.lens, sense, this.yaw, CLOSE_BEATS.tiptoeShare) : null;
-    if (again && this.face) {
-      Object.assign(this.face, { distanceM: again.distanceM, dropM: again.dropM, mouthDropM: again.mouthDropM, lean: again.lean, fitM: again.fitM, clipped: again.clipped,
-        framedM: again.distanceM, point: again.point, spot: again.spot, headM: again.headM });
-      this.check = new FaceArrivalCheck(again.distanceM, undefined, again.spot, again.point);
-      this.stand = again.stand;
-    }
+    this.solve(world, sense); // I-203: again from where she begins, with the camera as it is now (the floor framing moves it as she comes).
     const stand = this.stand;
     if (stand && this.face) {
       const d = Math.hypot(sense.root.x - stand.x, sense.root.z - stand.z);
@@ -370,11 +398,23 @@ class CloseMomentPerformance implements Performance {
     this.go('lean');
   }
 
+  /** Where her face goes for the camera as it is now, and where she stands for it (no face arrival: as it was). */
+  private solve(world: DirectorWorld, sense: BodySense): void {
+    const again = this.face ? closeTarget(this.plan, world.lens, sense, this.yaw, CLOSE_BEATS.tiptoeShare, this.pressNow()) : null;
+    if (again && this.face) {
+      Object.assign(this.face, { distanceM: again.distanceM, dropM: again.dropM, mouthDropM: again.mouthDropM, lean: again.lean, fitM: again.fitM, clipped: again.clipped,
+        framedM: again.distanceM, point: again.point, spot: again.spot, headM: again.headM });
+      this.check = new FaceArrivalCheck(again.distanceM, undefined, again.spot, again.point);
+      this.press = new ClosePress(again.usualM, again.pressM);
+      this.stand = again.stand;
+    }
+  }
+
   /** Where her point is now along the axis (the kiss: below her eyes; the hug: her ear). */
   private pointAlong(world: DirectorWorld, sense: BodySense | null): number | null {
     const f = this.face;
     if (!f || !sense) return null;
-    const p = f.point ? headPointNow(sense.eyes, f.point) : faceAimNow(sense.eyes, f.dropM);
+    const line = eyeLineNow(sense), p = !line ? null : f.point ? headPointNow(line, f.point) : faceAimNow(line, f.dropM);
     return p ? axisPlace(world.lens, p).along : null;
   }
 
@@ -395,13 +435,14 @@ class CloseMomentPerformance implements Performance {
     if (f && c.reach > 1e-4 && this.startDistance === null) this.startDistance = Math.max(f.framedM, this.pointAlong(world, this.lastSense) ?? f.framedM + 0.15);
     if (c.reach <= 1e-4 && this.phase === 'lean') this.startDistance = null;
     const from = this.startDistance ?? f?.framedM ?? 0;
-    const arrive = f && c.reach > 1e-4 ? { dropM: f.dropM, distanceM: from + (f.framedM - from) * Math.min(1, c.reach), weight: c.reach, chase: this.phase === 'lean' || this.phase === 'hold', toes: S5(this.toesGate),
+    const to = this.press ? this.press.arriveM(f?.framedM ?? 0) : f?.framedM ?? 0; // the press switched off midway: back out to the usual stop, eased
+    const arrive = f && c.reach > 1e-4 ? { dropM: f.dropM, distanceM: from + (to - from) * Math.min(1, c.reach), weight: c.reach, chase: this.phase === 'lean' || this.phase === 'hold', toes: S5(this.toesGate),
       ...(f.point ? { point: f.point, spot: f.spot } : {}) } : undefined;
     const speed = this.phase === 'lean' && this.stepSpeed !== null ? this.stepSpeed : this.plan.walkSpeedMps;
     return {
       kind: 'showcase', lens: world.lens, gaze: { mode: 'lens', yaw: this.side * CLOSE_BEATS.awayYaw * c.away + turn, pitch: CLOSE_BEATS.awayPitch * c.away },
       place, walkSpeedMps: place ? speed : null, ...(this.phase === 'lean' && place ? { walkBrisk: true } : {}),
-      lean: c.lean, tilt: c.tilt, nod: 0.06 * c.away, bias: { yaw: 0, pitch: 0 }, gazeRecenter: 0.6 + (CLOSE_BEATS.turnRecenter - 0.6) * c.turn, hands, face, blink: 0,
+      lean: c.lean, tilt: c.tilt + c.nuzzle, nod: 0.06 * c.away + c.bow, bias: { yaw: 0, pitch: 0 }, gazeRecenter: 0.6 + (CLOSE_BEATS.turnRecenter - 0.6) * c.turn, hands, face, blink: 0,
       stillness: this.phase === 'hold' ? 0.4 : 0.1, tempo: 'calm', ...(arrive ? { arrive } : {}),
     };
   }

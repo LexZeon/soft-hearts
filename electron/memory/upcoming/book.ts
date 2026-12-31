@@ -31,20 +31,20 @@ export class ProfileUpcomingBook implements UpcomingBook {
     });
   }
   list(): readonly UpcomingShown[] { const scope = this.current(); return scope ? this.store.shown(scope, this.now()) : []; }
-  /** Step 2 and 3: the current character's plans whose time has come (read from memory; nothing is changed). */
-  due(): readonly UpcomingShown[] { const scope = this.current(); return scope ? this.store.due(scope, this.now()) : []; }
-  mark(ids: readonly string[], to: 'asked' | 'user-said'): Promise<number> {
-    return this.run(this.current(), (state, at) => { const result = markUpcomingMany(state, ids, to, at); return { state: result.changed ? result.state : null, count: result.changed }; });
+  /** Step 2 and 3: the plans whose time has come (read from memory; nothing is changed): the current character's, or those of the one a turn is said to (`of`). */
+  due(of?: string): readonly UpcomingShown[] { const scope = of ?? this.current(); return scope ? this.store.due(scope, this.now()) : []; }
+  mark(ids: readonly string[], to: 'asked' | 'user-said', of?: string): Promise<number> {
+    return this.run(of ?? this.current(), (state, at) => { const result = markUpcomingMany(state, ids, to, at); return { state: result.changed ? result.state : null, count: result.changed }; });
   }
   /** I-087: the current character's plans noted since `since` (a pinky promise marks them). */
   recentIds(since: number): readonly string[] { const scope = this.current(); return scope ? this.store.recent(scope, since) : []; }
   remove(id: string): Promise<boolean> { return this.run(this.current(), state => { const result = removeUpcoming(state, id, this.knobs); return { state: result.removed ? result.state : null, count: result.removed }; }).then(count => count > 0); }
   clear(): Promise<number> { return this.run(this.current(), state => { const result = clearUpcoming(state, this.knobs); return { state: result.removed ? result.state : null, count: result.removed }; }); }
   dropSegments(ids: readonly string[]): Promise<number> {
-    return this.store.changeAll(state => { const result = dropUpcomingSegments(state, ids); return { state: result.state === state ? null : result.state, count: result.removed }; });
+    return this.store.changeAll(state => { const result = dropUpcomingSegments(state, ids); return { state: result.state === state ? null : result.state, count: result.removed }; }, true); // also while recording is off: a deleted chat takes its plans along
   }
   keepSegments(ids: ReadonlySet<string>): Promise<number> {
-    return this.store.changeAll(state => { const result = keepUpcomingSegments(state, ids); return { state: result.state === state ? null : result.state, count: result.removed }; });
+    return this.store.changeAll(state => { const result = keepUpcomingSegments(state, ids); return { state: result.state === state ? null : result.state, count: result.removed }; }, true);
   }
   settle(): Promise<number> {
     return this.store.changeAll((state, at) => { const result = settleUpcoming(state, at, this.knobs); return { state: result.state === state ? null : result.state, count: result.expired }; });

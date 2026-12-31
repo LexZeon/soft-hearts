@@ -5,17 +5,20 @@
 // proposal on a turn whose user message asked for that sense, in that direction. The microphone is the existing 「语音输入」 card
 // (voice_input, I-025); the face check is offered only while its component is installed (a card never starts a download).
 // No Electron import: tests drive this module directly.
+import { currentUiLanguage, uiCopy } from '../../shared/foundation/ui-language';
 import type { FaceCheckPhase } from '../../shared/senses/face-check';
-import { POSE_LOCAL_ONLY, POSE_RECOGNISES } from '../../shared/senses/pose-signals';
+import { POSE_LOCAL_ONLY, POSE_RECOGNISES, POSE_TOLD } from '../../shared/senses/pose-signals';
 import type { AgentAppBridge, PerceptionFacts, PerceptionKind, SystemAudioPurpose } from '../safety';
 import { AgentToolError, AgentToolRegistry, type AgentCallResult, type AgentRegistryOptions, type AgentToolDefinition } from '../safety';
 import { argsObject, oneOf } from '../safety';
 import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
+import { CAMERA_LOCK_SHORT } from '../../shared/foundation/camera-lock-text';
+import { directionsAsked, type SenseDirection } from './sense-ask';
 
 export const SENSE_CARD_IDS = Object.freeze(['sense_camera', 'sense_screen', 'sense_system_audio', 'sense_face_check'] as const);
 export type SenseCardId = (typeof SENSE_CARD_IDS)[number];
 export type SenseValue = 'pose' | 'images' | 'music' | 'movie' | 'on' | 'off';
-export type SenseDirection = 'on' | 'off';
+export type { SenseDirection };
 export const isSenseCardId = (value: unknown): value is SenseCardId => typeof value === 'string' && (SENSE_CARD_IDS as readonly string[]).includes(value);
 
 /** What the cards read: the switches' facts and whether the face check's component is installed (its phase). */
@@ -56,8 +59,8 @@ export const SENSE_CARDS: readonly SenseCardSpec[] = Object.freeze([
     id: 'sense_camera', label: '摄像头',
     choices: [
       // `camera` on is 「姿势识别」, what set_perception's camera means (I-036); a missing pose component refuses it (no download).
-      choice('pose', '姿势识别（只在本机）', `打开摄像头的「姿势识别」：识别${POSE_RECOGNISES}；${POSE_LOCAL_ONLY}，画面不离开电脑。${OFF_HOW}`, 'camera_pose', true),
-      choice('images', '发图片给她看', `打开摄像头的「发图片」：聊天时会附一张你的小画面发给 ${ASSISTANT_NAME}，她能看到你。${OFF_HOW}`, 'camera_images', true),
+      choice('pose', '姿势识别（只在本机）', `打开摄像头的「姿势识别」：识别${POSE_RECOGNISES}；${POSE_LOCAL_ONLY}；${POSE_TOLD}。${CAMERA_LOCK_SHORT}${OFF_HOW}`, 'camera_pose', true),
+      choice('images', '发图片给她看', `打开摄像头的「发图片」：聊天时会附一张你的小画面发给 ${ASSISTANT_NAME}，她能看到你。${CAMERA_LOCK_SHORT}${OFF_HOW}`, 'camera_images', true),
       choice('off', '关掉摄像头', '关掉摄像头（「发图片」和「姿势识别」都关）。以后想开再跟她说，或者点桌宠上的开关。', 'camera', false),
     ],
     state: facts => facts.cameraImages && facts.cameraPose ? '发图片和姿势识别都开着' : facts.cameraPose ? '姿势识别开着' : facts.cameraImages ? '发图片开着'
@@ -91,11 +94,11 @@ export const SENSE_CARDS: readonly SenseCardSpec[] = Object.freeze([
     asksOn: /(?:一起|陪我)听(?:歌|音乐|吧|一下|会儿)|(?:一起|陪我)看(?:视频|电影|剧|片|番)/u,
   },
   {
-    id: 'sense_face_check', label: '认出是不是你（Beta）',
+    id: 'sense_face_check', label: '认出是不是你',
     choices: [
-      choice('on', '打开认出是不是你（Beta）', '打开后，摄像头开着时她会在这台电脑上看一眼是不是你；只记你自己的脸，存的是一串数字不是照片，只在这台电脑上加密保存。'
-        + '想关的时候在控制窗口的隐私页关，或者跟她说。', 'face_check', true),
-      choice('off', '关掉认出是不是你（Beta）', '关掉认出是不是你（Beta）。已经记下的脸部数据还在，要删在控制窗口的隐私页删。', 'face_check', false),
+      choice('on', '打开认出是不是你', '打开后，摄像头开着时她会在这台电脑上看一眼是不是你；只记你自己的脸，存的是一串数字不是照片，只在这台电脑上加密保存。'
+        + '想关的时候在控制窗口的「声音与感知 → 认出是不是你」里关，或者跟她说。', 'face_check', true),
+      choice('off', '关掉认出是不是你', '关掉认出是不是你。已经记下的脸部数据还在，要删在控制窗口的「声音与感知 → 认出是不是你」里删。', 'face_check', false),
     ],
     state: facts => facts.faceCheck ? '开着' : '关着',
     satisfied: (facts, value) => value === 'on' ? facts.faceCheck === true : facts.faceCheck !== true,
@@ -104,37 +107,17 @@ export const SENSE_CARDS: readonly SenseCardSpec[] = Object.freeze([
 ] as SenseCardSpec[]);
 export const senseCard = (id: unknown): SenseCardSpec | undefined => SENSE_CARDS.find(spec => spec.id === id);
 
-// A switch verb close to the sense's name. "开着吗" / "开了吗" ask about the state: not an ask to switch.
-const ON_WORDS = /打开(?!了?[吗嘛么没？?])|开启(?!了?[吗嘛么没？?])|启用|开一?下|开开|开起来|开(?:吧|呗|啊)|开了(?![吗嘛么没？?])|帮我开|给我开|开个|\b(?:turn(?:ed)? on|enable|switch on)\b/iu;
-const OFF_WORDS = /关掉(?!了?[吗嘛么没？?])|关闭(?!了?[吗嘛么没？?])|关一?下|关上|关了(?![吗嘛么没？?])|关(?:吧|呗)|停掉|停用|别(?:再)?(?:开|用)|不要(?:再)?(?:开|用)|不用了|\b(?:turn(?:ed)? off|disable|switch off)\b/iu;
-const NEAR = 12;
-/** Where a clause ends: a verb in the next clause is about something else ("关掉朗读，摄像头还好吗"). */
-const CLAUSE = /[，。！？；,.!?;\n]/u;
-/** The words around a match, at most NEAR characters each side and never past the clause it is in. */
-function clauseAround(text: string, at: number, end: number): string {
-  let from = Math.max(0, at - NEAR), to = Math.min(text.length, end + NEAR);
-  for (let i = at - 1; i >= from; i--) if (CLAUSE.test(text[i])) { from = i + 1; break; }
-  for (let i = end; i < to; i++) if (CLAUSE.test(text[i])) { to = i; break; }
-  return text.slice(from, to);
-}
-
 /**
- * Which senses this message of the user's asks to switch, and which way. Only a sense named with a switch verb close to it (or a
- * phrase that is itself an ask, "陪我听歌") counts; mentioning a sense, or asking whether it is on, does not.
+ * Which senses this message of the user's asks to switch, and which way (the reading of the sentence is sense-ask.ts). Mentioning a
+ * sense, asking about it, or saying what was done does not count; "别看我的屏幕" asks for it to be off.
  */
 export function askedSenses(text: unknown): Map<SenseCardId, Set<SenseDirection>> {
   const asked = new Map<SenseCardId, Set<SenseDirection>>();
   if (typeof text !== 'string' || !text) return asked;
   const sample = text.slice(0, 4000);
-  const add = (id: SenseCardId, direction: SenseDirection) => { const set = asked.get(id) ?? new Set<SenseDirection>(); set.add(direction); asked.set(id, set); };
   for (const spec of SENSE_CARDS) {
-    if (spec.asksOn?.test(sample)) add(spec.id, 'on');
-    const words = new RegExp(spec.words.source, `${spec.words.flags.replace('g', '')}g`);
-    for (const match of sample.matchAll(words)) {
-      const at = match.index ?? 0, around = clauseAround(sample, at, at + match[0].length);
-      if (ON_WORDS.test(around)) add(spec.id, 'on');
-      if (OFF_WORDS.test(around)) add(spec.id, 'off');
-    }
+    const directions = directionsAsked(sample, spec);
+    if (directions.size) asked.set(spec.id, directions);
   }
   return asked;
 }
@@ -169,6 +152,16 @@ export const SENSE_PROPOSAL_NOTE = '用户这句话请你开或关上面 sense_ 
 export interface SenseProposal { spec: SenseCardSpec; value: SenseValue; options: SenseValue[]; reason: string }
 
 /**
+ * A card does what it says. One that closes something (`options[0]`, whose words stand on it) has no button that opens it, for nobody would have told the user what that opens. Where what it closes is
+ * closed already, what is left to offer is the opening, and the card says that. (2026-12-28; the settings' cards too, electron/brain/chat-settings.ts.)
+ */
+export function oneWay<T>(options: readonly T[], opens: (value: T) => boolean, now: (value: T) => boolean): T[] {
+  if (opens(options[0]!)) return [...options];
+  const rest = options.filter(value => !opens(value));
+  return rest.length < options.length && rest.every(now) ? options.filter(opens) : rest;
+}
+
+/**
  * Strict parse of a sense proposal. Unknown keys, a sense this turn did not ask for, a value outside this turn's allowance, more than
  * four options, or a proposal the switches already satisfy → null.
  */
@@ -190,15 +183,18 @@ export function parseSenseProposal(data: Record<string, unknown>, allowed: Sense
   if (data.reason !== undefined && typeof data.reason !== 'string') return null;
   const perception = facts.perception;
   if (!perception || options.every(option => spec.satisfied(perception, option))) return null;
-  return { spec, value, options, reason: cleanReason(data.reason) };
+  const kept = oneWay(options, option => option !== 'off', option => spec.satisfied(perception, option));
+  return { spec, value: kept[0]!, options: kept, reason: cleanReason(data.reason) };
 }
 
 export const senseChoice = (spec: SenseCardSpec, value: SenseValue) => spec.choices.find(item => item.value === value)!;
 
 /** The card's receipt after the tap: what is on now, and how to turn it off. */
 export function senseAppliedMessage(spec: SenseCardSpec, value: SenseValue): string {
-  if (value === 'off') return `已${senseChoice(spec, value).label}。以后想开再跟她说，或者点桌宠上的开关。`;
-  return `已打开${spec.label}（${senseChoice(spec, value).label}）。${spec.id === 'sense_face_check' ? '想关的时候在控制窗口的隐私页关，或者跟她说。' : OFF_HOW}`;
+  const picked = uiCopy(senseChoice(spec, value).label); // the card's receipt: the user reads it, so it is in the interface language
+  if (value === 'off') return uiCopy(spec.id === 'sense_face_check' ? '已{0}。以后想开再跟她说，或者到控制窗口的「声音与感知 → 认出是不是你」里开。' : '已{0}。以后想开再跟她说，或者点桌宠上的开关。',
+    currentUiLanguage() === 'en' ? picked.toLowerCase() : picked);
+  return uiCopy('已打开{0}（{1}）。{2}', uiCopy(spec.label), picked, uiCopy(spec.id === 'sense_face_check' ? '想关的时候在控制窗口的「声音与感知 → 认出是不是你」里关，或者跟她说。' : OFF_HOW));
 }
 
 /** What the card's tool returns: whether the value held before the tap and after it. */
@@ -235,7 +231,7 @@ export function senseCardTool(bridge: SenseBridge): AgentToolDefinition<{ spec: 
       }
       // A card never starts a download: the face check turns on only while its component is installed (checked again below).
       if (input.choice.kind === 'face_check' && input.choice.enabled && !faceReady())
-        throw unavailable('认出是不是你的识别组件还没装好；卡片不会替你下载，要用请在控制窗口的隐私页自己打开。');
+        throw unavailable('认出是不是你的识别组件还没装好；卡片不会替你下载，要用请在控制窗口的「声音与感知 → 认出是不是你」里自己打开。');
       return input;
     },
     noticeDetail: input => input.choice.enabled && input.spec.choices.length > 2 ? `打开${input.spec.label}：${input.choice.label}` : input.choice.label,

@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import { VOICE_CALL_SPOKEN_STYLE } from '../shared/voice/voice-call';
-import { CALL_NO_FRAME_NOTE_EN, CALL_NO_FRAME_NOTE_ZH, callFrameNote } from '../shared/brain/call-frame-note';
+import { CALL_NO_FRAME_NOTE_EN, CALL_NO_FRAME_NOTE_ZH, CALL_PART_MISSED_NOTE_EN, CALL_PART_MISSED_NOTE_ZH, callFrameNote } from '../shared/brain/call-frame-note';
 import { CURIOUS_SCREEN_LINE, GLANCE_LINE, SCREEN_LOOK_LINE } from '../shared/brain/perception-rule';
 import { buildJournalEntry, describeJournalEntry } from '../shared/memory/journal';
 import { CompanionService } from '../electron/brain/companion';
@@ -25,6 +25,10 @@ import { MediaRuntime, type CameraPolicy } from '../electron/senses/media-runtim
 import { voiceLegLook } from '../electron/senses/voice-look';
 import { CallLookTime, JournalExtras } from '../electron/memory/journal/extras';
 import { encodeWav } from '../src/senses/MediaInput';
+import { until } from './helpers/until';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const SCREEN = (n: number) => `data:image/jpeg;base64,/9j/screen${n}AA==`;
 const CLEAR = (n: number) => `data:image/jpeg;base64,/9j/clear${n}AA==`;
@@ -90,8 +94,8 @@ async function harness(options: { language?: 'zh-CN' | 'en'; screenFails?: boole
     host.pipeline.submit(77, { captureSessionId: binding.captureSessionId, captureSeq: ++seq, wav: encodeWav(new Float32Array(4096).fill(0.1)) });
     host.pipeline.finishSpeaking(77, binding.captureSessionId);
     const before = sent.length;
-    for (let i = 0; i < 400 && sent.length === before; i++) await wait();
-    for (let i = 0; i < 400 && pending.size; i++) await wait();
+    await until(() => sent.length !== before);
+    await until(() => !pending.size);
     await host.drain();
   };
   const reopen = () => { binding = host.open(77, 'controls'); seq = 0; };
@@ -251,7 +255,7 @@ test('frames never cross calls: a call that ends before the message is written s
     h.media.update({ screenSharing: true }, 'controls');
     h.beforeWrite(() => { h.host.revoke('stop-generation', true); });
     h.submit('你看看我屏幕');
-    for (let i = 0; i < 400 && !h.sent.length; i++) await wait();
+    await until(() => h.sent.length);
     await h.host.drain();
     assert.equal(h.shots().screen, 1);
     assert.deepEqual(h.sent[0].images, [], 'the call ended: the getter gives nothing');
@@ -260,7 +264,7 @@ test('frames never cross calls: a call that ends before the message is written s
     let release!: () => void;
     h.gateScreen(new Promise<void>(resolve => { release = resolve; }));
     h.submit('你看看这个报错');
-    for (let i = 0; i < 400 && h.shots().screen < 2; i++) await wait();
+    await until(() => h.shots().screen >= 2);
     h.host.revoke('stop-generation', true);
     release(); h.gateScreen(null);
     await wait(30); await h.host.drain();
@@ -294,5 +298,14 @@ test('the call line describes frames with the very function a typed turn uses', 
   assert.equal(callFrameNote({ screen: false, camera: false, glance: false, missed: false }, 'zh-CN'), '');
   assert.equal(callFrameNote({ screen: true, curious: true, camera: false, glance: false, missed: false }, 'zh-CN'), '\n【此刻的感知】' + CURIOUS_SCREEN_LINE);
   assert.equal(callFrameNote({ screen: true, camera: false, glance: true, missed: false }, 'en'), '\n【此刻的感知】' + SCREEN_LOOK_LINE + GLANCE_LINE);
-  assert.equal(callFrameNote({ screen: false, camera: false, glance: true, missed: true }, 'zh-CN'), '\n【此刻的感知】' + GLANCE_LINE + CALL_NO_FRAME_NOTE_ZH);
+  assert.equal(callFrameNote({ screen: false, camera: false, glance: false, missed: true }, 'zh-CN'), CALL_NO_FRAME_NOTE_ZH);
+  // Something is attached and something asked for is not: the line must not say this turn has no picture.
+  for (const language of ['zh-CN', 'en'] as const) {
+    const both = callFrameNote({ screen: true, camera: false, glance: false, missed: true }, language), small = callFrameNote({ screen: false, camera: false, glance: true, missed: true }, language);
+    for (const [line, head] of [[both, SCREEN_LOOK_LINE], [small, GLANCE_LINE]]) {
+      assert.ok(line.startsWith('\n【此刻的感知】' + head), line);
+      assert.ok(line.endsWith(language === 'en' ? CALL_PART_MISSED_NOTE_EN : CALL_PART_MISSED_NOTE_ZH), line);
+      assert.doesNotMatch(line, /这一轮没有画面|No picture this turn/u);
+    }
+  }
 });

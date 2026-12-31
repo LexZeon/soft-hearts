@@ -28,6 +28,8 @@ export interface WatchFactsTurnPorts {
   line(prompt: string, model: string, signal: AbortSignal): Promise<string>;
   /** She may speak now (shown, nothing of hers going on, the user not typing). */
   free(): boolean;
+  /** Someone other than the user clearly sits there now: nothing of this is said to them, the facts wait. Absent: the user. */
+  visitor?(): boolean;
   /** To the companion window, or into her bubble while she is out in Unbound ('out'); false when it could not be delivered. */
   publish(message: SenseLineMessage): boolean | 'out';
   speechStyle(id: string): void;
@@ -59,7 +61,7 @@ export class WatchFactsTurn {
   /** The facts go to her now; resolves how it ended. Only one runs at a time (another asked for meanwhile is 'undelivered'). */
   async say(facts: string, characterId: string | null): Promise<WatchFactsOutcome> {
     const model = this.safe(() => this.ports.chatModel(), null), character = this.safe(() => this.ports.character(), null);
-    if (this.running || model === null || !character || character.id !== characterId || !this.safe(() => this.ports.available(), false)) return this.end('undelivered');
+    if (this.running || model === null || !character || character.id !== characterId || !this.safe(() => this.ports.available(), false) || this.there()) return this.end('undelivered');
     const id = `sense-watch-${(this.ports.createId ?? randomUUID)()}`.slice(0, 100), identity = this.safe(() => this.ports.identity(), '');
     const run = { id, controller: new AbortController(), showing: null as { id: string; resolve(shown: boolean): void } | null };
     this.running = run; this.counts.started++;
@@ -76,13 +78,15 @@ export class WatchFactsTurn {
       const text = raw === null ? null : parseSenseLine(raw);
       if (text === null) return this.end('undelivered');
       if (text === 'quiet') return this.end('quiet');
-      if (!await this.untilFree(current)) return this.end('undelivered');
+      if (!await this.untilFree(current) || this.there()) return this.end('undelivered');
       const message: SenseLineMessage = { id, text, origin: watchLostOrigin(id, Math.floor(this.now())) };
       if (!await this.show(run, message) || !current()) return this.end('undelivered');
       try { void this.ports.archive(structuredClone(message), current, character.id).catch(() => undefined); } catch { /* the bubble stays; only the record is lost */ }
       return this.end('said');
     } catch { return this.end('undelivered'); } finally { if (this.running === run) this.running = null; }
   }
+
+  private there(): boolean { return this.safe(() => this.ports.visitor?.() === true, false); }
 
   private end(outcome: WatchFactsOutcome): WatchFactsOutcome { this.counts[outcome === 'said' ? 'said' : outcome === 'quiet' ? 'quiet' : 'undelivered']++; return outcome; }
 

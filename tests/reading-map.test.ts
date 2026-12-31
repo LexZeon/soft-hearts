@@ -168,10 +168,14 @@ test('the resolver hands over the entries of the provider that really reads her;
   const fish = characterTtsConfig(settingsFor('fish'), { id: 'one', name: 'One', voice: { provider: 'fish', voiceId: 'g6two', reading: entries } });
   assert.equal(fish.provider, 'fish');
   assert.deepEqual(fish.voicePlan?.reading?.map(entry => entry.to).sort(), ['オネ', 'ちっ'].sort());
-  // Drama 3 has no voice id: the system voice reads, and her map for the system voice goes with it.
+  // Drama 3 has no voice id: her instrument voice stands in (I-288 batch 2) with only the entries for every voice, never Drama 3's or the system voice's.
   const passed = characterTtsConfig(settingsFor('fish'), { id: 'one', name: 'One', voice: { provider: 'fish', voiceId: '', reading: entries } });
-  assert.equal(passed.provider, 'system');
-  assert.deepEqual(passed.voicePlan?.reading?.map(entry => entry.to).sort(), ['オネ', 'zé'].sort());
+  assert.equal(passed.provider, 'instrument');
+  assert.deepEqual(passed.voicePlan?.reading?.map(entry => entry.to), ['オネ']);
+  // Her own system voice: her map for the system voice goes with it.
+  const system = characterTtsConfig(settingsFor('fish'), { id: 'one', name: 'One', voice: { provider: 'system', voiceId: '', reading: entries } });
+  assert.equal(system.provider, 'system');
+  assert.deepEqual(system.voicePlan?.reading?.map(entry => entry.to).sort(), ['オネ', 'zé'].sort());
   assert.equal('reading' in characterTtsConfig(settingsFor('fish'), { id: 'one', voice: { provider: 'fish', voiceId: 'g6two' } }).voicePlan!, false);
   assert.equal('reading' in characterTtsConfig(settingsFor('system'), { id: 'x' }).voicePlan!, false);
 });
@@ -238,8 +242,10 @@ test('the window reads her as mapped with the system voice, and reads others exa
 });
 
 test("the window's wish carries the map only when the system voice really reads her (never another provider's entries, e.g. Drama 3's standing in)", () => {
-  const plan = (used: 'system' | 'fish') => characterTtsConfig(settingsFor('fish'), { id: 'one', name: 'One', voice: { provider: 'fish', voiceId: used === 'fish' ? 'g6two' : '', reading: [{ from: 'One', to: 'オネ' }, { from: '切', to: 'ちっ', provider: 'fish' }] } }).voicePlan;
+  // I-288 batch 2: the system voice reads her when it is her own choice (a Drama 3 without an id now falls to her instrument voice).
+  const plan = (used: 'system' | 'fish' | 'instrument') => characterTtsConfig(settingsFor('fish'), { id: 'one', name: 'One', voice: { provider: used === 'system' ? 'system' : 'fish', voiceId: used === 'fish' ? 'g6two' : '', reading: [{ from: 'One', to: 'オネ' }, { from: '切', to: 'ちっ', provider: 'fish' }] } }).voicePlan;
   assert.deepEqual(systemWishOf(plan('system'))?.reading, [{ from: 'One', to: 'オネ' }]);
+  assert.equal(systemWishOf(plan('instrument'))?.reading, undefined);
   assert.equal(systemWishOf(plan('fish'))?.reading, undefined);
   assert.equal(systemWishOf(undefined), null);
   // The Drama 3 month used up: the window reads with the system voice while the plan still says Drama 3.

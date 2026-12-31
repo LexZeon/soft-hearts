@@ -31,6 +31,8 @@ export interface PoseReactionTickInput {
   expressions: boolean;
   /** The existing companionCanExpress gate: visible, no typing, chat, speech or drag. */
   canExpress: boolean;
+  /** I-313: the user is in danger: what she was about to do (a yawn, a stretch) and has not begun is let go. */
+  still?: boolean;
   character: PoseCharacter;
   /** I-006: the user's state now (UserActivityHost.view); null or absent: not known (the switch is off). */
   activity?: Pick<UserActivityView, 'state' | 'since' | 'cause' | 'pretended'> | null;
@@ -46,6 +48,8 @@ export interface PoseReactionHostOptions {
   presence(characterId: string, relief: number, id: string, awayMs?: number | null): void;
   /** 体验记录 (shared/memory/journal.ts `pose`): categories only. */
   journal?(characterId: string, event: PoseJournalEvent, kind: PoseFollowKind | null): void;
+  /** I-306: she caught your wave and waves back (a small mood moment; never the developer's pretend). */
+  caughtWave?(characterId: string): void;
   /** I-006: how many interactions with her since `at` (I-010 互动余额's count); absent: 0 (time alone). */
   interactionsSince?(characterId: string, at: number): number;
   /** I-006: a live 哈欠捂嘴 cue from the her-action host (not sent; it rides on this cue); null: none (she stretches instead). */
@@ -78,7 +82,13 @@ export class PoseReactionHost {
   private pauseMemory: PosePauseMemory = emptyPosePauseMemory();
   private coverYawn: (() => PoseCoverCue | null) | null = null;
 
+  /** How many times sensing went off in this run. */
+  private offs = 0;
+
   constructor(private readonly options: PoseReactionHostOptions) {}
+
+  /** Asked when a line of hers is handed what the camera read: the answer is false once sensing has gone off since (also when it is on again). */
+  sensedNow(): () => boolean { const offs = this.offs; return () => this.offs === offs; }
 
   /** I-006: the her-action host's 哈欠捂嘴 (electron/main.ts sets it once the her-action host exists). */
   setCoverYawn(source: (() => PoseCoverCue | null) | null): void { this.coverYawn = source; }
@@ -111,6 +121,7 @@ export class PoseReactionHost {
   sensing(on: boolean): void {
     if (on) return;
     if (this.session?.simulatedUntil != null) return;
+    this.offs++;
     this.session = null; this.ownDueMs = null;
     if (this.cue?.source !== 'pause') this.cue = null; // a breather is not the camera's
     this.publish();
@@ -122,6 +133,7 @@ export class PoseReactionHost {
     if (this.current && this.current.characterId !== characterId) { this.cue = null; this.ownDueMs = null; }
     this.current = { ...input, characterId };
     const now = input.now;
+    if (input.still && this.cue && this.cue.at > now) this.cue = null;
     if (this.session && !poseSessionLive(this.session, now)) { this.session = null; this.ownDueMs = null; }
     // 她自己的生活: the user has sat long; she stretches because she needs to, not to remind anyone. Only while she may show it.
     const session = this.session;
@@ -219,6 +231,7 @@ export class PoseReactionHost {
     if (outcome.decision === 'pass') this.note(current.characterId, 'pass', kind);
     if (outcome.decision !== 'follow') return;
     this.play(current.characterId, kind, 'follow', now + outcome.delayMs, outcome.strength, now);
+    if (kind === 'wave' && !force) try { this.options.caughtWave?.(current.characterId); } catch { /* The mood side never blocks the signals. */ }
     if (kind === 'stretch') this.stretched(now);
     this.note(current.characterId, 'follow', kind);
   }

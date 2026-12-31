@@ -9,6 +9,7 @@
  * 纯的：不碰时钟、不调用模型。对不上的字（比如草稿被整段拦下后补的一句）不前进对齐位置，只是拍子的时间偏一点，不会漏字。
  */
 import type { SpeechBeat, SpeechBeatChunk } from './interface';
+import { APP_AGAIN_MARKER, APP_CONTINUES_MARKER, openingMarks, replyStart, streamsAfter } from '../../brain';
 import { isCloseBeatWord, isFrameBeatWord, keptBeat } from './choose';
 
 /**
@@ -23,6 +24,8 @@ const moved = (beat: SpeechBeat, shownAt: number, blank = 0): SpeechBeat =>
 /** A character she can say or show (the same line as choose.ts performanceOnly), and the reply protocol's own markers (never shown). */
 const SPOKEN = /[\p{L}\p{N}\p{Extended_Pictographic}]/u;
 const PROTOCOL_MARK = /<\/?sh-[^>]*>?/gu;
+/** Where the reply's private tail begins (with its JSON: planning may name the marker alone). */
+const PRIVATE_TAIL = /<sh-(?:state|memorial|setting|file)-[a-f0-9]+>\s*\{/iu;
 
 export class SpeechBeatPlacer {
   private filtered = '';
@@ -30,8 +33,11 @@ export class SpeechBeatPlacer {
   private shownLength = 0;
   /** How many whitespace characters end the shown text so far. */
   private blank = 0;
-  private readonly pending: SpeechBeat[] = [];
+  private pending: SpeechBeat[] = [];
   private ended = false;
+  /** The first shown words of this part of the reply have been found (skipPlanning), and where the part begins (after a closer look: a second one). */
+  private began = false;
+  private part = 0;
 
   /** 过滤器吐出的一段（字和这一段里新出现的拍子，位置是过滤后的）。 */
   input(chunk: SpeechBeatChunk): void {
@@ -44,6 +50,15 @@ export class SpeechBeatPlacer {
   shown(delta: string): SpeechBeat[] {
     const out: SpeechBeat[] = [];
     if (this.ended || typeof delta !== 'string') return out;
+    // Stopped with nothing of hers out, then started over: nothing in front of here is hers, its beats neither.
+    const again = this.filtered.lastIndexOf(APP_AGAIN_MARKER);
+    if (again >= 0 && again + APP_AGAIN_MARKER.length > this.part) {
+      this.part = again + APP_AGAIN_MARKER.length; this.pointer = Math.max(this.pointer, this.part); this.began = false;
+      this.pending = this.pending.filter(beat => beat.at >= this.part);
+    }
+    const on = this.filtered.lastIndexOf(APP_CONTINUES_MARKER);
+    if (on >= this.part && on >= 0 && !SPOKEN.test(this.filtered.slice(this.pointer, on).replace(PROTOCOL_MARK, ''))) { this.part = on + APP_CONTINUES_MARKER.length; this.began = false; }
+    if (!this.began && delta.trim()) { this.began = true; this.skipPlanning(delta.trim()); }
     for (let i = 0; i < delta.length; i += 1) {
       const j = this.filtered.indexOf(delta[i], this.pointer);
       if (j >= 0) {
@@ -54,6 +69,30 @@ export class SpeechBeatPlacer {
       this.blank = /\s/.test(delta[i]) ? this.blank + 1 : 0;
     }
     return out;
+  }
+
+  /**
+   * 2026-12-21: her planning stood in front of the reply (it named the opening marker, shared/brain/opening-marker.ts): a beat named in it is not
+   * hers to play, and the shown words are lined up behind it, not with the same characters inside the planning. The words that were shown say where
+   * the reply begins, so this never disagrees with what the gate chose, also when no marker was real; '' (nothing shown): replyStart does.
+   */
+  private skipPlanning(words: string): void {
+    const all = this.filtered.slice(this.part), marks = openingMarks(all, null);
+    if (!marks.length && !this.part) return;
+    const tail = all.search(PRIVATE_TAIL), text = tail < 0 ? all : all.slice(0, tail);
+    const opener = marks.find(mark => streamsAfter(text.slice(0, mark.at)));
+    let from = 0;
+    if (words && text.slice(opener?.end ?? 0).trimStart().startsWith(words.slice(0, 8))) from = opener && text.slice(0, opener.at).trim() ? opener.end : 0;
+    else {
+      let at = -1;
+      for (const length of [200, 40, 16, 8, 3, 1]) if (words && at < 0) at = text.lastIndexOf(words.slice(0, length));
+      const start = at < 0 ? replyStart(text, { marker: null }) : null;
+      from = at >= 0 ? text.slice(0, at).trimEnd().length : start ? (start.planned ? start.from : 0) : marks.at(-1)?.end ?? 0;
+    }
+    from += this.part;
+    if (from <= this.pointer) return;
+    this.pointer = from;
+    this.pending = this.pending.filter(beat => beat.at >= from);
   }
 
   /**
@@ -80,6 +119,7 @@ export class SpeechBeatPlacer {
   finish(): SpeechBeat[] {
     if (this.ended) return [];
     this.ended = true;
+    if (!this.began && this.pending.length) this.skipPlanning('');
     return this.pending.splice(0).map(beat => moved(beat, this.shownLength, this.blank));
   }
 }

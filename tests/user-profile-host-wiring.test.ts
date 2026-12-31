@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
@@ -30,17 +30,15 @@ test('actual scoped host callbacks and renderer gate use current profile identit
   };
   visit(tree);
   assert.equal(handlers.size, names.length);
-  const temporaryRoot = fileURLToPath(new URL('./owned-temp/profile-host-wiring/', import.meta.url));
-  await mkdir(temporaryRoot, { recursive: true });
-  const directory = await mkdtemp(path.join(temporaryRoot, 'case-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-profile-host-wiring-'));
   const profiles = new UserProfileStore(directory);
   const gate = new ProfileViewGate();
   const management = new UserProfileManagement(profiles, view => { gate.event(view); });
   // I-144b: deleteUserProfile now goes into the recycle bin first (main.ts recycleSingle; covered by tests/i144b-recycle-items.test.ts). Here the
   // bin passes straight through, so this test keeps checking only which profile the handlers act on.
   // Step 7: 「允许记录」 off first asks whether a part that owns her data is off (privacyRefusal: tests/privacy-part-off.test.ts); none here.
-  const environment: { userProfileManagement: UserProfileManagement | undefined; recycleSingle: (take: unknown, remove: () => unknown) => unknown; privacyRefusal: () => Error | null; field: (value: unknown, name: string) => unknown } =
-    { userProfileManagement: management, recycleSingle: (_take, remove) => remove(), privacyRefusal: () => null,
+  const environment: { userProfileManagement: UserProfileManagement | undefined; companion: { settledChange(): Promise<void> }; recycleSingle: (take: unknown, remove: () => unknown) => unknown; privacyRefusal: () => Error | null; field: (value: unknown, name: string) => unknown } =
+    { userProfileManagement: management, companion: { settledChange: async () => {} }, recycleSingle: (_take, remove) => remove(), privacyRefusal: () => null,
       field: (value, name) => value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[name] : undefined };
   const callbacks = new Map<string, (...args: unknown[]) => unknown>();
   for (const [name, handler] of handlers) {
@@ -49,12 +47,12 @@ test('actual scoped host callbacks and renderer gate use current profile identit
     } }).outputText;
     callbacks.set(name, runInNewContext(expression, environment));
   }
-  const get = () => callbacks.get('getUserProfile')!() as UserProfileView | null;
+  const get = () => callbacks.get('getUserProfile')!() as Promise<UserProfileView | null>;
   const call = (name: string, request: unknown) => callbacks.get(name)!(42, request) as UserProfileView | Promise<UserProfileView>;
   try {
-    assert.equal(get(), null);
+    assert.equal(await get(), null);
     await management.activate({ characterId: 'host-a', providerScope: 'provider-a' });
-    let view = get(); assert.ok(view); assert.equal(view.enabled, false);
+    let view = await get(); assert.ok(view); assert.equal(view.enabled, false);
     assert.deepEqual(gate.view, view);
     view = await call('setUserProfileEnabled', { ...expected(view), enabled: true });
     assert.equal(view.enabled, true); assert.deepEqual(gate.view, view);
@@ -64,7 +62,7 @@ test('actual scoped host callbacks and renderer gate use current profile identit
     const observation = profiles.beginObservation(proof); assert.ok(observation);
     await profiles.completeObservation(observation, 'accepted-a', [{ kind: 'preference', quoteStart: 0, quoteEnd: body.length }]);
     management.publishCurrent();
-    view = get(); assert.ok(view);
+    view = await get(); assert.ok(view);
     const beforeEdit = view;
     view = await call('editUserProfile', { ...expected(view), id: view.entries[0].id,
       edit: { kind: 'preference', text: 'Please keep replies concise.' } });
@@ -76,20 +74,20 @@ test('actual scoped host callbacks and renderer gate use current profile identit
     assert.equal(view.entries.length, 0);
     const oldScope = view;
     management.suspendScope();
-    assert.equal(get(), null); assert.equal(gate.view, null);
+    assert.equal(await get(), null); assert.equal(gate.view, null);
     assert.throws(() => call('setUserProfileEnabled', { ...expected(oldScope), enabled: true }), /已变化/);
     await management.activate({ characterId: 'host-b', providerScope: 'provider-a' });
-    const current = get(); assert.ok(current);
+    const current = await get(); assert.ok(current);
     assert.notEqual(current.scopeId, oldScope.scopeId); assert.equal(current.enabled, true, 'the user\'s last choice follows to the new character (2026-11-07)');
     assert.equal(gate.response(oldScope.scopeId, oldScope), false);
     assert.deepEqual(gate.view, current);
     environment.userProfileManagement = undefined;
-    assert.equal(get(), null);
+    assert.equal(await get(), null);
     assert.throws(() => call('setUserProfileEnabled', { ...expected(current), enabled: true }), /暂时不可用/);
   } finally {
     management.dispose();
-    assert.equal(path.dirname(path.resolve(directory)), path.resolve(temporaryRoot));
-    assert.ok(path.basename(directory).startsWith('case-'));
+    assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
+    assert.ok(path.basename(directory).startsWith('soft-hearts-profile-host-wiring-'));
     await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   }
 });

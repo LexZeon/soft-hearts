@@ -244,3 +244,16 @@ test("progress steps, approval cards and the final summary render as plain text"
     assert.ok(text(summaryBox).includes("改了 2 个文件。"));
   } finally { f.restore(); }
 });
+
+test('English: the host\'s reason why tasks are off is shown translated, on the page and as the refusal', async () => {
+  setUiLanguage('en');
+  const reason = `默认关闭。打开后，桌宠可以把任务交给你本机的 ${SLOT_AGENTS.tasks.program}，只在你选定的文件夹里操作。`; // no-pet-ok: the host's own line
+  const f = fixture({ async codexTaskCapabilities() { return { authenticated: false, login: 'chatgpt', computerControl: false, reason }; } });
+  try {
+    await f.panel.init();
+    assert.match(find(f.root, 'codex-task-capability').textContent, /^Off by default\./);
+    const prompt = find(f.root, 'codex-task-prompt'); prompt.value = 'do it'; prompt.oninput?.();
+    await (f.panel as unknown as { submit(continuing: boolean): Promise<void> }).submit(false);
+    assert.match(f.errors.at(-1) ?? '', /^Off by default\./);
+  } finally { f.restore(); setUiLanguage('zh-CN'); }
+});

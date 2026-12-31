@@ -13,7 +13,8 @@
  *    规则和旋钮在 shared/behaviors/interrupt/。
  *  - 你说完一段（说了至少 filler.minVoicedMs）后安静了 filler.delayMs，她先用自己的声音轻轻"嗯……""诶？"接一下；
  *    真正的回答一出声，这一声立刻停。同一声不会连着两次。出不出声、出哪一声按她的性格和心情（choose.ts），只读心情，不写。
- *  - 很久没人说话（autoHangUpMs）就自动挂断。
+ *  - I-298：多久没人说话才自动挂断由用户在设置里选（永不 / hangUp.choicesMin 里的几分钟），
+ *    默认永不；没出声的时间从你开口（听清了的）或她开始出声起重新算。挂断的其他情形（你挂、语音输入关了、窗口藏起、她睡着、关程序）不受影响，换人物不挂。
  *  - 第 4 步：通话里她的回复一句一句读（第一句写好就开口，不等整条）。百炼 / Drama 3 按次计费，所以字数少于 speech.paidMinChunkChars 的一句
  *    会先和下一句并成一次朗读（系统声音免费，不并）。她说话的规则（短句、口语、不列表）是每轮私下带给她的几行（shared/voice/voice-call.ts）。
  *  - I-197：你一句交给她后、她的声音还没出来之前，再说一句明确的话就接到上一句后面，两句一起回（electron/voice/voice-call/add-on.ts）；
@@ -27,12 +28,20 @@
  * 这些都只是试用值，没在真机上听过。
  */
 
+import { CALL_HANG_UP_CHOICES_MIN } from '../../foundation/call-hang-up'; // the list lives in foundation (the settings window, validator and catalog read it too)
+
 export interface VoiceCallKnobs {
   readonly endpointSilenceMs: number;
-  readonly autoHangUpMs: number;
+  readonly hangUp: { readonly choicesMin: readonly number[] };
   readonly bargeIn: {
     readonly floor: number; readonly gateFactor: number; readonly echoFactor: number;
     readonly minVoicedMs: number; readonly windowMs: number; readonly learnMs: number; readonly prerollMs: number;
+  };
+  readonly onWay: {
+    readonly reactMs: number; readonly vadMs: number; readonly leadMs: number; readonly minVoicedMs: number; readonly holdMs: number; readonly quietMs: number; readonly knowHerMs: number; readonly maxMs: number; readonly besideMs: number;
+    readonly floor: number; readonly dropShare: number; readonly endShare: number; readonly sureFactor: number; readonly maybeFactor: number; readonly ownShare: number;
+    /** With headphones (src/voice/voice-call/call-duck.ts callKnobsFor): her voice is not in the microphone, nothing to compare with. Not a knob. */
+    readonly noEcho?: true;
   };
   readonly filler: {
     readonly delayMs: number; readonly sleepyExtraMs: number; readonly minVoicedMs: number;
@@ -50,6 +59,9 @@ export interface VoiceCallKnobs {
     readonly pauseMs: number; readonly threshold: number; readonly capMs: number; readonly tailMs: number; readonly guardWasted: number; readonly guardOf: number;
     readonly timeoutMs: number; readonly warmTimeoutMs: number; readonly failLimit: number;
   };
+  readonly early: { readonly quietMs: number; readonly ttlMs: number; readonly brakeWasted: number; readonly brakeOf: number; readonly minChars: number };
+  readonly pace: { readonly quicker: number; readonly slower: number; readonly gain: number; readonly sleepyFrom: number; readonly breathMs: number };
+  readonly mood: { readonly longMinutes: number; readonly longTurns: number };
 }
 
 export const VOICE_CALL_KNOBS: VoiceCallKnobs = Object.freeze<VoiceCallKnobs>({
@@ -57,9 +69,11 @@ export const VOICE_CALL_KNOBS: VoiceCallKnobs = Object.freeze<VoiceCallKnobs>({
   // 怎么调：你停下来多少毫秒算一句说完（通话外仍是原来的 650 毫秒加 1.5 秒）；建议 600～800
   endpointSilenceMs: 700,
 
-  // 用户可能怎么说：我没挂电话，它自己挂了 / 我忘了挂，麦克风开了好久
-  // 怎么调：多久没人说话就自动挂断（毫秒），默认 2 分半
-  autoHangUpMs: 150_000,
+  hangUp: Object.freeze({
+    // 用户可能怎么说：我没挂电话，它自己挂了 / 我忘了挂，麦克风开了好久
+    // 怎么调：设置里「多久没人说话就挂断」除了「永不」（默认）以外的几个选项（分钟，从小到大；清单本身写在 shared/foundation/call-hang-up.ts 的 CALL_HANG_UP_CHOICES_MIN，设置窗口、保存和内部通道都读它）；存下来的值不在清单里的，按「永不」算
+    choicesMin: CALL_HANG_UP_CHOICES_MIN,
+  }),
 
   bargeIn: Object.freeze({
     // 用户可能怎么说：她说话时我小声插话，她没停
@@ -83,6 +97,56 @@ export const VOICE_CALL_KNOBS: VoiceCallKnobs = Object.freeze<VoiceCallKnobs>({
     // 用户可能怎么说：我插话的第一个字没识别出来
     // 怎么调：插话被认出来时，往前补多少毫秒的声音一起交给识别
     prerollMs: 600,
+  }),
+
+  // 她刚出声那一下，用户已经在路上的后半句（src/voice/voice-call/on-the-way.ts，docs/claude/2026-12-26-call-onset.md）
+  // 是用户的、拿不准的，都交给你选的识别去认字：本机识别不出这台电脑；兼容接口识别时，这一小段和平常说的话一样会上传。一听就是她的回声的不认、不送。
+  onWay: Object.freeze({
+    // 用户可能怎么说：我后半句刚出口她就开口了，她没听见我后面那两个字 / 我插一两个字她就重新说一遍
+    // 怎么调：她出声后多少毫秒以内开始的话，算你上一句的后半句（人听见声音到作出反应要两三百毫秒，加上声音进出电脑的一百毫秒左右）；更晚的照旧算插话
+    reactMs: 400,
+    // 用户可能怎么说：（一般不用改）
+    // 怎么调：到了上面的时间正好有声音，再多等多少毫秒，让语音检测认出是不是人声
+    vadMs: 200,
+    // 用户可能怎么说：后半句的第一个字没识别出来
+    // 怎么调：后半句开头往前补多少毫秒的声音
+    leadMs: 300,
+    // 用户可能怎么说：（一般不用改）她刚开口时碰一下桌子，她也去听
+    // 怎么调：至少有多少毫秒人声才算一句话
+    minVoicedMs: 160,
+    // 用户可能怎么说：她刚开口我就抢着说一整句，她过了一会儿才让我
+    // 怎么调：这时开始的话超过多少毫秒，就不再是一两个字，交给上面"插话"那一套
+    holdMs: 700,
+    // 用户可能怎么说：后半句说完了，她还要念一会儿才停下来重新回我
+    // 怎么调：安静多少毫秒算后半句说完
+    quietMs: 450,
+    // 用户可能怎么说：刚接通的头一两句，我接着说的那两个字她没接上
+    // 怎么调：这通电话里听过她的声音多少毫秒，才算知道她在麦克风里有多响；不知道之前只给求助卡看，不接进聊天（调小会让她在外放时被自己打断）
+    knowHerMs: 1500,
+    // 用户可能怎么说：（一般不用改）
+    // 怎么调：最多收多少毫秒；还没停的，是她自己的声音，或者是一整句插话（那由上面 bargeIn 管）
+    maxMs: 2500,
+    // 用户可能怎么说：（一般不用改）
+    // 怎么调：后半句旁边至少听到多少毫秒她自己的声音，才比得出是谁在说
+    besideMs: 250,
+    // 用户可能怎么说：（一般不用改）
+    // 怎么调：语音检测没有答的时候，外放时后半句至少要多大声（0～1）；它认出是人声时，比屋里的底噪响就算
+    floor: 0.02,
+    // 用户可能怎么说：（一般不用改）
+    // 怎么调：比这段话最响处低到几分之几以下的一小块，不算这段话里的字
+    dropShare: 0.2,
+    // 用户可能怎么说：（一般不用改）
+    // 怎么调：一直比最响处低到几分之几以下，就算你已经停了（剩下的是她的声音，或者一个轻轻的尾字）
+    endShare: 0.6,
+    // 用户可能怎么说：外放时她刚开口就停下来重新说，好像听见了自己
+    // 怎么调：后半句要比麦克风里她自己的声音大几倍，才当成你说的接上去；调大更不容易认错，但外放很响时后半句更常只给求助卡看
+    sureFactor: 2.5,
+    // 用户可能怎么说：（一般不用改）
+    // 怎么调：大到这么多倍但不够上面那个数的，只识别了给求助卡在本机看一眼，不进聊天、不打断她；再小就当是她自己的声音
+    maybeFactor: 1.4,
+    // 用户可能怎么说：旁边的人说了两个字，她停下来重新回我
+    // 怎么调：后半句至少要有你前半句几分之几那么响，才当成你接着说的
+    ownShare: 0.4,
   }),
 
   filler: Object.freeze({
@@ -184,5 +248,49 @@ export const VOICE_CALL_KNOBS: VoiceCallKnobs = Object.freeze<VoiceCallKnobs>({
     // 用户可能怎么说：（一般不用改）
     // 怎么调：连续几次没有答案，这一通电话就都按原来的安静规则
     failLimit: 3,
+  }),
+
+  // I-257（停顿时先想，说完才出声；默认关，设置「打电话」里打开）：docs/claude/2026-12-22-i257-early-think.md
+  early: Object.freeze({
+    // 用户可能怎么说：她想得太早了 / 我稍微停一下她就开始想了
+    // 怎么调：打开「停顿时先想」时，你安静这么久就让她开始想（出声的时机不变）；大一点猜早少、省额度，小一点她回得更快
+    quietMs: 200,
+    // 用户可能怎么说：（一般不用改）
+    // 怎么调：提前想好的话最多留多少毫秒没用上就扔掉（扔掉不出声、不存档）
+    ttlMs: 8000,
+    // 用户可能怎么说：（一般不用改）猜早老是猜错，白用了额度
+    // 怎么调：刹车：一通电话里最近 brakeOf 次提前想里有 brakeWasted 次没用上，这一通就不再提前想
+    brakeWasted: 4,
+    brakeOf: 6,
+    // 用户可能怎么说：（一般不用改）我刚说一两个字她就开始想
+    // 怎么调：认出来的实字少于这么多就不提前想
+    minChars: 3,
+  }),
+
+  // 她接话的快慢跟着此刻的心情（相对这个角色自己平时的样子）；平时的样子上一点不变。读法见 ./pace.ts
+  pace: Object.freeze({
+    // 用户可能怎么说：她心情好 / 兴奋的时候接话还是慢吞吞的
+    // 怎么调：N（精神）和 D（愉快）比平时高时，等你说完的时间最多缩短几成（0.12 = 一成二）；别超过 0.15，再快像抢话
+    quicker: 0.12,
+    // 用户可能怎么说：她困的时候接话也很快，不像困
+    // 怎么调：她困（A 高）时最多多等几成；别超过 0.15，再慢像没听见
+    slower: 0.15,
+    // 用户可能怎么说：她心情变了，接话快慢听不出差别
+    // 怎么调：心情离平时多远算"到头"：1 = 顶到最高才到头，2 = 走到一半就到头；调大更敏感
+    gain: 2,
+    // 用户可能怎么说：（一般不用改）
+    // 怎么调：困意 A 到多少开始变慢（0～1）；和"嗯"晚一点用同一条线
+    sleepyFrom: 0.6,
+    // 用户可能怎么说：她紧张的时候一点都不迟疑
+    // 怎么调：C（压力）比平时高时，回你的第一句出声前最多先顿多少毫秒（一轮只顿这一次，"嗯"前面不另外顿）
+    breathMs: 120,
+  }),
+
+  // 一通电话写回心情的几件事里，"聊得久"怎么算（改多少在 shared/foundation/mood-moments.ts）
+  mood: Object.freeze({
+    // 用户可能怎么说：我们聊了好久，她一点没有更亲近
+    // 怎么调：一通电话至少多少分钟、说了多少轮，才算"聊了好一会儿"
+    longMinutes: 10,
+    longTurns: 6,
   }),
 });

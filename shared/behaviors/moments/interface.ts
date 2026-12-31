@@ -12,7 +12,9 @@ export const MOMENT_KINDS = ['late-night', 'screen', 'reminder', 'fullscreen-bac
   // I-203: a kiss or a hug from her reply was interrupted (a large pull, her face could not reach): her one immediate turn, with the facts.
   'close-cut',
   // I-247: one day together and no folder of her own yet (she may ask for one); the user's tap on her folder card (made or not).
-  'own-folder', 'own-folder-reply'] as const;
+  'own-folder', 'own-folder-reply',
+  // I-304: she finished asking, waits for the user's answer, and none came in the time she chose.
+  'wait-answer'] as const;
 export type MomentKind = (typeof MOMENT_KINDS)[number];
 
 /**
@@ -30,7 +32,13 @@ export const MOMENT_OUTCOMES = ['recognised', 'asked', 'spoke', 'quiet', 'skippe
 export type MomentOutcome = (typeof MOMENT_OUTCOMES)[number];
 
 /** Why a moment was skipped or ended unspoken (closed). */
-export const MOMENT_WHYS = ['typing', 'call', 'away', 'asleep', 'switch', 'hidden', 'cooldown', 'cap', 'refused', 'budget', 'not-said', 'late', 'used', 'chance', 'user', 'quiet-hours'] as const;
+export const MOMENT_WHYS = ['typing', 'call', 'away', 'asleep', 'switch', 'hidden', 'cooldown', 'cap', 'refused', 'budget', 'not-said', 'late', 'used', 'chance', 'user', 'quiet-hours',
+  // I-304: the user answered; a new conversation began; nobody can say the user has heard and seen her line; the user is answering, the words are not there yet.
+  'answered', 'new-chat', 'unheard', 'answering',
+  // I-233: you two said to be quiet together.
+  'agreed',
+  // The call did not work (not her choice); words she was holding are said instead.
+  'ask-failed', 'held-words'] as const;
 export type MomentWhy = (typeof MOMENT_WHYS)[number];
 
 /** The facts a moment carries into her prompt (numbers and closed words; a reminder's own words only into her own prompt). */
@@ -38,6 +46,8 @@ export interface MomentFacts {
   /** late-night: the user's usual bedtime and now, minutes from midnight (negative = the evening before); learned from how many nights. */
   readonly bedMinute?: number;
   readonly nowMinute?: number;
+  /** Minutes since it was recognised, for a moment that had to wait (electron/initiative/moments/still-there.ts). */
+  readonly noticedMinutesAgo?: number;
   readonly nights?: number;
   /** screen / fullscreen-back: what happened on the screen (watching together only). */
   readonly screen?: ScreenMomentEvent;
@@ -48,6 +58,12 @@ export interface MomentFacts {
   readonly dueAt?: number;
   readonly lateMinutes?: number;
   readonly guessed?: boolean;
+  /** I-317: this reminder comes again ("每天 08:00"). */
+  readonly repeat?: string;
+  /** reminder: the name of the character the user said it to, when that is not the one telling it. */
+  readonly askedOf?: string;
+  /** reminder: someone else is at the computer, so what it is about is not given. */
+  readonly withheld?: boolean;
   /** first-today / back: minutes away, a weekend, the user stayed up late last night (past the usual bedtime). */
   readonly awayMinutes?: number;
   readonly weekend?: boolean;
@@ -60,6 +76,8 @@ export interface MomentFacts {
   /** I-189 sitting: today's seated minutes and stand-ups (background only). */
   readonly todayMinutes?: number;
   readonly standUps?: number;
+  /** I-189, all four: false once the pose sensing it was noticed with was turned off (electron/initiative/moments/still-there.ts asks). Never said. */
+  stillSensed?(): boolean;
   /** her-alarm (I-195): her own note (her own words, only into her own prompt) and what woke it. */
   readonly alarmNote?: string;
   readonly alarmWhy?: AlarmWhy;
@@ -87,7 +105,7 @@ export interface Moment {
   readonly budget: boolean;
   /** late-night: the night key (innerLoopNightKey) whose one rest reminder this spends; shared with the old rest reminder (never twice a night). */
   readonly night?: string;
-  /** reminder: the stored reminder's id. */
+  /** reminder: the stored reminder's id; her-alarm: the alarm's; wait-answer (I-304): the wait's. */
   readonly reminderId?: string;
   /** close-cut (I-203): which interrupted moment this is (electron/unbound/close-cut.ts), to say how its one turn went. */
   readonly cutId?: number;

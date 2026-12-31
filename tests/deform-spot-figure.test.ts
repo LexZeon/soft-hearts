@@ -163,7 +163,7 @@ test('full-screen: the press, the hand and the let-go reach the soft half; what 
   const script = async (soft: boolean) => {
     const messages: unknown[] = [], calls: string[] = []; let clock = 0;
     const figure: UnboundPullFigure = { pullHit: () => ({ part: 'torso', side: null, group: 'torso', heightPx: 400 }), pullStart: () => { calls.push('start'); return true; }, pullTo: () => {}, pullEnd: () => { calls.push('end'); }, setPullStance: () => {}, pullShownM: () => ({ x: 0, z: 0 }),
-      rootM: { x: 0, z: -8 }, followTo: () => {}, setStance: () => {}, heightM: 1.5, report: { steps: 0 },
+      rootM: { x: 0, z: -8 }, followTo: () => {}, holdStance: () => {}, heightM: 1.5, report: { steps: 0 },
       ...(soft ? { softPress: (_v: unknown, x: number, y: number) => { calls.push(`press ${x},${y}`); return true; }, softHand: (_v: unknown, x: number, y: number) => { calls.push(`hand ${x},${y}`); }, softLetGo: () => { calls.push('let go'); } } : {}) };
     let accept = true;
     const pulls = new UnboundPull({ figure: () => figure, view: () => ({ camera: new PerspectiveCamera(), width: 1600, height: 1000 }), eligible: () => true, send: async m => { messages.push(m); return m.phase === 'start' ? { accepted: accept, stance: null, sleepy: 0 } as never : undefined; }, clampX: x => x, clampDepth: d => d, clock: () => clock });
@@ -186,7 +186,7 @@ test('full-screen: the press, the hand and the let-go reach the soft half; what 
 });
 
 test('the window\'s gates: only a hit this window made on the figure shown, awake, her hand free; nothing else reaches the soft half', () => {
-  const calls: string[] = [], make = () => ({ pullHit: () => ({ part: 'hand', side: 'left', group: 'arm', bone: 0, heightPx: 400, point: new Vector3() }), pullStart: () => true, pullTo() {}, pullEnd() {}, setPullStance() {}, setStance() {}, pullEngaged: false,
+  const calls: string[] = [], make = () => ({ pullHit: () => ({ part: 'hand', side: 'left', group: 'arm', bone: 0, heightPx: 400, point: new Vector3() }), pullStart: () => true, pullTo() {}, pullEnd() {}, setPullStance() {}, holdStance() {}, pullEngaged: false,
     softPress: () => { calls.push('press'); return true; }, softHand: () => { calls.push('hand'); }, softLetGo: () => { calls.push('let go'); } }) as never;
   const state = { figure: make(), shown: true, mood: MOOD, handBusy: false };
   const pull = new WindowPull({ figure: () => state.figure, view: () => ({ camera: new PerspectiveCamera(), width: 1, height: 1 }), shown: () => state.shown, mood: () => state.mood, handBusy: () => state.handBusy });

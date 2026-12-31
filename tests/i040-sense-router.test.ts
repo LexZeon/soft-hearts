@@ -58,7 +58,7 @@ const REACTION = { event: 'praise', reactions: [], delta: { O: 2 }, confidence: 
 const answerWith = (senses: unknown) => JSON.stringify({ ...REACTION, senses });
 
 /** The whole host side: a reaction host whose one call carries the senses question, and the router with fake ports. */
-function world(clock: Clock, options: { senses?: unknown; reactionsOn?: boolean; on?: Partial<SenseOn>; routerOn?: boolean } = {}) {
+function world(clock: Clock, options: { senses?: unknown; reactionsOn?: boolean; on?: Partial<SenseOn>; routerOn?: boolean; elsewhere?: string[] } = {}) {
   const state = {
     on: { camera: true, screen: false, transcript: false, ...options.on } as SenseOn,
     identity: 'scope-1', conversation: 'conv-1', character: 'heroine', free: true, routerOn: options.routerOn ?? true,
@@ -91,6 +91,7 @@ function world(clock: Clock, options: { senses?: unknown; reactionsOn?: boolean;
     log: entry => { logs.push(entry); },
     clock: () => clock.now, timers: clock.api, createId: (() => { let n = 0; return () => `t${++n}`; })(),
   };
+  if (options.elsewhere) ports.elsewhere = sense => options.elsewhere!.includes(sense);
   const router = new SenseRouterHost(ports);
   const judge = new FakeReactionJudge(options.senses === undefined ? answerWith(['camera']) : typeof options.senses === 'string' ? options.senses : answerWith(options.senses));
   const store = { enabled: options.reactionsOn ?? true, calls: 0, chats: 0,
@@ -296,6 +297,16 @@ test('a clear frame she was asked to take covers the camera: no second look', as
   await clock.advance(60_000);
   assert.deepEqual(w.captures, []);
   assert.equal(w.lines.length, 0);
+});
+
+test('a sense this route does not judge, though it is on, is never said to be off', async () => {
+  const clock = new Clock();
+  const w = world(clock, { on: { camera: false }, elsewhere: ['camera'] });
+  w.send('m1', '你看我今天气色怎么样');
+  await clock.advance(5_000);
+  w.router.replyDone('m1', true, '嗯……');
+  await clock.advance(60_000);
+  assert.deepEqual([w.lines, w.published, w.captures], [[], [], []]);
 });
 
 test('needed but off: "it is off" once per conversation, nothing captured, nothing turned on', async () => {

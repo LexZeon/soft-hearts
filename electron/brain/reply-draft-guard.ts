@@ -38,7 +38,7 @@ import { getPromptSwitches } from '../../shared/brain/prompt-switches';
  * front of this turn's opening marker, and the cut of a reply without a usable marker.
  */
 export type DraftKind = 'wrapper-tag' | 'protocol-talk' | 'english-note' | 'draft-block' | 'garbled-start' | 'stray-letter' | 'speaker-label' | 'mixed-note' | 'stray-symbol' | 'mojibake'
-  | 'before-open' | 'internal-words' | 'role-ack';
+  | 'before-open' | 'internal-words' | 'role-ack' | 'envelope';
 export interface DraftDrop { kind: DraftKind; chars: number }
 
 /** Tags the model echoes around its reply: the app's own prompt tags plus the ones seen in the wild. */
@@ -46,7 +46,8 @@ export const WRAPPER_TAGS = ['transcript_image', 'transcript', 'conversation-dat
 /** The start of an English tag ("<", "</", "<t…"): a reply that starts this way waits for its first line (see TAG_ONLY_LINE). */
 const TAG_PREFIX = /^<\/?(?:[A-Za-z_]|$)/u;
 /** A complete first line of bare tags with at most a short word between them, and its line break. */
-const TAG_ONLY_LINE = /^(?:[ \t]*<\/?[A-Za-z_][A-Za-z0-9_:-]*>[ \t]*[A-Za-z0-9_.:-]{0,24})+[ \t]*\r?\n/u;
+// Blanks belong to one place only (in front of a word or a tag, or before the line end): where three could take them, a few tag pairs froze the app (c650-1).
+const TAG_ONLY_LINE = /^(?:[ \t]*<\/?[A-Za-z_][A-Za-z0-9_:-]*>(?:[ \t]*[A-Za-z0-9_.:-]{1,24})?)+[ \t]*\r?\n/u;
 /** The longest first line held to see whether it is only tags. */
 const TAG_LINE_MAX = 60;
 /** The longest paragraph held behind a cut tag line to see whether it is English reasoning. */

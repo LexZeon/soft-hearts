@@ -92,14 +92,14 @@ test('every wrapped step names a declared unit that can be switched off; the rea
   assert.deepEqual(starts, {
     'electron/wiring/actions-wiring.ts': ['actions/motion-library', 'actions/motion-fits'],
     'electron/wiring/cards-ready-wiring.ts': ['cards/stickers', 'cards/personalize-language', 'cards/personalize-language'],
-    'electron/wiring/memory-profile-wiring.ts': ['memory/user-profiles', 'memory/text-memorials', 'initiative/r20-offers', 'senses/ambient-audio', 'memory/upcoming',
+    'electron/wiring/memory-profile-wiring.ts': ['memory/her-day', 'memory/user-profiles', 'memory/text-memorials', 'initiative/r20-offers', 'senses/ambient-audio', 'memory/upcoming',
       'memory/memory-semantic', 'memory/memory-notes'],
     'electron/wiring/mood-wiring.ts': ['mood/blush-calibration', 'mood/realer-expiry', 'mood/fatigue-activity'],
     'electron/wiring/ready-wiring.ts': ['brain/chat-outage', 'initiative/rps', 'initiative/feeding', 'mood/mood-judge', 'mood/reactions', 'initiative/her-folder',
       'initiative/keepsake', 'initiative/own-time', 'initiative/special-day'], // I-247 step 2: her own time loads and starts after the keepsakes
     'electron/wiring/safety-wiring.ts': ['safety/claude-tasks', 'safety/test-commands', 'safety/agent-channel'] /* step 8: both made on first use */,
     'electron/wiring/senses-music-wiring.ts': ['senses/music-settings'],
-    'electron/wiring/senses-wiring.ts': ['senses/user-activity', 'senses/pose-sensing', 'senses/face-check', 'senses/local-asr'],
+    'electron/wiring/senses-wiring.ts': ['senses/user-activity', 'senses/window-places', 'senses/pose-sensing', 'senses/face-check', 'senses/local-asr'],
     'electron/wiring/stage-body-wiring.ts': ['stage/personalize-authoring', 'stage/personalize-authoring'],
     'electron/wiring/stage-model-wiring.ts': ['stage/physics-settings', 'stage/model-profile', 'stage/model-capability'],
     'electron/wiring/stage-wiring.ts': ['stage/single-emoji'],
@@ -110,8 +110,8 @@ test('every wrapped step names a declared unit that can be switched off; the rea
 test('the 1-second clock: each entry of a unit runs through the runner, in the old order; her conversation and mood (core) and the scope that gates them do not', () => {
   const clock = wrappedSteps().filter(s => s.file === 'electron/wiring/clock-wiring.ts');
   assert.ok(clock.every(s => s.helper === 'tickUnit'));
-  assert.deepEqual(clock.map(s => `${s.part}/${s.unit}`), ['memory/diary', 'memory/period-review', 'memory/her-note', 'mood/fatigue-activity', 'senses/screen-glance',
-    'senses/user-activity', 'initiative/moments', 'initiative/inner-loop', 'initiative/impulse', 'senses/face-check', 'initiative/inner-loop', 'initiative/rps', 'senses/proactive-vision']);
+  assert.deepEqual(clock.map(s => `${s.part}/${s.unit}`), ['memory/diary', 'memory/period-review', 'memory/her-note', 'memory/her-day', 'mood/fatigue-activity', 'senses/screen-glance',
+    'senses/user-activity', 'initiative/hands' /* 半个暗号: before any greeting */, 'initiative/moments', 'initiative/inner-loop', 'initiative/impulse', 'senses/window-places', 'senses/face-check', 'initiative/inner-loop', 'initiative/rps', 'senses/proactive-vision']);
   const text = read('electron/wiring/clock-wiring.ts');
   for (const line of ['  const scope = refreshVisionContext();', '  companion.mood.tick(canExpress, {', '  companion.herLifeTick(canExpress);', 'companion?.mood.moments.presence(userActivity?.presence());'])
     assert.ok(text.includes(line), `core clock entry as it was: ${line.trim()}`);
@@ -171,7 +171,7 @@ test('the ordered lists: every step belongs to a unit that can be switched off, 
   const asTheyAre = ['releaseHiddenCamera', 'publishVisibility', 'notePetWindow', 'onNewDocument', 'guardWindowNavigation', 'stopSurprisePreview', 'petPageGone',
     'closeControlsTools', 'petWindowClosed', 'abortWindowTasks', 'cameraOffWithControls', 'resetPetBody', 'notePetBodyVisible', 'petHidden', 'sendNativeVisibility',
     'releaseCameraOffScreen', 'noteQuitting', 'holdForConversion', 'releasePetWindow', 'markExiting', 'stopClock', 'disposeReplyWindow', 'disposeInitiative',
-    'abortAllTasks', 'disposeChat', 'disposeTogether', 'holdForFlush', 'releaseShell', 'waitForChats', 'conversionEnded', 'flushCompanion', 'flushMemoryStores',
+    'abortAllTasks', 'dropSettled', 'disposeChat', 'disposeTogether', 'holdForFlush', 'releaseShell', 'waitForChats', 'conversionEnded', 'flushSettings', 'flushCompanion', 'flushMemoryStores',
     'syncMood', 'syncPetWindow', 'syncWindowVisibility', 'broadcastSettings', 'syncTray', 'publishCue'];
   const all = new Set(Object.values(lists).flat());
   assert.deepEqual([...all].filter(name => !attributed.has(name) && !asTheyAre.includes(name)), [], 'a new step: give it its unit in steps-wiring.ts, or name it here');

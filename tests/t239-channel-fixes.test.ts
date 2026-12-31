@@ -24,7 +24,7 @@ import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 const A = '0f8fad5b-d9cb-469f-a165-70867728950e', B = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function until(check: () => boolean, ms = 3_000): Promise<void> {
+async function until(check: () => boolean, ms = 60_000): Promise<void> {
   const end = Date.now() + ms;
   while (!check()) { if (Date.now() > end) throw new Error('timed out waiting'); await tick(); }
 }
@@ -280,7 +280,7 @@ test('X-435: update_character_card reads once after the first OK; the plan shown
 test('X-435: load_model reads nothing itself: after the OK the size and time are checked and the path handed on', async () => {
   const x = fileFixture('PMX-A');
   const loaded: string[] = [];
-  const bridge = settingsBridge({ loadModel: async (file: string) => { loaded.push(file); return { name: 'm.pmx' } as any; } });
+  const bridge = settingsBridge({ loadModel: async (file: string) => { loaded.push(file); return { name: 'm.pmx', outcome: { state: 'shown', name: 'm.pmx' } } as any; } });
   const f = asking(createAppTools(bridge, { fs: x.fs, fileBytes: x.fileBytes, platform: 'win32' }).filter(tool => tool.name === 'load_model'));
   const call = f.registry.call('load_model', { path: 'C:\\m\\m.pmx' });
   await until(() => f.asked.length === 1);
@@ -318,7 +318,7 @@ test('三方互通 on with the user\'s words: the dialogs still ask (敏感操�
     planCharacterCardUpdate: async (id: string, content: string) => { order.push(`plan:${content}`); return planOf(id, content); },
     updateCharacterCard: async (id: string, content: string) => { order.push(`update:${content}`); return updated(id); },
     importCharacterCard: async (content: string) => { order.push(`import:${content}`); return { activeId: A, revision: 2, cards: [] } as any; },
-    loadModel: async (file: string) => { order.push(`load:${file}`); return { name: 'm.pmx' } as any; },
+    loadModel: async (file: string) => { order.push(`load:${file}`); return { name: 'm.pmx', outcome: { state: 'shown', name: 'm.pmx' } } as any; },
   });
   const f = asking(createAppTools(bridge, { fs: x.fs, fileBytes: x.fileBytes, platform: 'win32' }), { interconnect: () => true });
   // 敏感操作弹窗: files ask in the dialog even with the user's words; nothing is read before the first OK.

@@ -1,4 +1,5 @@
-import { mkdir, readFile, stat } from 'node:fs/promises';
+import { makeFolder } from '../foundation/at-once';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-file';
 import { acceptMotionFitRecord, mergeMotionFitRecords, type MotionFitRecord } from '../../shared/actions/motion-fit-record';
@@ -67,7 +68,7 @@ export class MotionFitStore {
       while (this.records.size > MAX_MOTION_FIT_MODELS) this.records.delete(this.records.keys().next().value!);
       const stored: StoredMotionFits = { version: 1, models: [...this.records].map(([modelKey, saved]) => ({ modelKey, record: saved })) };
       try {
-        await mkdir(this.directory, { recursive: true });
+        await makeFolder(this.directory);
         await this.write(this.file, JSON.stringify(stored));
         return true;
       } catch { return false; }

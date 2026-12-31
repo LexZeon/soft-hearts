@@ -1,7 +1,8 @@
 import {
-  CHARACTER_CARD_FORMAT, CHARACTER_CARD_VERSION, CHARACTER_TEXT_LIMITS,
+  CHARACTER_CARD_FORMAT, CHARACTER_CARD_VERSION,
   validateCharacterDraft,
 } from './character-cards';
+import { CARD_DRAFT_FIELDS } from './card-fields';
 import {
   defaultCharacterResponseProfile, validateCharacterResponseProfile,
   type CharacterResponseProfile,
@@ -30,7 +31,7 @@ function baseCard(value: unknown, allowResponse: boolean) {
   // could not be exported through the app, and a version 3 file with it could not be imported).
   // F6 "更真实的情绪" likewise travels when on; importing never turns it on (electron/cards/character-cards.ts parseCharacterCardText).
   // I-018 理解说明 is persona text and travels the same way.
-  only(card, [...Object.keys(CHARACTER_TEXT_LIMITS), 'mood', 'slowWarmUp', 'realerEmotions', 'understandingNotes', 'language', 'sleepHabit', 'musicTaste', 'slips', 'voice', 'milestone', 'object', ...(allowResponse ? ['responseProfile'] : [])]);
+  only(card, [...CARD_DRAFT_FIELDS, ...(allowResponse ? ['responseProfile'] : [])]);
   if (!Object.hasOwn(card, 'mood'))
     throw new Error('数值角色卡需要完整的 version 1 心情模板。');
   const { responseProfile: _response, ...base } = card;

@@ -1,4 +1,6 @@
+import { voiceChatSlot } from '../electron/voice/voice-chat-slot';
 import assert from 'node:assert/strict';
+import { micEndReason } from '../shared/voice';
 import test, { type TestContext } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
@@ -8,6 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { setImmediate as turn } from 'node:timers/promises';
 import ts from 'typescript';
 import { AudioCaptureHost } from '../electron/senses/audio-capture-host';
+import { OPENING_WAIT_MS, neverOpened } from '../electron/senses/opening-wait';
 import { AudioReadingHostBroker } from '../electron/voice/audio-reading-host-broker';
 import { AudioReadingArchive } from '../electron/voice/audio-reading-archive';
 import { MediaRuntime } from '../electron/senses/media-runtime';
@@ -17,6 +20,7 @@ import { ForegroundAsr } from '../electron/senses/foreground-asr';
 import { SpeakingOwners } from '../electron/voice/speaking-owners';
 import { PauseGuard } from '../electron/senses/pause-guard';
 import { ListenTally } from '../electron/senses/listen-tally';
+import { ListenWaits } from '../electron/senses/listen-waits';
 import { AmbientAudioRuntime } from '../electron/senses/ambient-audio-runtime';
 import { AmbientAsrRoute, refusedReadingAck } from '../electron/senses/asr/ambient-route';
 import { AmbientComments, type AmbientCommentOffer } from '../electron/senses/ambient-comments';
@@ -33,6 +37,12 @@ import { createMoodState, getMoodSnapshot, DEFAULT_MOOD_PARAMETERS } from '../sh
 import type { MoodView } from '../shared/mood/mood-runtime';
 import { WIRING_PRELUDE, wiringDeclaration, wiringFunction, wiringRegistration } from './helpers/wiring-source';
 import { settledScope } from '../electron/foundation/settled-scope';
+import { noteReadingSwitched, noteRuntimeSwitched, noteSenseLost, onSwitched, senseLostOf, splitSwitchedBy, type SwitchNote } from '../electron/senses/switch-hand';
+import { canHoldCapture, pageRunning } from '../electron/senses/page-running';
+import { createPerceptionSwitches } from '../electron/safety/agent-channel/bridge';
+import { SenseSwitches } from '../electron/unbound/sense-switches';
+import { until } from './helpers/until';
+import { SENSE_WHY_LINES } from '../shared/unbound/sense-switches';
 
 // Extract actual registrations and their actual finite helpers, never import main
 // (which would import Electron/provider code) or reconstruct the new adapter.
@@ -61,14 +71,15 @@ const helpers = ['host', 'scopedHost', 'broadcast', 'readingContextIdentity', 'r
   'updateReadingPause', 'replySpeechBusy', 'ownerFor', 'stopSystemAudio', 'journalStuck', 'noteStuck'].map(declaration);
 const states = ['audioCapture', 'audioReading', 'readingStartedAt', 'readingInputSpeech', 'readingPaused',
   'readingLanguages', 'ambientSpeakingOwners', 'asrTask', 'voiceHost', 'ambientStore', 'ambientAudio', 'ambientComments',
-  'windows', 'media', 'foregroundAsr', 'completedReplySpeech', 'suspendGuard', 'readingGuards', 'listenTally'].map(initial);
+  'windows', 'media', 'foregroundAsr', 'completedReplySpeech', 'suspendGuard', 'readingGuards', 'listenTally', 'listenWaits'].map(initial);
 const createHost = new Function('deps', ts.transpileModule(`
   const {ipcMain,pet,controls,store,companion,systemAudio,speechRuntime,mediaChanged,cancelAmbientPlayback,
     speechScope,transcribeWav,DEFAULT_SETTINGS,AudioCaptureHost,AudioReadingHostBroker,
     MediaRuntime,ForegroundAsr,CompletedReplySpeech,parseAudioReadingIntent,parseAudioReadingPcm,audioReadingSources,
-    audioReadingPurposes,createHash,randomUUID,Date,syncFatigueActivity,VoiceChatHost,CallOffers,voiceSegmentSenses,takeMeThere,chatSettings,agentInterconnected,poseCameraPolicy,poseSensing,voiceRoute,SpeakingOwners,PauseGuard,ListenTally,appJournal,journalCharacterId,
-    ambientAsr,refusedReadingAck,listenSwitchOn,onScreen,petHeld,unbound,settledScope} = deps;
+    audioReadingPurposes,createHash,randomUUID,Date,syncFatigueActivity,VoiceChatHost,CallOffers,voiceSegmentSenses,takeMeThere,chatSettings,agentInterconnected,poseCameraPolicy,poseSensing,voiceRoute,SpeakingOwners,PauseGuard,ListenTally,ListenWaits,appJournal,journalCharacterId,
+    ambientAsr,refusedReadingAck,listenSwitchOn,onScreen,petHeld,unbound,settledScope,splitSwitchedBy,noteRuntimeSwitched,noteReadingSwitched,noteSenseLost,senseLostOf,neverOpened,voiceCallBecause,micEndReason,watchTogether,canHoldCapture,pageRunning,spokenToStage,onStage,stageReading,sayToStage,stageSlot,voicedLineOnTheWay,turnOwnerFor} = deps;
   ${WIRING_PRELUDE}
+  const callLocked = { switched() {} }; // no screen is locked here (tests/call-when-locked-app.test.ts)
   ${states.join('\n')}
   ${helpers.join('\n')}
   ambientStore=deps.archive; ambientAudio=deps.legacy;
@@ -96,10 +107,6 @@ function deferred<T>() {
   return { promise, resolve };
 }
 async function flush() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
-async function until(predicate: () => boolean) {
-  for (let i = 0; i < 200; i++) { if (predicate()) return; await turn(); }
-  assert.fail('The bounded pure fixture did not settle');
-}
 
 async function fixture(t: TestContext, options: { engine?: 'local' | 'compatible' } = {}) {
   let clock = 1_000_000;
@@ -114,7 +121,7 @@ async function fixture(t: TestContext, options: { engine?: 'local' | 'compatible
   const publications: AudioCaptureState[] = [];
   const makeWindow = (id: number) => ({
     isDestroyed: () => false, isVisible: () => true, isMinimized: () => false,
-    webContents: { id, mainFrame: {}, isDestroyed: () => false,
+    webContents: { id, mainFrame: {}, isDestroyed: () => false, isCrashed: () => false,
       send: (channel: string, value: unknown) => {
         events.push({ recipient: id, channel, value: structuredClone(value) });
         if (id === 2 && channel === 'desk:audio-capture-state') publications.push(structuredClone(value as AudioCaptureState));
@@ -147,6 +154,7 @@ async function fixture(t: TestContext, options: { engine?: 'local' | 'compatible
     assert.equal(handlers.has(name), false); handlers.set(name, handler);
   } }, pet, controls, archive, legacy, store, companion, settledScope, // switch lock 2026-11-23: the real helper
     onScreen: (win: { isDestroyed(): boolean; isVisible(): boolean; isMinimized(): boolean }) => !win.isDestroyed() && win.isVisible() && !win.isMinimized(), petHeld: () => false, // Unbound v1 step 1 (not out in Unbound here)
+    canHoldCapture, pageRunning, // the real checks (electron/senses/page-running.ts)
     systemAudio: new SystemAudioRuntime('win32'), speechRuntime: { busy: false },
     mediaChanged: () => { boundaries.mediaChanged++; }, cancelAmbientPlayback: () => { boundaries.playbackCancelled++; },
     speechScope: () => 'synthetic-context',
@@ -155,12 +163,13 @@ async function fixture(t: TestContext, options: { engine?: 'local' | 'compatible
     // The actual voice host (R33), constructed with no capture: foreground ASR reads its capture.
     VoiceChatHost, CallOffers: class { constructor(public ports: unknown) {} }, takeMeThere: {}, chatSettings: {}, agentInterconnected: () => true,
     voiceSegmentSenses: () => undefined, // I-161 semantic look: outside this fixture
+    spokenToStage: () => () => null, onStage: { forName: () => false, quiet: (stop: () => void) => stop(), replying: (writing: boolean) => writing, herVoice: () => false, unanswered: () => null }, stageReading: { waits: () => false, coming: () => false, id: () => null, text: () => null }, sayToStage: async () => {}, turnOwnerFor: () => null, stageSlot: voiceChatSlot(() => new Map(), () => false), voicedLineOnTheWay: () => false, // 2026-12-26 a sentence for someone else on stage: tests/stage-company-whose.test.ts
     // The camera policy main.ts gives the media runtime; no pose host in this fixture (camera requests are refused).
     poseCameraPolicy, poseSensing: null,
     // 识别方式 (electron/senses/asr/voice-route.ts): the compatible address here, so voice input is never refused by this fixture.
     voiceRoute: { policy: { blocked: () => null }, engine: 'compatible' },
     // Her pauses let go by themselves (2026-11-06): the real lease/guard classes, a journal that records nothing.
-    SpeakingOwners, PauseGuard, ListenTally, appJournal: { record() {} }, journalCharacterId: () => null,
+    SpeakingOwners, PauseGuard, ListenTally, ListenWaits: class extends ListenWaits { constructor() { super({ run: () => clock, wall: () => clock }); } }, appJournal: { record() {} }, journalCharacterId: () => null,
     // 陪听歌、看剧的转写 (electron/senses/asr/ambient-route.ts): the actual route on the local recognizer above (ready, never refused),
     // or on 识别方式 = compatible, where the words are refused and only the rhythm turns on.
     ambientAsr: new AmbientAsrRoute({ config: () => ({ ...config, engine: options.engine ?? 'local' }),
@@ -168,6 +177,8 @@ async function fixture(t: TestContext, options: { engine?: 'local' | 'compatible
     // I-016 一起听: the actual single-switch rule (the computer's sound cells on ⇒ its rhythm on too).
     listenSwitchOn,
     transcribeWav: async () => { throw Error('Foreground recognition is not requested by this fixture'); },
+    watchTogether: null, // the switches tell watching together (screen off deletes its screenshots): not made here
+    splitSwitchedBy, noteRuntimeSwitched, noteReadingSwitched, noteSenseLost, senseLostOf, neverOpened, voiceCallBecause: (_why: unknown, go: () => void) => go(), micEndReason, // 2026-12-21: whose switch (the real module)
     DEFAULT_SETTINGS: { voiceInput: config }, AudioCaptureHost, AudioReadingHostBroker, MediaRuntime, ForegroundAsr, CompletedReplySpeech,
     parseAudioReadingIntent, parseAudioReadingPcm, audioReadingSources, audioReadingPurposes, createHash, randomUUID,
     Date: class extends Date { static override now() { return clock; } },
@@ -397,4 +408,113 @@ test('I-016: a transcript piece no longer offers a per-transcript comment; a cue
   for (let i = 0; i < 4; i++) f.comments.observe(view);
   assert.equal(f.boundaries.generated, 0); assert.equal(f.gate.busy, false); assert.equal(f.offers.length, 0);
   assert.equal(f.boundaries.userChat, 0); assert.equal(f.boundaries.steer, 0);
+});
+
+test('2026-12-21: the real switch handlers say whose switch it was, in the same tick, and take the marker off before their own checks', async t => {
+  const f = await fixture(t);
+  const notes: SwitchNote[] = [];
+  t.after(onSwitched(note => { notes.push(note); }));
+  f.call('setRuntimeState', 2, { screenSharing: true });
+  assert.deepEqual(notes.splice(0), [{ item: 'screen', asked: true, on: true, by: 'user' }], 'a click carries no marker: the user\'s hand');
+  f.call('setRuntimeState', 1, { screenSharing: false, by: 'page-failed' });
+  assert.deepEqual(notes.splice(0), [{ item: 'screen', asked: false, on: false, by: 'page-failed' }]);
+  assert.equal(f.media.state.screenSharing, false);
+  assert.throws(() => f.call('setRuntimeState', 2, { by: 'app' }), /媒体开关格式不正确|只允许修改/, 'a marker alone is not a request');
+  assert.throws(() => f.call('setRuntimeState', 2, { screenSharing: true, other: true }), /只允许修改/, 'the strict check still sees every other key');
+  f.call('setRuntimeState', 2, { cameraImages: true }); notes.length = 0;
+  f.call('setRuntimeState', 2, { cameraSharing: false });
+  assert.deepEqual(notes.splice(0).map(n => [n.item, n.asked, n.on]), [['camera', false, false], ['images', false, false]], 'the old single camera switch off is both of its parts');
+  f.call('setRuntimeState', 2, { cameraLocal: true });
+  assert.deepEqual(notes.splice(0), [{ item: 'camera', asked: true, on: false, by: 'user', refused: 'unavailable' }], 'refused: the reason comes along');
+  await f.intent('system-audio', 'music', true); await f.intent('system-audio', 'movie', true); notes.length = 0;
+  await f.intent('system-audio', 'movie', false);
+  assert.deepEqual(notes.splice(0), [{ item: 'listen', asked: false, on: true, by: 'user', watch: true }], 'only the words of 一起看 went: the sound is still on');
+  await f.call('setAudioReadingIntent', 2, { source: 'system-audio', purpose: 'music', enabled: false, by: 'page' });
+  assert.deepEqual(notes.splice(0), [{ item: 'listen', asked: false, on: false, by: 'page' }]);
+  await f.intent('microphone', 'music', true);
+  assert.deepEqual(notes, [], 'the microphone\'s reading cells are not the panel\'s microphone');
+});
+
+/** The panel's rows over the real registrations: what the capture itself reports reaches the line under the row. */
+function panelOver(t: TestContext, f: Awaited<ReturnType<typeof fixture>>) {
+  const operations = new Map([...f.handlers].map(([name, handler]) => [name.replace(/^desk:/, ''), handler]));
+  // no-pet-ok: the shared switches' port name for the companion window
+  const switches = createPerceptionSwitches({ operations: operations as never, controls: () => f.controls as never, pet: () => f.pet as never, admit: (_guard, go) => go() });
+  const panel = new SenseSwitches({ switches: () => switches, turnedOff: () => [], cameraHeld: () => false, soundLost: () => false, heard: onSwitched });
+  t.after(() => panel.dispose());
+  const lost = (source: 'system-audio' | 'microphone') => { const slot = f.capture.getState().slots[source]!; assert.equal(f.call('ackAudioCapture', 2, { id: slot.id, source, revision: slot.revision, phase: 'lost' }), true); };
+  return { panel, lost, row: (name: 'microphone' | 'audio') => panel.look()!.find(look => look.row === name)! };
+}
+
+test('2026-12-21: a microphone that cannot be opened: the capture\'s own report turns the row off and says why, as nobody\'s hand', async t => {
+  const f = await fixture(t), p = panelOver(t, f), notes: SwitchNote[] = [];
+  await p.panel.set('microphone', true);
+  t.after(onSwitched(note => { notes.push(note); }));
+  assert.equal(p.row('microphone').on, true);
+  p.lost('microphone');
+  assert.equal(f.media.state.voiceInput, false);
+  assert.deepEqual(notes, [{ item: 'microphone', asked: false, on: false, by: 'page-failed', lost: 'device' }]);
+  assert.deepEqual(p.row('microphone'), { row: 'microphone', on: false, byYou: false, why: 'device' });
+  assert.match(SENSE_WHY_LINES.microphone.device!, /这个麦克风用不了/);
+  await p.panel.set('microphone', true); assert.equal(p.row('microphone').why, null, 'a new click starts clean');
+  f.capture.dropOwner('pet'); assert.equal(p.row('microphone').why, null, 'a window that went away is not a broken microphone'); // no-pet-ok: MediaOwner value
+});
+
+test('privacy, 2026-12-25: the real handlers change a sense in the same step as the check before it, so a check that says no can never be too early', async t => {
+  const f = await fixture(t), operations = new Map([...f.handlers].map(([name, handler]) => [name.replace(/^desk:/, ''), handler]));
+  // no-pet-ok: the shared switches' port name for the companion window
+  const switches = createPerceptionSwitches({ operations: operations as never, controls: () => f.controls as never, pet: () => f.pet as never, admit: (_guard, go) => go() });
+  for (const [kind, purposes, on] of [['microphone', [], () => switches.read().microphone], ['screen', [], () => switches.read().screen], ['camera_images', [], () => switches.read().cameraImages === true], ['system_audio', ['music'], () => switches.read().systemAudio.music]] as const) {
+    let asked = 0;
+    const done = switches.set(kind, true, purposes, () => { asked++; assert.equal(on(), false, kind); }, 'app');
+    assert.deepEqual([asked > 0, on()], [true, true], kind);
+    await done;
+    const off = switches.set(kind, false, purposes, () => {}, 'app'); assert.equal(on(), false, `${kind} off`); await off;
+  }
+});
+
+test('2026-12-21: the computer\'s sound that is lost says so; without the local recognizer the handler reads the rhythm as it is', async t => {
+  const f = await fixture(t, { engine: 'compatible' }), p = panelOver(t, f), notes: SwitchNote[] = [];
+  t.after(onSwitched(note => { notes.push(note); }));
+  await p.panel.set('audio', true);
+  assert.deepEqual(notes.splice(0), [{ item: 'listen', asked: true, on: true, by: 'user', refused: 'not-local' }]);
+  assert.deepEqual(p.row('audio'), { row: 'audio', on: true, byYou: false, why: 'no-words' });
+  p.lost('system-audio');
+  assert.deepEqual(p.row('audio'), { row: 'audio', on: false, byYou: false, why: 'device' });
+});
+
+/** Both of the computer's sound words off, as the one switch reads them (the panel, the cards, the channel). */
+const computerSoundOn = (f: Awaited<ReturnType<typeof fixture>>) =>
+  listenSwitchOn(f.broker.getView(), f.capture.getState().slots['system-audio']?.dance === true);
+
+test('2026-12-26: her page dies and is left dead while the computer\'s sound is on: the switch reads off, not on over nothing', async t => {
+  const f = await fixture(t);
+  for (const purpose of audioReadingPurposes) await f.intent('system-audio', purpose, true);
+  await f.ackReady();
+  assert.equal(computerSoundOn(f), true);
+  f.pet.webContents.isCrashed = () => true; // no-pet-ok: the existing window name
+  f.capture.dropOwner('pet'); // electron/main.ts releaseAmbientOwner on render-process-gone; no-pet-ok: the existing window name
+  await flush();
+  assert.equal(computerSoundOn(f), false);
+});
+
+test('2026-12-26: the computer\'s sound nobody reports ready is taken back whole: the switch reads off', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await fixture(t);
+  await f.intent('system-audio', 'music', true);
+  await flush();
+  assert.equal(computerSoundOn(f), true);
+  t.mock.timers.tick(OPENING_WAIT_MS);
+  await flush();
+  assert.equal(computerSoundOn(f), false);
+});
+
+test('a source lost on a living page keeps what was asked for and says why (as before)', async t => {
+  const f = await fixture(t);
+  await f.intent('system-audio', 'music', true); await f.ackReady();
+  const slot = f.capture.getState().slots['system-audio']!;
+  f.call('ackAudioCapture', 2, { id: slot.id, source: 'system-audio', revision: slot.revision, phase: 'lost' });
+  await flush();
+  assert.equal(f.broker.getView().sources['system-audio'].music.intent, true);
+  assert.equal(f.broker.getView().sources['system-audio'].capture.phase, 'error');
 });

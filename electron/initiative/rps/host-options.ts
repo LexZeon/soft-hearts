@@ -8,6 +8,7 @@ import type { CardLanguage } from '../../../shared/foundation/character-card';
 import type { InteractionBudget } from '../../../shared/behaviors/interaction-budget/interface';
 import type { RpsStore } from './store';
 import type { RpsVoiceOptions } from './voice';
+import type { BodyLink } from '../../../shared/actions';
 
 // G1 猜拳: the host's options and the shapes it hands out (moved out of host.ts on 2026-11-25 so that file stays under 40 KB; nothing changed).
 /** The active character as the host sees it at one moment. */
@@ -25,6 +26,11 @@ export interface RpsCharacterState {
 export interface RpsTimers { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void }
 export interface RpsHostOptions {
   store: RpsStore;
+  /**
+   * I-279: her body's one ledger (shared/behaviors/body-hold): every match asks column game.user where it starts (a refusal is journaled; what
+   * gives way, her hand reach or a walk she wrote, is asked to). Absent: nothing holds her.
+   */
+  body?: BodyLink;
   character(): RpsCharacterState | null;
   /** The companion window is shown (a hidden companion never starts or keeps a game). */
   visible(): boolean;

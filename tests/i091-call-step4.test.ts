@@ -25,6 +25,7 @@ import { buildCodexChatPrompt } from '../electron/brain/conversation-context';
 import { CallTurnClock } from '../src/voice/voice-call/turn-clock';
 import { encodeWav } from '../src/senses/MediaInput';
 import { fakeClaudeStream } from './helpers/fake-claude-stream';
+import { until } from './helpers/until';
 
 // ---------------------------------------------------------------- harness: the voice host in a call, with the real reading plan
 
@@ -100,9 +101,9 @@ async function harness(options: HarnessOptions) {
     host.pipeline.submit(OWNER, { captureSessionId: binding.captureSessionId, captureSeq: ++seq, wav: encodeWav(new Float32Array(4096).fill(0.1)) });
     host.pipeline.finishSpeaking(OWNER, binding.captureSessionId);
     const before = personas.length;
-    for (let i = 0; i < 400 && personas.length === before; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    await until(() => personas.length !== before);
   };
-  const settle = async () => { for (let i = 0; i < 400 && pending.size; i++) await new Promise(resolve => setTimeout(resolve, 5)); await host.drain(); };
+  const settle = async () => { await until(() => !pending.size); await host.drain(); };
   const replyId = () => events.find(event => event.type === 'start')?.replyId ?? events.at(-1)?.replyId ?? '';
   /** What her reading would take next: waits for the plan like the window does, returns the sentence (null: nothing more). */
   const pull = async (index?: number) => {
@@ -283,8 +284,8 @@ test('call turns get the short spoken-style lines in their private context only;
     assert.match(VOICE_CALL_SPOKEN_STYLE, /用声音和你说话/);
     assert.match(VOICE_CALL_SPOKEN_STYLE, /听到/);
     assert.doesNotMatch(VOICE_CALL_SPOKEN_STYLE, /电话|听不到|看不到|无法/, 'never invites "I cannot hear you"');
-    assert.ok(VOICE_CALL_SPOKEN_STYLE.split('\n').length <= 3 && VOICE_CALL_SPOKEN_STYLE.length < 160, 'a few lines');
-    for (const rule of ['短', '第一句', '语气词', '列表', '括号', 'markdown']) assert.ok(VOICE_CALL_SPOKEN_STYLE.includes(rule), rule);
+    assert.ok(VOICE_CALL_SPOKEN_STYLE.split('\n').length <= 3 && VOICE_CALL_SPOKEN_STYLE.length < 260, 'a few lines (I-300: one more sentence about the length being hers)');
+    for (const rule of ['第一句', '插话', '列表', '括号', 'markdown']) assert.ok(VOICE_CALL_SPOKEN_STYLE.includes(rule), rule);
   } finally { await inCall.dispose(); await outside.dispose(); }
 });
 
@@ -301,7 +302,7 @@ test('the call keeps one warm process past the ordinary turn cap; the character 
   assert.ok(CLAUDE_CALL_SESSION_MAX_TURNS >= 40, 'the call cap covers a long call');
   const claude = await fakeClaudeStream();
   const turns: number[] = [];
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, maxTurns: 2, callMaxTurns: 5, maxChars: 10_000_000,
     timing: { dispatched: (_id, info) => turns.push(info?.sessionTurn ?? -1), firstDelta() {} } });
   try {
@@ -326,7 +327,7 @@ test('the call keeps one warm process past the ordinary turn cap; the character 
 test('the character budget still retires a held process', async () => {
   const claude = await fakeClaudeStream();
   const turns: number[] = [];
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, maxTurns: 2, callMaxTurns: 50, maxChars: 1,
     timing: { dispatched: (_id, info) => turns.push(info?.sessionTurn ?? -1), firstDelta() {} } });
   try {

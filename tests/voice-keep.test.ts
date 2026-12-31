@@ -23,6 +23,7 @@ import { AGENT_TOOLS } from '../shared/safety/agent-channel';
 import { CAPABILITIES } from '../shared/settings/capabilities';
 import { DEFAULT_TTS_CONFIG, type TtsConfig } from '../shared/voice';
 import { setUiLanguage } from '../shared/foundation/ui-language';
+import { until } from './helpers/until';
 import { VoiceKeepPanel, voiceKeepStatus } from '../src/settings/voice-keep-panel';
 
 setUiLanguage('zh-CN');
@@ -199,8 +200,10 @@ test('size guard: above the cap nothing more is kept and the event file says so 
     assert.equal(host.recorder.begin(HER_READING, info), null);
     assert.equal(host.recorder.begin(HER_READING, info), null);
     assert.equal(host.view().capped, true);
-    await new Promise(resolve => setTimeout(resolve, 50));
-    const rows = (await readFile(path.join(p.dir, 'voice-keep', 'events.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    const events = () => readFile(path.join(p.dir, 'voice-keep', 'events.jsonl'), 'utf8').catch(() => '');
+    await host.clear(); // writes a row of its own: once it is there, so is everything before it
+    await until(async () => (await events()).includes('"cleared"'), 'the event file has the last row');
+    const rows = (await events()).trim().split('\n').map(line => JSON.parse(line));
     assert.equal(rows.filter(row => row.kind === 'size-cap').length, 1, 'once per crossing');
     host.recorder.measured(1000);
     assert.ok(host.recorder.begin(HER_READING, info), 'room again');

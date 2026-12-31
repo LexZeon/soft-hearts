@@ -11,16 +11,21 @@ export { FeedSnackClient } from './feed-snack';
 export { FeedSpeechPause } from './feed-speech-pause';
 // Giving and holding hands: the overlays (control window) and the stage layers (companion window).
 export { GiveOverlay } from './GiveOverlay';
-export { GivePerformance } from './give-performance';
+export { GivePerformance, buildGiveRig } from './give-performance';
 export type { GivePort, GiveStageCue, GiveStageOutcome } from './give-performance';
 export { renderGivePicture } from './give-picture';
 export { HandsOverlay } from './HandsOverlay';
 export { HandsStageLayer } from './hands-stage';
+export { HAND_AIM_MARK } from './hand-reach';
 export type { HandReachCue, HandReachState } from './hand-reach';
+export { buildHandRig, type HandRig, type HandShapeFinger } from './hand-rig'; // her finger joints (src/stage/sleep-hands.ts lets them go; her talk moves)
 // I-154 batch 4: the performers' arms as designs for the window engine's arm reach (src/unbound/window-mode/window-games.ts).
 export type { PerformerArmAim, PerformerHandShape } from './arm-aim';
 // Her own actions on the stage.
 export { HerActionPlayer } from './her-action';
+// The arm both of her procedural arm layers use, for her talk moves (src/unbound/talk-moves/).
+export { solveTwoBoneArm, writeArm, type ArmScratch } from './arm-two-bone';
+export { BodyContactLayer, BODY_CONTACT } from './body-contact';
 // Her folder panel and notes; the inner loop section of the mood panel.
 export { HerFolderNotes, HerFolderPanel } from './HerFolderPanel';
 export { OwnTimePanel } from './OwnTimePanel'; // I-247 step 2
@@ -34,9 +39,11 @@ export { ProactiveAgentOffer } from './ProactiveAgentOffer';
 export { petSayPorts, RpsOverlay } from './RpsOverlay';
 export { alignTwo, buildRpsRig, MinJerk, RpsPerformance, rpsStageCue } from './rps-performance';
 export type { RpsPort, RpsRig } from './rps-performance';
+export { raisedHandOnScreen, type RaisedHandOnScreen, type RpsHandShown } from './rps-hand';
 export type { RpsSayPorts } from './rps-speech';
 export { shownRects } from './rps-layout'; // the boxes her bubbles take, so the buttons keep clear of them (companion window and full-screen Unbound page)
 export type { LayoutRect } from './rps-layout';
 // Looking at herself, and taking the user to a page.
 export { SelfLookMark } from './SelfLookMark';
 export { flashTarget, takeMeThereFocusElement, takeMeThereLeaf, TakeMeThereOffers } from './TakeMeThere';
+export { answerSecretSignal, type SecretSignalPorts } from './secret-signal'; // 只有你们懂的暗号

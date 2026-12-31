@@ -25,6 +25,8 @@ import { planCloseMoment, type CloseMomentPlan } from '../../shared/unbound/clos
 import { NEUTRAL_MOOD, planPeek, type MoodReading, type PeekPhase, type PeekPlan } from '../../shared/unbound/director';
 import { eyeHeightFor, resolvePhysicalScreen, type DisplayFacts, type Frustum } from '../../shared/unbound/world';
 import { MORPH_ALIASES } from '../../shared/foundation/universal-skeleton';
+import { normalizeModelPhysicsSettings } from '../../shared/stage/model-physics';
+import { carryPoint } from '../../shared/unbound/screen-terms';
 import type { UnboundWorld } from '../../shared/unbound/scene';
 import { loadPmxForTargets, loadPublicGeneForTargets } from '../public-gene-fixture';
 import { parseVrmModel } from '../../src/stage/model-adapter/vrm';
@@ -41,10 +43,10 @@ export const WARM: MoodReading = { ...NEUTRAL_MOOD, O: 78, E: 65, D: 60 };
 export const CURIOUS: MoodReading = { D: 75, O: 62, E: 55, N: 50, C: 45, A: 0.2, B: 40, M: 10 };
 const U = UNITS_PER_M;
 
-export function userWorld(home: { xM: number; depthM: number }): UnboundWorld {
-  const screen = resolvePhysicalScreen(USER_DISPLAY, null), d = 0.55;
-  return { screen, display: { ...USER_DISPLAY.bounds }, workArea: { ...USER_DISPLAY.workArea }, window: { ...USER_DISPLAY.workArea }, mapping: 'physical', viewerDistanceM: d,
-    eyeHeightM: eyeHeightFor(screen, USER_DISPLAY, d), placement: { ...home } };
+export function userWorld(home: { xM: number; depthM: number }, on: DisplayFacts = USER_DISPLAY): UnboundWorld {
+  const screen = resolvePhysicalScreen(on, null), d = 0.55;
+  return { screen, display: { ...on.bounds }, workArea: { ...on.workArea }, window: { ...on.workArea }, mapping: 'physical', viewerDistanceM: d,
+    eyeHeightM: eyeHeightFor(screen, on, d), placement: { ...home } };
 }
 
 async function standClip(mesh: SkinnedMesh, transform?: VmdDataTransform): Promise<AnimationClip> {
@@ -158,7 +160,9 @@ export interface ArrivalRun { frames: ArrivalFrame[]; boneNames: string[]; plan:
  * One close pose from her home (default 2 m back, 0.25 m right). `speaking(t)`: the held "she is speaking"; `inputAt`: a large pull at
  * that time (2026-11-23: the only input that ends a close pose; the mouse moving never does). `hairSwingM`: the allowance counted on her hair.
  */
-export async function runArrival(model: ArrivalModel, fps: number, kind: 'kiss' | 'hug' | 'look', options: {
+export async function runArrival(model: ArrivalModel, fps: number, kind: 'kiss' | 'hug' | 'forehead' | 'look', options: {
+  /** I-278: changes to a forehead's plan (its spot, its extras). */
+  planPatch?: Partial<CloseMomentPlan>;
   seconds?: number; speaking?: (t: number) => boolean; inputAt?: number; home?: { xM: number; depthM: number }; hairSwingM?: number; measureNear?: boolean;
   /** Whether her arms can move (default: what the engine says for this model). */
   armsCan?: boolean;
@@ -174,8 +178,12 @@ export async function runArrival(model: ArrivalModel, fps: number, kind: 'kiss' 
   relay?: (frame: ArrivalFrame) => { frame: 'let-go' | 'pause'; seconds: number } | null;
   /** 2026-11-25: whether her arms are free at `t` (default: always; her hand reach letting go keeps them a moment). */
   armsFree?: (t: number) => boolean;
+  /** The soft layer's settings (shared/stage/deform-settings.ts), wired as the page wires its press (src/unbound/main.ts); absent: the soft layer stays off, as before. */
+  deform?: unknown;
+  /** I-297: her screen changes once she is in this phase for `afterS` (as src/unbound/floor-crossing.ts does it while something of hers goes on). */
+  crossing?: { phase: PeekPhase; afterS: number; to: DisplayFacts };
 } = {}): Promise<ArrivalRun> {
-  const m = await arrivalModel(model), home = options.home ?? { xM: 0.25, depthM: 2 }, world = userWorld(home);
+  const m = await arrivalModel(model), home = options.home ?? { xM: 0.25, depthM: 2 }; let world = userWorld(home), crossed = false, phaseS = 0;
   const figure = new UnboundFigure(m.mesh, world.placement), camera = new WorldCamera(), framing = new FloorFraming(camera);
   let t = 0, lens: LensView | null = null;
   const hooks = {
@@ -184,13 +192,16 @@ export async function runArrival(model: ArrivalModel, fps: number, kind: 'kiss' 
     armsFree: () => options.armsFree?.(t) ?? true,
     // As the page (her/out-page.ts armsCan): whether the engine can move her arms on this model; a test may say otherwise.
     armsCan: () => options.armsCan ?? (figure as { armsCan?: boolean }).armsCan ?? true,
+    ...(options.deform ? { pressM: () => figure.softPressReachM() } : {}),
   };
+  if (options.deform) figure.configureJelly(normalizeModelPhysicsSettings({ deform: options.deform }));
   const director = new Director([PEEK_LENS, closeMomentAction(hooks)], new ProceduralGenerator(), report => { options.reports?.push(report); });
   let r = 0.37; const random = () => { r = (r * 9301 + 49297) % 233280 / 233280; return r; };
   const plan = kind === 'look' ? { ...planPeek(CURIOUS, random), ...options.peekPatch } : planCloseMoment({ kind, after: 'grin', via: 'own', mood: WARM, label: 'close' }, () => 0.5);
+  if (options.planPatch) Object.assign(plan, options.planPatch);
   const capsules = measureBodyCapsules(m.mesh), ends: Vector3[] = [], watch = options.measureNear === false ? [] : m.watch(), pucker = puckerReader(m.mesh);
   const bones = TRACKED.map(name => m.mesh.skeleton.bones.find(b => b.name === name)).filter((b): b is Bone => !!b);
-  const frames: ArrivalFrame[] = [], homeXZ = { x: home.xM, z: -home.depthM };
+  const frames: ArrivalFrame[] = []; let homeXZ = { x: home.xM, z: -home.depthM };
   let target: ArrivalTarget | null = null;
   try {
     figure.setClips({ pose: await standClip(m.mesh, m.transform), gesture: null, expression: null }, false);
@@ -198,10 +209,19 @@ export async function runArrival(model: ArrivalModel, fps: number, kind: 'kiss' 
     for (let frame = 0; frame <= Math.round(fps * (options.seconds ?? 50)); frame++) {
       t = frame / fps;
       const dt = frame ? 1 / fps : 0;
+      phaseS = options.crossing && director.phase === options.crossing.phase ? phaseS + dt : 0;
+      if (options.crossing && !crossed && phaseS > options.crossing.afterS) {
+        crossed = true;
+        const to = userWorld(home, options.crossing.to), carry = (p: { x: number; z: number }) => carryPoint(world, to, p)!;
+        director.changeFloor(carry); framing.cut();
+        const at = carry(figure.rootM); figure.changeFloor({ xM: at.x, depthM: -at.z });
+        homeXZ = carry(homeXZ); world = to; frustum = framing.apply(world, nearM);
+      }
       lens = lensView({ x: camera.position.x / U, y: camera.position.y / U, z: camera.position.z / U }, frustum);
       if (frame === 30) { faceStationM = hooks.near()?.faceDepthM ?? null; director.command({ type: 'start', id: 'arrival-test', plan, trial: false, armAfterMs: 0 }, { lens, home: homeXZ }); }
       if (options.inputAt !== undefined && t >= options.inputAt && t < options.inputAt + 1.5 / fps) director.yieldTo('pull'); // 2026-11-23: a large pull (the mouse moving never ends it)
       director.frame(dt, { lens: options.lensPatch?.(lens) ?? lens, home: homeXZ }, figure);
+      if (options.deform) figure.setSoftPress(director.softPressM, camera); // as the page: how much closer her kiss or hug has her face now
       figure.frame(dt); m.present();
       frustum = framing.follow(dt, world, figure, nearM, director.cameraDipM) ?? frustum; // I-203: as the page (a kiss may dip the eye)
       m.mesh.updateMatrixWorld(true); capsuleEnds(m.mesh, capsules, ends); // as the page's silhouette: a VRM's capsules ride its own bones

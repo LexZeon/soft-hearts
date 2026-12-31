@@ -4,7 +4,9 @@
 // text it was made from, and the vector; the file as a whole carries the model version, so a vector made by another model or recipe
 // is never used (the file reads as empty and is recomputed). Writes go through the repo's atomic writer, one after another.
 
-import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { makeFolder } from '../../foundation/at-once';
+import type { ForgetAround } from '../../foundation/keyed-part';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { characterKey } from '../memory-keywords/store';
@@ -80,7 +82,7 @@ export class VectorStore {
   save(characterId: string, vectors: CharacterVectors): Promise<void> {
     const text = toFile(vectors, this.model);
     return this.serial(async () => {
-      await mkdir(path.join(this.root, VECTOR_FOLDER), { recursive: true });
+      await makeFolder(path.join(this.root, VECTOR_FOLDER));
       await this.write(this.file(characterId), text);
     });
   }
@@ -105,8 +107,8 @@ export class VectorStore {
     });
   }
 
-  forgetCharacter(characterId: string): Promise<void> {
-    return this.serial(async () => { await rm(this.file(characterId), { force: true }); });
+  forgetCharacter(characterId: string, around?: ForgetAround): Promise<void> {
+    return this.serial(async () => { await around?.before?.(); await rm(this.file(characterId), { force: true }); await around?.after?.(); });
   }
 
   /** Every vector file goes (the component was deleted). */

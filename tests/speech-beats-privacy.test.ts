@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { SPEECH_BEATS_FILE, speechBeatScopeKey } from '../electron/brain/speech-beats/archive';
-import { characterForgetRegistry } from '../electron/memory/privacy-wiring';
 import { forgetRecoverably, restoreRecoverably } from '../electron/memory/recoverable-forget';
 import { recycleRegistry, takeChatRecord } from '../electron/memory/recycle-wiring';
 import { recycleCharacter, restoreCharacterEntry } from '../electron/memory/recycle/character';
@@ -113,14 +112,12 @@ test('deleting a character with her memories: her beats go into the one entry an
   } finally { await w.dispose(); }
 }));
 
-test('the character-forget registry (C2 path) clears the scope\'s beats too, and only that scope\'s', async () => withDirectory(async directory => {
+test('the recycle registry\'s remove clears the scope\'s beats, and only that scope\'s', async () => withDirectory(async directory => {
   const w = await world(directory);
   try {
-    const registry = characterForgetRegistry({ memory: w.stores.memory, profiles: null, relationship: { forget: async () => {} }, rps: { forget: () => true }, feeding: { forget: () => true },
-      herNote: null, movingMemory: null, songMemory: null, semantic: null, listenTogether: null, watchTogether: null, upcoming: null, hands: null, recycle: recycleRegistry(w.stores) });
-    const clear = registry['speech-beats'];
-    assert.ok(clear && clear.per === 'scope', 'the registry has a clear for the row');
-    await clear.clear(w.scope(w.doomed));
+    const port = recycleRegistry(w.stores)['speech-beats'];
+    assert.ok(port && port.per === 'scope', 'the registry has a way out for the row');
+    await port.remove(w.scope(w.doomed), undefined);
     await w.flush();
     assert.deepEqual(await filed(w), ['kept:k1', 'kept:k2']);
   } finally { await w.dispose(); }

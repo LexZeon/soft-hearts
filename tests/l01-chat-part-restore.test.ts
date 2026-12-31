@@ -27,17 +27,18 @@ import { MovingMemoryStore } from '../electron/memory/moving-memory/store';
 import { localDateKey } from '../electron/memory/diary/diary-dates';
 import { userProfileScopeId } from '../electron/memory/user-profile';
 import { readPeopleThingsDecisions, PeopleThingsStore } from '../electron/memory/people-things/store';
-import { createRecycleHost, recycleRegistry, registerRecycleIpc, type RecycleHost, type RecycleStores } from '../electron/memory/recycle-wiring';
+import { createRecycleHost, recycleRegistry, registerRecycleIpc, type RecycleHost, type RecycleStores, profileExtraPorts } from '../electron/memory/recycle-wiring';
 import { forgetRecoverably, restoreRecoverably, PROFILE_EXTRA_ROWS, type RecoverableForgetPorts } from '../electron/memory/recoverable-forget';
 import { chatPartPort } from '../electron/memory/recycle/chat-part-wiring';
 import { takeChatRecord } from '../electron/memory/recycle/items-wiring';
 import { validateProvider } from '../electron/settings/validation';
 import type { MemoryScope } from '../shared/memory/memory';
-import type { AtomicFileDependencies } from '../electron/foundation/atomic-file';
+import { fileFlush, type AtomicFileDependencies } from '../electron/foundation/atomic-file';
 import { MEMORY_NOTES_KNOBS } from '../shared/memory/memory-notes/knobs';
 import { FakeNoteWriter, fakeNoteBody } from '../shared/memory/memory-notes/fake';
 import { keepApart, nameKey, pairKey } from '../shared/memory/people-things/decisions';
 import { withDirectory, world } from './helpers/i144-world';
+import { until } from './helpers/until';
 
 const HOUR = 3_600_000;
 const FAR = Date.UTC(2100, 0, 1);
@@ -92,6 +93,8 @@ async function setup(directory: string, options: { movingAtomic?: AtomicFileDepe
     await notes.core.flush();
   };
   await tick();
+  // The keywords are written behind the notes: wait for them, not for a fixed moment (a busy machine overran it, 2026-12-25).
+  await until(async () => (await Promise.all([ids.get('a')!, ids.get('b')!].map(id => keywords.entry(CHARACTER, id)))).every(Boolean), 'the keywords of both chats');
   const merge = (a: string, b: string) => notes.people.apply({ kind: 'merge', key: nameKey(a), other: nameKey(b) });
   await merge('小李', '阿杰'); await merge('王姐', '老周');
   // Her plans: two from chat a, one from chat b, one of the other character's chat (its own list).
@@ -177,13 +180,15 @@ test('L-01 · an entry made before this change (records only) restores exactly a
   assert.equal(w.bin.summaries(CHARACTER).length, 0);
 }));
 
-test('L-01 · 「允许记录」 off when found back: the chat and its notes come back, its plans and marks do not (there are no plans while it is off)', async () => withWorld(async w => {
+test('L-01 · 「允许记录」 off when found back: the chat and its notes come back, its plans and marks with them, not read until it is on', async () => withWorld(async w => {
+  const before = await w.state();
   await w.forget();
   w.recording.on = false;
-  await w.restore(onlyEntry(w).id);
+  await assert.doesNotReject(() => w.restore(onlyEntry(w).id));
   const after = await w.state();
-  assert.deepEqual([after.records, after.notes.length, after.plans.length], [2, 2, 0]);
-  assert.deepEqual(after.marks, [false, false]);
+  assert.deepEqual([after.records, after.notes.length, after.plans.length], [2, 2, before.plans.length]);
+  assert.deepEqual(after.marks, before.marks); assert.ok(before.plans.length > 0 && before.marks.includes(true));
+  assert.deepEqual(w.upcomingStore.shown(userProfileScopeId(scope), Date.now()), [], 'nobody is given them while it is off');
   assert.equal(w.bin.summaries(CHARACTER).length, 0, 'not a failure: the entry left the bin');
 }));
 
@@ -209,6 +214,17 @@ for (const piece of ['notes', 'keywords', 'plans', 'marks'] as const) {
   }));
 }
 
+test('L-01 #3 · two names the user keeps apart are apart again when the chats come back', async () => withWorld(async (w, directory) => {
+  const store = (w.notes.people as unknown as { deps: { store: PeopleThingsStore } }).deps.store;
+  const apart = async () => (await readPeopleThingsDecisions(directory, CHARACTER)).apart.map(([x, y]) => pairKey(x, y));
+  await store.save(CHARACTER, keepApart(await readPeopleThingsDecisions(directory, CHARACTER), nameKey('小李'), nameKey('老周')));
+  assert.deepEqual(await apart(), [P('小李', '老周')]);
+  await w.forget();
+  assert.deepEqual(await apart(), [], 'fixture: no name outlives its notes');
+  await w.restore(onlyEntry(w).id);
+  assert.deepEqual(await apart(), [P('小李', '老周')]);
+}));
+
 test('L-01 #3 · the user\'s newer decision about the same names stays when the chats come back, and the restore says so', async () => withWorld(async (w, directory) => {
   await w.forget();
   // Meanwhile he said 小李 and 阿杰 are two people (written through her people-and-things store, as the page's refusal writes it).
@@ -232,9 +248,27 @@ test('L-01 #2 · she chose a new moving memory since: finding the chats back doe
   assert.equal((await w.state()).records, 2, 'the chat is back all the same');
 }));
 
+test('L-01 #2 · she chooses a new moving memory while the old file is being written back: it is added to what came back, not lost', async () => withWorld(async w => {
+  await w.forget();
+  const run = fileFlush.run;
+  let added: Promise<boolean> | null = null;
+  fileFlush.run = async file => {
+    await run(file);
+    if (added || !path.basename(file).startsWith(path.basename(w.movingFile))) return;
+    added = w.moving.add(scope, { date: '2026-11-20', text: '一句新的', quoteRef: { at: 2, role: 'user' }, chosenAt: 9 });
+    await Promise.race([added, new Promise(resolve => setTimeout(resolve, 80))]);
+  };
+  try { await w.restore(onlyEntry(w).id); } finally { fileFlush.run = run; }
+  assert.equal(await added!, true);
+  const texts = w.moving.state(scope).versions.map(version => version.text);
+  assert.equal(texts[0], '一句新的');
+  assert.ok(texts.length > 1, 'and the one that came back is under it');
+  assert.ok((await readFile(w.movingFile, 'utf8')).includes('一句新的'), 'on the disk too');
+}));
+
 test('L-01 #2 · her profile was deleted since (the moving memory went with it): finding the chats back does not bring it back', async () => withWorld(async w => {
   await w.forget();
-  await rm(w.movingFile, { force: true }); await w.moving.reload(scope);
+  await rm(w.movingFile, { force: true }); await w.moving.oneStep(scope, async () => ({ touched: true }));
   await w.restore(onlyEntry(w).id);
   assert.equal(await movingBytes(w), null, 'it stays with the profile entry');
   assert.equal((await w.state()).records, 2);
@@ -277,6 +311,30 @@ test('L-01 #3 · deleting one chat note: the merged names only it wrote come bac
   assert.deepEqual(await joined(), [P('小李', '阿杰'), P('王姐', '老周')].sort(), 'the merge is back with the note');
 }));
 
+test('c637 · deleting one chat note takes the plans and the mark of that chat along: they come back with it', async () => withWorld(async w => {
+  const host: RecycleHost = createRecycleHost({ bin: w.bin, stores: () => w.stores, currentScope: () => scope, characterName: () => '阿澄', providerScopes: () => [providerScope],
+    cardExists: () => true, restoreMemoryPart: () => Promise.reject(new Error('not in this test')), change: (_kind: unknown, _id: string, run: () => Promise<never>) => run() });
+  const before = await w.state(), gone = async () => (await w.state()).plans.length < before.plans.length && !w.marks.has(w.ids.get('a')!);
+  await host.deleteMemoryNote(w.ids.get('a'));
+  await w.quiet();
+  assert.ok(await gone(), 'fixture: they went with the note');
+  assert.deepEqual((await host.restore(w.bin.summaries(CHARACTER).find(item => item.part === 'memory-note')!.id)).failed, []);
+  await w.quiet();
+  assert.deepEqual(await w.state(), before, 'as if it had not been deleted');
+}));
+test('c637 · the note found back while plans are not recorded: its plan and its mark come back with it, unread', async () => withWorld(async w => {
+  const host: RecycleHost = createRecycleHost({ bin: w.bin, stores: () => w.stores, currentScope: () => scope, characterName: () => '阿澄', providerScopes: () => [providerScope],
+    cardExists: () => true, restoreMemoryPart: () => Promise.reject(new Error('not in this test')), change: (_kind: unknown, _id: string, run: () => Promise<never>) => run() });
+  const before = await w.state();
+  await host.deleteMemoryNote(w.ids.get('a'));
+  await w.quiet();
+  w.recording.on = false;
+  await assert.doesNotReject(() => host.restore(w.bin.summaries(CHARACTER).find(item => item.part === 'memory-note')!.id), 'the note comes back, not an error');
+  await w.quiet();
+  assert.deepEqual(await w.state(), before);
+  assert.deepEqual(w.upcomingStore.shown(userProfileScopeId(scope), Date.now()), []);
+}));
+
 test('L-01 #2 · the moving memory\'s prune is still being written when the chats are found back: the file is put back after it, not lost', async () => {
   let release: (() => void) | null = null, holding = false;
   const movingAtomic: AtomicFileDependencies = { rename: async (from, to) => {
@@ -314,7 +372,7 @@ test('L-01 #4 · finding 「画像和日记」 back over a newer profile: the wi
     const profiles = w.stores.profiles!;
     const registry = recycleRegistry(w.stores);
     const ports: RecoverableForgetPorts = { providerScopes: () => [w.scope(w.kept).providerScope], chat: w.stores.memory as never, profiles, bin: w.stores.bin,
-      profileExtras: Object.fromEntries(PROFILE_EXTRA_ROWS.map(row => [row, registry[row]])) as RecoverableForgetPorts['profileExtras'] };
+      profileExtras: profileExtraPorts(registry, w.stores) as RecoverableForgetPorts['profileExtras'] };
     const forgot = await forgetRecoverably(w.kept, '小桃', ['profile'], ports);
     assert.equal(forgot.entries.length, 1);
     await profiles.activate(w.scope(w.kept)); profiles.setEnabled(true);
@@ -335,7 +393,7 @@ test('L-01 #1 · Claude deletes 「画像和日记」 before the bin has loaded:
     const registry = recycleRegistry({ ...w.stores, upcomingStore: w.stores.profiles!.companionStores().upcoming as never, reviews: w.stores.profiles!.companionStores().reviews as never });
     const notLoaded = new MemoryRecycleBin(directory);
     const ports: RecoverableForgetPorts = { providerScopes: () => [w.scope(w.kept).providerScope], chat: w.stores.memory as never, profiles: w.stores.profiles!, bin: notLoaded,
-      profileExtras: Object.fromEntries(PROFILE_EXTRA_ROWS.map(row => [row, registry[row]])) as RecoverableForgetPorts['profileExtras'] };
+      profileExtras: profileExtraPorts(registry, w.stores) as RecoverableForgetPorts['profileExtras'] };
     const id = userProfileScopeId(w.scope(w.kept));
     const files = ['profile', 'upcoming', 'review', 'her-note', 'moving-memory'].map(prefix => path.join(directory, 'user-profiles', `${prefix}-${id}.json`));
     await w.flush();

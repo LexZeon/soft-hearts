@@ -138,7 +138,7 @@ test('she wants to and the camera is on: one frame, one haiku call, the line kep
   h.advance(3 * MIN);
   const hint = h.host.hint('今天好累', false);
   assert.match(hint, /^\n\n【你自己看了一眼】3 分钟前你自己用摄像头看了用户一眼：他靠在椅子上，在笑。/u);
-  assert.match(hint, /别说收到了图片/u);
+  assert.match(hint, /不是用户发给你的图片/u);
   assert.equal(h.host.hint('还在吗', false), '', 'given once');
   // Nothing of the frame anywhere: not in the hint, the rows, the logs.
   for (const text of [hint, JSON.stringify(h.rows), JSON.stringify(h.logs)]) assert.ok(!text.includes('SECRETFRAME'));
@@ -404,7 +404,7 @@ test('setting 她自己看一眼: default on, an explicit false is kept, older f
   const older = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
   delete older.selfLook;
   assert.equal(validateSettings(older).selfLook, true);
-  assert.equal(validateSettings({ ...DEFAULT_SETTINGS, selfLook: 'yes' }).selfLook, true);
+  assert.equal(validateSettings({ ...DEFAULT_SETTINGS, selfLook: 'yes' }).selfLook, false, 'something that is not a yes or no: off (docs/claude/2026-12-25-privacy-promises.md)');
 });
 
 test('setting registration: the channel catalog (spending: turning it on always asks), the capability list, the words about the quota', () => {

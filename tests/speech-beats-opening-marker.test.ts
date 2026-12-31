@@ -18,7 +18,7 @@ function run(on: boolean, opening: false | 'fixed' | 'turn', raw: (p: MoodReplyP
   const protocol = new MoodReplyProtocol(text => { if (!text) return; turn.shown(text); shown.push(text); }, { chineseChat: true, ...(opening ? { opening } : {}), userText: '你好' });
   const push = turn.input<'delta'>((_type, text) => protocol.push(text));
   for (const piece of chunked(raw(protocol), size)) push('delta', piece);
-  turn.end(push);
+  turn.end<'delta'>((_type, text) => protocol.push(text));
   protocol.finish(true);
   const text = shown.join('');
   const outcome = turn.complete(text);
@@ -31,7 +31,7 @@ for (const on of [true, false]) for (const opening of ['fixed', 'turn', false] a
     const { text, outcome, events } = run(on, opening, p => `${marker(p)}⟦shy⟧⟦hand-cheek⟧${TAIL(p)}`, size);
     assert.equal(text, '', 'no bubble text, nothing read, nothing archived');
     assert.equal(outcome.performanceOnly, true, 'it is a performance-only reply');
-    assert.equal(outcome.line, '（害羞地笑了，手放到脸边）', 'the grey line');
+    assert.equal(outcome.line, '（害羞地笑了，想把手放到脸边）', 'the grey line');
     assert.deepEqual(outcome.beats.map(beat => beat.word), ['shy', 'hand-cheek']);
     assert.equal(outcome.history, on ? '⟦shy⟧⟦hand-cheek⟧' : null);
     for (const event of events) assert.ok(!leaks(JSON.stringify(event.final?.line ?? '')), 'no marker in the grey line');

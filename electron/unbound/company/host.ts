@@ -23,7 +23,13 @@ export interface CompanyPorts {
   present?(ids: readonly string[]): void;
   /** I-209 step 3: the card you talk to now ("点谁和谁说": the last one you clicked); absent or null: the first one. */
   addressee?(): string | null;
-  /** 「三人同框（Beta）」 switch (shared/foundation/channel-defaults.ts threeOnStage); absent: on. Off: no rows, nobody can be asked out, those out walk out. */
+  /**
+   * I-297 step 2: the panel's click to ask one out, read at once (she comes out on the display the cursor is on at that click; DeepSeek c593
+   * item 2: not after the card read, when the cursor may be elsewhere). The function it gives marks her, called only once she really is asked out;
+   * what that answers is called when the click's publish ended (c594 item 3: a click that did not bring her out leaves no display behind).
+   */
+  invite?(): (id: string) => (() => void) | void;
+  /** 「三人同框」 switch (shared/foundation/channel-defaults.ts threeOnStage); absent: on. Off: no rows, nobody can be asked out, those out walk out. */
   enabled?(): boolean;
 }
 /** What the Unbound host lends it. */
@@ -73,8 +79,14 @@ export class CompanyHost {
   }
   /** The panel's click: add or send back one character; the look after. Never the first one. */
   async set(id: unknown, on: unknown): Promise<CompanyLook> {
+    let invited: ((id: string) => (() => void) | void) | undefined;
+    if (on === true) { try { invited = this.links.ports()?.invite?.(); } catch { invited = undefined; } } // where the click was: before anything waits
     await this.readCards();
-    if (typeof id === 'string' && typeof on === 'boolean' && (on ? this.allowed() : true) && this.choice.set(id, on, this.current(), this.cardsNow)) await this.publish();
+    if (typeof id === 'string' && typeof on === 'boolean' && (on ? this.allowed() : true) && this.choice.set(id, on, this.current(), this.cardsNow)) {
+      let published: (() => void) | void = undefined;
+      if (on) { try { published = invited?.(id); } catch { /* where she comes out is a nicety */ } }
+      try { await this.publish(); } finally { try { published?.(); } catch { /* the same nicety */ } }
+    }
     return this.look();
   }
 
@@ -84,7 +96,7 @@ export class CompanyHost {
     if (previous && next && previous !== next) this.choice.switched(previous, next);
     if (this.links.state() === 'unbound') void this.publish();
   }
-  /** The 「三人同框（Beta）」 switch changed: off sends everyone else out (they walk off the screen first); on shows the rows again. */
+  /** The 「三人同框」 switch changed: off sends everyone else out (they walk off the screen first); on shows the rows again. */
   gateChanged(): void { if (!this.allowed()) this.choice.clear(); if (this.links.state() === 'unbound') void this.publish(); }
   private allowed(): boolean {
     try { return this.links.ports()?.enabled?.() !== false; } catch { return true; }

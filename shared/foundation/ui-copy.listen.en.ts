@@ -1,9 +1,10 @@
 // I-016 一起听 (docs/claude/2026-11-03-listen-together.md): the single switch, the control window's notes, the old records.
 export const ENGLISH_LISTEN_UI_COPY: Readonly<Record<string, string>> = {
+ '电脑的声音已经不听了，但没能告诉后台。再打开可能没有反应，重启应用就好。':'The computer\'s sound is no longer listened to, but the app\'s background part could not be told. Turning it on again may do nothing until you restart the app.',
   '和她一起听': 'Listen with her',
   '和她一起看': 'Watch with her',
   // I-187: 和她一起看 is one switch, the screen and the dialogue (shared/senses/watch-together-state.ts).
-  '和她一起看：点一下，她看你的屏幕，也听视频里的台词': 'Watch with her: click and she sees your screen and hears the dialogue of what you watch',
+  '和她一起看：点一下，她看你的屏幕，也听视频里的台词、读正在播放的标题': 'Watch with her: click and she sees your screen, hears the dialogue of what you watch and reads the title of what is playing',
   '和她一起看：开着，在看画面，也在听台词。点一下都关掉': 'Watch with her: on. She sees the screen and hears the dialogue. Click to turn both off.',
   '和她一起看：开着，在看画面；台词还没听到，正在准备…': 'Watch with her: on. She sees the screen; the dialogue is not reaching her yet, getting ready…',
   '和她一起看：开着，在看画面；你说话或她朗读时，台词先停一下': 'Watch with her: on. She sees the screen; the dialogue pauses while you speak or she reads aloud',
@@ -18,23 +19,26 @@ export const ENGLISH_LISTEN_UI_COPY: Readonly<Record<string, string>> = {
   '没能听到电脑的声音，请关掉再打开': 'Could not hear the computer’s sound. Turn it off and on again.',
   '正在准备…': 'Getting ready…',
   '在听：节奏、歌词和对白都在这台电脑上分析': 'Listening: rhythm, lyrics and dialogue are analyzed on this computer',
-  '听的是电脑里放的声音，不是麦克风。声音和转写只在这台电脑上；只有整理笔记、你问到、她想开口时，才把需要的文字交给你的 Claude。通话、开会这类只是说话的声音不记。':
-    'She hears what the computer plays, not the microphone. Sound and transcripts stay on this computer; only when she writes a note, when you ask her, or when she wants to say something is the needed text given to your Claude. Calls, meetings and other plain talk are not kept.',
-  '打开后，她也会读到 Windows 报告的"正在播放"：歌名、歌手、哪个播放器，浏览器里视频的标题也算。只在这台电脑的内存里，不存下来；你问到、她想开口时才会用到。关掉开关就不再读。':
-    'Turning this on also lets her read what Windows reports as now playing: the title, the artist, which player, and the title of a video in your browser. It stays in this computer’s memory only and is not saved; she uses it only when you ask or when she wants to say something. Turning the switch off stops it.',
+  '听的是电脑里放的声音，不是麦克风。声音只在这台电脑上转成文字。需要的文字会交给你的 Claude：整理笔记、你问到、聊到正在放的东西、她想开口时；和她一起看时（屏幕共享也开着），你发的话一般都会带上刚听到的几句，开会、通话的声音也算。通话、开会这类只是说话的声音不记。':
+    'She hears what the computer plays, not the microphone. The sound is turned into text on this computer. The text that is needed goes to your Claude when she writes a note, when you ask her, when you are talking about what is playing, or when she wants to say something; while watching with her (screen sharing on too), what you send her usually carries the last few things heard, call and meeting sound included. Calls, meetings and other plain talk are not kept.',
+  '打开后，她也会读到 Windows 报告的"正在播放"：歌名、歌手、哪个播放器，浏览器里视频的标题也算。这台电脑上只放在内存里，不存下来；你问到、聊到正在放的东西、她想开口时会交给你的 Claude，和她一起看时你发的话一般都会带上它。「和她一起听」（听得到歌词和对白时）和「和她一起看」有一个开着就会读；只听得到节奏时不读，两个都关掉就不再读。':
+    'Turning this on also lets her read what Windows reports as now playing: the title, the artist, which player, and the title of a video in your browser. On this computer it stays in memory only and is not saved; your Claude gets it when you ask, when you are talking about what is playing, or when she wants to say something, and while watching with her what you send her usually carries it. It is read while either Listen with her (with lyrics and dialogue) or Watch with her is on; not while only the rhythm is heard, and no longer once both are off.',
   '正在打开…': 'Turning on…',
   '正在关掉…': 'Turning off…',
   '「和她一起听」没能切换。': 'Listen with her could not be switched.',
-  '和她一起听：开着，点击可以关掉': 'Listen with her: on. Click to turn it off.',
+  '和她一起听：开着，点开面板可以关掉': 'Listen with her: on. Open the panel to turn it off.',
+  '和她一起听：没能听到电脑的声音，点开面板关掉再打开': 'Listen with her: the computer’s sound could not be heard. Open the panel, turn it off and on again.',
+  '和她一起听：关着，在听台词的是「和她一起看」。点开面板可以打开': 'Listen with her: off. "Watch with her" is what listens to the dialogue. Open the panel to turn it on.',
+  '关着。在听台词的是「和她一起看」，要停就点眼睛按钮': 'Off. "Watch with her" is what listens to the dialogue; the eye button stops it.',
   '和她一起听：正在连接': 'Listen with her: connecting',
-  '和她一起听：点击打开': 'Listen with her: click to turn on',
+  '和她一起听：关着，点开面板可以打开': 'Listen with her: off. Open the panel to turn it on.',
   '清空原文': 'Clear transcripts',
   '清除她记得的歌': 'Forget the songs she knows', '她记得的歌：没有': 'Songs she knows: none', '她记得的歌：{0} 首': 'Songs she knows: {0}', '她记得的歌已清除。': 'The songs she knew are forgotten.', '没能清除，请重试。': 'Could not clear; please try again.',
   '清除她记得的所有歌？清除后她要重新听过几遍才会再认得。（这些只是几个数，不是声音。）': 'Forget all the songs she knows? She will need to hear them a few times again to recognise them. (These are only a few numbers, not sound.)',
   '她认得你常放的歌：每首歌只记前奏的几个数（速度、音色、乐段长度），不存声音和歌名，只在这台电脑上，不随角色卡导出，不发给任何人。': 'She recognises songs you play often: for each she keeps only a few numbers about its intro (tempo, tone, section lengths), no sound and no titles, only on this computer, never exported with a card, never sent to anyone.',
   '和她一起听过、看过的': 'What you listened to and watched together',
-  '她记下的笔记，按角色分开，长期保存，可以一条条删。转写原文只留最近的若干段（最近 20 段或最近 3 小时，取多的），只用来整理笔记和回答你的追问，不在这里显示；关掉「和她一起听」也不会清，点下面可以一键清空。不存声音。':
-    'Her notes, kept long-term for each character; delete any one of them. Raw transcripts are kept only for the latest segments (the latest 20 or the last 3 hours, whichever is more), used only to write notes and answer your follow-up questions, and not shown here; turning Listen with her off does not clear them, the button below does. No audio is stored.',
+  '她记下的笔记，按角色分开，长期保存，可以一条条删。转写原文只留最近的若干段（最近 20 段或最近 3 小时，取多的），用来整理笔记、回答你的追问，和她一起看时最近听到的几句会随你发的话交给你的 Claude；原文不在这里显示；关掉「和她一起听」也不会清，点下面可以一键清空。不存声音。':
+    'Her notes, kept long-term for each character; delete any one of them. Raw transcripts are kept only for the latest segments (the latest 20 or the last 3 hours, whichever is more), used to write notes and answer your follow-up questions; while watching with her, what you send her carries the last few things heard to your Claude; the transcripts are not shown here; turning Listen with her off does not clear them, the button below does. No audio is stored.',
   '一起听的记录没能读取。': 'Could not read the listen-together records.',
   '清空所有攒着的转写原文？她记下的笔记会留着。': 'Clear all kept transcripts? Her notes stay.',
   '转写原文已清空。': 'Transcripts cleared.',
@@ -44,6 +48,16 @@ export const ENGLISH_LISTEN_UI_COPY: Readonly<Record<string, string>> = {
   '没能删除，请重试。': 'Could not delete. Please try again.',
   '攒着的转写原文：{0} 段，约 {1} 字': 'Kept transcripts: {0} segments, about {1} characters',
   '攒着的转写原文：没有': 'Kept transcripts: none',
+  '攒着的转写原文：上次没清掉，存下的文件里还有': 'Kept transcripts: the last clear did not go through; they are still in the saved file',
+  '攒着的转写原文：这次听到的 {0} 段，约 {1} 字；存下的文件现在打不开，里面可能还有': 'Kept transcripts: heard this time: {0} segments, about {1} characters; the saved file cannot be opened right now, and there may be more in it',
+  '攒着的转写原文：这次听到的 {0} 段，约 {1} 字；上次没清掉，存下的文件里还有': 'Kept transcripts: heard this time: {0} segments, about {1} characters; the last clear did not go through, and there are more in the saved file',
+  '清空所有攒着的转写原文？存下的文件现在打不开，清空时会再读一次：读得到，里面以前的原文也一起清；读不到，就只清得掉这次听到的。她记下的笔记会留着。': 'Clear all kept transcripts? The saved file cannot be opened right now; it is read again when you clear. If it opens, the earlier transcripts in it go too; if not, only what was heard this time is cleared. Her notes stay.',
+  '清空所有攒着的转写原文？上次没清掉、还在存下的文件里的也一起清。她记下的笔记会留着。': 'Clear all kept transcripts? Those still in the saved file from the clear that did not go through go too. Her notes stay.',
+  '攒着的转写原文：存下的文件现在打不开，里面可能还有': 'Kept transcripts: the saved file cannot be opened right now; there may be some in it',
+  '没清完：这次听到的已经清掉，但存原文的文件打不开（可能正被别的程序占着），以前存下的可能还在里面。等那个程序放开它，再点「清空原文」会重新读一次。': 'Not all cleared: what was heard this time is gone, but the file with the saved transcripts cannot be opened (another program may be using it), and earlier ones may still be in it. Once that program lets go, clicking "Clear transcripts" reads it again.',
+  '没清完：这次听到的已经清掉，但存原文的文件坏了，也挪不开，软件不会改动它，以前存下的可能还在里面。它是配置文件夹里的 listen-together.json；重开应用或再点一次，会再试着把它挪开。': 'Not all cleared: what was heard this time is gone, but the file with the saved transcripts is damaged and cannot be moved aside. The app does not change it, and earlier ones may still be in it. It is listen-together.json in the settings folder; restarting the app or clicking again tries to move it aside once more.',
+  '没清掉：文件没写成，存下的原文还在这台电脑上。请再点一次「清空原文」。': 'Not cleared: the file could not be written, and the saved transcripts are still on this computer. Please click "Clear transcripts" again.',
+  '攒着的转写原文：没有存下的；刚听到的几句还在内存里': 'Kept transcripts: none saved; the last few things heard are still in memory',
   '一首歌': 'A song',
   '一段剧或视频': 'A show or video',
   '约 {0} 分钟': 'about {0} min',
@@ -53,4 +67,7 @@ export const ENGLISH_LISTEN_UI_COPY: Readonly<Record<string, string>> = {
   '以前的转写（旧记录）': 'Earlier transcripts (old records)',
   '「和她一起听」之前保存的歌词或对白原文，按当前角色与聊天连接区分，只能查看和删除，不再新增（现在她只记笔记，原文只留最近几段，见上面）。播放内容不代表你的立场。删除会停止本次一起听、清理相关评论与当前上下文，保留其它档案。':
     'Lyrics or dialogue saved before Listen with her, isolated by character and chat connection. They can be read and deleted; nothing new is added (she now keeps notes, and raw text only for the latest segments, see above). Played content does not represent your views. Deleting stops this listening session and clears associated comments and current context, while keeping other records.',
+  // 关掉不等于删掉 (docs/claude/2026-12-25-kept-voice-sticker-models.md)
+  '听的笔记每个角色最多 {0} 条，和她一起看时记下的画面笔记每个角色最多 {1} 条；满了从最早的删起，直接删掉，不进回收站。': 'Each character keeps at most {0} listening notes and {1} screen notes from watching together. When full, the oldest are deleted for good, not moved to the recycle bin.',
+  '每个角色认得的歌最多留 {0} 首，多了先忘听得少、很久没放的；只听过一次、超过 {1} 天没再放的也会忘。忘掉的不进回收站。': 'Each character knows at most {0} songs, forgetting the rarely and long-unplayed first; one heard only once and not again for over {1} days is forgotten too. Forgotten songs do not go to the recycle bin.',
 };

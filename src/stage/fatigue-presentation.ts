@@ -20,7 +20,10 @@ export class FatiguePresentation {
   private eyelids = 0;
   private flutterT = -1;
   private touched = false;
-  reset(): void { this.eyelids = 0; this.flutterT = -1; this.touched = false; }
+  private arriving = false;
+  reset(): void { this.eyelids = 0; this.flutterT = -1; this.touched = this.arriving = false; }
+  /** Nothing of her seen yet: her lids are where her tiredness has them on the next frame, not on their way there (she does not close her eyes as you come in). */
+  arrive(): void { this.arriving = true; }
   /**
    * `eyelids` (I-024): the model's capability card allows the drowsy lids (the stage decides: the reviewed Gene unless
    * the user turned 能闭眼 off; any other model only when its card has it on and it has a blink morph). Absent: the old
@@ -43,7 +46,8 @@ export class FatiguePresentation {
     // A sleeping contact gives a tiny eye movement; host W decides whether this
     // becomes micro-awake/full wake. No local transition or extra event is made.
     const touch = view.sleeping && gates.contact ? .035 : 0;
-    this.eyelids += (Math.max(0, target - touch) - this.eyelids) * (1 - Math.exp(-dt * 5));
+    this.eyelids += (Math.max(0, target - touch) - this.eyelids) * (this.arriving ? 1 : 1 - Math.exp(-dt * 5));
+    this.arriving = false;
     // I-078 第 2 步: a new touch while she sleeps makes the lids flutter (two small twitches over FLUTTER_S), on top of the level.
     const sleepingTouch = view.sleeping && gates.contact;
     if (sleepingTouch && !this.touched) this.flutterT = 0;

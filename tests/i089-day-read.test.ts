@@ -62,13 +62,13 @@ test('message rhythm: a run of short quick messages reads as busy, long or slow 
   assert.equal(quick.current(T0 + 60 * MIN), null, 'a burst of quick messages is gone within the hour');
 });
 
-test('the line is fixed words per closed value: no user text, no number, never "检测", and care without guilt or isolation', () => {
+test('the line is fixed words per closed value: no user text, no number, never "检测", and no word on how to treat the user', () => {
   for (const read of ['tired', 'low', 'upbeat', 'busy', 'edgy'] as const) {
     const line = dayReadLine({ read, reason: 'voice', score: 1.234567 });
     assert.ok(line.length > 20);
     assert.ok(!/\d/.test(line), 'no digits');
-    assert.match(line, /不要说出这个判断/);
-    assert.ok(!/找别人|去睡觉吧|你应该/.test(line));
+    assert.match(line, /^（你隐约觉得用户今天.+可能不准。）$/);
+    assert.ok(!/找别人|睡|你应该|不要|不追问/.test(line));
   }
   assert.equal(dayReadLine(null), '');
   assert.equal(dayReadLine({ read: '<x>' as never, reason: 'voice', score: 1 }), '');

@@ -1,26 +1,32 @@
 // Renderer wiring, 大脑 · 聊天的显示: the chat's rows and readout, its busy state, the windows' chat channel and the subscriptions that feed the chat (both windows); they only read the chat state (chat-wiring.ts).
 // Moved out of src/main.ts as it was (overhaul step 5: docs/claude/2026-11-16-src-main-split.md); src/main.ts calls the steps in order.
 // Nothing here runs on import (tests/renderer-golden.test.mjs).
-import { uiText } from '../foundation/ui-language';
+import { currentUiLanguage, uiText, uiTemplate } from '../foundation/ui-language';
+import { watchPastes } from '../foundation/pasted-words';
 import { CompanionCommandChoices } from '../settings/CompanionCommandChoices';
 import type { CompanionCommandView } from '../../shared/settings';
 import type { ChatMessage, ChatStarted } from "../../shared/contracts";
 import type { RecentChatShown } from "../../shared/memory";
 import { renderReplyWaiting } from '../../shared/brain/reply-waiting-presentation';
 import { ReplyPresentationState } from '../brain';
-import { formatReplySegments, labelReplySpeaker } from '../brain';
-import { $, isPet, notify, text } from './shell-wiring';
+import { earlierTalk, earlierWhen, formatReplySegments, labelReplySpeaker, showLatest, welcomeLine } from '../brain';
+import type { RecentChat } from '../../shared/memory';
+import { $, immersiveNotice, isPet, notify, text } from './shell-wiring';
 import { settings } from './settings-wiring';
 import { stage } from './stage-wiring';
 import { replyThinking, speech } from './voice-wiring';
+import { dropHeld } from './voice-chat-wiring';
 import { bindTypingWake } from '../voice/typing-wake';
-import { activeChat, assistantNode, attachments, beginChat, clearChat, commandMessageRows, finishReplySpeechPresentation, hostVisible, noteProactiveInput, onStream, ordinaryReplyPresentation, readoutControlTurns, receiveChat, sendGuard, shown, speechPlaybackErrorShown } from './chat-wiring';
+import { activeChat, assistantNode, attachments, beginChat, clearChat, finishReplySpeechPresentation, hostVisible, noteProactiveInput, onStream, ordinaryReplyPresentation, receiveChat, releaseReplySpeech, sendGuard, shown, speechPlaybackErrorShown } from './chat-wiring';
+import { commandMessageRows, readoutControlTurns } from './command-rows-wiring';
 import { memoryPanel } from './memory-wiring';
-import { characterName, characterState, chatContext } from './cards-wiring';
+import { characterName, characterState, chatWho } from './cards-wiring';
 import { petUI } from './pet-window-wiring';
 import { speechBeats } from './speech-beats-wiring'; // 边说边演
 import { speechBeatShownText } from '../../shared/behaviors/speech-beats/history';
 import { readingVoices } from '../voice'; // I-209 stage voice
+import { followChat, markUnshownRow, paintChatRow, revealFromElsewhere, settleReadoutStatus, unmarkRows, wireReplyReveal } from './reply-reveal-wiring';
+import { bubbleFollow } from './bubble-follow-wiring';
 /** Local control replies use the existing message choices without replacing the
  * native speech surface, clearing its queue or starting another spoken reply. */
 export function beginReadoutControl(chat: ChatStarted): void {
@@ -54,7 +60,9 @@ export function presentCompanionCommand(view: CompanionCommandView): void {
 }
 // X1: the reply waiting for its first word drives her thinking (src/brain/reply-thinking.ts); presentation only.
 export const replyPresentation = new ReplyPresentationState(undefined, id => replyThinking.waiting(id),
-  { typing: () => !!(document.getElementById('chat-input') as HTMLTextAreaElement | null)?.value.trim() }); // F7 停停说说: she waits a little longer while you type
+  { typing: () => !!(document.getElementById('chat-input') as HTMLTextAreaElement | null)?.value.trim(), // F7 停停说说: she waits a little longer while you type
+    dropped: () => unmarkRows(document),
+    seen: id => { if (settings.waitForAnswer === true) void window.desktop.noteReplySpeechHeard?.(id, -1, 'shown')?.catch(() => {}); } }); // I-304: she may be waiting for an answer to it
 export let chatChannel: BroadcastChannel;
 /** The windows' chat channel (the other window's chat state and speech-ended). */
 export function openChatChannel(): void {
@@ -87,20 +95,23 @@ export function reportReplySpeechError(error: unknown): void {
 /** A chat reset from the host clears this window's chat and memory list. */
 export function wireChatReset(): void {
   window.desktop.onChatReset(() => { clearChat(false); memoryPanel?.reset(); });
+  // 「允许记录」 switched off: the talk before the restart leaves the page at once (nothing is deleted).
+  window.desktop.onUserProfileChanged(page => { if (page && 'enabled' in page && !page.enabled) $('messages').querySelectorAll('.message-earlier').forEach(node => node.remove()); });
 }
 /** Any input in this window counts as the user being here (her own lines step back). */
 export function wireProactiveInput(): void {
   document.addEventListener('pointerdown', noteProactiveInput, true);
-  document.addEventListener('pointermove', event => { if (event.buttons) noteProactiveInput(); }, true);
+  document.addEventListener('pointermove', event => { if (event.buttons) noteProactiveInput(event); }, true);
   document.addEventListener('keydown', noteProactiveInput, true);
   document.addEventListener('input', noteProactiveInput, true);
 }
 /** The chat stream and what comes with a reply (both windows). */
 export function wireChatStream(): void {
   window.desktop.onStream(onStream);
-  window.desktop.onChatStarted(chat => { if (chat.readoutControl) return beginReadoutControl(chat); readingVoices.own(chat.id, chat.speakerId); /* I-209 stage voice: her reply, her voice */ beginChat(chat); if (!isPet && chat.speaker) labelReplySpeaker(document.getElementById('messages'), chat.speaker); }); // I-209 step 4: someone else on stage: her name (no-pet-ok: the companion window flag)
+  window.desktop.onChatStarted(chat => { if (chat.readoutControl) return beginReadoutControl(chat); immersiveNotice?.settle('chat'); readingVoices.own(chat.id, chat.speakerId); /* I-209 stage voice: her reply, her voice */ beginChat(chat); if (!isPet && chat.speaker) labelReplySpeaker(document.getElementById('messages'), chat.speaker); }); // I-209 step 4: someone else on stage: her name (no-pet-ok: the companion window flag)
   window.desktop.onReplyRhythm(pacing => replyPresentation.setRhythm(pacing.id, pacing)); // F7 说话节奏: this reply's pace for the bubbles after the first
   window.desktop.onPauseTalk(cue => replyPresentation.setPausePlan(cue.id, cue)); // F7 停停说说: haiku's plan, for the bubbles not yet shown
+  wireReplyReveal({ presentation: replyPresentation, follow: bubbleFollow, isPet, share: id => chatChannel.postMessage({ type: 'reveal', id, context: chatWho() }), row: () => assistantNode?.closest<HTMLElement>('.message') ?? null }); // one click shows the whole reply; no-pet-ok: the companion window flag
   window.desktop.onCompanionCommandView(presentCompanionCommand);
 }
 /** Typing in the chat box: the user is here, and (L2) she is lifted out of her own thing. */
@@ -112,13 +123,29 @@ export function wireChatTyping(): void {
   $('chat-input').addEventListener('compositionstart', noteChatTyping);
   $('chat-input').addEventListener('input', noteChatTyping);
   $('chat-input').addEventListener('focus', noteProactiveInput);
+  watchPastes($<HTMLTextAreaElement>('chat-input')); // I-316: what is pasted here is not the user's own words for a setting's card
   // 2026-12-01: your first key (or the start of choosing characters) wakes her sound device once, so it is open when you send (src/voice/typing-wake.ts; the key itself is never read).
   bindTypingWake($('chat-input'), () => speech.typed());
+}
+export function hideWaitingPresentation(): void {
+  if (isPet) { replyPresentation.cancelReadout(); settleReadoutStatus(); } // no-pet-ok: the companion window flag and its UI
+  dropHeld('not-shown');
+  const waiting = replyPresentation.isWaiting(activeChat);
+  replyPresentation.suppressWaiting();
+  if (waiting && assistantNode) renderReplyWaiting(assistantNode, false);
+  petUI?.hideAnswer(); // no-pet-ok: the companion window flag and its UI
+  // A companion-owned stream hidden before completion must not start late speech.
+  // Hiding the controls window alone still permits its visible companion companion.
+  if (isPet) { speech.stop('hidden'); releaseReplySpeech?.(); } // no-pet-ok: the companion window flag and its UI
+}
+/** The other window showed all of reply `id`: this one does too. */
+export function revealHere(id: string): void {
+  revealFromElsewhere(replyPresentation, bubbleFollow(), isPet ? petUI : null, id); // no-pet-ok: the companion window flag and its UI
 }
 /** The other window's chat, through the windows' chat channel. */
 export function connectChatChannel(): void {
   chatChannel.onmessage = event => receiveChat(event.data);
-  chatChannel.postMessage({ type: 'request-state', context: chatContext() });
+  chatChannel.postMessage({ type: 'request-state', context: chatWho() });
 }
 export function replySpeechContext(): string {
   return JSON.stringify([characterState?.activeId ?? '', settings.model?.url ?? '', settings.provider.kind, settings.provider.baseUrl, settings.provider.memoryModel ?? settings.provider.model]); // I-222: the memory pin (shared/foundation/memory-connection.ts memoryScopeModel): a chat model change does not drop her reading
@@ -167,8 +194,16 @@ export function addMessage(role: "user" | "assistant", content: string, performe
   if (shown?.performed) row.classList.add('message-performed');
   row.append(label, body);
   messages.append(row);
-  messages.scrollTop = messages.scrollHeight;
+  showLatest(messages);
   return body;
+}
+/** A failed turn's row. With nothing said by her it is the app's own line: her name is not on it. */
+export function markFailure(body: HTMLElement, appOnly: boolean): void {
+  body.classList.add('message-error');
+  const row = appOnly ? body.closest?.('.message') : null, label = row?.querySelector('.message-label');
+  if (!row || !label) return;
+  row.classList.add('message-app');
+  label.textContent = uiText('软件提示');
 }
 /** 边说边演: the rows of a reloaded conversation, the grey lines of performance-only replies among them (display only, never her history). */
 export function drawChatRows(rows: readonly RecentChatShown[]): void {
@@ -176,6 +211,37 @@ export function drawChatRows(rows: readonly RecentChatShown[]): void {
     const body = addMessage(row.role, row.content, row.performed ? row.content : undefined);
     if (row.cut && row.role === 'assistant' && !row.performed && !isPet) drawCutMarker(body, row.content, row.cut); // no-pet-ok: the companion window flag; it draws no history rows
   }
+}
+/**
+ * 2026-12-25: the talk before a restart, above whatever this run has said, under its date, ended by a line. Rows only: `history` stays as it
+ * is, so the next message carries none of it. Cleared with the rest of the list (新对话, a switch, a deleted chat).
+ */
+export function drawEarlierTalk(recent: RecentChat, requestedFor: string | null): void {
+  if (isPet) return; // no-pet-ok: the companion window draws no history rows
+  const welcome = $('messages').querySelector('.welcome-line');
+  if (welcome) welcome.textContent = uiText(welcomeLine(recent, requestedFor, characterState?.activeId ?? null));
+  const items = earlierTalk(recent, requestedFor, characterState?.activeId ?? null);
+  if (!items.length) return;
+  const messages = $('messages');
+  messages.querySelector('.welcome')?.remove();
+  messages.querySelectorAll('.message-earlier').forEach(node => node.remove());
+  const before = messages.firstElementChild;
+  for (const item of items) {
+    let node: HTMLElement;
+    if (item.kind === 'row') {
+      const body = addMessage(item.role, item.content, item.performed ? item.content : undefined);
+      if (item.cut) drawCutMarker(body, item.content, item.cut);
+      node = body.parentElement!;
+    } else {
+      node = document.createElement('p');
+      node.textContent = item.kind === 'more' ? uiText('更早的在「聊天记忆」里') : item.kind === 'end' ? uiText('以上是上次聊的')
+        : item.first ? uiTemplate`上次聊的 · ${earlierWhen(item.at, currentUiLanguage())}` : earlierWhen(item.at, currentUiLanguage());
+      node.className = item.kind === 'end' ? 'message-earlier-end' : 'message-earlier-note';
+    }
+    node.classList.add('message-earlier');
+    messages.insertBefore(node, before);
+  }
+  showLatest(messages);
 }
 /** 2026-11-23: her reply whose words were cut short, with a thin quiet line (the marker's words) at the cut point; display only, never her words (shared/foundation/reply-cut.ts). */
 function drawCutMarker(body: HTMLElement, content: string, cut: { at: number; label: string }): void {
@@ -191,25 +257,27 @@ export function setChatBusy(busy: boolean): void {
   $("stop-chat").classList.toggle("hidden", !busy);
   text("chat-state", busy ? uiText("正在回复…") : uiText("Enter 发送 · Shift + Enter 换行"));
 }
-export function renderReadout(id: string, prefix: string, full: string, sentenceEnds?: readonly number[]): void {
+export function renderReadout(id: string, prefix: string, full: string, sentenceEnds?: readonly number[], told = prefix): void {
   if (!assistantNode || (isPet && !shown()) || (activeChat && activeChat !== id)) return;
   renderReplyWaiting(assistantNode, false);
-  if (isPet && !settings.voice.enabled) stage?.speechFaceCue?.({ kind: 'start', key: `${id}#shown`, text: prefix, voiced: false }); // I-073 part 3: no voice, an accent as it shows
-  speechBeats().shown(id, prefix, full); // 边说边演: read-aloud off, a beat plays as its sentence shows (only the companion window performs)
-  if (isPet) { petUI?.showAnswer(prefix, true, id, false, sentenceEnds); petUI?.refreshAnswerReader(full, true); }
-  else assistantNode.textContent = formatReplySegments(prefix);
-  $('messages').scrollTop = $('messages').scrollHeight;
+  if (isPet && !settings.voice.enabled) stage?.speechFaceCue?.({ kind: 'start', key: `${id}#shown`, text: told, voiced: false }); // I-073 part 3: no voice, an accent as it shows
+  speechBeats().shown(id, told, full); // her telling, which a click does not hurry // 边说边演: read-aloud off, a beat plays as its sentence shows (only the companion window performs)
+  const opened = replyPresentation.revealed(id);
+  if (isPet) { petUI?.showAnswer(prefix, true, id, false, sentenceEnds, prefix.length < full.length); petUI?.refreshAnswerReader(full, true); followChat($('messages'), opened); }
+  else { paintChatRow(assistantNode, $('messages'), formatReplySegments(prefix), opened); markUnshownRow(assistantNode, prefix.length < full.length); }
 }
+/** What the two windows tell each other about her chat. `context`: whose it is (chatWho). */
 export type ChatWire =
   | { type: 'request-state'; context: string }
   | { type: 'state'; context: string; history: ChatMessage[]; shown?: RecentChatShown[]; activeChat: string | null; activeUser: ChatMessage | null; reply: string; chatOwner: 'controls' | 'pet' | null }
   | { type: 'stop'; id: string; context: string }
+  | { type: 'reveal'; id: string; context: string }
   | { type: 'speech-ended'; id: string; context: string; replyContext?: string }
   | { type: 'clear'; greeting?: boolean; cancelledId?: string | null; context: string; keepDraft?: true };
 export function endReplySpeech(id: string, replyContext?: string): void {
   const current = !replyContext || ordinaryReplyPresentation?.id !== id || ordinaryReplyPresentation.context === replyContext;
   if (current) finishReplySpeechPresentation(id, replyContext);
   void window.desktop.noteReplySpeechHeard?.(id, -1, 'over')?.catch(() => {}); // I-165: full-screen Unbound's bubble shows the rest
-  try { chatChannel.postMessage({ type: 'speech-ended', id, context: chatContext(), ...(replyContext ? { replyContext } : {}) }); }
+  try { chatChannel.postMessage({ type: 'speech-ended', id, context: chatWho(), ...(replyContext ? { replyContext } : {}) }); }
   catch { /* Playback may finish while its window is unloading. */ }
 }

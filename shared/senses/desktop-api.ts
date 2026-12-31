@@ -8,7 +8,8 @@ import type {
   AudioReadingPcmAck, ListenTogetherView, MusicSettings, VisionInitiative, VisionInitiativeEvent, VisionOptionsPatch, VisionRuntimeState,
 } from '../senses';
 import type { RuntimePatch, RuntimeState, SystemAudioState } from '../foundation/runtime-state';
-import type { Attachment } from '../foundation/chat';
+import type { PageSwitchMark } from './switched-by';
+import type { Attachment, LineAgain } from '../foundation/chat';
 
 export interface ScreenSource {
   id: string;
@@ -26,7 +27,7 @@ export interface SensesDesktopAPI {
   onVisionContextCleared(callback: (value?: { afterReply?: boolean; keepConversation?: boolean }) => void): () => void;
   ackVisionInitiative(id: string): Promise<boolean>;
   cancelVisionInitiative(): Promise<void>;
-  noteUserInput(): Promise<void>;
+  noteUserInput(chatId?: string, retry?: LineAgain): Promise<void>;
   /** L2: the user is typing in a chat box (throttled by the renderer); lifts her out of her own thing. No text is sent. */
   noteChatTyping(): Promise<void>;
   /**
@@ -56,11 +57,15 @@ export interface SensesDesktopAPI {
   getUserActivity(): Promise<import('../senses').UserActivitySwitchView>;
   setUserActivity(enabled: boolean): Promise<import('../senses').UserActivitySwitchView>;
   onUserActivity(callback: (view: import('../senses').UserActivitySwitchView) => void): () => void;
+  /** 2026-12-24 知道你别的程序的窗口在哪 (electron/senses/window-places/): the switch, default off; the control window only. The view says on or off and why nothing is read, never a place. */
+  getWindowPlaces(): Promise<import('./window-places').WindowPlacesView>;
+  setWindowPlaces(enabled: boolean): Promise<import('./window-places').WindowPlacesView>;
+  onWindowPlaces(callback: (view: import('./window-places').WindowPlacesView) => void): () => void;
   getMusicSettings(): Promise<MusicSettings>;
   setMusicSettings(settings: Partial<MusicSettings>): Promise<MusicSettings>;
   onMusicSettings(callback: (settings: MusicSettings) => void): () => void;
   getRuntimeState(): Promise<RuntimeState>;
-  setRuntimeState(patch: RuntimePatch): Promise<RuntimeState>;
+  setRuntimeState(patch: RuntimePatch & PageSwitchMark): Promise<RuntimeState>;
   onRuntimeState(callback: (state: RuntimeState) => void): () => void;
   getSystemAudioState(): Promise<SystemAudioState>;
   getAmbientAudioState(): Promise<AmbientAudioView>;
@@ -88,7 +93,7 @@ export interface SensesDesktopAPI {
   onAmbientCommentCancelled(callback: (event: { id: string }) => void): () => void;
   setSystemAudioSharing(enabled: boolean): Promise<SystemAudioState>;
   onSystemAudioState(callback: (state: SystemAudioState) => void): () => void;
-  publishCameraFrame(dataUrl: string): Promise<void>;
+  publishCameraFrame(dataUrl: string | null): Promise<void>;
   /**
    * Frames for the message about to be sent (识图第 1 步): none unless it asks her to look (`text`, read by the host with
    * shared/senses/look-request.ts), the user pressed "给她看看屏幕" (`look`), or it answers her "要我凑近看看吗" with a yes.
@@ -165,6 +170,8 @@ export interface SensesDesktopAPI {
   getPoseDiagnostics(): Promise<Partial<Record<string, number>>>;
   /** I-081: where pose sensing says the user is, for her gaze (companion window only; null otherwise or while sensing gives nothing). Memory only. */
   userGaze(): Promise<unknown>;
+  /** I-107: where the things she may look at are, places only (companion window only; null otherwise or while the feature is off). Memory only. */
+  sights(): Promise<unknown>;
   /** I-016: the host's music / show / talk / quiet judgement as one developer-panel line (companion window only; '' elsewhere). */
   readListenKind(): Promise<string>;
   /** I-077 step 2: her memory of songs (electron/senses/song-memory.ts): the companion window looks a song up (match) and teaches it (learn); the control window counts and clears. Numbers only. */

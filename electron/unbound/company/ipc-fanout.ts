@@ -5,6 +5,7 @@
  * always was ('请求来源未授权。'). Each host still checks the window and its top frame itself (host.ts `owner`), so a port can never answer
  * for a window it did not make even if this table were wrong.
  */
+import { UNBOUND_STAGE_REQUESTS } from '../../../shared/unbound/company/wire';
 import type { UnboundIpcEvent, UnboundIpcMain } from '../host-ports';
 
 type Listener = (event: UnboundIpcEvent, ...args: unknown[]) => unknown;
@@ -20,7 +21,16 @@ export interface FanoutPort {
   owns(webContentsId: number): boolean;
 }
 
+/**
+ * The one report a page sends by itself many times a second with nothing waiting on the answer: where she is. Leaving the full screen closes the
+ * windows while one may still be on its way (T-2061; docs/claude/2026-12-27-box-and-import.md). From a window that was ours and is gone it is let
+ * fall: nobody hears it, and it is not a stranger. Everything else, and every window never ours, is refused as before.
+ */
+const LATE_REPORT: string = UNBOUND_STAGE_REQUESTS.body;
+
 export class IpcFanout {
+  /** Every window a port ever owned (webContents ids are never given out twice). */
+  private readonly made = new Set<number>();
   private readonly routes = new Map<string, Map<FanoutPort, Listener>>();
   constructor(private readonly ipcMain: UnboundIpcMain) {}
 
@@ -31,7 +41,7 @@ export class IpcFanout {
         handle: (channel, listener) => fanout.add(channel, port, listener),
         removeHandler: channel => fanout.remove(channel, port),
       },
-      own: id => { ids.add(id); }, disown: id => { ids.delete(id); }, owns: id => ids.has(id),
+      own: id => { ids.add(id); fanout.made.add(id); }, disown: id => { ids.delete(id); }, owns: id => ids.has(id),
     };
     return port;
   }
@@ -48,6 +58,7 @@ export class IpcFanout {
       this.ipcMain.handle(channel, (event, ...args) => {
         const sender = event?.sender?.id;
         for (const [candidate, run] of routed) if (typeof sender === 'number' && candidate.owns(sender)) return run(event, ...args);
+        if (channel === LATE_REPORT && typeof sender === 'number' && this.made.has(sender)) return undefined;
         throw new Error('请求来源未授权。');
       });
     }

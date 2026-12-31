@@ -19,7 +19,7 @@ export interface PoseUseRow { use: PoseUse; event: PoseUseEvent; seconds?: numbe
 /** What the moments host gets (structurally its PoseMomentCandidate): a kind and numbers. */
 export interface PoseMomentFacts {
   readonly kind: 'posture' | 'staring' | 'staring-away' | 'sitting';
-  readonly facts: { readonly posture?: 'slumped' | 'close'; readonly minutes?: number; readonly awaySeconds?: number; readonly todayMinutes?: number; readonly standUps?: number };
+  readonly facts: { readonly posture?: 'slumped' | 'close'; readonly minutes?: number; readonly awaySeconds?: number; readonly todayMinutes?: number; readonly standUps?: number; stillSensed(): boolean };
 }
 
 export interface PoseUsesPorts {
@@ -42,6 +42,8 @@ export interface PoseUsesPorts {
 const FRESH_MS = 3_000;
 const TICK_MS = 1_000;
 const GESTURE_TURN_MS = 20_000;
+/** The same for what such a message may not take along: longer, the earlier reply may have to be stopped and the settings saved first. */
+const NOD_TURN_MS = 60_000;
 
 export class PoseUsesHost {
   private readonly knobs: PoseUsesKnobs;
@@ -61,6 +63,8 @@ export class PoseUsesHost {
   private blockedAt = -Infinity;
   /** #1: her last reading ended unheard because the user stayed away (the window said so); her next turn gets one line. */
   private unheard = false;
+  /** How many times sensing went off in this run. */
+  private offs = 0;
 
   constructor(private readonly ports: PoseUsesPorts) {
     this.knobs = ports.knobs ?? POSE_USES_KNOBS;
@@ -75,6 +79,7 @@ export class PoseUsesHost {
   /** Every checked pose signal (parsePoseSignal already ran). */
   note(signal: PoseSignal): void {
     const now = this.now(), day = this.read(() => this.ports.dayKey(now), '');
+    if (this.lastSignal && now < this.lastSignal.at) { this.forget(); this.lastTick = this.blockedAt = this.quietSince = -Infinity; this.busy = false; } // the clock was set back: the watchers would skip every reading until it came round
     this.lastSignal = { at: now, present: signal.present };
     if (!(now - this.lastTick < TICK_MS)) { this.lastTick = now; this.tick(); } // her line and busy state, at most once a second, only while signals come
     this.attentionTracker.note(signal, now);
@@ -88,6 +93,11 @@ export class PoseUsesHost {
   /** Pose sensing went on or off; off forgets everything about the user at once. */
   sensing(on: boolean): void {
     if (on) return;
+    this.offs++; // a fact already handed to the moments host is taken back too (moment())
+    this.unheard = false; this.sentGesture = null; // and no line for her next turn about what the camera saw
+    this.forget();
+  }
+  private forget(): void {
     this.lastSignal = null; this.attentionTracker.forget(); this.gestures.reset();
     this.sitting.forget(); this.stare.forget(); this.posture.forget(); this.people.forget();
   }
@@ -115,25 +125,31 @@ export class PoseUsesHost {
     return now - Math.max(line.at, this.quietSince) <= this.knobs.nod.windowSeconds * 1000;
   }
 
-  /** #4-#6: one fact for the moments host, or null. Taking it counts it (each watcher has its own caps). */
+  /** #4-#6: one fact for the moments host, or null. Taking it counts it (each watcher has its own caps). It holds only until sensing goes off, also when it is on again after. */
   moment(now = this.now()): PoseMomentFacts | null {
     if (!this.fresh(now)) return null;
+    const offs = this.offs, stillSensed = () => this.offs === offs;
     const sat = this.sitting.take(now);
-    if (sat) return { kind: 'sitting', facts: { minutes: sat.minutes, todayMinutes: sat.todayMinutes, standUps: sat.standUps } };
+    if (sat) return { kind: 'sitting', facts: { minutes: sat.minutes, todayMinutes: sat.todayMinutes, standUps: sat.standUps, stillSensed } };
     const posture = this.posture.take(now);
-    if (posture) return { kind: 'posture', facts: { posture: posture.posture, minutes: posture.minutes } };
+    if (posture) return { kind: 'posture', facts: { posture: posture.posture, minutes: posture.minutes, stillSensed } };
     const stare = this.stare.take(now);
-    if (stare?.kind === 'staring') return { kind: 'staring', facts: { minutes: stare.minutes } };
-    if (stare?.kind === 'away') return { kind: 'staring-away', facts: { minutes: stare.minutes, awaySeconds: stare.awaySeconds } };
+    if (stare?.kind === 'staring') return { kind: 'staring', facts: { minutes: stare.minutes, stillSensed } };
+    if (stare?.kind === 'away') return { kind: 'staring-away', facts: { minutes: stare.minutes, awaySeconds: stare.awaySeconds, stillSensed } };
     return null;
   }
 
+  /** This message is a nod or a shake the app sent as the user's answer, not words of theirs. */
+  nodTurn(text: unknown): boolean { const sent = this.nodded; return !!sent && this.now() - sent.at <= NOD_TURN_MS && typeof text === 'string' && text.trim() === sent.text; }
+  /** Kept apart from sentGesture: it still holds when her note was taken, or sensing went off in between. */
+  private nodded: { at: number; text: string } | null = null;
+
   /** The chat turn's private lines from pose ('' when there is nothing): the gesture note, two people (once), sitting when asked. */
-  chatTurn(text: unknown): string {
+  chatTurn(text: unknown, other = false): string { // other: someone else on stage answers: her question and her reading are not theirs
     const now = this.now(), language = this.read(() => this.ports.language(), 'zh-CN' as Language), lines: string[] = [];
     const sent = this.sentGesture;
-    if (sent && now - sent.at <= GESTURE_TURN_MS && typeof text === 'string' && text.trim() === sent.text) { this.sentGesture = null; lines.push(gestureTurnNote(sent.gesture, language)); }
-    if (this.unheard) { this.unheard = false; lines.push(unheardRestNote(language)); }
+    if (!other && sent && now - sent.at <= GESTURE_TURN_MS && typeof text === 'string' && text.trim() === sent.text) { this.sentGesture = null; lines.push(gestureTurnNote(sent.gesture, language)); }
+    if (!other && this.unheard) { this.unheard = false; lines.push(unheardRestNote(language)); }
     if (this.fresh(now) && this.people.take()) { lines.push(twoPeopleNote(language)); this.journal({ use: 'two-people', event: 'told' }); }
     if (asksAboutSitting(text)) {
       const note = this.lastSignal ? sittingNote(this.sitting.facts(now), language) : '';
@@ -170,7 +186,7 @@ export class PoseUsesHost {
     this.answered.add(line.at);
     if (this.answered.size > 32) this.answered.delete(this.answered.values().next().value!);
     const text = gestureTurnText(gesture, this.read(() => this.ports.language(), 'zh-CN' as Language));
-    this.sentGesture = { gesture, at: now, text };
+    this.sentGesture = { gesture, at: now, text }; this.nodded = { at: now, text };
     const sentOk = this.read(() => this.ports.answer(text) === true, false);
     if (!sentOk) { this.sentGesture = null; this.journal({ use: 'nod', event: 'not-sent' }); return; }
     this.journal({ use: 'nod', event: gesture });

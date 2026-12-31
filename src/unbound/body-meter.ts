@@ -6,6 +6,9 @@
  * - rootStep / rootSurprise: her place's largest per-frame move and how far a frame's move departs from the previous one;
  * - comMargin: the smallest COM margin seen while she stood on both feet (not walking).
  */
+import { MMD_UNIT_M } from '../../shared/unbound/world';
+import type { UnboundFigure } from './figure';
+
 export interface MeterFrame {
   root: { x: number; y: number; z: number };
   feet: readonly { planted: boolean; toe: { x: number; y: number; z: number } | null }[];
@@ -25,6 +28,13 @@ export class BodyMeter {
   reset(): void {
     this.anchors = [null, null]; this.last = this.lastStep = null;
     this.summary = { frames: 0, driftCm: 0, rootStepCm: 0, rootSurpriseCm: 0, standingComMarginCm: null };
+  }
+
+  /** Her body as this frame drew it (moved here from main.ts, 2026-12-24). */
+  read(figure: Pick<UnboundFigure, 'report' | 'placement' | 'walking'>): void {
+    const report = figure.report;
+    if (report) this.add({ root: { x: figure.placement.xM, y: 0, z: -figure.placement.depthM }, standing: !figure.walking && report.feet.every(f => f.planted),
+      comMargin: report.comMargin, feet: report.feet.map(f => ({ planted: f.planted, toe: f.toe ? { x: f.toe.x * MMD_UNIT_M, y: f.toe.y * MMD_UNIT_M, z: f.toe.z * MMD_UNIT_M } : null })) });
   }
 
   add(frame: MeterFrame): void {

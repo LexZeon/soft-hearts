@@ -8,6 +8,7 @@
  *  - impulseLeans：开口时"这次说什么"（shared/behaviors/opening-choice/）每个候选从冲动来的那一项倍数。
  */
 import { moodLevel, type MoodTendency, type MoodValues } from '../../foundation/mood';
+import { shareAfterUnanswered } from '../../brain';
 import { IMPULSE_KNOBS, URGE_KINDS, type ImpulseKnobs, type UrgeHold, type UrgeKind, type UrgePush } from './knobs';
 import type { FloorInput, Impulse, ImpulseInput, InitiativeDecision, InitiativeFloor, InitiativeKind, UrgeBucket } from './interface';
 
@@ -64,7 +65,8 @@ export function impulseNow(input: ImpulseInput, knobs: ImpulseKnobs = IMPULSE_KN
  * The hard floor (not a knob). Returns the first reason that holds for this kind, or null. Asleep is not a reason here: while she
  * sleeps she has no reach at all (the host does not even roll).
  *  - every kind: the quiet hours (night, drowsy) and the expression gate (hidden, typing, a chat or her speech running);
- *  - talk also: a meeting or call, the user away / locked / not known (I-066), and her last line still unanswered (no chasing).
+ *  - talk also: a meeting or call, the user away / locked / not known (I-066).
+ * An unanswered line of hers is no floor (大幅降低接着说的欲望, I-309): regulateInitiative presses talk for it.
  */
 export function initiativeFloor(kind: InitiativeKind, floor: FloorInput): InitiativeFloor | null {
   if (floor.quiet) return 'night';
@@ -72,7 +74,6 @@ export function initiativeFloor(kind: InitiativeKind, floor: FloorInput): Initia
   if (kind !== 'talk') return null;
   if (floor.presence === 'meeting') return 'meeting';
   if (floor.presence === 'no') return 'away';
-  if (finite(floor.unanswered, 0) >= 1) return 'unanswered';
   return null;
 }
 
@@ -88,7 +89,7 @@ export interface RegulateInput {
 }
 
 /**
- * One reach: the floor takes out what it must; the soft balance presses talk; then she picks one of what is left, or "this time not"
+ * One reach: the floor takes out what it must; the soft balance and every unanswered line (÷ I-039's unansweredFactor) press talk; then she picks one of what is left, or "this time not"
  * (its weight from what holds her back). Exactly one random number is drawn. "why" is only for nothing: the floor if talk was blocked
  * by it, the balance if it pressed talk below half, else her own choice. A talk the mood clock then refuses is the host's 'cooldown'.
  */
@@ -96,9 +97,10 @@ export function regulateInitiative(input: RegulateInput, random: () => number, k
   const { impulse, floor } = input, bucket = impulse.bucket;
   const talkFloor = initiativeFloor('talk', floor), otherFloor = initiativeFloor('glance', floor);
   const balance = input.balance === null ? 1 : clamp01(input.balance);
+  const unheard = shareAfterUnanswered(floor.unanswered);
   const weights: [InitiativeKind | 'none', number][] = [];
   if (!talkFloor) {
-    const talk = Math.max(impulse.kinds.speak, impulse.kinds.play, impulse.kinds.leave) * balance * (input.busy ? knobs.reach.busy : 1);
+    const talk = Math.max(impulse.kinds.speak, impulse.kinds.play, impulse.kinds.leave) * balance * unheard * (input.busy ? knobs.reach.busy : 1);
     weights.push(['talk', talk]);
   }
   if (!otherFloor) {

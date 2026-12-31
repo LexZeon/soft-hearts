@@ -18,6 +18,8 @@ export function rpsCharacterState(view: Pick<MoodView, 'characterId' | 'paramete
 }
 
 export interface RpsWiring {
+  /** Her clock (electron/mood/mood-clock.ts). Absent: the system's. */
+  clock?(): number;
   /** The profile folder (rps.json lives there); read when needed. */
   directory(): string;
   mood(): MoodView | null;
@@ -47,17 +49,19 @@ export interface RpsWiring {
   router?: Pick<ModuleRouter, 'verdict' | 'decided'>;
   /** I-010 互动余额 (CompanionService.budget), read each time; null before the service exists. Omitted: the old fixed rules. */
   budget?: RpsHostOptions['budget'];
+  /** I-279: her body's one ledger (every match asks it where it starts). */
+  body?: RpsHostOptions['body'];
 }
 
 /** G1 猜拳 for the app: the store and the host, from closures electron/main.ts supplies. */
 export function createRps(wiring: RpsWiring) {
-  const store = new RpsStore({ file: () => path.join(wiring.directory(), 'rps.json') });
-  const host = new RpsHost({ store,
+  const store = new RpsStore({ file: () => path.join(wiring.directory(), 'rps.json'), now: wiring.clock });
+  const host = new RpsHost({ store, ...(wiring.clock ? { clock: wiring.clock } : {}),
     character: () => rpsCharacterState(wiring.mood(), wiring.persona()),
     visible: wiring.visible, recording: wiring.recording, localDate: wiring.localDate, publish: wiring.send,
     mood: (event, characterId) => wiring.moodEvent(rpsMoodEvent(event), characterId),
     chatBusy: wiring.chatBusy, speaking: wiring.speaking, interacted: wiring.interacted, quick: wiring.quick, available: wiring.available,
-    language: wiring.language, speechLanguage: wiring.speechLanguage, speechStyle: wiring.speechStyle, journal: wiring.journal, ...(wiring.budget ? { budget: wiring.budget } : {}),
+    language: wiring.language, speechLanguage: wiring.speechLanguage, speechStyle: wiring.speechStyle, journal: wiring.journal, ...(wiring.budget ? { budget: wiring.budget } : {}), ...(wiring.body ? { body: wiring.body } : {}),
     ...(wiring.router ? { routed: (id: string) => wiring.router!.verdict(id, RPS_ROUTE.id),
       decided: (id: string, decision: RouterDecision) => wiring.router!.decided(id, RPS_ROUTE.id, decision) } : {}) });
   return { host, store, load: async () => { await store.load(); }, dispose: () => host.dispose() };

@@ -36,6 +36,9 @@ export function poseEmitDue(state: PoseEmitState, signal: PoseSignal): boolean {
   const last = state.lastHead ?? null, head = signal.head ?? null;
   const turned = attending && !!head && (!last || Math.abs(head.yaw - last.yaw) >= k.turnMinDeg || Math.abs(head.pitch - last.pitch) >= k.turnMinDeg);
   const moved = !!signal.face && t - state.lastEmit >= gap && (faceMoved || turned);
-  const changed = signal.present !== state.lastPresent || signal.events.length > 0 || moved;
+  // T-1033: a position or head reading that went out has just expired while she is still present: send that at once (once, since
+  // lastFace/lastHead then become empty), so the page drops the old reading instead of holding it until the next regular signal.
+  const vanished = (!!state.lastFace && !signal.face) || (!!last && !head);
+  const changed = signal.present !== state.lastPresent || signal.events.length > 0 || moved || vanished;
   return changed || t - state.lastEmit >= (signal.present ? k.presentMs : k.absentMs);
 }

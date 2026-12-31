@@ -3,6 +3,7 @@
 // older than a minute is not spoken. Fake clock, fake small model, no audio, no Electron.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { LISTEN_TAKEN_BACK_WITHIN_MS } from '../electron/senses/listen-kind-source';
 import { ListenKindHost, type ListenKind } from '../shared/senses/listen-kind';
 import type { ListenNote } from '../shared/senses/listen-together';
 import type { NoteRequest } from '../shared/senses/listen-note';
@@ -131,7 +132,7 @@ test('heardLately: only the last minute of raw words, capped, newest last; nothi
   const r = coreRig(() => NOTE_JSON([]));
   r.kind('show');
   r.hear('很早以前的一句对白OLDWORDS'); await r.advance(5 * MIN);
-  r.hear('刚刚才说的那句NEWWORDS', 10); await r.advance(20_000);
+  r.hear('刚刚才说的那句NEWWORDS', 10); await r.advance(LISTEN_TAKEN_BACK_WITHIN_MS); // until then it may still turn out to be somebody just talking
   const words = r.core.heardLately('card-a');
   assert.ok(words && words.includes('NEWWORDS')); assert.ok(!words!.includes('OLDWORDS'), 'five minutes old: not 刚刚');
   assert.equal(r.core.heardLately('card-b'), null);

@@ -12,6 +12,7 @@
  */
 import { sheChooses, type SheChoosesCandidate, type SheChoosesReason } from '../../brain';
 import { moodLevel, type MoodValues } from '../../foundation/mood';
+import { boredomLeft, hurtNow } from '../../foundation/missing-you';
 import type { PoseFacing } from '../../senses/pose-signals';
 import type { ScreenInterest } from './interface';
 import { GAZE_ATTENTION_KNOBS, type GazeAttentionKnobs } from './knobs';
@@ -21,13 +22,15 @@ export type GazeTarget = typeof GAZE_TARGETS[number];
 const LABEL: Readonly<Record<GazeTarget, string>> = { user: '看你', mouse: '看鼠标', away: '移开一下' };
 
 /** Her mood now, as this feature reads it. O, D, N, C: −1..1 relative to the card's baseline; M, B, A, shy: 0..1. */
-export interface GazeMood { readonly O: number; readonly D: number; readonly N: number; readonly C: number; readonly M: number; readonly B: number; readonly A: number; readonly shy: number }
+export interface GazeMood { readonly O: number; readonly D: number; readonly N: number; readonly C: number; readonly M: number; readonly B: number; readonly A: number; readonly shy: number;
+  /** She has been hurt: missing you does not take her off what bores her (as before 2026-12-23). */
+  readonly hurt?: true }
 export const NEUTRAL_GAZE_MOOD: GazeMood = Object.freeze({ O: 0, D: 0, N: 0, C: 0, M: 0, B: 0, A: 0, shy: 0 });
 
 /** The parts of the stage's mood view this reads (shared/mood/mood-runtime.ts MoodView); anything missing counts as neutral. */
 export interface GazeMoodSource {
   parameters?: { baseline?: Partial<MoodValues>; evidence?: { level?: number }; weights?: { cautious?: number } };
-  snapshot?: { values?: Partial<MoodValues>; boredom?: number; longing?: number; blush?: { amount?: number } | null };
+  snapshot?: { primary?: string; hurt?: { kind?: string } | null; values?: Partial<MoodValues>; boredom?: number; longing?: number; blush?: { amount?: number } | null };
   fatigue?: { A?: number } | null;
 }
 
@@ -46,7 +49,8 @@ export function gazeMoodFrom(view: GazeMoodSource | null | undefined): GazeMood 
   const O = rel('O');
   const blush = clamp(finite(view.snapshot?.blush?.amount), 0, 1), cautious = finite(view.parameters?.weights?.cautious, 1);
   return { O, D: rel('D'), N: rel('N'), C: rel('C'), M: clamp(finite(view.snapshot?.longing) / 100, 0, 1), B: clamp(finite(view.snapshot?.boredom) / 100, 0, 1),
-    A: clamp(finite(view.fatigue?.A), 0, 1), shy: clamp(blush + 0.3 * Math.max(0, cautious - 1) + 0.15 * Math.max(0, O), 0, 1) };
+    A: clamp(finite(view.fatigue?.A), 0, 1), shy: clamp(blush + 0.3 * Math.max(0, cautious - 1) + 0.15 * Math.max(0, O), 0, 1),
+    ...(hurtNow(view.snapshot) ? { hurt: true as const } : {}) };
 }
 
 export interface GazeAttentionInput {
@@ -108,9 +112,13 @@ interface Now {
   readonly pointer: number;
   readonly screen: ScreenInterest | null;
 }
-/** How much each mood reading counts in one place (shared by the weights and the dwell). */
-function moodParts(mood: GazeMood) {
-  return { close: clamp(mood.O + mood.M, -1, 1.5), curious: clamp(Math.max(0, mood.D) + mood.B, 0, 1.5), tense: clamp(Math.max(0, mood.N) + Math.max(0, mood.C), 0, 1.5), sleepy: clamp(mood.A, 0, 1) };
+/**
+ * How much each mood reading counts in one place (shared by the weights and the dwell). Bored and missing you: what she wants is you, so the
+ * boredom draws her to the mouse less the more she misses you (the two grow together while you are away, and used to cancel out).
+ */
+export function moodParts(mood: GazeMood) {
+  const bored = boredomLeft(mood.B, 100 * mood.M, mood.hurt);
+  return { close: clamp(mood.O + mood.M, -1, 1.5), curious: clamp(Math.max(0, mood.D) + bored, 0, 1.5), tense: clamp(Math.max(0, mood.N) + Math.max(0, mood.C), 0, 1.5), sleepy: clamp(mood.A, 0, 1) };
 }
 
 export class GazeAttention {

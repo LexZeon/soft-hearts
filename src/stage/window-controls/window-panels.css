@@ -5,12 +5,62 @@
 
 /* ---- step 4: slim panels. They rise from just above the talk bar (over her legs, not her face), never more than a third of the window high, and scroll inside. ---- */
 body.pet-mode { --ub-panel-bottom:64px; }
+
+/* Keep the setting title clear of the strip and its actions out of the text scroller, even after resizing to a square. */
+body.pet-mode .pet-chat .chat-setting-card { max-height:min(340px, calc(100vh - 118px)); margin-bottom:clamp(2px, calc(10vh - 18px), 8px); padding-block:clamp(2px, calc(10vh - 18px), 10px); padding-inline:clamp(6px, calc(10vw - 14px), 12px); }
+/* However many buttons there are, the words keep room for the setting's name and what it is now and would become (::before and ::after are as tall as
+   those two, unseen); the buttons get the rest and scroll in it. */
+body.pet-mode .chat-setting-card__body { display:grid; grid-template:auto auto minmax(0, 1fr) minmax(24px, auto) / minmax(0, 1fr); }
+body.pet-mode .chat-setting-card__body::before { grid-area:1 / 1; content:attr(data-title); font-weight:600; }
+body.pet-mode .chat-setting-card__body::after { grid-area:2 / 1; content:attr(data-change); }
+body.pet-mode .chat-setting-card__body::before, body.pet-mode .chat-setting-card__body::after { visibility:hidden; pointer-events:none; white-space:pre-wrap; overflow-wrap:anywhere; padding-inline-end:11px; }
+body.pet-mode .chat-setting-card__words { grid-area:1 / 1 / 4; }
+body.pet-mode .chat-setting-card__actions { grid-area:4 / 1; min-height:0; align-content:start; overflow-y:auto; scrollbar-width:thin; gap:clamp(3px, calc(5vh - 7px), 6px); margin-top:clamp(3px, calc(5vh - 7px), 6px); }
+body.pet-mode .chat-setting-card__actions button { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; line-height:1.2; padding-block:clamp(2px, calc(5vh - 8px), 5px); padding-inline:clamp(5px, calc(5vw - 5px), 10px); }
+/* Nothing on it smaller than 12 px here: its detail says what is listened to and what is charged. */
+body.pet-mode .chat-setting-card :is(.chat-setting-card__detail, .chat-setting-card__reason, .chat-setting-card__note, .chat-setting-card__result, button) { font-size:12px; }
+/* In a low window a card with many buttons may be as tall as the room above the input line, over the strip. */
+@media (max-height: 380px) {
+  body.pet-mode .pet-chat:has(.chat-setting-card) { z-index:31; }
+  body.pet-mode .pet-chat .chat-setting-card { max-height:calc(100vh - 80px); -webkit-app-region:no-drag; }
+}
+/* A window too low for all of it (the smallest is 200 x 200; docs/claude/2026-12-27-walk-c2749-fixes.md): what it is now and what it would become
+   come first, before the setting's name. The rest scrolls. */
+@media (max-height: 290px) {
+  body.pet-mode .pet-chat .chat-setting-card { max-height:calc(100vh - 72px); margin-inline:-8px; margin-bottom:4px; padding:3px 6px; line-height:1.35; }
+  body.pet-mode .pet-chat .chat-setting-card__words { display:flex; flex-direction:column; }
+  body.pet-mode .pet-chat .chat-setting-card__words > * { flex:none; }
+  body.pet-mode .pet-chat .chat-setting-card__change { order:-1; }
+  body.pet-mode .chat-setting-card__body::before { content:none; }
+  body.pet-mode .pet-chat .chat-setting-card__detail { line-height:1.35; }
+}
+/* Keep room for scrolling the help text above the answer buttons. */
+body.pet-mode .safety-card.in-pet { margin-block-start:4px; max-height:min(calc(100vh - 114px), max(150px, calc(100vh - 140px))); padding-block:clamp(5px, calc(10vh - 15px), 12px); padding-inline:clamp(7px, calc(10vw - 13px), 14px); }
+body.pet-mode .safety-card.in-pet .safety-card-actions button { padding-inline:clamp(5px, calc(7vw - 9px), 12px); }
+/* T-1991: a companion window too low to hold both (the smallest is 200 x 200). The help card alone takes the whole window, over the strip and
+ * the input line, so that its number and both buttons are seen without scrolling: the number first, the card's sentence under it. */
+@media (max-height: 290px) {
+  body.pet-mode .safety-card.in-pet { inset:0; max-width:none; max-height:none; margin:0; padding:4px 8px 6px; z-index:200; -webkit-app-region:no-drag; }
+  body.pet-mode .safety-card.in-pet .safety-card-body { display:flex; flex-direction:column; flex:1 1 auto; }
+  body.pet-mode .safety-card.in-pet .safety-card-body > * { flex:none; }
+  body.pet-mode .safety-card.in-pet .safety-card-body > .safety-card-line.is-primary { order:-1; margin-bottom:4px; padding:4px 8px; line-height:1.4; }
+  body.pet-mode .safety-card.in-pet .safety-card-title { order:1; }
+  body.pet-mode .safety-card.in-pet .safety-card-sentence { order:0; margin-bottom:4px; font-size:12px; line-height:1.45; }
+  body.pet-mode .safety-card.in-pet .safety-card-others { order:2; }
+  body.pet-mode .safety-card.in-pet .safety-card-actions { padding-top:4px; justify-content:center; gap:6px; }
+}
+/* Keep both nickname inputs inside the scrolling profile. */
+body.pet-mode #user-profile-panel .user-profile-nickname input[type="text"] { box-sizing:border-box; min-width:0; max-width:100%; }
+
 body.pet-mode #pet-camera-panel, body.pet-mode #user-profile-panel, .pet-root body.pet-mode #ambient-audio-controls .ambient-audio-panel, body.pet-mode .pet-sharing-options {
   position:fixed; left:12px; right:12px; top:auto; bottom:calc(var(--ub-panel-bottom) + var(--ub-hint-h, 0px)); width:auto; max-width:none; max-height:33.3vh; margin:0; box-sizing:border-box; overflow:auto; z-index:32; scrollbar-width:thin; scrollbar-color:var(--sh-line-strong) transparent; }
 body.pet-mode .pet-sharing-options { padding:0; border:1px solid var(--sh-line); border-radius:var(--sh-radius-m); background:var(--sh-surface); color:var(--sh-text); box-shadow:var(--sh-shadow); }
 body.pet-mode .pet-sharing-options .screen-sharing-options { margin:0; border:0; background:none; }
 body.pet-mode .pet-sharing-options .screen-sharing-options-hint { opacity:1; color:var(--sh-text); }
 /* The ▾ lists of sources (screen, window, microphone; src/foundation/source-menu.ts) are slim panels too: it sets its own left, top and max-height inline, so the stylesheet has to say !important. */
+/* A notice goes up by the height of the hint's row, as a panel does: it never covers what the call is asking (src/stage/window-controls/hint-above.ts). */
+/* With the help card up (src/safety/card-room.ts) it comes up over the card, not behind it; with the card as tall as the window, over the card's first line. It takes no clicks. */
+body.pet-mode .toast { bottom:min(max(calc(90px + var(--ub-hint-h, 0px)), calc(90px + var(--safety-card-h, 0px)), calc(66px + var(--ub-hint-h, 0px) + var(--safety-card-h, 0px))), calc(100vh - 64px)); z-index:71; }
 body.pet-mode .source-popup { left:12px !important; right:12px !important; top:auto !important; bottom:calc(var(--ub-panel-bottom) + var(--ub-hint-h, 0px)) !important; width:auto; max-width:none; max-height:33.3vh !important; box-sizing:border-box; }
 /* The reply reader is a dialog (opened modally); in the slim look it is a panel like the others and its backdrop no longer darkens her. */
 body.pet-mode .pet-reply-reader[open] { position:fixed; inset:auto 12px var(--ub-panel-bottom) 12px; width:auto; max-width:none; max-height:33.3vh; margin:0; padding:10px 12px; box-sizing:border-box; }
@@ -50,3 +100,14 @@ body.pet-mode .pet-tooltip { width:max-content; max-width:calc(100vw - 12px); bo
 /* ---- round 3: the call's level line (「音量偏低，请靠近麦克风」, #pet-voice-state) is in the hint's row, not a second place: hint-above.ts moves it into the bar, into the same grid area as the call's hint, and one shows at a time (the hint wins while it shows: ub-hint-busy). ---- */
 body.pet-mode .pet-chat.ub-bar>#pet-voice-state { grid-area:hint; position:relative; z-index:2; left:auto; right:auto; bottom:auto; width:auto; max-width:none; margin:0; box-sizing:border-box; padding:6px 8px; border:1px solid var(--sh-line-strong); border-radius:var(--sh-radius-m); background:var(--sh-surface); color:var(--sh-text); font-size:11px; line-height:1.5; opacity:1; pointer-events:none; }
 body.pet-mode.ub-hint-busy .pet-chat.ub-bar>#pet-voice-state { display:none; }
+
+/* ---- I-298: a voice draft that found words in the talk box keeps a copy of its own (voice-chat-wiring.ts): above the bar, one line each until it is opened, and it comes and goes with the bar. ---- */
+body.pet-mode .voice-originals { position:absolute; left:0; right:0; bottom:calc(100% + 6px); z-index:3; display:flex; flex-direction:column; gap:4px; max-height:33.3vh; overflow-y:auto; opacity:var(--ub-fade, 1); transition:opacity .18s; }
+body.pet-mode .voice-original { flex:none; box-sizing:border-box; padding:6px 8px; border:1px solid var(--sh-line-strong); border-radius:var(--sh-radius-m); background:var(--sh-surface); color:var(--sh-text); font-size:11px; line-height:1.5; }
+body.pet-mode .voice-original summary { cursor:pointer; }
+body.pet-mode .voice-original textarea { display:block; box-sizing:border-box; width:100%; height:auto; margin:4px 0; padding:4px 6px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-s); font-size:11px; line-height:1.5; }
+body.pet-mode .voice-original button { width:auto; height:auto; min-height:24px; margin-right:6px; padding:2px 10px; border-radius:var(--sh-radius-pill); background:var(--sh-raise); color:var(--sh-text); font-size:11px; line-height:1.4; }
+body.pet-mode .voice-original :is(summary, button, textarea):focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+body.pet-mode .source-popup .source-list-item { white-space: normal; overflow-wrap: anywhere; }
+/* A settled setting card is folded to nothing; without the clip its words and buttons still scroll, and take a Tab that lands on nothing. */
+body.pet-mode .chat-setting-card__fold[aria-hidden="true"] :is(.chat-setting-card__words, .chat-setting-card__actions) { overflow: clip; }

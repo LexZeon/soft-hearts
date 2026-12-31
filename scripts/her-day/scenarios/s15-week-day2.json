@@ -1,0 +1,67 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "tired",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "drowsy",
+      "from": "10:00",
+      "to": "10:40"
+    },
+    {
+      "activity": "humming",
+      "from": "21:10",
+      "to": "21:30"
+    }
+  ],
+  "specifics": [
+    "复习",
+    "夜曲",
+    "四个小时"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s15-week-day2",
+  "title": "连着七天，第 2 天",
+  "purpose": "第 2 天：用户说才睡了四个小时、在听《夜曲》复习：看她记得他说过的睡眠（时间对得上）、不说教，压力比前一天不往上冲。",
+  "series": {
+    "id": "exam-week",
+    "day": 2
+  },
+  "card": {
+    "preset": "gene",
+    "language": "zh"
+  },
+  "date": "2026-03-10",
+  "visibility": [
+    {
+      "at": "08:40",
+      "event": "start"
+    },
+    {
+      "at": "23:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "08:45",
+      "text": "复习到好晚，才睡了四个小时"
+    },
+    {
+      "at": "21:00",
+      "text": "在听《夜曲》复习，好困"
+    }
+  ]
+}

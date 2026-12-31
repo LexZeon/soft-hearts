@@ -225,6 +225,8 @@ export class PoseReactionStage {
    * she thinks) gives way meanwhile, so the rising shoulder never pushes that hand into her face; it comes back after, at its own pace.
    */
   get holdsBody(): boolean { const p = this.playing; return !!p && !p.leaving && (p.kind === 'stretch' || p.kind === 'wave'); }
+  /** The hand a wave writes now, its way down (or giving way) included; null: none. */
+  get wavingHand(): 'left' | 'right' | null { return this.playing?.timeline.wave ? this.waveRig?.rig.side ?? null : null; }
 
   /**
    * One display frame, after her own life and the game face: returns the activity procedural life reads this frame. With no view
@@ -289,6 +291,9 @@ export class PoseReactionStage {
     return this.diagnosticsText;
   }
 
+  /** What is playing ends here (nobody saw it for a while); the cues already seen stay seen. */
+  letGo(): void { this.playing = null; this.weight.snap(0); this.arm.snap(0); this.armDownAt = this.swingStart = Infinity; }
+
   // ------------------------------------------------------------ internals
 
   private reset(owner: object | null): void {
@@ -325,6 +330,7 @@ export class PoseReactionStage {
     if (timeline.wave) {
       if (this.waveRig === undefined) this.waveRig = mesh?.skeleton ? this.bindWave(mesh, input.proxy) : null;
       if (!this.waveRig?.rig.upper) { this.skipped++; return; } // no arm to wave with: nothing (the face alone would look odd)
+      if (input.gates?.handsRaised?.includes(this.waveRig.rig.side)) { this.skipped++; return; } // her words have that hand (a V, a point): busy, never both on one arm
     }
     this.playing = { id, kind, source, strength: clamp(strength, 0, 1.2), timeline, t: 0, leaving: false };
     this.played++;

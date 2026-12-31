@@ -15,9 +15,9 @@ export interface FeedCuePrefetchOptions {
   voiceOn(): boolean;
 }
 
-/** Everything that changes how a cue sounds (the host keys its cache the same way). */
+/** Whose voice a cue is in (the host keys its cache the same way). Not the pace: a clip made for a voice stays hers at any, so a change of it is never paid for here. */
 export function feedCueVoiceKey(config: TtsConfig): string {
-  return JSON.stringify([config.provider, config.apiHost, config.region, config.model, config.voice, config.rate]);
+  return JSON.stringify([config.provider, config.apiHost, config.region, config.model, config.voice]);
 }
 
 /**
@@ -28,7 +28,7 @@ export function feedCueVoiceKey(config: TtsConfig): string {
  * Once a reply starts playing aloud in the Bailian voice in this app session
  * (its first audio is already out, so the fetch never competes with it), both
  * cues are fetched in the background for that voice, once per reply. After
- * that, a new voice (voice, model, rate, or the character's voice binding)
+ * that, a new voice (voice, model, or the character's voice binding)
  * while read-aloud is on is warmed right away. Nothing is asked while
  * read-aloud is off or the provider is not Bailian: it is a paid call. No UI;
  * the player's cache and failure back-off decide whether a request is made.

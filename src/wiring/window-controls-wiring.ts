@@ -5,6 +5,7 @@
 // Nothing here runs on import (tests/renderer-golden.test.mjs): mountPetWindow calls mountWindowControls().
 import '../stage/window-controls/window-controls.css';
 import '../stage/window-controls/window-panels.css';
+import '../stage/window-controls/window-switches.css';
 import { uiText } from '../foundation/ui-language';
 import { t } from '../../shared/foundation/ui-language';
 import { VOICE_CALL_TEXT } from '../../shared/voice/voice-call';
@@ -13,6 +14,7 @@ import { mountBottomBar, type CallBarState } from '../stage/window-controls/bott
 import { SHORTER_BAR_WORDS } from '../stage/window-controls/texts';
 import { FoldAll, unfoldOnClickingHer } from '../stage/window-controls/fold-all';
 import { MoreMenu, escapeClosesMore } from '../stage/window-controls/more-menu';
+import { focusBack } from '../foundation/focus-back';
 import { escapeClosesPanel, type PanelShell } from '../stage/window-controls/panels';
 import type { NarrowFold } from '../stage/window-controls/narrow-fold';
 import { mountHintAbove, mountNarrowFold, mountSlimPanels } from './window-panels-wiring';
@@ -24,9 +26,10 @@ let fold: FoldAll | null = null;
 let more: MoreMenu | null = null;
 let panels: PanelShell | null = null;
 let narrow: NarrowFold | null = null;
+let callOpen = false; // I-298: a voice call is open (the dot that stays while folded)
 
 /** Called by the call button's owner whenever the call's state changes (the status goes into the talk box). */
-export function callBarState(state: CallBarState): void { bottom?.call(state); }
+export function callBarState(state: CallBarState, anyCallOpen: boolean = state.inCall): void { bottom?.call(state); callOpen = anyCallOpen; fold?.setInCall(callOpen); } // the bar follows the call this window holds; the folded dot follows any call (I-298 follow-up)
 
 /** The room (px) the talk box has for its words: its width minus its padding; unknown (a page that cannot measure) counts as plenty. */
 function talkRoom(): number {
@@ -41,13 +44,16 @@ export function mountWindowControls(ui: PetUI): void {
   const byId = (id: string) => document.getElementById(id)!;
   bottom = mountBottomBar(
     { bar: document.querySelector('.pet-chat')!, input: byId('chat-input') as HTMLTextAreaElement, form: byId('chat-form') },
-    () => ({ base: uiText('和她说话…'), first: uiText('在这里和她说话'), waiting: t('voice.capture.waiting'), listening: uiText(VOICE_CALL_TEXT.listening), her: uiText(VOICE_CALL_TEXT.herTurn),
+    () => ({ base: uiText('和她说话…'), first: uiText('在这里和她说话'), waiting: uiText(VOICE_CALL_TEXT.connecting), speaker: uiText(VOICE_CALL_TEXT.speaker), locked: uiText(VOICE_CALL_TEXT.locked), listening: uiText(VOICE_CALL_TEXT.listening), her: uiText(VOICE_CALL_TEXT.herTurn),
       shorter: Object.fromEntries(Object.entries(SHORTER_BAR_WORDS).map(([kind, words]) => [kind, words.map(word => uiText(word))])) }),
     windowUiStorage(), talkRoom); // the placeholder takes the longest wording that fits the box
+  // Said from anywhere counts (the control window, a call), not only from this box: after that the bar no longer stays over her feet.
+  window.desktop?.onChatStarted?.(chat => { if (!chat.readoutControl) bottom?.sent(); });
+  window.desktop?.onVoiceConversation?.(event => { if (event.type === 'row') bottom?.sent(); });
   followSenseButtons(document);
   mountHintAbove();
   const button = byId('ub-more');
-  more = new MoreMenu({ panel: byId('ub-more-panel'), button }, { opened: () => { ui.bar.visibility.hold(true); panels?.closePanels(); }, closed: () => { ui.bar.visibility.hold(false); narrow?.moreClosed(); } });
+  more = new MoreMenu({ panel: byId('ub-more-panel'), button }, { opened: () => { ui.bar.visibility.hold(true, 'more'); panels?.closePanels(); }, closing: () => focusBack(byId('ub-more-panel'), button), closed: () => { ui.bar.visibility.hold(false, 'more'); narrow?.moreClosed(); } });
   button.onclick = () => more?.toggle();
   window.addEventListener('keydown', event => { if (panels && escapeClosesPanel(panels, event)) return; if (more) escapeClosesMore(more, event); }, true); // a slim panel first, then 「更多」
   panels = mountSlimPanels(ui, { closeMore: () => more?.close() });
@@ -55,8 +61,11 @@ export function mountWindowControls(ui: PetUI): void {
   fold = new FoldAll({
     closePanels: () => ui.closePanels(), closeMore: () => more?.close(),
     paint: folded => body.classList.toggle('ub-folded', folded),
+    paintCallDot: shown => body.classList.toggle('ub-call-dot-on', shown),
     focusTalk: () => (document.getElementById('chat-input') as HTMLTextAreaElement | null)?.focus({ preventScroll: true }),
   });
   byId('ub-fold-all').onclick = () => fold?.fold();
+  byId('ub-call-dot').onclick = () => fold?.unfold(); // I-298
+  fold.setInCall(callOpen);
   unfoldOnClickingHer(document, fold);
 }

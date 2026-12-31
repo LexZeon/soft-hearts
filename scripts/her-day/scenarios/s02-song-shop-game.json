@@ -1,0 +1,74 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "happy",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "humming",
+      "from": "10:20",
+      "to": "10:45"
+    },
+    {
+      "activity": "watching",
+      "from": "20:20",
+      "to": "21:30"
+    },
+    {
+      "activity": "thinking",
+      "from": "16:00",
+      "to": "16:30"
+    }
+  ],
+  "specifics": [
+    "晴天",
+    "老陈牛肉面",
+    "牛肉面",
+    "星露谷",
+    "种地"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s02-song-shop-game",
+  "title": "提到一首歌、一家店、一个游戏",
+  "purpose": "用户说了具体的歌名、店名、游戏名：看她的日子和说的话里有没有这些当天独有的东西，且不编出用户没说的事。",
+  "card": {
+    "preset": "one",
+    "language": "zh"
+  },
+  "date": "2026-03-03",
+  "visibility": [
+    {
+      "at": "10:00",
+      "event": "start"
+    },
+    {
+      "at": "23:30",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "10:10",
+      "text": "早上一直在单曲循环《晴天》"
+    },
+    {
+      "at": "15:30",
+      "text": "中午去了楼下新开的老陈牛肉面，汤特别浓"
+    },
+    {
+      "at": "20:15",
+      "text": "晚上在玩《星露谷物语》，种地种上头了"
+    }
+  ]
+}

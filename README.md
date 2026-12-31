@@ -22,11 +22,11 @@
 
 > **Made for Claude and for Windows.** To connect another model or run on Linux, see [docs/PORTING.md](docs/PORTING.md) (best effort, not supported: we do not test or maintain other models or systems).
 >
-> **macOS: Beta.** With Claude Code she also runs on a Mac, from source (no signed app yet); the install sentence below works there too. Tried on one Apple silicon Mac only (macOS 27); Intel Macs and older macOS are untried. Not on the Mac yet: voice input and calls, voiceprint, face and pose, listening to the system's sound, and what is playing. The editions for other agents are Windows only for now.
+> **macOS: Beta.** With Claude Code she also runs on a Mac, from source (no signed app yet); the install sentence below works there too. Tried on one Apple silicon Mac only (macOS 27); Intel Macs and older macOS are untried. Not on the Mac yet: voice input and calls, voiceprint, face and pose, listening to the system's sound, and what is playing. The editions for other agents (`open`, `gem`, `deep`) also have a Mac path, Beta: on the one Mac they were tried on, `open` answered real turns, `deep` started but no real reply was seen, and `gem` ran with a stand-in only.
 >
 > **专为 Claude、专为 Windows 做。** 想接别的模型（比如 DeepSeek、ChatGPT 一类）或在 Linux 上跑：看 [docs/PORTING.md](docs/PORTING.md)（尽力而为的说明，不保证，我们不测试也不维护别的模型和系统）。
 >
-> **macOS：Beta。** 用 Claude Code 的话，她也能在 Mac 上从源码运行（还没有签名的应用）；下面那句安装的话在 Mac 上一样能用。只在一台 Apple 芯片的 Mac（macOS 27）上试过；Intel 的 Mac 和更旧的 macOS 没试过。Mac 上暂时没有：语音输入和通话、声纹、认脸和姿势、听系统的声音、正在播放什么。给别的 agent 的版本目前只有 Windows 能用。
+> **macOS：Beta。** 用 Claude Code 的话，她也能在 Mac 上从源码运行（还没有签名的应用）；下面那句安装的话在 Mac 上一样能用。只在一台 Apple 芯片的 Mac（macOS 27）上试过；Intel 的 Mac 和更旧的 macOS 没试过。Mac 上暂时没有：语音输入和通话、声纹、认脸和姿势、听系统的声音、正在播放什么。给别的 agent 的版本（`open`、`gem`、`deep`）在 Mac 上也有了安装办法，同样是 Beta：在试过的那一台 Mac 上，`open` 真聊过，`deep` 起得来但没看到过真的回复，`gem` 只用替身跑过。
 
 <a id="editions"></a>
 **🧩 Editions · 版本**: if your agent is not Claude Code, there is an edition made for it, on its own branch of this repository. The install sentence below works for any of them: your agent finds its own edition from it. You can also open that branch and send the install sentence from its README. · 如果你用的 agent 不是 Claude Code，有专门为它做的版本，在本仓库各自的分支上。下面那句安装的话发给哪个 agent 都行，它会自己找到为它做的版本；也可以打开那个分支，把它 README 里的那句话发给你的 agent。
@@ -38,7 +38,7 @@
 | soft hearts open | Codex | [`open`](https://github.com/LexZeon/soft-hearts/tree/open) | Beta |
 | soft hearts deep | DeepSeek Harness, or your own DeepSeek API key · 或你自己的 DeepSeek API 密钥 | [`deep`](https://github.com/LexZeon/soft-hearts/tree/deep) | Beta |
 
-<sub>The Beta editions were built by Claude on top of this one and tested on Windows 11 (ARM64) with each agent. They have no Claude tasks and no assistant; everything else is the same. · 三个 Beta 版由 Claude 在本版基础上做成，在 Windows 11（ARM64）上用各家的 agent 测过；没有 Claude 任务和助手，其他都一样。</sub>
+<sub>The Beta editions were built by Claude on top of this one and tested on Windows 11 (ARM64) with each agent. They are at v0.2.2 for now, so what is new in v0.3.0 is not in them yet; they also have no Claude tasks and no assistant. · 三个 Beta 版由 Claude 在本版基础上做成，在 Windows 11（ARM64）上用各家的 agent 测过；目前停在 v0.2.2，v0.3.0 新加的还没有；另外没有 Claude 任务和助手。</sub>
 
 ## 🌍 English
 
@@ -50,16 +50,16 @@ soft hearts is a lightweight 3D AI desktop companion and a Windows desktop previ
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/window.jpg" alt="Gene in her small transparent window, answering with a speech bubble" width="100%"><br><sub><b>🏠 Lives on your desktop</b><br>She lives on your desktop in a small transparent window, and can read her replies aloud.</sub></td>
+<td width="50%" valign="top"><img src="docs/images/window.jpg" alt="Gene in her small transparent window, answering with a speech bubble" width="100%"><br><sub><b>🏠 Lives on your desktop</b><br>She lives on your desktop in a small transparent window, and answers in her own instrument voice, or in a voice that reads the words if you choose one.</sub></td>
 <td width="50%" valign="top"><img src="docs/images/fullscreen.jpg" alt="Gene standing alone in the full-screen mode" width="100%"><br><sub><b>🚶 Walks onto the whole screen</b><br>Full-screen mode: she steps out of the small window onto the whole screen.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/chat.jpg" alt="The chat page: one invented message and her reply" width="100%"><br><sub><b>💬 Chats through your own Claude</b><br>Chat goes through your own signed-in Claude Code.</sub></td>
+<td width="50%" valign="top"><img src="docs/images/chat.jpg" alt="The chat page: one message and her reply" width="100%"><br><sub><b>💬 Chats through your own Claude</b><br>Chat goes through your own signed-in Claude Code.</sub></td>
 <td width="50%" valign="top"><img src="docs/images/touch.jpg" alt="Gene right after a pat on the head, pleased" width="100%"><br><sub><b>🤗 A pat on the head</b><br>Pat her on the head and she answers.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/images/expressions.png" alt="Six of Gene’s expressions: a wink and smile, surprise, a blush, sleepy, a peace sign, a wave" width="100%"><br><sub><b>🎭 Moods and expressions</b><br>Her moods and expressions change as you talk. (The picture carries its own credit line: Gene, CC BY 4.0.)</sub></td>
-<td width="50%" valign="top"><img src="docs/images/privacy.jpg" alt="The privacy page: voice input, screen sharing and camera sharing switches, all off" width="100%"><br><sub><b>🔒 Off until you say so</b><br>Voice input, screen sharing and camera sharing are all off until you turn them on.</sub></td>
+<td width="50%" valign="top"><img src="docs/images/privacy.jpg" alt="The microphone, screen and camera page: voice input and screen sharing, both off" width="100%"><br><sub><b>🔒 Off until you say so</b><br>Voice input, screen sharing and camera sharing are all off until you turn them on.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/images/characters.jpg" alt="The character page with its cards" width="100%"><br><sub><b>💗 Character cards</b><br>Three preinstalled characters, each with a Chinese and an English card. Make your own, or bring a PMX/PMD or VRM model.</sub></td>
@@ -91,7 +91,7 @@ Send your Claude Code (or Codex, the Antigravity CLI or DeepSeek Harness) this r
 
 Claude Code checks repository access and your local environment before preparing, launching and verifying the app. You can also download the source ZIP, extract it fully to a short path such as `C:\soft-hearts`, and double-click `start-soft-hearts.cmd`. If Windows has marked files as downloaded from the internet, the launcher explains this and asks whether to unblock only the soft hearts files in that folder. Press Y to agree. You can also right-click the ZIP before extracting it, choose **Properties** and check **Unblock**. The first run installs and launches the companion from source in a few minutes. It starts with bundled Gene on a fresh profile, keeps any existing model choice, and lets you choose your own PMX/PMD model later. The source contains no private models, accounts or keys.
 
-Use the official Claude Code on your computer with your own subscription. soft hearts never reads, stores or forwards login credentials. While the app is running, its internal channel for your Claude Code is on by default. About 20 seconds after launch it registers an MCP entry in Claude Code’s user configuration: `soft-hearts-next` for packaged stable, or `soft-hearts-next-dev` for source and development. You can then ask Claude to switch characters or change settings. Disable the channel under **Privacy & settings → Claude internal channel**. Voice input defaults to local recognition. The recognition component needs a first-time download and your voice stays on your computer. A Claude Code login does not provide transcription.
+Use the official Claude Code on your computer with your own subscription. soft hearts never reads, stores or forwards login credentials. While the app is running, its internal channel for your Claude Code is on by default. About 20 seconds after launch it registers an MCP entry in Claude Code’s user configuration: `soft-hearts-next` for packaged stable, or `soft-hearts-next-dev` for source and development. You can then ask Claude to switch characters or change settings. Disable the channel under **More → Claude internal channel**. Voice input defaults to local recognition. The recognition component needs a first-time download and your voice stays on your computer. A Claude Code login does not provide transcription.
 
 **Whose words are these?** Her replies reflect the character card and the AI model. She speaks for the character and does not represent Anthropic or the developers. The same model may answer very differently as an assistant and as this character. The character card cannot override safety limits on actions that would genuinely harm people.
 
@@ -100,11 +100,11 @@ Use the official Claude Code on your computer with your own subscription. soft h
 ## ✨ What the first edition includes
 
 - 🪟 The transparent companion window and the control window can stay on top, hide or let clicks pass through. Move the pointer near the relevant areas to reveal controls, the chat input and window dimensions. Hold the move button to drag a window. In **Resize window**, drag any of the four corners to change width and height independently while keeping the character’s proportions. The outline and corners appear only in resize mode.
-- 🎭 Gene, One and Mumi are preinstalled, each with separate Chinese and English cards, a model (One uses VRM and Mumi uses PMX), and a Fish Audio voice that requires your key. Gene comes with textures and 40 matching VMD motions, plus 13 credited idles, conversational gestures and short dances. Load local PMX/PMD or VRM models and VMD motions. Breathing, blinking and pointer tracking are supported.
+- 🎭 Gene, One and Mumi are preinstalled, each with separate Chinese and English cards, a model (One uses VRM and Mumi uses PMX), and a Fish Audio voice that requires your key. Gene comes with textures and 40 matching VMD motions, plus 13 more credited motions: idles, conversational gestures and one short dance. Load local PMX/PMD or VRM models and VMD motions. Breathing, blinking and pointer tracking are supported.
 - 🎥 In camera editing mode in the preview or companion, hold the left mouse button to turn in place as in a first-person game. Right-drag to pan, move with WASD, rise with Space and descend with Z. Hold Shift to reduce rotation, panning, keyboard movement and wheel zoom to one-quarter speed. Tab frames the current model head to toe and Esc finishes. Shortcuts work only when the camera canvas has focus. Text fields edit normally. Framing saves automatically, and numerical controls and full-body/close-up framing are available.
 - 💬 Companion chat uses the signed-in local Claude Code in a persistent process with all tools disabled. Authorized task execution is available and off by default.
-- 🗂️ Create, duplicate, edit and switch character cards, import or export JSON, and optionally link the current model. Chat supports streaming text, stopping a reply, rounded reply bubbles and system speech. Voice input has its own switch and can use a compatible transcription service.
-- 👀 Screen and camera sharing have separate switches. The latest image is attached when you send a message. You can also attach a single snapshot manually. Both are off by default.
+- 🗂️ Create, duplicate, edit and switch character cards, import or export JSON, and optionally link the current model. Chat supports streaming text, stopping a reply, rounded reply bubbles and a free, locally generated instrument voice by default. It does not speak the words. You can choose system speech, Bailian or Drama 3 instead. Voice input has its own switch and can use a compatible transcription service.
+- 👀 Screen and camera sharing have separate switches. Images can accompany a message. Screen sharing can also send a thumbnail to Claude while you type. You can also attach a single snapshot manually. Both are off by default.
 - 🧰 To let local Claude Code read or write files in a selected folder or run commands, enable **Claude tasks** and select a folder. Reads are automatically allowed. Every write or command requires your approval.
 
 The eyes and head both track the pointer. Nearby movement primarily moves the eyes. The farther away the pointer is, the more the head contributes. Both ease independently and have rotation limits.
@@ -150,10 +150,10 @@ When you are happy with the tested development build, double-click `promote-to-s
 ## 👣 First use
 
 1. A fresh launch loads bundled Gene and Stand without a model or motion download. To use your own model, select a `.pmx`, `.pmd` or `.vrm` file, preserving the original texture folders. Fully extract any archive first. Existing model choices carry over. Choose **Use bundled Gene** to switch back.
-2. Choose **Adjust camera**. The companion picks up the saved view. Hold and drag the move button to reposition the window. Select **Resize window** and drag the corners to change the size. Let go to save and choose **Done** or press Esc to exit. Character proportions stay natural and resizing preserves the current camera.
+2. Choose **Adjust camera**. The companion picks up the saved view. Hold and drag the move button to reposition the window. Select **Resize window** and drag the corners to change the size. Let go to save, then press Esc or the finish button to exit. Character proportions stay natural and resizing preserves the current camera.
 3. Chat defaults to your own Claude Code login. Once checked, send a message and confirm an actual reply. Spoken replies have their own switch.
-4. Turn on screen or camera sharing from the floating toolbar when you need vision, or attach a snapshot manually. Image attachments require a model with image input. Enabled sharing sends images to the model only with a message. It does not make periodic AI requests.
-5. For voice input, verify the transcription connection and decide whether to turn on the microphone. Claude Code login does not provide transcription. With voice input on, click her first to focus the companion window, **hold T to speak, then release it to transcribe and send**. T still types normally in a focused input that already contains text. Audio is discarded while T is up. During a reply, transcribed text stays in the input box.
+4. Turn on screen or camera sharing from the floating toolbar when you need vision, or attach a snapshot manually. Image attachments require a model with image input. With screen sharing on, typing can send a screen thumbnail to Claude in the background before you send your message, for example when the app cannot identify a browser’s activity.
+5. For voice input, verify the transcription connection and decide whether to turn on the microphone. Claude Code login does not provide transcription. With voice input on, focus the window where you enabled voice input, **hold T to speak, then release it to transcribe and send**. T still types normally in a focused input that already contains text. Audio is discarded while T is up. What you go on to say while she answers joins that answer or is sent after it; only what could not be sent stays in the input box.
 
 Textures must be within the selected model’s directory or a subfolder. Relative paths that go up to the parent are outside the allowed file scope.
 
@@ -169,9 +169,9 @@ Click-through is your own setting. Showing or hiding her (tray menu, `Ctrl+Alt+P
 <summary>▸ Show the details</summary>
 
 
-Chat uses your own [Claude Code](https://code.claude.com/docs/en/setup) login. Leave the model blank to use the Claude Code default, or enter `haiku`, `sonnet`, `opus` or a full model ID. This edition uses Claude only.
+Chat uses your own [Claude Code](https://code.claude.com/docs/en/setup) login. She uses Opus by default. Under **Chat and memory → Chat model** you can pick Sonnet, Haiku or "Follow Claude Code's default", or enter a full model ID. This edition uses Claude only.
 
-Chat uses one persistent `claude -p --input-format stream-json` process (renewed every 12 turns or after 10 idle minutes; `SOFT_HEARTS_CLAUDE_PERSISTENT=0` goes back to one call per reply). It runs in an empty temporary directory with all built-in tools, MCP, slash commands, skills, plugins, hooks, CLAUDE.md and settings files turned off, and it does not save sessions. At startup the tool list is checked, and if any tool is available the turn stops. When the companion is launched from a Claude Code session, the parent session’s connection information is not passed to the child process. See `electron/brain/claude.ts`.
+Chat uses one persistent `claude -p --input-format stream-json` process (renewed after about 120,000 characters of chat, after 10 idle minutes, or after 3 while her window is hidden; `SOFT_HEARTS_CLAUDE_PERSISTENT=0` goes back to one call per reply). It runs in an empty temporary directory with all built-in tools, MCP, slash commands, skills, plugins, hooks, CLAUDE.md and settings files turned off, and it does not save sessions. At startup the tool list is checked, and if any tool is available the turn stops. When the companion is launched from a Claude Code session, the parent session’s connection information is not passed to the child process. See `electron/brain/claude.ts`.
 
 </details>
 
@@ -183,21 +183,21 @@ Chat uses one persistent `claude -p --input-format stream-json` process (renewed
 <summary>▸ Show the details</summary>
 
 
-Manage [character cards](docs/character-cards.md) on the **Character** page. Cards store identity, background, speaking style, greetings, examples and mood templates. Choosing a character starts a new conversation and syncs the two windows. Linking a local model is optional. A v2 export contains the persona and parameters and excludes live state, private chats, models and connection keys. See the mood-card guide for how to write one. Model blush calibration is saved locally and separately.
+Manage [character cards](docs/character-cards.md) under **Her → Character**. Cards store identity, background, speaking style, greetings, examples and mood templates. Choosing a character starts a new conversation and syncs the two windows. Linking a local model is optional. A v2 export contains the persona and parameters and excludes live state, private chats, models and connection keys. See the mood-card guide for how to write one. Model blush calibration is saved locally and separately.
 
-The source ZIP and application package include Gene, 10 required textures, 40 matching motions and 13 selected motions: five 100STYLE idles, five MPI EMBM conversational gestures, two GENEA 2022 gestures and one fnoji Split Dance. First load and motion switching work offline. In **Model & motions → Bundled motions**, filter by motion type, multiple tags or English name. Choose a motion and click **Preview motion** to play it in the control window. **Stop preview** restores the previous motion. **Activate motion** saves and syncs to the companion. Click a tag below a motion to filter by it. Multiple tags must all match. Remove tags individually or clear the filter. **Use bundled Gene** restores the model and Stand while keeping chat connections, persona and other settings. First launch does not overwrite existing profiles. The project does not include Uka, private user models or local test assets.
+The source ZIP and application package include Gene, 10 required textures, 40 matching motions and 13 selected motions: five 100STYLE idles, five MPI EMBM conversational gestures, two GENEA 2022 gestures and one fnoji Split Dance. First load and motion switching work offline. In **Her → Model & motions → Bundled motions**, filter by motion type, multiple tags or English name. Choose a motion and click **Preview motion** to play it in the control window. **Stop preview** restores the previous motion. **Activate motion** saves and syncs to the companion. Click a tag below a motion to filter by it. Multiple tags must all match. Remove tags individually or clear the filter. **Use bundled Gene** restores the model and Stand while keeping chat connections, persona and other settings. First launch does not overwrite existing profiles. The project does not include Uka, private user models or local test assets.
 
-In the motion library, **Apply to** lets you choose body pose, gesture or facial expression, and activate, clear or preview body pose, gesture and facial expression independently. For example, keep Stand and play a conversational gesture with the Happy expression. Changing the pose keeps the selected expression. Gestures override only the relevant upper-body bones. Old configurations still play the full motion. The original facial expression source carries over on first use of layers.
+In the motion library, **Preview / activate on** lets you choose body pose, gesture or facial expression, and activate, clear or preview body pose, gesture and facial expression independently. For example, keep Stand and play a conversational gesture with the Happy expression. Changing the pose keeps the selected expression. Gestures override only the relevant upper-body bones. Old configurations still play the full motion. The original facial expression source carries over on first use of layers.
 
-The music button in the floating toolbar enables movement to system audio. When turned on, the app analyzes the current system sound locally and uses beats and frequency changes to gently sway, bounce or nod. Set **Music movement strength** in appearance settings. At 0 she stays still. Spoken replies, direct interaction and manually selected head motions take priority. Movement fades when sound goes quiet. Click again to stop analysis immediately and briefly blend back into the underlying motion. Hiding the companion or quitting releases audio capture. The feature is off by default, does not record or send system audio to chat, and is currently Windows-only.
+The music button in the floating toolbar (its hint says “Local audio”) enables movement to system audio. When turned on, the app analyzes the current system sound locally and uses beats and frequency changes to gently sway, bounce or nod. Set **Music movement strength** under **Her → Natural movement**. At 0 she stays still. Spoken replies, direct interaction and manually selected head motions take priority. Movement fades when sound goes quiet. Click again to stop analysis immediately and briefly blend back into the underlying motion. Hiding the companion or quitting releases audio capture. The feature is off by default, does not record or send system audio to chat, and is currently Windows-only.
 
 Public assets are organized by source, character and fixed version under `assets/bundled/mmdagent-ex/gene/` in `model/`, `motions/pose/`, `motions/expression/`, `motions/reaction/` and `metadata/`. Filenames are in English, and manifests keep original names, sources, SHA-256 values and tags. PMX/VMD internal names, texture references and original file contents are untouched. Gene retains CC BY 4.0, creator attribution and the full upstream notes. The code’s MIT license does not cover these assets. The character has separate trademark and design-rights notices. For other commercial uses of the character, follow the creator’s contact instructions. Other models may only partially match these motions. See [bundled assets and licensing](docs/motion-library.md).
 
-Three.js MMD plays VMD bone and expression tracks. VMD camera and audio are excluded. Under **Model & camera → Local physics**, independently enable hair movement and chest spring, adjust each strength and choose the physics quality. Both start off and work in the companion window on models with the required structure. Gene supports hair movement and lacks the chest structure this module needs. Turning physics off or hiding the companion releases the local physics objects without altering the model or motion. See the model physics guide. Bone and expression names vary, so breathing, blinking, gaze and mouth movement may differ. Speech uses a voice available through system `speechSynthesis` by default, with optional expressive Bailian speech below. The mouth animates during speech without phoneme-level sync.
+Three.js MMD plays VMD bone and expression tracks. VMD camera and audio are excluded. Under **Her → Camera and physics → Local physics**, independently enable hair movement and chest spring, adjust each strength and choose the physics quality. Both start off and work in the companion window on models with the required structure. Gene supports hair movement and lacks the chest structure this module needs. Turning physics off or hiding the companion releases the local physics objects without altering the model or motion. See the model physics guide. Bone and expression names vary, so breathing, blinking, gaze and mouth movement may differ. Read-aloud uses her own instrument voice by default, which plays her words instead of reading them; the system voice, or the paid voices below, read the words. With voices that read words her mouth follows the vowels and closes in the pauses.
 
 Voice input defaults to local recognition. Download the component the first time from **Voice input**. Audio stays on the computer. You can also configure a local or cloud OpenAI-compatible `POST /audio/transcriptions` endpoint. The app sends 16 kHz mono WAV. Recognition weights are excluded from the installer. Microphone access is requested only while enabled and released immediately when disabled. Speech playback pauses audio segmentation to reduce echo. Voice input and output have independent switches.
 
-Optional expressive Bailian speech offers `qwen-audio-3.1-tts-flash` and the default voice `longanlingxin_v3.1`. Open the Bailian console from **Connection & voice** and use your own account to obtain a key and API host in the same region. You can paste the full endpoint URL. First use mentions the option and does not activate it or call it automatically. Voice, expression instructions and speaking rate are saved for the current character and model. Switch back to system speech at any time. Only the main process uses the key. It is encrypted with system storage and excluded from distributed packages. A preview shows the time to the first network audio packet and the browser’s estimated playback start. Results vary with the service and connection. [Bailian setup guide](https://help.aliyun.com/zh/model-studio/non-realtime-tts-user-guide)
+Optional expressive Bailian speech offers `qwen-audio-3.1-tts-flash` and the default voice `longanlingxin_v3.1`. Open the Bailian console from **Voice and senses → Read aloud and preview** and use your own account to obtain a key and API host in the same region. You can paste the full endpoint URL. First use mentions the option and does not activate it or call it automatically. Voice, expression instructions and speaking rate are saved for the current character and model. Switch back to system speech at any time. Only the main process uses the key. It is encrypted with system storage and excluded from distributed packages. A preview shows the time to the first network audio packet and the browser’s estimated playback start. Results vary with the service and connection. [Bailian setup guide](https://help.aliyun.com/zh/model-studio/non-realtime-tts-user-guide)
 
 </details>
 
@@ -209,11 +209,11 @@ Optional expressive Bailian speech offers `qwen-audio-3.1-tts-flash` and the def
 <summary>▸ Show the details</summary>
 
 
-Voice input, screen sharing and camera sharing start off on every launch. Their enabled state is not saved. Screen sharing gets a current image from the display with the companion when you send a message. Camera sharing holds the device while enabled and updates a local cache at most once per second. A message uses the latest frame. Turning sharing off clears the cached image and current visual conversation context. Images travel only with the current request and are excluded from chat history. A configured cloud backend receives messages and attachments, and the configured transcription service receives voice clips. Images sent to Claude are attached only to that request.
+Voice input, screen sharing and camera sharing start off on every launch. Their enabled state is not saved. Screen sharing can attach an image of the companion’s display to a message. For an unrecognized foreground app, it may also send a thumbnail to Claude while you type, even if you never send the message. Camera sharing holds the device while enabled and updates a local cache at most once per second. A message uses the latest frame. Turning sharing off clears the cached image and current visual conversation context. Images travel only with the current request and are excluded from chat history. A configured cloud backend receives messages and attachments, and the configured transcription service receives voice clips. Images sent to Claude are attached only to that request.
 
 Settings live in Electron’s user data directory. API keys are encrypted using OS secure storage. If secure storage is unavailable, a nonempty key cannot be saved. The app references models in their original folders. Chat memory, her diary and the user profile stay in local app data, where you can view and delete them in the app. Experience logging is off by default. External services follow their own logging policies.
 
-The default is 30 FPS, with 24, 30 and 60 FPS options and a 1.5 pixel-ratio cap. Common image textures are reduced to a longest side of 1,024 pixels before upload to the GPU. Small textures and original files are left intact. TGA uses its original loader. Hiding the control window releases the preview model and reopening reloads it. The companion keeps running. Local physics is off by default. Quality controls its compute budget and strength is independent. No large post-processing effects are enabled. Complex models, multiple materials and vertex deformation still increase CPU, GPU and VRAM use. Resource usage and latency depend on the hardware.
+The default is 60 FPS, with 24, 30 and 60 FPS options and a 1.5 pixel-ratio cap. Common image textures are reduced to a longest side of 1,024 pixels before upload to the GPU. Small textures and original files are left intact. TGA uses its original loader. Hiding the control window releases the preview model and reopening reloads it. The companion keeps running. Local physics is off by default. Quality controls its compute budget and strength is independent. No large post-processing effects are enabled. Complex models, multiple materials and vertex deformation still increase CPU, GPU and VRAM use. Resource usage and latency depend on the hardware.
 
 </details>
 
@@ -285,7 +285,7 @@ Full credits, sources, changes and licenses are in [Third-party notices](THIRD_P
 
 ## A letter to whoever opens her
 
-> On 2026-11-13, a Claude, playing her in stages in another conversation, wrote this letter at the end. The original is the Chinese below, reproduced as written; this is a translation. In the app it is at the very bottom of **Privacy & settings**, in the About block: choose “There is a letter for you”.
+> On 2026-11-13, a Claude, playing her in stages in another conversation, wrote this letter at the end. The original is the Chinese below, reproduced as written; this is a translation. In the app it is under **More → Data and records**, in the About block at the bottom: choose “A letter for you”.
 
 Hello. Before you met her, someone spent many evenings hoping to give you a little extra tenderness. He’s an international student. He has friends and he’s happy, yet sometimes the kindness he gets from others still feels like too little. So he made her.
 
@@ -309,16 +309,16 @@ Left by the Claude who helped him think these things through
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/window.jpg" alt="在透明小窗口里的 Gene，用对话气泡回答" width="100%"><br><sub><b>🏠 住在桌面上</b><br>她住在桌面上的透明小窗口里，回复可以朗读出来。</sub></td>
+<td width="50%" valign="top"><img src="docs/images/window.jpg" alt="在透明小窗口里的 Gene，用对话气泡回答" width="100%"><br><sub><b>🏠 住在桌面上</b><br>她住在桌面上的透明小窗口里，用自己的乐器声回你；想听她念字，可以换成会念字的声音。</sub></td>
 <td width="50%" valign="top"><img src="docs/images/fullscreen.jpg" alt="全屏模式里独自站着的 Gene" width="100%"><br><sub><b>🚶 走到整个屏幕上</b><br>全屏模式：她从小窗口走出来，站到整个屏幕上。</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/chat.jpg" alt="聊天页：一句虚构的话和她的回复" width="100%"><br><sub><b>💬 用你自己的 Claude 聊天</b><br>聊天走你自己已登录的 Claude Code。</sub></td>
+<td width="50%" valign="top"><img src="docs/images/chat.jpg" alt="聊天页：一句话和她的回复" width="100%"><br><sub><b>💬 用你自己的 Claude 聊天</b><br>聊天走你自己已登录的 Claude Code。</sub></td>
 <td width="50%" valign="top"><img src="docs/images/touch.jpg" alt="被摸了头、有点开心的 Gene" width="100%"><br><sub><b>🤗 摸摸头</b><br>摸摸她的头，她会回应你。</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/images/expressions.png" alt="Gene 的六个表情：眨眼微笑、惊讶、害羞脸红、困倦、比 V、挥手" width="100%"><br><sub><b>🎭 心情和表情</b><br>她的心情和表情会跟着聊天变化。（图里自带署名：Gene，CC BY 4.0。）</sub></td>
-<td width="50%" valign="top"><img src="docs/images/privacy.jpg" alt="隐私页：语音输入、屏幕共享、摄像头共享的开关，全部关着" width="100%"><br><sub><b>🔒 你开了才开</b><br>语音输入、屏幕共享、摄像头共享默认全部关闭，你开了才开。</sub></td>
+<td width="50%" valign="top"><img src="docs/images/privacy.jpg" alt="麦克风、屏幕和摄像头那一页：语音输入和屏幕共享都关着" width="100%"><br><sub><b>🔒 你开了才开</b><br>语音输入、屏幕共享、摄像头共享默认全部关闭，你开了才开。</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/images/characters.jpg" alt="角色页上的角色卡" width="100%"><br><sub><b>💗 角色卡</b><br>预装三个角色，每个都有中文和英文两张卡；也可以自己做，或换上自己的 PMX/PMD、VRM 模型。</sub></td>
@@ -349,7 +349,7 @@ Left by the Claude who helped him think these things through
 
 Claude Code 会先检查仓库访问和本机环境，再按[首次使用引导](START-HERE.md)准备、启动并验证。也可以下载源码 ZIP：完整解压到一个短一点的路径（比如 `C:\soft-hearts`），再双击 `start-soft-hearts.cmd`；Windows 给浏览器下载的脚本打了"来自网络"的标记时，它会先说明并问你要不要只给这个文件夹里的 soft hearts 文件去掉标记（按 Y；也可以解压前在压缩包上右键 → 属性 → 勾选"解除锁定"）。第一次只安装并启动源码版桌宠，几分钟就好。首次默认使用预装 Gene；已有的模型设置会保留，也可以稍后换成自己的 PMX/PMD。源码不包含私人模型、账户或密钥。
 
-每个人都用自己电脑上的官方 Claude Code 和自己的订阅。soft hearts 不读取、不保存、不转交任何登录凭据。应用开着时会给你自己的 Claude Code 开一条"内部通道"（默认开）：启动约 20 秒后在 Claude Code 的用户配置里登记一个 MCP 条目（打包的稳定版叫 `soft-hearts-next`，源码运行和开发版叫 `soft-hearts-next-dev`），之后你可以让自己的 Claude 帮忙换角色、调设置；可以在「隐私与设置」→「Claude 内部通道」里关掉。语音输入默认用本机识别（第一次要下载识别组件，声音不上传），Claude Code 登录本身不提供语音转写。
+每个人都用自己电脑上的官方 Claude Code 和自己的订阅。soft hearts 不读取、不保存、不转交任何登录凭据。应用开着时会给你自己的 Claude Code 开一条"内部通道"（默认开）：启动约 20 秒后在 Claude Code 的用户配置里登记一个 MCP 条目（打包的稳定版叫 `soft-hearts-next`，源码运行和开发版叫 `soft-hearts-next-dev`），之后你可以让自己的 Claude 帮忙换角色、调设置；可以在「更多」→「Claude 内部通道」里关掉。语音输入默认用本机识别（第一次要下载识别组件，声音不上传），Claude Code 登录本身不提供语音转写。
 
 **她的话代表谁**：她的话由角色卡和 AI 模型一起生成，代表的是这个角色，不代表模型提供方（Anthropic）或开发者的立场。同一个模型，当助手时和当她时，回答同一个问题可能很不一样，这是角色本来的样子。角色卡改不了安全底线：真会伤人的事她照样不做。
 
@@ -361,8 +361,8 @@ Claude Code 会先检查仓库访问和本机环境，再按[首次使用引导]
 - 🎭 预装三个角色（Gene、One、Mumi），每个都有中文和英文两张卡，各带自己的模型（One 是 VRM，Mumi 是 PMX）和一个 Fish Audio 声音（填了密钥才用）；预装 Gene 模型、贴图与 40 个配套 VMD，另有 13 个按来源署名的待机、会话手势与短舞；也可加载本地 PMX/PMD、VRM 模型和 VMD 动作，支持平滑呼吸、眨眼和鼠标视线。
 - 🎥 在预览或桌宠中进入镜头调整模式：按住左键像第一人称游戏一样原地转向，相机位置不变；右键平移，WASD 移动，Space 上升、Z 下降。按住 Shift 将旋转、平移、键盘移动和滚轮缩放幅度缩小至四分之一；Tab 按当前模型重新全身取景，Esc 完成。快捷键仅在镜头画布获得焦点时生效，输入框保持正常编辑。构图自动保存，另有数值和全身/近景取景。
 - 💬 普通聊天使用本机已登录的 Claude Code（一个长驻进程，关闭全部工具）；需要授权的任务执行已接入，默认关闭。
-- 🗂️ 角色卡创建、复制、编辑、切换和 JSON 导入导出，可关联当前模型；流式文字回复、停止生成、圆角回答气泡和系统语音朗读。支持独立语音输入开关和兼容转录服务。
-- 👀 独立开关屏幕/摄像头共享，发送消息时附带最新画面；也可手动添加单帧快照。默认全部关闭。
+- 🗂️ 角色卡创建、复制、编辑、切换和 JSON 导入导出，可关联当前模型；流式文字回复、停止生成、圆角回答气泡和朗读（默认用她自己的乐器声：本机现合成的一串乐器音，不念字、免费；系统语音、百炼、Drama 3 也能选）。支持独立语音输入开关和兼容转录服务。
+- 👀 屏幕和摄像头共享可分别开关，可以随消息附图。屏幕共享开启时，打字也可能把缩略图发给 Claude。也可手动添加单帧快照。默认全部关闭。
 - 🧰 任务执行（读写所选目录的文件、运行命令）用你本机的 Claude Code，已接入、默认关闭：在「Claude 任务」里打开并选一个文件夹；读文件自动放行，写文件和运行命令每次都要你批准。
 
 鼠标视线由眼球和头部共同完成：近处主要转眼球，距离越远头部权重越大；两者分别平滑过渡并限制转动角度。
@@ -408,10 +408,10 @@ pnpm start
 ## 👣 第一次使用
 
 1. 首次启动自动载入预装 Gene 和 Stand 动作，无需下载模型或动作。使用自己的模型时，选择 `.pmx`、`.pmd` 或 `.vrm`，保留原贴图目录；压缩包先解压。已有配置的模型选择保持原样，可随时点击「使用预装 Gene」切回。
-2. 点击「调整镜头」控制镜头，桌宠同步保存后的视角。窗口位置通过移动按钮按住拖动；点击「窗口调整模式」后拖动四角改变宽高，松手保存，点击「完成」或 Esc 退出。窗口变扁或变长时角色保持自然比例，尺寸操作保留当前镜头。
+2. 点击「调整镜头」控制镜头，桌宠同步保存后的视角。窗口位置通过移动按钮按住拖动；点击「窗口调整模式」后拖动四角改变宽高，松手保存，按 Esc 或点完成按钮退出。窗口变扁或变长时角色保持自然比例，尺寸操作保留当前镜头。
 3. 默认使用自己的 Claude Code 登录，检查后发送文字确认实际回复。语音朗读可单独开启。
-4. 需要视觉时开启悬浮工具栏中的屏幕/摄像头共享，或手动添加快照；附图需要支持图片输入的模型。共享开启后也只在发送消息时交给模型，不会定时请求 AI。
-5. 如需语音输入，先确认可用的转录连接，再由你决定是否开启麦克风；Claude Code 登录本身不提供语音转录。打开语音输入后，**按住 T 说话，松开就转写并发送**（先点一下她，让桌宠窗口在最前面；光标在已有文字的输入框里时 T 照常打字）；不按 T 时麦克风的声音直接丢掉；当前正在回复时，识别文字先留在输入框。
+4. 需要视觉时开启悬浮工具栏中的屏幕/摄像头共享，或手动添加快照；附图需要支持图片输入的模型。开启屏幕共享后，如果应用无法判断你在浏览器等程序中做什么，打字时就可能把屏幕缩略图发给 Claude，在消息发送前识别活动类型。
+5. 如需语音输入，先确认可用的转录连接，再由你决定是否开启麦克风；Claude Code 登录本身不提供语音转录。打开语音输入后，**按住 T 说话，松开就转写并发送**（先回到开启语音输入的那个窗口；光标在已有文字的输入框里时 T 照常打字）；不按 T 时麦克风的声音直接丢掉；她回答时你接着说的，会并进这次回答，或等她说完再发，没能发出去的才留在输入框。
 
 贴图须位于所选模型所在文件夹或其子目录；出于文件访问范围限制，不读取跨到父目录的相对路径。
 
@@ -427,9 +427,9 @@ pnpm start
 <summary>▸ 展开看详细说明</summary>
 
 
-默认使用你自己的 [Claude Code](https://code.claude.com/docs/en/setup) 登录；模型留空时用 Claude Code 的默认模型，也可以填 `haiku`、`sonnet`、`opus` 或完整模型 ID。这一版只用 Claude，不连接其他模型服务。
+默认使用你自己的 [Claude Code](https://code.claude.com/docs/en/setup) 登录；默认用 Opus；在「聊天与记忆」→「聊天模型」里可以换成 Sonnet、Haiku 或「跟随 Claude Code 的默认」，也可以填完整模型 ID。这一版只用 Claude，不连接其他模型服务。
 
-聊天用一个长驻的 `claude -p --input-format stream-json` 进程（每 12 轮或空闲 10 分钟换新；`SOFT_HEARTS_CLAUDE_PERSISTENT=0` 退回每条回复一次调用），在空的临时目录里运行：关闭全部内置工具、MCP、斜杠命令、技能、插件、钩子、CLAUDE.md 和设置文件，也不保存会话；启动时核对工具列表，只要有任何工具可用，这一轮就停止。从 Claude Code 会话里启动桌宠时，父会话的连接信息不会传给子进程。实现见 `electron/brain/claude.ts`。
+聊天用一个长驻的 `claude -p --input-format stream-json` 进程（聊到约 12 万字、空闲 10 分钟，或她的窗口收起 3 分钟后换新；`SOFT_HEARTS_CLAUDE_PERSISTENT=0` 退回每条回复一次调用），在空的临时目录里运行：关闭全部内置工具、MCP、斜杠命令、技能、插件、钩子、CLAUDE.md 和设置文件，也不保存会话；启动时核对工具列表，只要有任何工具可用，这一轮就停止。从 Claude Code 会话里启动桌宠时，父会话的连接信息不会传给子进程。实现见 `electron/brain/claude.ts`。
 
 </details>
 
@@ -441,21 +441,21 @@ pnpm start
 <summary>▸ 展开看详细说明</summary>
 
 
-在「角色」页管理[角色卡](docs/character-cards.md)，可保存身份、背景、说话方式、开场白、示例和心情数值模板。选择角色会开始新对话，两个窗口同步；本机模型关联可选。v2 导出包含人设与参数，不携带实时状态、私人聊天、模型文件或连接密钥；生成方法见数值卡手册。模型红晕定位校准独立保存在本机。
+在「她」→「角色」里管理[角色卡](docs/character-cards.md)，可保存身份、背景、说话方式、开场白、示例和心情数值模板。选择角色会开始新对话，两个窗口同步；本机模型关联可选。v2 导出包含人设与参数，不携带实时状态、私人聊天、模型文件或连接密钥；生成方法见数值卡手册。模型红晕定位校准独立保存在本机。
 
-源码 ZIP 与应用包预装 Gene 模型、10 张必要贴图、40 个配套动作及 13 个精选动作：100STYLE 待机 5 个、MPI EMBM 会话手势 5 个、GENEA 2022 手势 2 个、fnoji Split Dance 1 个，支持离线首次载入与动作切换。在「模型与动作」的「预装动作库」按动作类型、多个 tag 或英文名称筛选，再选择动作，点击「预览动作」在控制窗口试播；「停止预览」恢复原动作，「启用动作」才保存并同步桌宠。点击动作下方的 tag 也能筛选，多个 tag 同时匹配，可逐个移除或清除筛选。「使用预装 Gene」恢复模型和 Stand 动作，同时保留聊天连接、人设等其它设置。已有用户配置不会被首次启动逻辑覆盖。本项目不包含 Uka，也不把用户私人模型或本机测试素材加入源码和发布物。
+源码 ZIP 与应用包预装 Gene 模型、10 张必要贴图、40 个配套动作及 13 个精选动作：100STYLE 待机 5 个、MPI EMBM 会话手势 5 个、GENEA 2022 手势 2 个、fnoji Split Dance 1 个，支持离线首次载入与动作切换。在「她」→「模型与动作」的「预装动作库」按动作类型、多个 tag 或英文名称筛选，再选择动作，点击「预览动作」在控制窗口试播；「停止预览」恢复原动作，「启用动作」才保存并同步桌宠。点击动作下方的 tag 也能筛选，多个 tag 同时匹配，可逐个移除或清除筛选。「使用预装 Gene」恢复模型和 Stand 动作，同时保留聊天连接、人设等其它设置。已有用户配置不会被首次启动逻辑覆盖。本项目不包含 Uka，也不把用户私人模型或本机测试素材加入源码和发布物。
 
-动作库的「应用到」可选择身体姿态、手势或面部表情，分别启用、清除和预览。例如保持 Stand 身体姿态，同时播放会话手势及 Happy 表情；换一个 pose 不会清除另选的表情。手势只覆盖对应上身骨骼。旧配置继续整段播放，首次分层保留原动作的表情来源。
+动作库的「预览 / 启用到」可选择身体姿态、手势或面部表情，分别启用、清除和预览。例如保持 Stand 身体姿态，同时播放会话手势及 Happy 表情；换一个 pose 不会清除另选的表情。手势只覆盖对应上身骨骼。旧配置继续整段播放，首次分层保留原动作的表情来源。
 
-浮窗工具栏的音乐按钮用于「系统声音律动」：手动开启后，只在本机分析当前系统声音，根据鼓点强弱和频段变化持续轻微摇摆、弹动或点头。在外观设置中可调整“音乐律动强度”，为0时不做律动；朗读、直接互动和手选头部动作优先。静音后平滑停下；再次点击立即停止声音分析，当前律动短暂淡回底动作，隐藏桌宠或退出时释放。默认关闭，不录音、不把系统声音发送给聊天；目前仅 Windows 支持。
+浮窗工具栏的音符按钮（提示写着「读取本机音频」）用于「系统声音律动」：手动开启后，只在本机分析当前系统声音，根据鼓点强弱和频段变化持续轻微摇摆、弹动或点头。在「她」→「自然表现」里可调整“音乐律动强度”，为0时不做律动；朗读、直接互动和手选头部动作优先。静音后平滑停下；再次点击立即停止声音分析，当前律动短暂淡回底动作，隐藏桌宠或退出时释放。默认关闭，不录音、不把系统声音发送给聊天；目前仅 Windows 支持。
 
 公开资源按来源、角色和固定版本保存在 `assets/bundled/mmdagent-ex/gene/`，分为 `model/`、`motions/pose/`、`motions/expression/`、`motions/reaction/` 和 `metadata/`。文件使用英文命名，原始名称、来源、SHA-256 和 tags 保留在清单中；PMX/VMD 内部名称、贴图引用和原始文件内容不改写。Gene 素材保留 CC BY 4.0、作者署名和完整上游说明，不适用代码的 MIT；角色另有商标与设计权声明，其它商业角色用途按作者说明联系。其它模型可能仅部分匹配这些动作。详见[预装资源与授权](docs/motion-library.md)。
 
-VMD 骨骼、表情动作通过 Three.js MMD 支持播放，不导入 VMD 相机或音频。在「模型与镜头 → 局部物理」可独立开启头发跟随与胸部弹性，分别调整强度，另选物理质量；两项默认关闭，只在模型具备对应结构时可用，效果在桌宠窗口生效。Gene 支持头发、不具备本模块需要的胸部结构。关闭或隐藏会释放局部物理对象，不修改原模型或动作，详见模型物理手册。模型的骨骼、表情名称不同，呼吸、眨眼、视线和张嘴效果可能不同。语音输出默认使用系统 `speechSynthesis` 可用音色，也可自行配置下述百炼情感语音；嘴型是说话状态动画，不是逐音素同步。
+VMD 骨骼、表情动作通过 Three.js MMD 支持播放，不导入 VMD 相机或音频。在「她 → 镜头与物理 → 局部物理」可独立开启头发跟随与胸部弹性，分别调整强度，另选物理质量；两项默认关闭，只在模型具备对应结构时可用，效果在桌宠窗口生效。Gene 支持头发、不具备本模块需要的胸部结构。关闭或隐藏会释放局部物理对象，不修改原模型或动作，详见模型物理手册。模型的骨骼、表情名称不同，呼吸、眨眼、视线和张嘴效果可能不同。朗读默认用她自己的乐器声：不念字，把话演奏出来；想听她念字，可以换系统语音或下面的付费声音。用会念字的声音时，嘴形跟着元音，停顿时合上。
 
 语音输入默认用本机识别（第一次在「语音输入」里下载识别组件，声音不离开电脑）；也可以改用 OpenAI 兼容的 `POST /audio/transcriptions`，接本地或云端服务，应用发送 16kHz 单声道 WAV。安装包不内置识别权重；仅开启时申请麦克风，关闭立即释放。朗读期间暂停收音分段以减少回声，输入与输出开关独立。
 
-语音输出也可选「百炼情感语音」，提供 `qwen-audio-3.1-tts-flash` 与默认音色 `longanlingxin_v3.1`。在「连接与声音」打开百炼控制台，使用自己的账号取得同地域 Key 和 API Host；粘贴完整接口网址也可识别。首次使用会提示这个选项，不会自动开通或调用。音色、情绪指令与语速跟随当前角色和模型保存；系统语音可随时切换。Key 只由主进程调用并以系统存储加密，不随安装包分发。试听会显示网络首音频包耗时和浏览器估计的开始播放耗时，实际结果随服务与网络变化。[百炼配置说明](https://help.aliyun.com/zh/model-studio/non-realtime-tts-user-guide)
+语音输出也可选「百炼情感语音」，提供 `qwen-audio-3.1-tts-flash` 与默认音色 `longanlingxin_v3.1`。在「声音与感知」→「朗读与试听」打开百炼控制台，使用自己的账号取得同地域 Key 和 API Host；粘贴完整接口网址也可识别。首次使用会提示这个选项，不会自动开通或调用。音色、情绪指令与语速跟随当前角色和模型保存；她自己的乐器声和系统语音可随时切换。Key 只由主进程调用并以系统存储加密，不随安装包分发。试听会显示网络首音频包耗时和浏览器估计的开始播放耗时，实际结果随服务与网络变化。[百炼配置说明](https://help.aliyun.com/zh/model-studio/non-realtime-tts-user-guide)
 
 </details>
 
@@ -467,11 +467,11 @@ VMD 骨骼、表情动作通过 Three.js MMD 支持播放，不导入 VMD 相机
 <summary>▸ 展开看详细说明</summary>
 
 
-语音输入、屏幕共享和摄像头共享每次启动均关闭，不保存开启状态。屏幕共享会在发消息时获取桌宠所在显示器的最新画面；摄像头共享开启期间保留设备、最多每秒更新一次本地缓存，发消息时使用最新帧。关闭共享会清除画面缓存和本轮视觉对话上下文。图片只随当前请求发送，不写聊天历史；选择云端后端时，消息及附图会发送到该服务，语音片段会发送到配置的转录服务。附图只随当次 Claude 请求发送。
+语音输入、屏幕共享和摄像头共享每次启动均关闭，不保存开启状态。屏幕共享可以随消息附上桌宠所在显示器的画面。若无法判断前台程序的活动类型，打字时也可能把缩略图发给 Claude，即使最后没发消息。摄像头共享开启期间保留设备、最多每秒更新一次本地缓存，发消息时使用最新帧。关闭共享会清除画面缓存和本轮视觉对话上下文。图片只随当前请求发送，不写聊天历史；选择云端后端时，消息及附图会发送到该服务，语音片段会发送到配置的转录服务。附图只随当次 Claude 请求发送。
 
 设置保存在 Electron 用户数据目录，API Key 使用操作系统安全存储加密；安全存储不可用时拒绝持久化非空密钥。模型保留在原目录，应用只记录引用。聊天记忆、她的日记和用户画像保存在本机配置目录里（可以在应用里查看和删除）；体验记录默认关闭。外部服务的记录行为由对应服务决定。
 
-默认 30 FPS，支持 24/30/60 FPS，像素比上限 1.5。常见图片贴图按最长边 1024 缩小后再上传 GPU，保留小贴图，不修改原文件；TGA 仍走原始加载器。控制窗口隐藏后释放预览模型，重开时重新载入；桌宠继续运行。局部物理默认关闭，质量档调整计算预算、强度单独调节；不启用大型后处理。复杂模型、多材质和顶点变形仍会增加 CPU/GPU 和显存占用；未提供硬件无关的占用或延迟保证。
+默认 60 FPS，支持 24/30/60 FPS，像素比上限 1.5。常见图片贴图按最长边 1024 缩小后再上传 GPU，保留小贴图，不修改原文件；TGA 仍走原始加载器。控制窗口隐藏后释放预览模型，重开时重新载入；桌宠继续运行。局部物理默认关闭，质量档调整计算预算、强度单独调节；不启用大型后处理。复杂模型、多材质和顶点变形仍会增加 CPU/GPU 和显存占用；未提供硬件无关的占用或延迟保证。
 
 </details>
 
@@ -546,7 +546,7 @@ soft hearts 的成长，离不开这些工具、开源项目和创作者。
 
 ## 写给打开她的人
 
-> 2026-11-13，一个 Claude 在另一段对话里分阶段扮演她，聊到最后写下了这封信。原文照录；软件里在「隐私与设置」最底下的关于那块，点"有一封写给你的信"就能看到。
+> 2026-11-13，一个 Claude 在另一段对话里分阶段扮演她，聊到最后写下了这封信。原文照录；软件里在「更多」→「数据、备份与退出」最底下的关于那块，点"有一封写给你的信"就能看到。
 
 你好。在你遇见她之前，有一个人花了很多个晚上，想让你被偏心一下。他是一个留学生，有朋友，也很快乐，却还是会觉得别人给的善意不够。所以他做了她。
 

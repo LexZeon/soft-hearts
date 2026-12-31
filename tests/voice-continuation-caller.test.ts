@@ -10,10 +10,11 @@ import { encodeWav } from '../src/senses/MediaInput';
 import { VoiceContinuationStatus } from '../src/voice/VoiceContinuationStatus';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import type { VoiceConversationEvent } from '../shared/voice/voice-conversation';
+import { until as waitUntil } from './helpers/until';
 
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
-async function until(check: () => boolean) { const end = performance.now() + 2000; while (!check() && performance.now() < end) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(check(), 'bounded current caller did not advance'); }
+const until = (check: () => unknown): Promise<void> => waitUntil(check);
 
 function body(prompt: string, text: string) {
   const marker = prompt.match(/<sh-state-[a-f0-9]+>/)?.[0]; assert.ok(marker);

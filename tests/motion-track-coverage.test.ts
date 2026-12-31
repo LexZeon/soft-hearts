@@ -1,3 +1,5 @@
+import * as preloadActivity from '../electron/safety/preload-activity';
+import * as preloadSubscribe from '../electron/safety/preload-subscribe';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -97,7 +99,7 @@ test('actual scoped Main and typed preload caller reject foreign owners/subframe
   const frame={},event=(id:number,sub=false)=>({sender:{id,mainFrame:frame},senderFrame:sub?{}:frame}),request=fixture().request,read=methods.get('desk:motionTrackCoverageRead')!;
   assert.throws(()=>read(event(8),request));assert.throws(()=>read(event(7,true),request));assert.throws(()=>read(event(7),request,'extra'));assert.equal(requests.length,0);assert.equal(read(event(7),request),'read');assert.equal(requests[0][1],request);
   const preload=fs.readFileSync(new URL('../electron/safety/preload.ts',import.meta.url),'utf8');let api:any;const calls:unknown[][]=[];
-  vm.runInNewContext(ts.transpileModule(preload,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:{},process:{platform:'win32'},require:(name:string)=>{assert.equal(name,'electron');return{contextBridge:{exposeInMainWorld:(_name:string,value:unknown)=>{api=value;}},ipcRenderer:{invoke:(...args:unknown[])=>{calls.push(args);return Promise.resolve();}}};}});
+  vm.runInNewContext(ts.transpileModule(preload,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:{},process:{platform:'win32'},require:(name:string)=>{if(name==='./preload-activity')return preloadActivity;if(name==='./preload-subscribe')return preloadSubscribe;assert.equal(name,'electron');return{contextBridge:{exposeInMainWorld:(_name:string,value:unknown)=>{api=value;}},ipcRenderer:{invoke:(...args:unknown[])=>{calls.push(args);return Promise.resolve();}}};}});
   api.motionTrackCoverageRead(request);assert.equal(calls[0][0],'desk:motionTrackCoverageRead');assert.equal(calls[0][1],request);assert.equal(calls[0].length,2);
 });
 

@@ -21,7 +21,7 @@ import { MEMORY_NOTE_SYSTEM_PROMPT, faithfulNote, memoryNotePrompt, parseMemoryN
 import { withUpcomingQuestion } from '../../../shared/behaviors/upcoming/prompt';
 import { hasTimeWord } from '../../../shared/behaviors/upcoming/due';
 import { updatesFor } from '../../../shared/memory/memory-notes/supersede';
-import { noteHint, prepareNote, prepareNoteQuery, sharedNoteTags, type PreparedNote } from '../../../shared/memory/memory-notes/recall';
+import { noteHint, notePeople, prepareNote, prepareNoteQuery, sharedNoteTags, type PreparedNote } from '../../../shared/memory/memory-notes/recall';
 import type { MemoryNotesFile } from './store';
 import { extractKeywordsField, type Keyword } from '../../../shared/memory/memory-keywords/keyword';
 import { putListed, takeListed, type ListedPart } from '../../foundation/keyed-part';
@@ -55,7 +55,7 @@ export interface MemoryNotesDeps {
   /** I-088: the notes changed (`removed`: a note or memory went). The people-and-things entries are recomputed from the notes. Best effort. */
   notesChanged?(removed: boolean): void;
   /** I-088: for this user message (matching form), the notes whose entry (a person or thing under several names) the message names, with the names. Local, never waits. */
-  aliasNotes?(squashedMessage: string): ReadonlyMap<string, readonly string[]> | null;
+  aliasNotes?(squashedMessage: string, characterId?: string): ReadonlyMap<string, readonly string[]> | null;
   /** Local calendar day of a time (the daily cap). */
   localDay?(ms: number): string;
   /** P-001: this segment is marked "may record" (the switch was on for all of it). Only then the note call carries the extra question. Local, never waits. */
@@ -304,8 +304,6 @@ export class MemoryNotesCore implements MemoryRecallHints {
     this.notes.delete(recordId); this.prepared.delete(recordId); this.failed.delete(recordId);
     this.deleted.add(recordId);
     this.withdrawn++;
-    this.safe(() => this.deps.dropped?.([recordId]), undefined);
-    this.safe(() => this.deps.notesChanged?.(true), undefined);
     this.changed();
     try { await this.persist(); }
     catch (error) {
@@ -322,6 +320,8 @@ export class MemoryNotesCore implements MemoryRecallHints {
       }
       throw error;
     }
+    // Only now that the deletion is on the disk: its keywords, its plans and the merged names only it wrote. Until then recall skips it as deleted.
+    if (!this.notes.has(recordId)) { this.safe(() => this.deps.dropped?.([recordId]), undefined); this.safe(() => this.deps.notesChanged?.(true), undefined); }
     return this.state(recordId, scope);
   }
 
@@ -342,7 +342,7 @@ export class MemoryNotesCore implements MemoryRecallHints {
     return part.notes || part.deleted || part.parked || part.failed ? part : null;
   }
 
-  /** Puts what recycleCopy copied back at its places (after her memories came back), and saves. */
+  /** Puts what recycleCopy copied back at its places (after her memories came back), and saves. A note that is there wins over a mark that it was deleted: brought back now, or by its own entry before. */
   async recycleRestore(part: MemoryNotesPart): Promise<void> {
     if (!part || typeof part !== 'object') throw new Error('回收站里这一项的数据不完整，原文件已保留。');
     if (part.notes) {
@@ -352,7 +352,9 @@ export class MemoryNotesCore implements MemoryRecallHints {
     if (part.deleted) this.deleted = new Set(putListed([...this.deleted], part.deleted, (a, b) => a === b));
     if (part.parked) this.parked = new Map(putListed([...this.parked], part.parked, (a, b) => a[0] === b[0]));
     if (part.failed) this.failed = new Map(putListed([...this.failed], part.failed, (a, b) => a[0] === b[0]));
-    for (const item of part.notes?.items ?? []) this.prepared.delete(item.value.recordId);
+    const waiting = new Set(part.parked?.items.map(item => item.value[0]));
+    for (const { value: id } of part.deleted?.items ?? []) { if (this.notes.has(id)) this.deleted.delete(id); if (!waiting.has(id)) this.parked.delete(id); }
+    for (const { value: { recordId: id } } of part.notes?.items ?? []) { this.prepared.delete(id); this.deleted.delete(id); if (!waiting.has(id)) this.parked.delete(id); }
     this.withdrawn++;
     this.safe(() => this.deps.notesChanged?.(false), undefined);
     this.changed();
@@ -372,7 +374,6 @@ export class MemoryNotesCore implements MemoryRecallHints {
   async restoreNote(part: MemoryNotesPart, scope: string | null): Promise<boolean> {
     const recordId = part?.notes?.items[0]?.value.recordId;
     if (typeof recordId !== 'string' || part.notes!.items.length !== 1 || !this.segmentIn(recordId, scope)) return false;
-    this.deleted.delete(recordId);
     await this.recycleRestore({ notes: part.notes, deleted: null, parked: null, failed: part.failed });
     return true;
   }
@@ -403,7 +404,7 @@ export class MemoryNotesCore implements MemoryRecallHints {
   }
 
   /** MemoryRecallHints for MemoryStore.retrieve: local matching only, never throws, never waits. */
-  prepare(text: string): (recordId: string) => MemoryNoteHint | null {
+  prepare(text: string, characterId?: string): (recordId: string) => MemoryNoteHint | null {
     let query;
     try { query = prepareNoteQuery(text); } catch { query = null; }
     // I-049: the keywords point at records too (0 ms, local); their score adds to the note's own and never makes a deleted note count.
@@ -416,10 +417,21 @@ export class MemoryNotesCore implements MemoryRecallHints {
     const ready = query;
     // I-088: a person or thing under another of its names counts like a person name (0 ms, local; only notes that exist and were not deleted).
     let aliased: ReadonlyMap<string, readonly string[]> | null = null;
-    try { aliased = this.deps.aliasNotes?.(ready.squashed) ?? null; } catch { aliased = null; }
-    // I-083: which tags many of her notes share, counted once for this message (a few dozen notes, local).
-    let shared: Set<string> | null = null;
-    try { shared = sharedNoteTags([...this.notes.values()].map(note => note.body), this.knobs); } catch { shared = null; }
+    try { aliased = this.deps.aliasNotes?.(ready.squashed, characterId) ?? null; } catch { aliased = null; }
+    // I-083: which tags many of her notes share; I-111: every person her notes name. Both are about one character and connection, the one
+    // whose record is asked about: another's notes (she was switched away, or deleted) neither make a tag common nor claim a fond name.
+    const scopes = new Map<string | null, { shared: Set<string> | null; people: Set<string> | null }>();
+    const notebookOf = (recordId: string) => {
+      const scope = this.scopeOf(recordId);
+      let found = scopes.get(scope);
+      if (!found) {
+        const bodies = [...this.notes.values()].filter(note => this.scopeOf(note.recordId) === scope).map(note => note.body);
+        found = { shared: null, people: null };
+        try { found = { shared: sharedNoteTags(bodies, this.knobs), people: notePeople(bodies) }; } catch { /* without them: each note alone */ }
+        scopes.set(scope, found);
+      }
+      return found;
+    };
     return recordId => {
       try {
         const note = this.notes.get(recordId);
@@ -427,7 +439,8 @@ export class MemoryNotesCore implements MemoryRecallHints {
         if (note) {
           let prepared = this.prepared.get(recordId);
           if (!prepared) { prepared = prepareNote(note.body); this.prepared.set(recordId, prepared); }
-          hint = noteHint(ready, prepared, this.knobs, shared);
+          const { shared, people } = notebookOf(recordId);
+          hint = noteHint(ready, prepared, this.knobs, shared, people);
           const named = this.isDeleted(recordId) ? undefined : aliased?.get(recordId);
           if (named?.length) hint = { score: (hint?.score ?? 0) + this.knobs.recall.person, explicit: hint?.explicit ?? false,
             terms: [...new Set([...(hint?.terms ?? []), ...named])], title: hint?.title ?? prepared.title };

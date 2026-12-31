@@ -4,6 +4,8 @@
 // shared/senses/music-taste.ts and shared/cards/card-slips.ts (which re-export them) because a card draft names them.
 import type { MoodParameters } from './mood';
 import type { CharacterVoice } from './character-voice';
+import type { VoiceOwed, VoiceSetAside } from './voice-owed';
+import { cardTextLanguage } from './card-language';
 export type { CharacterVoice };
 
 /** I-077 step 2: her music taste, three 0..100 whole numbers, 50 = no preference (shared/senses/music-taste.ts validates and explains it). */
@@ -39,12 +41,21 @@ export interface CharacterMoodTemplate { version: 1; parameters: MoodParameters 
 /** I-071 v2: the one language a card speaks. A card made before it, or imported without one, is 'zh-CN'. */
 export type CardLanguage = 'zh-CN' | 'en';
 export const CARD_LANGUAGES: readonly CardLanguage[] = ['zh-CN', 'en'];
-/** Anything unknown (an older card has none) reads as Chinese. */
-export function cardLanguageOf(card: { language?: unknown } | null | undefined): CardLanguage { return card?.language === 'en' ? 'en' : 'zh-CN'; }
+/** What the card says (the character page's choice) wins; a card that says nothing is read by its own words (card-language.ts), Chinese unless clearly English. */
+export function cardLanguageOf(value: object | null | undefined): CardLanguage {
+  const card = value as { language?: unknown } | null | undefined;
+  if (card?.language === 'en' || card?.language === 'zh-CN') return card.language;
+  return cardTextLanguage(card) === 'en' ? 'en' : 'zh-CN';
+}
+/** The `language` a list entry carries: what she speaks when that is English, else what the card itself says (often nothing). */
+export function listedLanguage(value: object): { language?: CardLanguage } {
+  const card = value as { language?: unknown }, spoken = cardLanguageOf(card);
+  return spoken === 'en' || card.language === spoken ? { language: spoken } : {};
+}
 /** 慢慢熟悉 is on unless the card explicitly saved it off. The one place that default lives. */
 export function slowWarmUpOf(card: { slowWarmUp?: unknown } | null | undefined): boolean { return card?.slowWarmUp !== false; }
 export interface CharacterDraft extends CharacterTextDraft {
-  /** I-071 v2: the language this card speaks in (persona headings, her small templates, draft guard, default voice). Absent = 'zh-CN'. */
+  /** I-071 v2: the language this card speaks in (persona headings, her small templates, draft guard, default voice). Absent = read from its words (cardLanguageOf). */
   language?: CardLanguage;
   mood?: CharacterMoodTemplate;
   /**
@@ -108,6 +119,17 @@ export interface CharacterCard extends CharacterDraft {
   realerEmotionsUntil?: number;
   /** I-112 B: it ran out by itself (the editor says so until the user changes the switch again). */
   realerEmotionsExpired?: true;
+  /**
+   * Codex T-1752: how many times a voice was written on this card (every change of `voice`, whoever made it). Local bookkeeping so a voice the
+   * card owes (shared/voice/card-voice-owed.ts) can tell that the card was edited since, even back to the same voice. Absent = 0 (cards from
+   * before it); never part of a draft, never exported, never imported.
+   */
+  voiceRev?: number;
+  /**
+   * Codex T-1773, T-1775: the highest settings voice choice (shared/foundation/card-voice-choice.ts seq) this card has dealt with: taken up, overruled by
+   * a voice chosen on the card itself, or set aside and shown to the owner. Written in the same card write as that. Local bookkeeping like voiceRev.
+   */
+  voiceSettled?: number;
 }
 export interface CharacterCardState {
   cards: CharacterCard[];
@@ -117,5 +139,11 @@ export interface CharacterCardState {
   hint?: string;
   /** C2: a "换成她" waiting for her current line to finish (the card it will bring in). */
   switchingTo?: string;
+  /** Answer to a switch only: the one chosen was already here, so nothing was stopped or started anew. */
+  alreadyHere?: boolean;
   revision?: number;
+  /** c605: cards whose voice choice is saved in the settings but not yet on the card (shared/voice/card-voice-owed.ts). Stated by the host whenever it sends the cards after a voice save; absent: unchanged. */
+  voiceOwed?: VoiceOwed[];
+  /** Codex T-1771: settings voice choices set aside that the owner has not been shown yet (the control window shows them, then says so); stated with voiceOwed. */
+  voiceSetAside?: VoiceSetAside[];
 }

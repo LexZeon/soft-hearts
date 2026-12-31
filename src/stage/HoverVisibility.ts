@@ -17,10 +17,14 @@ export function nearHoverZone(rect: HoverRect, x: number, y: number, alreadyNear
   return x >= rect.left - margin && x < rect.left + rect.width + margin && y >= rect.top - margin && y < rect.top + rect.height + margin;
 }
 
-/** Mouse focus does not hold the toolbar open; a held drag and keyboard focus do. */
+/** Who is keeping the toolbar open. Each lets go only of its own hold (「更多」 closing must not drop the ▾ menu opened from it). */
+export type HoverHolder = 'more' | 'sources' | 'adjusting' | 'drag';
+
+/** Mouse focus does not hold the toolbar open; a holder and keyboard focus do. */
 export class HoverVisibility {
   private inside = false;
-  private held = false;
+  private readonly holds = new Set<HoverHolder>();
+  private get held(): boolean { return this.holds.size > 0; }
   private keyboard = false;
   private visible = false;
   private timer: unknown;
@@ -32,7 +36,7 @@ export class HoverVisibility {
   constructor(private readonly changed: (visible: boolean) => void, private readonly timers: HoverClock = clock) {}
   enter(): void { this.inside = true; if (!this.contactFaded || this.held || this.keyboard) this.show(); }
   leave(): void { this.inside = false; this.schedule(); }
-  hold(held: boolean): void { this.held = held; if (held) this.show(); else this.release(); }
+  hold(held: boolean, by: HoverHolder): void { if (held) { this.holds.add(by); this.show(); } else { this.holds.delete(by); this.release(); } }
   focus(keyboard: boolean): void { this.keyboard = keyboard; if (keyboard) this.show(); else this.release(); }
   /** A hit starts one deadline. It never reveals an otherwise hidden zone. */
   contact(active: boolean): void {
@@ -57,7 +61,7 @@ export class HoverVisibility {
     }, 2000);
   }
   reset(): void {
-    this.inside = this.held = this.keyboard = false;
+    this.inside = this.keyboard = false; this.holds.clear();
     this.contactActive = this.contactFaded = false; this.cancelContact();
     this.cancel(); this.setVisible(false);
   }

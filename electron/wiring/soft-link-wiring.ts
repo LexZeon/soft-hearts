@@ -55,6 +55,9 @@ export function noteSoftPuff(): void {
 }
 
 
+/** Whether she is out in full screen, and what the stage says of this model (asking makes it look; its answer comes within seconds): her setting cards read it (electron/brain/she-hears/in-force.ts). */
+export const stageNow = () => ({ out: unboundShows(), soft: link().watch() });
+
 /** The three handlers (stage-wiring.ts's register calls this beside the physics switches). */
 export function registerSoftLinkHandlers(host: PartIpc['host'], scopedHost: PartIpc['scopedHost']): void {
   setDeformChangedHook(noteSoftPuff); // the settings changed: the model's record follows (the hook is a plain variable, set here and not on import)

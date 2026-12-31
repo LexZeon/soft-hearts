@@ -51,6 +51,8 @@ export interface PauseTalkNow {
   /** 心情标签的中文（"开心"）。 */
   readonly label: string;
   readonly values: MoodValues;
+  /** 这个角色自己的基线（I-306：数按"值/基线"说给 haiku；没有就不说数）。 */
+  readonly baseline?: MoodValues;
   /** 困不困（"清醒""犯困"……）。 */
   readonly fatigue: string;
   /** 正在脸红。 */

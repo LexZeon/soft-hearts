@@ -3,28 +3,36 @@
 export const ENGLISH_UNBOUND_UI_COPY: Readonly<Record<string, string>> = {
   '让她出来': 'Let her out',
   '回到小窗': 'Back to the small window',
+  // I-271: 「看她的镜头」 in full screen (src/unbound/camera-view/edit.ts); the shared words (全身, 半身, 完成) are in ui-copy.en.ts
+  '看她的镜头': 'Your view of her', '仰一点': 'From below', '回到原样': 'Back to normal', '自己调': 'Move it', '左键拖：绕着她转': 'Left drag: go round her', '右键拖：上下左右移': 'Right drag: move the picture',
+  '滚轮：拉近拉远': 'Wheel: nearer, further', '按住 Shift 调得更细': 'Hold Shift for finer steps',
   '让她离开小窗，在你的电脑上生活（Ctrl+Alt+U）。进去前会先列出要打开的权限，你确认了才开。':
     'Let her leave the small window and live on your computer (Ctrl+Alt+U). First you see which permissions it turns on; nothing turns on until you confirm.',
   '让她回到桌宠小窗（Ctrl+Alt+U），权限恢复成你原来的设置。': 'Bring her back to the small window (Ctrl+Alt+U); permissions go back to your earlier settings.',
   '让她出来，在你的电脑上生活': 'Let her out to live on your computer',
   '她会离开桌宠小窗，站到屏幕后面的世界里。为了让她在你的电脑上生活，下面这些会一起打开：':
     'She leaves the small window and stands in the world behind your screen. So she can live on your computer, these turn on together:',
-  '摄像头（姿势识别）：看你在不在、有没有看她，她会注意到你、抬头看你。只在这台电脑上识别，画面不离开电脑、不保存。':
-    'Camera (pose recognition): whether you are there and looking at her, so she notices you and looks up. Recognised on this computer only; the picture never leaves it and is not saved.',
+  '摄像头（姿势识别）：看你在不在、有没有看她，她会注意到你、抬头看你。只在这台电脑上识别，画面不离开电脑、不保存；认出来的结果会用一句话告诉她。':
+    'Camera (pose recognition): whether you are there and looking at her, so she notices you and looks up. Recognised on this computer only; the picture never leaves it and is not saved. She is told what was recognised in one sentence.',
   '摄像头（发图片）：她能通过摄像头看到你，看你时画面会发给 Claude。只在她出来时开着，回到小窗就恢复成你进来前的样子。':
     'Camera (send pictures): she can see you through the camera; when she looks at you, the picture is sent to Claude. On only while she is out; when she is back in the small window it returns to how it was before.',
   '麦克风：你可以直接开口跟她说话。你的声音在本机转成文字，录音不保存。': 'Microphone: you can simply talk to her. Your voice becomes text on this computer; no recording is kept.',
+  '麦克风：你可以直接开口跟她说话。识别方式是「兼容接口地址」：录音会发到你填的识别服务地址转成文字，应用不保存录音。': 'Microphone: you can simply talk to her. The recognition method is a compatible address: the recording is sent to the recognition address you entered to become text, and the app keeps no recording.',
   '屏幕：她能看看你在做什么。': 'Screen: she can see what you are doing.',
   '电脑的声音：和你一起听歌、看剧。': 'Computer sound: she listens to music and watches shows with you.',
-  '认出是不是你（Beta）：用摄像头在这台电脑上认你的脸，看到不是你时她会知道。': 'Recognise you (Beta): the camera recognises your face on this computer, so she knows when it is not you.',
+  '认出是不是你：用摄像头在这台电脑上认你的脸，看到不是你时她会知道。它的开关在控制窗口的「声音与感知 → 认出是不是你」里。': 'Recognise you: the camera recognises your face on this computer, so she knows when it is not you. Its switch is under Voice and senses → Recognizing you in the control window.',
   '（已经开着）': ' (already on)',
-  '（认脸组件还没下载。这里不会替你下载，这一项先不开；想用的话在设置的「隐私」里打开它）':
-    ' (its face components are not downloaded. Nothing is downloaded from here, so this one stays off; to use it, turn it on under Privacy in the settings)',
+  '（认脸组件还没下载。这里不会替你下载，这一项先不开；想用的话在控制窗口的「声音与感知 → 认出是不是你」里打开它）':
+    ' (its face components are not downloaded. Nothing is downloaded from here, so this one stays off; to use it, turn it on under Voice and senses → Recognizing you in the control window)',
   '（你还没登记自己的脸，登记之前它什么都不做）': ' (you have not enrolled your face yet; until you do, it does nothing)',
-  '她在外面时，这些一直开着（暂时不能单独关）；回到小窗时，会恢复成你进来前的设置，任何一项随时都能在设置里自己关掉。':
-    'While she is out these stay on (they cannot be switched off one by one for now); when she goes back to the small window they return to your earlier settings, and you can turn any of them off yourself in the settings at any time.',
+  '（你上次关掉了它，这次也先不开；想开的话，她出来后右键点她打开）': ' (you turned it off last time, so it stays off this time too; to turn it on, right-click her once she is out)',
+  '（你上次关掉了它，这次也先不开；想开的话，到控制窗口的「声音与感知 → 认出是不是你」里打开）': ' (you turned it off last time, so it stays off this time too; to turn it on, go to Voice and senses → Recognizing you in the control window)',
+  '她在外面时，这些会开着。麦克风、摄像头、屏幕、电脑的声音，不想开哪一样，右键点她单独关掉，也可以直接跟她说；你关掉的不会自己再打开，下次出来也先不开，直到你再打开。回到小窗时，没动过的恢复成你进来前的样子，你亲手开关过的照你选的。':
+    'These are on while she is out. To turn off the microphone, camera, screen or computer sound, right-click her, or just tell her; what you turn off does not come back on by itself, and stays off the next time she comes out, until you turn it on again. Back in the small window, what you did not touch goes back to how it was, and what you switched yourself stays as you chose.',
   '花钱的语音（百炼）、Claude 任务执行和密钥不会因为这里打开；你本来开着的朗读，照常用。':
     'Paid voice (Bailian), Claude tasks and keys are not turned on by this; read-aloud keeps working if you already had it on.',
+  '想打字：点一下她，或按 Ctrl+Alt+T，她头边会出现输入框；回车发出去，Esc 关掉。':
+    'To type to her: click her, or press Ctrl+Alt+T, and a text box appears beside her head. Enter sends, Esc closes it.',
   '随时按 Ctrl+Alt+U、点托盘或控制窗口里的「回到小窗」，她就回来。': 'Press Ctrl+Alt+U, or choose Back to the small window in the tray or the controls, and she comes back at any time.',
   '以后直接进，不再问': 'Go straight in next time, do not ask again',
   '取消': 'Cancel',
@@ -32,9 +40,9 @@ export const ENGLISH_UNBOUND_UI_COPY: Readonly<Record<string, string>> = {
   '她没能出来': 'She could not come out',
   '这次没有替你打开摄像头、麦克风、屏幕或电脑的声音（它们只在她出来以后才开）；你自己原来开着的，照旧开着。':
     'Nothing was turned on this time: not the camera, microphone, screen or computer sound (they only turn on once she is out). Whatever you already had on stays on.',
-  '这几样没打开：{items}。可能缺少本机组件，或者还没设置好；可以在设置的「输入与共享」和「隐私」里看看。':
-    'These did not turn on: {items}. A local component may be missing or not set up yet; see Input & sharing and Privacy in the settings.',
-  '摄像头（姿势识别）': 'Camera (pose recognition)', '摄像头（发图片）': 'Camera (send pictures)', '麦克风': 'Microphone', '屏幕': 'Screen', '电脑的声音': 'Computer sound', '认出是不是你（Beta）': 'Recognise you (Beta)',
+  '这几样没打开：{items}。可能缺少本机组件，或者还没设置好；可以在控制窗口的「声音与感知」里看看。':
+    'These did not turn on: {items}. A local component may be missing or not set up yet; see Voice and senses in the control window.',
+  '摄像头（姿势识别）': 'Camera (pose recognition)', '摄像头（发图片）': 'Camera (send pictures)', '麦克风': 'Microphone', '屏幕': 'Screen', '电脑的声音': 'Computer sound', '认出是不是你': 'Recognizing you',
   '知道了': 'OK',
   // I-154 / I-176: Unbound's engine in the companion window and the preview (src/unbound/window-style-slider.ts, window-mode/)
   '桌宠窗口和这个窗口的预览都由 Unbound 的引擎来画；这里调"个人感"的强度（0 是不加）。不会打开摄像头、麦克风、屏幕或电脑的声音，这些照旧只由你自己开。':
@@ -53,24 +61,66 @@ export const ENGLISH_UNBOUND_UI_COPY: Readonly<Record<string, string>> = {
   '这个 .vrm 读不出来（不是 GLB 文件）': 'This .vrm cannot be read (it is not a GLB file)',
   '正在加载模型与纹理…': 'Loading the model and textures…',
   '显卡上下文已丢失，请重新打开窗口恢复模型。': 'The graphics context was lost. Reopen the window to restore the model.',
+  '这台电脑现在画不出 3D（显卡加速用不了）。更新显卡驱动后重启电脑试试。': 'This computer cannot draw 3D right now (graphics acceleration is unavailable). Update the graphics driver and restart the computer.',
   // The small input box (src/unbound/input.ts; the three lines the host returns are electron/unbound/typing.ts SUBMIT_HINTS)
   'soft hearts · 对她说': 'soft hearts · Say something',
   '对她说点什么…': 'Say something to her…',
+  '这句原本是说给{0}的': 'This one was meant for {0}',
+  '这句原本是说给{0}的，现在是跟{1}说。再按一次回车发出去。': 'This one was meant for {0}. You are talking to {1} now: press Enter again to send it.',
+  '她不在台上了，这句还没发。再按一次回车发出去。': 'She is off the stage, so this is not sent yet. Press Enter again to send it.',
   '对{0}说点什么…': 'Say something to {0}…', // I-209 step 3: the box of the one you clicked, with several on stage
   'Enter 发送 · Esc 关闭': 'Enter to send · Esc to close',
   '没能发出去，再试一次。': 'Could not send that; try again.',
-  '没发出去，再试一次。': 'That did not go out; try again.', '发送中…': 'Sending…', '这句已经收回了，没有再发。': 'That line was taken back; it was not sent.', // 2026-11-22 shared/brain/send-drop.ts SEND_DROP_HINT: the box (and the chat boxes) a dropped line went back to
+  '没发出去，再试一次。': 'That did not go out; try again.', '发送中…': 'Sending…', '这句超过两千字，没发出去。': 'This is over 2,000 characters; it was not sent.', '这句已经收回了，没有再发。': 'That line was taken back; it was not sent.', // 2026-11-22 shared/brain/send-drop.ts SEND_DROP_HINT: the box (and the chat boxes) a dropped line went back to
   '现在发不出去（Claude 暂时用不了），过一会儿再试。': 'Cannot send right now (Claude is unavailable for the moment); try again in a little while.',
   '她已经回小窗了。': 'She has gone back to the small window.',
   // The box's 打电话 button (2026-11-19; the reasons are the call's own, electron/voice/voice-call/controller.ts)
+  '通话中 · 在接通…': 'In a call · Connecting…', '通话中 · 喇叭还没醒，再等一下…': 'In a call · Waiting for the speaker to wake up…',
+  '开着，听不到': 'On, not heard',
+  '锁屏了，先不听': 'Screen locked · not listening', '通话中 · 在听': 'In a call · Listening', '通话中 · 她在说话': 'In a call · She is talking',
   '打电话': 'Call', '挂断': 'Hang up', '现在打不了电话。': 'Cannot call right now.', '电话没打成，再试一次。': 'The call did not go through; try again.',
   '请先让这个窗口显示出来，再打电话。': 'Show this window first, then call.', '她睡着了，先别打电话吧。': 'She is asleep; maybe do not call just now.',
-  '麦克风没有打开，通话没有开始：可能还没有本机语音识别，设置里会有说明。': 'The microphone did not turn on, so the call did not start: local speech recognition may not be installed yet (Settings explains).',
+  '通话没有开始：要先下载本机语音识别，在控制窗口的「声音与感知」→「语音输入」点「下载」就好。': 'The call did not start: local speech recognition is not downloaded yet. In the control window, open Voice and senses → Voice input and click Download.',
+  '通话没有开始：本机语音识别还在下载或安装，好了再打。': 'The call did not start: local speech recognition is still being downloaded or installed. Call again when it is ready.',
+  '通话没有开始：这台电脑上用不了本机语音识别，可以在「声音与感知」→「语音输入」改用兼容接口地址。': 'The call did not start: local speech recognition does not work here. You can use a compatible interface address in Voice and senses → Voice input.',
   '麦克风没有打开，通话没有开始。': 'The microphone did not turn on, so the call did not start.',
   // I-159: the senses light's hover, the line beside her after entering, the control window's 「下次进来时再问我」
   '摄像头开着': 'Camera is on', '麦克风开着': 'Microphone is on', '屏幕开着': 'Screen is on', '电脑的声音开着': 'Computer sound is on',
-  '她在外面时它们一直开着；想关，先回小窗。': 'These stay on while she is out; to turn one off, go back to the small window first.',
-  '这次打开了：{items}。她在外面时一直开着，回小窗后恢复。': 'Turned on this time: {items}. They stay on while she is out and go back when she is back.',
+  '想关哪一样，右键点她。': 'To turn one off, right-click her.',
+  '你以前关掉过哪些，没能读出记录，所以这几样没有替你打开：{items}。想开哪一样，右键点她打开。': 'The record of what you had turned off cannot be read right now, so these were not turned on for you: {items}. To turn one on, right-click her.',
+  '你以前关掉过哪些，没能读出记录，所以这几样没有替你打开：{items}。想开哪一样，右键点她打开（「认出是不是你」在控制窗口的「声音与感知 → 认出是不是你」里开）。': 'The record of what you had turned off cannot be read right now, so these were not turned on for you: {items}. To turn one on, right-click her (Recognizing you: Voice and senses → Recognizing you in the control window).',
+  '她会离开桌宠小窗，站到屏幕后面的世界里。你以前关掉过哪些，没能读出记录，所以下面写着“这次先不开”的，不会替你打开：': 'She leaves the small window and stands in the world behind your screen. The record of what you had turned off cannot be read right now, so whatever says “stays off this time” below will not be turned on for you:',
+  '（你以前关没关掉它，没能读出记录，这次先不开；想开的话，她出来后右键点她打开）': ' (whether you had turned it off cannot be read right now, so it stays off this time; to turn it on, right-click her once she is out)',
+  '（你以前关没关掉它，没能读出记录，这次先不开；想开的话，到控制窗口的「声音与感知 → 认出是不是你」里打开）': ' (whether you had turned it off cannot be read right now, so it stays off this time; to turn it on, go to Voice and senses → Recognizing you in the control window)',
+  '开着的，不想开哪一样，右键点她单独关掉，也可以直接跟她说；你关掉的不会自己再打开，下次出来也先不开，直到你再打开。回到小窗时，没动过的恢复成你进来前的样子，你亲手开关过的照你选的。': 'If you do not want one of those that are on, right-click her to turn it off on its own, or just tell her. What you turn off does not come back by itself, and stays off the next time too, until you turn it on again. When she goes back to the small window, whatever you did not touch returns to how it was before; what you switched yourself stays as you chose.',
+  '{items}你之前关掉了，这次没有打开。': 'You turned off {items} before, so it stays off this time.',
+  '关上面板（Esc）': 'Close the panel (Esc)',
+  '你关掉的不会自己再打开，下次出来也先不开，直到你再打开。': 'What you turn off does not come back on by itself, not even the next time she comes out, until you turn it on again.',
+  '你关掉了': 'Off (you)',
+  '正在打开…': 'Turning on…',
+  '正在关掉…': 'Turning off…',
+  '读不到': 'Unknown',
+  '还没有回应，等一下再看。': 'No answer yet; look again in a moment.',
+  '打开{0}': 'Turn on {0}',
+  '关掉{0}': 'Turn off {0}',
+  '没打开：本机识别组件还没下载。到控制窗口「声音与感知 → 语音输入」点「下载」，好了再点一次。': 'Not on: the local recognizer is not downloaded yet. In the control window, “Voice and senses” → “Voice input”, click “Download”, then try again.',
+  '没打开：本机识别组件还在下载或安装，好了再点一次。': 'Not on: the local recognizer is still downloading or installing. Click again when it is done.',
+  '没打开：这台电脑用不了本机识别。到控制窗口「声音与感知 → 语音输入」可以改用兼容接口地址。': 'Not on: this computer cannot run the local recognizer. In the control window, “Voice and senses” → “Voice input”, you can use a compatible address instead.',
+  '没打开：这个麦克风用不了（被别的程序占着、没连上，或 Windows 没允许）。换一个来源再点一次。': 'Not on: this microphone cannot be used (another program holds it, it is not connected, or Windows does not allow it). Choose another source and click again.',
+  '没打开。等几秒再点一次；还不行就重启软件。': 'Not on. Wait a few seconds and click again; if it still does not work, restart the app.',
+  '认姿势没打开：本机识别组件还没下载。到控制窗口的「声音与感知 → 姿态与视线感知」点「下载」。': 'Pose sensing is not on: its local component is not downloaded yet. Click “Download” under “Voice and senses” → “Posture and gaze sensing” in the control window.',
+  '认姿势没打开：本机识别组件还在下载或安装，好了再开一次。': 'Pose sensing is not on: its local component is still downloading or installing. Turn it on again when it is done.',
+  '认姿势没打开：本机识别没能准备好。重启软件再试。': 'Pose sensing is not on: the local component could not get ready. Restart the app and try again.',
+  '没打开：这个摄像头用不了（被别的程序占着、没连上，或 Windows 没允许）。换一个来源再点一次。': 'Not on: this camera cannot be used (another program holds it, it is not connected, or Windows does not allow it). Choose another source and click again.',
+  '你说了先别看，画面现在不发给她。想让她看，跟她说一声。': 'You asked her not to look, so no picture goes to her now. To let her look again, just tell her.',
+  '只在这台电脑上认姿势，画面不发给她。关掉再打开，两样一起开。': 'Only pose sensing on this computer; no picture goes to her. Turn it off and on again to have both.',
+  '她能看到画面，认姿势没开。关掉再打开，两样一起开。': 'She can see the picture; pose sensing is off. Turn it off and on again to have both.',
+  '没打开：拿不到屏幕画面。换一个来源再点一次。': 'Not on: the screen cannot be read. Choose another source and click again.',
+  '没打开：接不上电脑的声音。换一个来源再点一次。': 'Not on: the computer’s sound cannot be reached. Choose another source and click again.',
+  '只跟着节奏，听不到词：听词要用本机识别。到控制窗口「声音与感知 → 语音输入」下载或选它。': 'She only follows the rhythm, not the words: words need the local recognizer. Download or choose it in the control window, “Voice and senses” → “Voice input”.',
+  '开着，但现在听不到电脑的声音。换一个来源，或者关掉再打开。': 'On, but the computer’s sound does not reach her now. Choose another source, or turn it off and on again.',
+  '这次打开了：{items}。想关哪一样，右键点她；回小窗后恢复。': 'Turned on this time: {items}. To turn one off, right-click her; they go back when she is back.',
+  '这次打开了：{items}。想关哪一样，右键点她（「认出是不是你」在控制窗口的「声音与感知 → 认出是不是你」里关）；回小窗后恢复。': 'Turned on this time: {items}. To turn one off, right-click her (“Recognise you” is under Voice and senses → Recognizing you in the control window); they go back when she is back.',
   '下次进来时再问我': 'Ask me again next time',
   '让她出来时重新显示权限说明页（取消「以后直接进，不再问」）。': 'Show the permission page again the next time she goes out (clears "Go straight in from now on").',
   '好，下次会再问。': 'OK, the page comes again next time.',
@@ -103,6 +153,11 @@ export const ENGLISH_UNBOUND_UI_COPY: Readonly<Record<string, string>> = {
   '这个 VRM 没有胸部的弹簧骨': 'This VRM has no spring bones for the chest',
   // I-199: the developer panel's status line (src/unbound/control-switch.ts): a full-screen program is in front, information only.
   '有全屏程序在前面（她照样在上面）': 'A full-screen program is in front (she stays on top of it)',
+  // I-128: the experimental switch for her own body (developer panel, off by default).
+  ' 试验：她能用自己的身体转一圈、指屏幕上的一处（全屏）': ' Experiment: her own body can turn round once and point at a spot on the screen (full-screen)',
   // 2026-11-26: the control window's preview is a look, not her (docs/claude/2026-11-26-preview-does-not-act.md).
   '这里是试看，她本人在桌面上': 'This is a preview. She herself is on your desktop.',
+  // 2026-12-22: the full-screen page's own lines (src/unbound/page-language.ts, bubbles.ts).
+  '你：{0}': 'You: {0}', '她没能出现：{0}': 'She could not appear: {0}', '还没有选模型。': 'No model is chosen yet.',
+  '正在等待回复': 'Waiting for the reply',
 };

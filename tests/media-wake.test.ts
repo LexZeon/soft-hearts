@@ -66,6 +66,24 @@ function output(c: ReturnType<typeof clock>, playsAfter: number | null | 'refuse
   return { e, media, audio, built: () => built, builtAt };
 }
 
+test('the element loops: first seen at the end of a lap (a page busy at its start), it still counts as playing', async () => {
+  for (const firstSeen of [1, 0.99, 0.5, 0]) {
+    const c = clock();
+    let playedAt = 0;
+    // As the browser reads it: a lap that has just ended reads its full length, then the next one starts over.
+    const media = new MediaWake({ supported: () => true, now: c.now, timers: c, create: () => ({
+      play: async () => { playedAt = c.now() - firstSeen * 1000; }, pause: () => {},
+      get currentTime() { const s = (c.now() - playedAt) / 1000; return s > 0 && s % 1 === 0 ? 1 : s % 1; } }) });
+    let up: boolean | null = null; void media.hold().then(value => { up = value; });
+    await c.advance(0); await c.advance(500);
+    assert.equal(up, true, `first seen at ${firstSeen} s`); assert.equal(media.playing, true);
+  }
+  // Standing still at the end of a lap is not playing.
+  const c = clock(), still = new MediaWake({ supported: () => true, now: c.now, timers: c, create: () => ({ play: async () => {}, pause: () => {}, currentTime: 1 }) });
+  let up: boolean | null = null; void still.hold().then(value => { up = value; });
+  await c.advance(0); await c.advance(MEDIA_WAKE_READY_LIMIT_MS - 200); assert.equal(up, null); await c.advance(400); assert.equal(up, false);
+});
+
 test('cold: the first context is built only after the element plays (13.6 s), not at start', async () => {
   const c = clock();
   const o = output(c, 13_600);
@@ -76,6 +94,17 @@ test('cold: the first context is built only after the element plays (13.6 s), no
   assert.equal(o.built(), 1, 'built once it plays');
   assert.ok(o.builtAt[0] >= 13_600 && o.builtAt[0] <= 13_900, `at ${o.builtAt[0]}`);
   assert.equal(o.e.made[0].paused, true, 'the element stops when nothing holds it');
+  o.audio.dispose();
+});
+
+test('speakers in deep sleep (58 s, measured 2026-12-21): the window never builds on them before they are up', async () => {
+  const c = clock();
+  const o = output(c, 58_000);
+  o.audio.warm();
+  await c.advance(57_000);
+  assert.equal(o.built(), 0, 'that build held the window for 28 s');
+  await c.advance(1_500);
+  assert.equal(o.built(), 1);
   o.audio.dispose();
 });
 
@@ -93,8 +122,8 @@ test('never playing: after the limit the old direct build happens (she is never 
   const c = clock();
   const o = output(c, null);
   o.audio.warm();
-  assert.equal(MEDIA_WAKE_READY_LIMIT_MS, 30_000);
-  await c.advance(29_900);
+  assert.ok(MEDIA_WAKE_READY_LIMIT_MS <= 180_000, 'minutes, not for good');
+  await c.advance(MEDIA_WAKE_READY_LIMIT_MS - 100);
   assert.equal(o.built(), 0);
   await c.advance(300);
   assert.equal(o.built(), 1);
@@ -152,7 +181,7 @@ test('the element follows the output device and stops when the window closes', a
   const m = new MediaWake({ ...e, now: c.now, timers: c });
   m.setSink('device-2');
   const up = m.hold();
-  await c.advance(300);
+  await c.advance(0); await c.advance(300); // on its device first, then it plays (2026-12-21)
   assert.equal(await up, true);
   assert.deepEqual(e.made[0].sink, ['device-2'], 'asked to play on the device from the list');
   m.setSink('device-3');

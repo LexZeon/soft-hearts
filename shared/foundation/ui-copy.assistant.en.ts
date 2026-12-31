@@ -1,8 +1,16 @@
 /** I-071 v2 第二步 「Claude 助手」 page: fixed interface copy only (never the model's words or the host's tool results). */
 export const ENGLISH_ASSISTANT_UI_COPY: Readonly<Record<string, string>> = {
+  'Claude Code 未登录或登录已失效。请在终端运行 claude 完成登录后重试。': 'Claude Code needs you to sign in. Run claude in a terminal to sign in, then try again.',
+  '未找到 Claude Code（只找到 Claude 桌面应用自带的那一份，它不能单独使用）。请安装官方 Claude Code（https://code.claude.com/docs/en/setup），并在终端运行一次 claude 完成登录。':
+    'Only the copy of Claude Code inside the Claude desktop app was found. It cannot run on its own. Install the official Claude Code (https://code.claude.com/docs/en/setup) and run claude in a terminal to sign in.',
+  'CLAUDE_PATH 指向的 Claude Code 可执行文件不存在。': 'The Claude Code executable specified by CLAUDE_PATH does not exist.',
+  '未找到 Claude Code。请先安装官方 Claude Code 并运行 claude 完成登录，或把 CLAUDE_PATH 设为 claude.exe 的完整路径。':
+    'Claude Code was not found. Install the official Claude Code and run claude to sign in, or set CLAUDE_PATH to the full path of claude.exe.',
+  '无法启动 Claude Code，请确认已安装并能在终端运行 claude。': 'Claude Code could not start. Check that it is installed and that you can run claude in a terminal.',
   'Claude 助手': 'Claude assistant', '和 Claude 助手说话': 'Talk to the Claude assistant',
-  '你自己的 Claude，帮你用和调整 soft hearts。它不是她；这里的对话只存在这一页。':
-    'Your own Claude, here to help you use and adjust soft hearts. It is not her; this conversation stays on this page.',
+  '你自己的 Claude，帮你用和调整 soft hearts。它不是她；这里的对话只存在这一页，只留最近 80 条，更早的自动清掉。':
+    'Your own Claude, here to help you use and adjust soft hearts. It is not her; this conversation stays on this page, and only the latest 80 messages are kept: older ones are cleared.',
+  '网络代理需要身份验证。请检查代理设置，或请网络管理员帮忙。': 'Your network proxy requires authentication. Check your proxy settings or contact your network administrator.',
   '模型': 'Model', '思考强度': 'Thinking effort', '{0}（推荐）': '{0} (recommended)', '低': 'low', '高': 'high', '清空': 'Clear',
   '发送': 'Send', '停止': 'Stop', '你': 'You', '思考中…': 'Thinking…', '（已停止）': '(stopped)', '这次没能回完。': 'This reply did not finish.',
   '给 Claude 助手的消息': 'Message to the Claude assistant',

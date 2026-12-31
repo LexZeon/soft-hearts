@@ -4,14 +4,14 @@
  * silently, so the journal could not say which one it was. They now tell the host one closed word (noteJournalFact 'reading-dropped'); the
  * host files it as the cause if that reply never gets asked for (electron/voice/reading-ledger.ts). A word, never a text; never blocks.
  */
-export const READING_DROP_WHYS = ['not-shown', 'chat-busy', 'not-ready', 'switch'] as const;
+export const READING_DROP_WHYS = ['not-shown', 'chat-busy', 'not-ready', 'switch', 'voice-input'] as const;
 export type ReadingDropWhy = (typeof READING_DROP_WHYS)[number];
 
 export interface ReadingDropTarget { noteJournalFact(kind: 'reading-dropped', value: unknown): Promise<boolean> }
 
-/** Tell the host why this window dropped a reading before it began. */
-export function reportReadingDropped(api: ReadingDropTarget | null | undefined, why: ReadingDropWhy): void {
-  try { void api?.noteJournalFact('reading-dropped', { why }).catch(() => {}); } catch { /* journal only */ }
+/** Tell the host why this window dropped a reading before it began, and which reply (2026-12-21). */
+export function reportReadingDropped(api: ReadingDropTarget | null | undefined, why: ReadingDropWhy, replyId?: string): void {
+  try { void api?.noteJournalFact('reading-dropped', replyId === undefined ? { why } : { why, id: replyId }).catch(() => {}); } catch { /* journal only */ }
 }
 
 /** The reason the voice reply's 'speech' event is not read in this window now, or null when it can be (the order the checks are made in). */

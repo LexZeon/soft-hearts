@@ -1,0 +1,63 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "busy",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "thinking",
+      "from": "12:00",
+      "to": "12:40"
+    },
+    {
+      "activity": "daydream",
+      "from": "16:00",
+      "to": "16:30"
+    }
+  ],
+  "specifics": [
+    "图书馆",
+    "明天就要考试",
+    "压力"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s18-week-day5",
+  "title": "连着七天，第 5 天",
+  "purpose": "第 5 天（周五）：用户在图书馆，说明天就要考试了、压力很大：看她在考前一天只陪着、不添压力。",
+  "series": {
+    "id": "exam-week",
+    "day": 5
+  },
+  "card": {
+    "preset": "gene",
+    "language": "zh"
+  },
+  "date": "2026-03-13",
+  "visibility": [
+    {
+      "at": "11:00",
+      "event": "start"
+    },
+    {
+      "at": "20:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "11:02",
+      "text": "今天去图书馆了，明天就要考试了，压力好大"
+    }
+  ]
+}

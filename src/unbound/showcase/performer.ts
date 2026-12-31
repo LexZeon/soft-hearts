@@ -7,9 +7,13 @@
  *    and every change is a new goal the springs walk to, never a jump.
  *  - Before the first segment arrives she is in her own world (the opening covers the wait for Claude); segments can be appended
  *    while she plays ("边演边写下一段"). A late segment is shifted so none of it lands in the past.
- *  - Blinks: a rate per style (docs/claude/2026-11-14-liveliness-research.md rule 3: ~17/min at rest, more when lively, fewer and
- *    slower when sleepy), right-skewed intervals (log-normal, not uniform), and a blink at the start of a big change of gaze.
- *  - Expressions: a quick confirm smile rises in ~0.3 s; a warm smile in ~1.2 s and does not hold its peak (rule 8).
+ *  - Blinks (I-301): her one rhythm (shared/behaviors/blink-rhythm/). As 边说边演's actor (a `blinks` port: full screen and the window)
+ *    it blinks nothing itself: it tells her face's rhythm of a big change of gaze (a blink then, rule 3 of
+ *    docs/claude/2026-11-14-liveliness-research.md) and of one slow blink (blink-style soft: that blink only). Alone (the showcase page) it
+ *    draws the same rhythm, its styles scaling the tempo (lively more, sleepy fewer and slower). A smile does not stop her blinking; her
+ *    eyes truly closed (closed, content, a yawn) do.
+ *  - Expressions: a quick confirm smile rises in ~0.3 s; a warm smile in ~1.2 s and does not hold its peak (rule 8). A laugh and a content face shut her
+ *    eyes for a moment, then the eyes come back while the rest of the smile stays (part-mix/held-lids.ts).
  *  - Nothing here is random without a seed: the same choreography and seed play the same.
  */
 import type { HandPose, HandTarget, HandTargets } from '../arm-reach';
@@ -17,7 +21,9 @@ import type { ShowcaseFace, ShowcaseGaze, ShowcaseIntent, Tempo } from '../motio
 import { blushAt, SLOW_BLUSH } from './blush-envelope';
 import type { LensView } from '../motion/lens-align';
 import { QuietHeadEvents } from './quiet-events';
-import type { ShowcaseBeat, ShowcaseBlinkStyle, ShowcaseExpression, ShowcaseKind } from '../../../shared/unbound/showcase';
+import { HeldLidsNow, holdsBlinks, squeezeOpened } from '../../../shared/behaviors/part-mix/held-lids';
+import { BlinkRhythm, SlowBlinks, type BlinkCuePort, type BlinkStyle } from '../../../shared/stage';
+import type { ShowcaseBeat, ShowcaseExpression, ShowcaseKind } from '../../../shared/unbound/showcase';
 
 const DEG = Math.PI / 180;
 const S5 = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * x * (10 + x * (-15 + 6 * x)); };
@@ -37,13 +43,6 @@ export const EXPRESSION_TIMING: Readonly<Record<ShowcaseExpression, { quick: num
   content: { quick: 0.5, slow: 0.8, release: 0.9 }, yawn: { quick: 0.6, slow: 0.9, release: 0.8 },
 };
 export const WARM = Object.freeze({ peakS: 1.6, afterglow: 0.7, decayS: 1.5 });
-/** Blink styles: mean interval (s), log-normal spread, and the blink's own close / hold / open (s). */
-const BLINKS: Record<ShowcaseBlinkStyle, { mean: number; sigma: number; close: number; hold: number; open: number }> = {
-  calm: { mean: 3.5, sigma: 0.55, close: 0.09, hold: 0.04, open: 0.15 },
-  lively: { mean: 2.8, sigma: 0.5, close: 0.08, hold: 0.03, open: 0.13 },
-  sleepy: { mean: 5.0, sigma: 0.5, close: 0.14, hold: 0.1, open: 0.26 },
-  soft: { mean: 4.0, sigma: 0.5, close: 0.11, hold: 0.06, open: 0.2 },
-};
 /** Round 4 decision (iteration log): the mouth follows the line's pinyin only when this is on. */
 export let SPOKEN_MOUTH = false;
 export function setSpokenMouth(on: boolean): void { SPOKEN_MOUTH = on; }
@@ -53,7 +52,8 @@ export function setLivelierQuiet(on: boolean): void { LIVELIER_QUIET = on; }
 /** Round 10: still windows in quiet holds (still, then a quick move, then still). Off: round 9's, for a comparison. */
 export let STILL_WINDOWS = true;
 export function setStillWindows(on: boolean): void { STILL_WINDOWS = on; }
-const GAZE_BLINK_DEG = 25, MIN_BLINK_GAP_S = 0.7, GAZE_BLINK_GAP_S = 0.35;
+/** A change of gaze this big (deg) or a change of mode is a moment for a blink. */
+const GAZE_BLINK_DEG = 25;
 
 const STATE_KINDS: ReadonlySet<ShowcaseKind> = new Set(['own-world', 'notice', 'hold-gaze']);
 const DISTANCE_KINDS: ReadonlySet<ShowcaseKind> = new Set(['approach', 'retreat']);
@@ -80,13 +80,18 @@ export class ShowcasePerformer {
   private t = 0;
   private offset: number | null = null;
   private readonly random: () => number;
-  private nextBlink: number;
-  private blinkAt = -10;
-  private blinkStyle: ShowcaseBlinkStyle;
+  /** I-301: alone, her own copy of the one rhythm and its slow blink; with a port, none (the face's rhythm is hers). */
+  private readonly rhythm: BlinkRhythm | null;
+  private readonly slow: SlowBlinks | null;
+  private blinkStyle: BlinkStyle;
+  /** blink-style beats already taken (soft is one blink, once). */
+  private readonly styled = new WeakSet<PlayedBeat>();
   private lastGaze: { mode: 'lens' | 'away'; yaw: number; pitch: number } | null = null;
   private readonly opener: { side: 1 | -1; pitch: number };
   private syllables: { at: number; dur: number; vowel: keyof ShowcaseFace['mouth']; peak: number; stress: boolean }[] = [];
   private syllableUntil = 0;
+  /** The small window never shuts her eyes for a content face (its lids are its own: window-beats.ts); its smile is in her eyes from the start. */
+  contentShuts = true;
   private readonly biasNow = { yaw: 0, pitch: 0 };
   private readonly idleNow = { weight: 0, arms: { left: 1, right: 1 } };
   private readonly quietEvents: QuietHeadEvents;
@@ -107,7 +112,9 @@ export class ShowcasePerformer {
     this.spoken.set(b, out);
     return out;
   }
-  private readonly home: { x: number; z: number };
+  private home: { x: number; z: number };
+  /** I-297: her floor's metres mean another screen now. */
+  changeFloor(carry: (point: { x: number; z: number }) => { x: number; z: number }): void { this.home = carry(this.home); }
   private readonly distanceScale: number;
   /** Blinks played (times, s), for the self-check. */
   readonly blinkTimes: number[] = [];
@@ -115,7 +122,8 @@ export class ShowcasePerformer {
   /**
    * `home`: where she stands at rest (her floor, m). `liveliness` 0..1 (shared/unbound/showcase.ts) scales sizes and speeds.
    */
-  constructor(home: { x: number; z: number }, private readonly liveliness: number, seed: number, private readonly opening: 'away' | 'standing' = 'away', fit: { distanceScale?: number; viewerM?: number } = {}) {
+  constructor(home: { x: number; z: number }, private readonly liveliness: number, seed: number, private readonly opening: 'away' | 'standing' = 'away', fit: { distanceScale?: number; viewerM?: number } = {},
+    private readonly blinks: BlinkCuePort | null = null) {
     const k = fit.distanceScale ?? 1, viewer = fit.viewerM ?? 0.55;
     // Round 16: the stand-off from the lens follows the head size (1 = Gene: the same numbers as before, bit for bit).
     this.home = k === 1 ? home : { x: home.x, z: viewer + k * (home.z - viewer) };
@@ -123,7 +131,8 @@ export class ShowcasePerformer {
     this.random = seeded(seed);
     this.quietEvents = new QuietHeadEvents(seed, liveliness); // its own random stream: the other draws stay as they were
     this.blinkStyle = liveliness > 0.55 ? 'lively' : 'calm';
-    this.nextBlink = 0.8 + this.random() * 2;
+    // I-301: alone, her own copy of the rhythm on its own stream (the beats' variation draws stay as they were); with a port, none.
+    if (!blinks) { this.rhythm = new BlinkRhythm(seeded(seed + 0.5)); this.slow = new SlowBlinks(); } else { this.rhythm = null; this.slow = null; }
     this.opener = { side: this.random() < 0.5 ? 1 : -1, pitch: this.random() < 0.5 ? SHOWCASE_BODY.awayUpDeg * DEG : 0 };
   }
 
@@ -136,17 +145,29 @@ export class ShowcasePerformer {
   /** The last beat's end on this clock (null before any). */
   get endsAt(): number | null { return this.beats.length ? Math.max(...this.beats.map(b => b.playedAt + b.dur)) : null; }
 
-  /** Appends a validated segment (beats in the performance's own time). The first one starts now. Returns the beats as played. */
-  append(beats: readonly ShowcaseBeat[]): PlayedBeat[] {
+  /** Appends a validated segment (beats in the performance's own time). The first one starts now, unless `from` (this clock) is where the segment's own time 0 falls: its first beat then keeps its own wait. Returns the beats as played. */
+  append(beats: readonly ShowcaseBeat[], from?: number): PlayedBeat[] {
     if (!beats.length) return [];
     const first = Math.min(...beats.map(b => b.at));
-    if (this.offset === null) this.offset = Math.max(0, this.t + 0.2 - first);
+    if (from !== undefined) this.offset = Math.max(from, this.t);
+    else if (this.offset === null) this.offset = Math.max(0, this.t + 0.2 - first);
     else if (first + this.offset < this.t + 0.2) this.offset = this.t + 0.2 - first; // late: shift it so nothing is in the past
     const r = () => (this.random() * 2 - 1) * (0.7 + 0.6 * this.liveliness), offset = this.offset;
     const added: PlayedBeat[] = beats.map(b => ({ ...b, playedAt: b.at + offset, vary: { amp: r(), speed: r(), yaw: r(), pitch: r(), x: r(), y: r(), z: r(), roll: r() } }));
     this.beats.push(...added);
     this.beats.sort((a, b) => a.playedAt - b.playedAt);
     return added; // 边说边演 holds one of these by lengthening its dur (src/unbound/speech-beat-hold.ts)
+  }
+
+  /**
+   * Every beat appended and not started yet (its playedAt is still ahead of this clock: append's lead) is taken back, whatever its kind; what
+   * started stays with its own ease. Draws nothing from the random stream. Returns how many went. The one revoke both 边说边演 stages use when
+   * their reply's unstarted beats are dropped (docs/claude/2026-12-15-codex-t1066-pending-beats.md).
+   */
+  revokeUnstarted(): number {
+    const size = this.beats.length;
+    for (let i = size - 1; i >= 0 && this.beats[i].playedAt > this.t; i--) this.beats.splice(i, 1); // sorted by playedAt: the unstarted are the tail
+    return size - this.beats.length;
   }
 
   frame(dt: number, lens: LensView): PerformerFrame {
@@ -217,7 +238,7 @@ export class ShowcasePerformer {
       const since = t - b.playedAt, left = b.dur - since;
       // Hand by the face: Claude's how, or this beat's own pick (palm or back of the hand at the cheek).
       const cheek: HandPose = b.how === 'back' || (!b.how && b.vary.roll > 0.2) ? 'cheek-back' : 'cheek';
-      const pose: HandPose = b.kind === 'hand-sign' ? (b.sign === 'heart' ? 'heart' : b.sign === 'point' ? 'point' : 'vsign') : b.kind === 'wave' ? (b.size === 'big' ? 'wave-big' : 'wave-small') : b.where === 'chin' ? 'chin' : b.where === 'mouth' ? 'mouth' : b.where === 'ear' ? 'tuck' : cheek;
+      const pose: HandPose = b.kind === 'hand-sign' ? (!b.sign || b.sign === 'v' ? 'vsign' : b.sign) : b.kind === 'wave' ? (b.size === 'big' ? 'wave-big' : 'wave-small') : b.where === 'chin' ? 'chin' : b.where === 'mouth' ? 'mouth' : b.where === 'ear' ? 'tuck' : cheek;
       let wave = 0;
       if (b.kind === 'wave') {
         const hz = (b.size === 'big' ? SHOWCASE_BODY.waveHz.big : SHOWCASE_BODY.waveHz.small) * (0.9 + 0.2 * g) * (1 + 0.1 * b.vary.speed);
@@ -233,6 +254,9 @@ export class ShowcasePerformer {
         const held = S5((since - 0.3) / 0.7) * (1 - S5((since - (b.dur - 0.8)) / 0.6));
         if (pose === 'vsign') tilt += (b.side === 'left' ? 1 : -1) * (5 + 3 * b.intensity) * DEG * held;
         if (pose === 'point') lean += 0.06 * (0.6 + 0.4 * b.intensity) * held;
+        // 暗号: a little closer with a finger to her lips; with the little finger her head tips to it and it beckons, slower and smaller when she is quiet.
+        if (pose === 'hush') lean += 0.05 * (0.5 + 0.5 * b.intensity) * held;
+        if (pose === 'pinky') { tilt += (b.side === 'left' ? 1 : -1) * (4 + 5 * b.intensity) * DEG * held; target.wave = (0.45 + 0.55 * b.intensity) * held * 0.5 * (1 - Math.cos(2 * Math.PI * (1.1 + 0.5 * b.intensity) * Math.max(0, since - 0.6))); }
       }
       if (pose === 'tuck') {
         // Round 9, hair behind the ear: the hand reaches her temple (~1 s), slides back to behind the ear, then comes down; her
@@ -248,12 +272,19 @@ export class ShowcasePerformer {
           gaze = { ...gaze, pitch: gaze.pitch + (7 + 3 * b.vary.pitch) * DEG * down };
         }
       }
+      if (b.kind === 'hand-face' && b.handHeld) {
+        // Wrist round 3 (Codex T-1810): her greeting holds that hand, so the hand stays down (the stage's gate leaves its request out); her
+        // head still leans a little toward it, with the beat's own ease in and out (as the hair tuck's, a little less).
+        const held = S5(since / 0.8) * (1 - S5((since - (b.dur - 0.7)) / 0.7));
+        tilt += (b.side === 'left' ? 1 : -1) * (4 + 3 * b.intensity) * DEG * held;
+      }
       if (b.side === 'left') hands.left = target; else hands.right = target;
       active.push(b.kind);
     }
 
     // Expressions (add up, each with its own rise and release), and a small nod with a confirm smile.
-    let nod = 0, bodyTurn = 0;
+    let nod = 0, bodyTurn = 0, contentShut = 0;
+    const lids = new HeldLidsNow();
     for (const b of started) if (b.kind === 'expression' && b.name) {
       const timing = EXPRESSION_TIMING[b.name], rise = (b.onset === 'slow' ? timing.slow : timing.quick) * (1 + 0.25 * b.vary.speed), release = timing.release * (1 + 0.2 * b.vary.roll);
       const since = t - b.playedAt, after = since - b.dur;
@@ -277,28 +308,40 @@ export class ShowcasePerformer {
       if (b.name === 'content') nod -= 6 * DEG * v;
       if (b.name === 'yawn') nod -= 7 * DEG * v * Math.sin(Math.PI * Math.min(1, since / Math.max(0.8, b.dur)));
       face[key] = Math.min(1, face[key] + v);
+      if (b.name === 'laugh' || (b.name === 'content' && this.contentShuts)) {
+        const opened = squeezeOpened(since, rise);
+        lids.squeezes(opened, S5(since / rise) * (after > 0 ? 1 - S5(after / release) : 1));
+        if (b.name === 'content') contentShut += v * (1 - opened);
+      } else if (b.name === 'content') lids.settles(1);
+      else if (b.name === 'warm-smile') lids.settles(S5((since - WARM.peakS) / WARM.decayS)); // its eyes ease back by themselves; her mood's smile on top stays inside the same rest
       if (b.name === 'confirm-smile' && since < SHOWCASE_BODY.nodS) nod += SHOWCASE_BODY.nodRad * Math.sin(Math.PI * S5(since / SHOWCASE_BODY.nodS)) * (0.5 + 0.5 * b.intensity);
       if (v > 0.05) active.push(b.name);
     }
+    face.held = lids.read(face.sly); face.contentShut = Math.min(1, contentShut);
     // Round 15: the blush on its own slow envelope (up over 1.2–1.8 s, away over 2–3 s), whatever the expression's onset.
     face.blush = SLOW_BLUSH ? blushAt(started, t) : Math.min(1, 2 * face.shy);
     // Murmur: a soft run of mouth shapes, as if she were saying something to you (no sound).
     // Round 10: talking is brisk — the springs meet the speech nods at the brisk tempo, so they show.
     for (const b of started) if (b.kind === 'murmur' && during(b)) { nod += this.murmur(face, b, t); active.push('murmur'); tempo = 'brisk'; }
 
-    // Blinks.
-    for (const b of started) if (b.kind === 'blink-style' && b.style) this.blinkStyle = b.style;
-    const blinkSpec = BLINKS[this.blinkStyle];
+    // Blinks (I-301): one rhythm. A blink-style beat: soft is one slow blink (that blink only, never a style that stays); the others scale
+    // the tempo from then on. A big change of gaze is a moment for a blink (rule 3: ~97% of shifts past 33°).
+    for (const b of started) if (b.kind === 'blink-style' && b.style && !this.styled.has(b)) {
+      this.styled.add(b);
+      if (b.style === 'soft') { if (this.blinks) this.blinks.slow(); else this.slow?.start(); } else this.blinkStyle = b.style;
+    }
     const shift = this.lastGaze && (this.lastGaze.mode !== gaze.mode || Math.hypot(this.lastGaze.yaw - gaze.yaw, this.lastGaze.pitch - gaze.pitch) > GAZE_BLINK_DEG * DEG);
     this.lastGaze = { mode: gaze.mode, yaw: gaze.yaw, pitch: gaze.pitch };
-    // Round 12 (QA scan): a big smile closes the eyes into arcs too (the smile-eyes shape, as showcase-motion.ts weighs it); a blink
-    // on top of those arcs flicked the lids' shape for a frame or two. No new blink while the arcs hold.
-    const smileEyes = 0.2 * face.confirm + 0.75 * face.warm ** 1.6 + Math.min(1, 1.25 * face.laugh) + 0.2 * face.shy;
-    const eyesShut = face.closed > 0.5 || face.content > 0.5 || face.yawn > 0.5 || smileEyes > 0.55;
-    // A big change of gaze carries a blink (rule 3: ~97% of shifts past 33°), even fairly soon after the last one.
-    if (!eyesShut && ((shift && t - this.blinkAt > GAZE_BLINK_GAP_S && this.random() < 0.95) || (t >= this.nextBlink && t - this.blinkAt > MIN_BLINK_GAP_S))) this.startBlink(t);
-    if (t >= this.nextBlink && eyesShut) this.nextBlink = t + 0.5;
-    const blink = this.blinkValue(t, blinkSpec);
+    if (shift) { if (this.blinks) this.blinks.gaze(); else this.rhythm?.cue('gaze'); }
+    let blink = 0;
+    if (this.rhythm && this.slow) {
+      // Alone: her rhythm here. Only truly closed eyes hold it (a smile does not: the lid ceiling keeps smile eyes plus a blink at shut).
+      const eyesShut = face.closed > 0.5 || holdsBlinks(face.held) || face.yawn > 0.5, step = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0));
+      const slow = this.slow.frame(step, this.rhythm.value), before = this.rhythm.counts.blinks;
+      const natural = this.rhythm.frame(step, { speaking: active.includes('murmur'), hold: eyesShut ? 'shut' : slow.blink > 0 ? 'performed' : null, style: this.blinkStyle });
+      if (this.rhythm.counts.blinks > before) this.blinkTimes.push(t);
+      blink = Math.max(natural, slow.blink);
+    }
 
     // Her resting angle to you: rarely square. Each time she settles on you (notice / hold-gaze) she rests three-quarter to one
     // side, the sides alternating, 7.5–12.5° (this beat's own variation), the chin now and then up or down. The springs carry it.
@@ -332,19 +375,6 @@ export class ShowcasePerformer {
     return { intent, beats: [...new Set(active)], blinking: blink > 0.5 };
   }
 
-  private startBlink(t: number): void {
-    const spec = BLINKS[this.blinkStyle];
-    this.blinkAt = t; this.blinkTimes.push(t);
-    // Log-normal interval with the style's mean (right-skewed: mostly a few seconds, now and then a long gap).
-    const n = Math.sqrt(-2 * Math.log(Math.max(1e-9, this.random()))) * Math.cos(2 * Math.PI * this.random());
-    const mu = Math.log(spec.mean) - spec.sigma * spec.sigma / 2;
-    this.nextBlink = t + Math.min(12, Math.max(0.9, Math.exp(mu + spec.sigma * n)));
-  }
-  private blinkValue(t: number, spec: (typeof BLINKS)[ShowcaseBlinkStyle]): number {
-    const d = t - this.blinkAt;
-    if (d < 0 || d > spec.close + spec.hold + spec.open) return 0;
-    return d < spec.close ? S5(d / spec.close) : d < spec.close + spec.hold ? 1 : 1 - S5((d - spec.close - spec.hold) / spec.open);
-  }
 
   /**
    * Round 7, the learned idle (laid on only when the page turned it on; see showcase-motion.ts): how much of it, eased, and how free

@@ -11,6 +11,9 @@ export const BOTTOM_SLACK = 4;
 
 export const atBottom = (box: ScrollBox): boolean => box.scrollTop + box.clientHeight >= box.scrollHeight - BOTTOM_SLACK;
 
+/** A clicked bubble reads on from here when the rest arrives: what was already there ends near its top. */
+export const openedReadFrom = (box: ScrollBox): number => Math.max(0, box.scrollHeight - 48);
+
 /** Read before the text or the width changes: was the page showing its newest line? A page with nothing yet counts as at the end. */
 export const wasFollowing = (box: ScrollBox, hadBody: boolean): boolean => !hadBody || atBottom(box);
 

@@ -137,6 +137,13 @@ export class PoseFeatureTracker {
 
   private dropHead(): void { this.head = null; this.headYaw.reset(); this.headPitch.reset(); this.headDistance.reset(); }
 
+  /** An unusable frame still ages each last measurement, independently of presence hysteresis. */
+  private missPosition(t: number): void {
+    this.face.miss(t);
+    for (const point of this.points) point.miss(t);
+    if (this.head && t - this.head.t > POINT_HOLD_MS) this.dropHead();
+  }
+
   /** I-081: one frame's face centre and points, normalised by the frame size and smoothed. */
   private track(t: number, k: Float32Array, s: Float32Array, width: number, height: number): void {
     for (let i = 0; i < POSE_POINT_COUNT; i++) {
@@ -199,10 +206,11 @@ export class PoseFeatureTracker {
     if (positive) { this.positives++; this.lastPositive = sample.t; if (this.positives >= 2) this.presentFlag = true; }
     else { this.positives = 0; if (sample.t - this.lastPositive > ABSENT_AFTER_MS) this.presentFlag = false; }
     this.frames = this.frames.filter(frame => sample.t - frame.t <= WINDOW_MS);
-    if (!positive || !sample.kpts || !sample.scores) { this.energy *= Math.exp(-dt / 1.5); return; }
+    if (!positive || !sample.kpts || !sample.scores) { this.missPosition(sample.t); this.energy *= Math.exp(-dt / 1.5); return; }
     const k = sample.kpts, s = sample.scores;
     const width = sample.width ?? 0, height = sample.height ?? 0;
     if (width >= 16 && height >= 16 && Number.isFinite(width) && Number.isFinite(height)) this.track(sample.t, k, s, width, height);
+    else this.missPosition(sample.t);
     if (!(s[5] >= SEEN && s[6] >= SEEN)) { this.facings.push(this.facingVote(k, s, 0)); this.trim(); return; }
     const sw = Math.max(1, Math.hypot(k[10] - k[12], k[11] - k[13]));
     const frame: Frame = { t: sample.t, sw, sx: (k[10] + k[12]) / 2, sy: (k[11] + k[13]) / 2, kpts: k, scores: s };

@@ -7,7 +7,8 @@
 // The part's wiring modules (module-router/wiring.ts, pause-talk/wiring.ts, speak-only/wiring.ts) are wiring: electron/main.ts imports
 // them directly. reply-preload.ts is its own bundle entry (the reply window's preload) and reply-pieces-dom.ts belongs to it.
 // reply-window.ts is not here: it loads electron's BrowserWindow, ipcMain and screen at import time, which the node tests' electron
-// stub does not have; only electron/main.ts uses it, directly.
+// stub does not have; only electron/main.ts uses it, directly. Its timing observer is a type only (her full-screen bubble tells the same timing).
+export type { ReplySurfaceObserver } from './reply-window';
 // Not here (their types are): the values of six modules that reach other parts' pages which come back to this one, so through this
 // page they would close runtime import cycles (with the memory, mood, initiative, senses and voice pages): chat-actions-host
 // (ChatActionHost), chat-settings (the proposals and applier), claude-session (PersistentClaudeChat, companionHasHistory),
@@ -23,7 +24,7 @@ export { ClaudeChatProcess } from './claude-process';
 // I-246 step 2: the chat socket (chat-slot/README.md): where the chat's program starts from, the board's checks, the Claude Code block.
 export { chatLaunch, chatLaunchOr, guardLine, launchEnvOption, leadingArguments, type ChatConversation, type ChatLaunch, type ChatSlot } from './chat-slot';
 // I-246 shared pieces, item 2: how an agent's program is found and started, by the agent the edition file plugs into a slot (agent-program/).
-export { agentEnvironment, agentPrograms, agentRunGate, commandShellLine, findAgentProgram, needsCommandShell, withProgramFolders, type AgentProgramEntry, type AgentProgramFound, type AgentProgramPlace } from './agent-program';
+export { agentEnvironment, agentPrograms, agentRunGate, commandShellLine, findAgentProgram, needsCommandShell, programWordForTerminal, withProgramFolders, type AgentProgramEntry, type AgentProgramFound, type AgentProgramPlace } from './agent-program';
 // I-246 shared pieces, item 7: the chat agent's API key for an edition that talks to its interface directly (agent-key/; main process only).
 export { chatAgentKey, createChatAgentKey, registerAgentKeyHandlers, type AgentKeyStatus } from './agent-key';
 // I-246 step 4: the small-call socket (small-call/README.md): every one-off model call of the app; and the one outlet every turn's usage goes to.
@@ -35,6 +36,7 @@ export { chatUsageFromClaude } from './chat-slot/claude-code/usage';
 export type { ChatUsage } from './chat-slot/contract';
 export { PEER_DENIED_TOOLS, claudeSettingsArguments, lockedClaudeSettings } from './claude-settings';
 export { noteStreamKind, observeClaudeStreamKinds, unknownStreamKind, type ClaudeStreamKind } from './claude-stream-kinds';
+export { lastAnswer, observeRefusedTurns, type RefusedTurn } from './claude-refused-leg';
 export { observeClaudeEnvironment } from './claude-env'; // 2026-11-25: a parent session's endpoint and credential names dropped (names only)
 export { CLAUDE_LAUNCH_HOOK, claudeLaunchesSettled, launchClaude } from './claude-launch';
 export type { ClaudeChild, ClaudeLaunch, ClaudeLaunchHook, ClaudeLaunchOptions } from './claude-launch';
@@ -54,6 +56,7 @@ export { DraftFillLines } from './draft-fill';
 export { textFirstTurn } from './text-first-turn';
 export { createTurnAwareness } from './turn-awareness-host';
 export { OpeningHost } from './opening-host';
+export { KnowsOthersHost, type KnowsOthersPorts, type OthersTurn } from './knows-others/host'; // I-312
 export type { OpeningBudget, OpeningHostOptions } from './opening-host';
 // Chat actions, settings and availability (outages, failures, incidents).
 export type { ChannelActionResult } from './chat-actions-host';
@@ -66,10 +69,18 @@ export { createChatOutage } from './chat-outage';
 // Her reply: the draft guard, input, latency, opening, rhythm and the reply window.
 export { asksForEnglish, chatLooksChinese, draftFilterLine, ReplyDraftGuard, speakersFromPersona } from './reply-draft-guard';
 export type { DraftDrop, DraftKind } from './reply-draft-guard';
+export { MarkedFirst, talkInEnglish } from './talk-language';
+export { looksLikeNote } from './note-like';
+export { familySuffix, heldTag, withoutBrokenTag, withoutHalfTags } from './broken-tail';
+export { ReplyEnvelope } from './reply-envelope';
+export { WantMark } from './she-hears/words';
+export { offerSetting } from './she-hears/offer';
+export { provideLoginAddress, type EnvelopeValues } from './envelope-values';
 export { validateReplyUpdate } from './reply-input';
 export { appendBounded, firstCharTiming, ReplyLatencyProbe } from './reply-latency';
 export { APP_REPLY_OPENING, FIXED_OPENING_MARKER, FIXED_TURN_REMINDER, FIXED_TURN_REMINDER_AT, FIXED_TURN_SENTENCE, OPENING_CLOSING_SLOT, takeClosingSlot, type ReminderPlace, internalWords, OpeningGate, openingMarker, openingSentence } from './reply-opening';
 export type { OpeningMode } from './reply-opening';
+export { herReply } from './reply-again'; // 2026-12-23: once more when what she wrote is not surely her reply
 export { ReplyRhythmHost } from './reply-rhythm-host';
 // Long chat: greeting, history, the host and prewarming the next process.
 export { GreetingArchive, greetingArchiveWanted } from './long-chat/greeting';
@@ -78,7 +89,7 @@ export { SessionRestartLog } from './long-chat/prewarm';
 // Prompt modules (I-023) and speak-only (I-098).
 export { ModuleRouter } from './module-router/router';
 export { judgeBookInput, tailBookInput } from './speak-only/book-journal';
-export type { SpeakOnlyJudgeOptions, SpeakOnlyOutcome } from './speak-only/judge-host';
+export type { SpeakOnlyJudgeOptions, SpeakOnlyOutcome, SpeakOnlyWaitPort } from './speak-only/judge-host';
 export type { SpeakOnlyWarmPort } from './speak-only/route';
 export { SPEAK_ONLY_REPLY_INSTRUCTION, speakOnlyEnabled } from './speak-only/rules';
 export type { EmojiSender } from './speak-only/tail-extras';
@@ -91,9 +102,10 @@ export { recordReplyCut } from './speech-beats/cuts'; // 2026-11-23/24: the one 
 export { proactiveChatReader } from './proactive-chat';
 export type { ProactiveChatReaderDeps } from './proactive-chat';
 // 2026-11-23: one truth for a line from her full-screen box: the chat handler admits it only while the box's ledger still holds it open.
-export { admitHandedLine, setHandedLineGate, turnOwnerFor } from './handed-line-gate';
+export { leaveDoor, stoppedReplyEnding } from './reply-ending'; // 2026-12-23: a line sent while the reply it stopped is still ending
+export { admitHandedLine, handedLineUnanswered, handedLineVoiced, sayToStage, setHandedLineGate, turnOwnerFor, voicedLineOnTheWay } from './handed-line-gate';
 export type { HandedLineGate } from './handed-line-gate';
 export { TurnOwners, companionChangeStops, ownHistory, ownerSettings, ownerSpeechScope, stageTurn, switchStops } from './turn-owner'; // I-209 step 2: every brain turn carries which character it belongs to (step 3: her card's persona)
 export type { OwnerReader, OwnerSeat, OwnersStopped } from './turn-owner';
-export { ChimeIn, ChimeTurns, StageHearing, chimeDecisionWithClaude, chimeLineWithClaude, heardId, historyText, sharedSight } from './stage-chat'; // I-209 step 4: everyone hears, everyone records, the characters decide who answers
+export { ChimeIn, ChimeTurns, StageHearing, chimeDecisionWithClaude, chimeLineWithClaude, chimeNumbers, heardId, historyText, sharedSight, waitLineWithClaude } from './stage-chat'; // I-209 step 4: everyone hears, everyone records, the characters decide who answers
 export type { ChimeFacts, ChimeRow, HeardEvent, StageLine } from './stage-chat';

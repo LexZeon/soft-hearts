@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:
 import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DesktopShortcutError, installOwnDesktopShortcut, type DesktopShortcutDetails, type DesktopShortcutShell, type VerifiedDesktopEntry } from '../electron/desktop-shortcut';
+import { DesktopShortcutError, installOwnDesktopShortcut, LOCK_RETRY, type DesktopShortcutDetails, type DesktopShortcutShell, type VerifiedDesktopEntry } from '../electron/desktop-shortcut';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
@@ -120,11 +120,12 @@ test('a restore that meets a briefly locked link waits for it; a link that never
   assert.equal(fake.reads(), 1, 'a mismatch is not retried');
   assert.equal(await readFile(link('stable'), 'utf8'), 'previous stable link bytes');
   const stuck = fakeShell();
-  stuck.shell.readShortcutLink = () => { throw new Error('Failed to read shortcut link'); };
-  const started = Date.now();
+  let tries = 0;
+  stuck.shell.readShortcutLink = () => { tries++; throw new Error('Failed to read shortcut link'); };
   await assert.rejects(installOwnDesktopShortcut(entry('development'), stuck.shell),
     (error: unknown) => error instanceof DesktopShortcutError && error.restored && /could not be verified \(READBACK\)/u.test(error.message));
-  assert.ok(Date.now() - started < 6_000, 'bounded wait');
+  assert.equal(tries, LOCK_RETRY.attempts, 'bounded: tried the fixed number of times, then given up');
+  assert.ok(LOCK_RETRY.waitMs * LOCK_RETRY.attempts * (LOCK_RETRY.attempts - 1) / 2 < 5_000, 'and all the waits together stay a few seconds');
   assert.equal(stuck.calls.length, 1);
   assert.ok(!existsSync(link('development')), 'the new link is removed');
 }));

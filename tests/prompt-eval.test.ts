@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { CompanionService } from '../electron/brain/companion';
@@ -141,4 +141,23 @@ test('a failed turn (429) is recorded and ends the run without another request',
     beforeTurn: () => { attempted++; }, onTurn: record => records.push(record) }), /遇到错误后停止[\s\S]*暂时不可用/u);
   assert.equal(attempted, 2);
   assert.deepEqual(records.map(record => [record.turn, !!record.error]), [[1, false], [2, true]]);
+});
+
+test('a run leaves no folder behind, also when a turn failed: what was still to be written is written before the folder goes', async t => {
+  const own = await mkdtemp(path.join(os.tmpdir(), 'prompt-eval-own-')), before = { TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR };
+  const flushed: string[] = [], flush = CompanionService.prototype.flush;
+  t.mock.method(CompanionService.prototype, 'flush', async function (this: CompanionService) { await flush.call(this); flushed.push((await left()).join()); });
+  const left = async () => (await readdir(own)).filter(name => name.startsWith('soft-hearts-prompt-eval-'));
+  t.after(async () => {
+    for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    await rm(own, { recursive: true, force: true, maxRetries: 5 });
+  });
+  Object.assign(process.env, { TEMP: own, TMP: own, TMPDIR: own });
+  const run = (user: string) => runEval({ label: 'dry', model: 'haiku', repeat: 1, scenarios: [{ id: 'x', title: 'x', turns: [{ user }] }], prewarmMs: 0, ...fake });
+  await run('在吗？');
+  assert.deepEqual(await left(), [], 'a run that went well');
+  await assert.rejects(run('FAKE-429'), /遇到错误后停止/u);
+  assert.deepEqual(await left(), [], 'a run that stopped at a failed turn');
+  assert.equal(flushed.length, 2, 'each run wrote everything out');
+  assert.ok(flushed.every(name => /^soft-hearts-prompt-eval-[^,]+$/u.test(name)), 'and did so while its folder was still there');
 });

@@ -89,8 +89,8 @@ export class MotionWeightControls {
     const row = this.ranking?.rows.find(row => row.asset.motionId === this.motion?.id);
     this.rankingReason.textContent = row ? [
       uiTemplate`当前动作：排序值 ${row.rankingValue.toFixed(3)}；已评估覆盖 ${(row.knownCoverage * 100).toFixed(0)}%。`,
-      ...row.dimensions.map(d => `${uiText(motionDimensionLabels[d.dimension])}：${d.families.map(f =>
-        `${f.tag}=${f.fit === null ? uiText('未评估') : f.fit}${f.conflict ? uiText('（保守取小值）') : ''}`).join('、')}`),
+      ...row.dimensions.map(d => uiText('{0}：{1}', uiText(motionDimensionLabels[d.dimension]), d.families.map(f =>
+        `${f.tag}=${f.fit === null ? uiText('未评估') : f.fit}${f.conflict ? uiText('（保守取小值）') : ''}`).join(uiText('、')))),
     ].join(' ') : '';
   }
   dispose(): void { this.disposed = true; this.generation++; this.queryGeneration++; this.revokeSelection(); }

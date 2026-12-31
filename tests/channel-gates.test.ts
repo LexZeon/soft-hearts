@@ -213,7 +213,7 @@ test('the control window button: hidden while the gate is off and she is in the 
 
 test('the host\'s control view carries the gate, and says on when no gate is wired', () => {
   const view = (entryAllowed?: () => boolean) => UnboundHost.prototype.view.call({
-    ports: { developerMode: () => false, entryAllowed }, screen: null, mode: { state: 'normal' }, viewerDistanceM: 0.6, her: { placement: null, depthM: 0.4 }, body: {}, debug: false,
+    ports: { developerMode: () => false, entryAllowed }, screen: null, fullscreenHere: { unsure: () => false }, mode: { state: 'normal' }, viewerDistanceM: 0.6, her: { placement: null, depthM: 0.4 }, body: {}, debug: false,
     stats: null, error: null, fullscreenInFront: false, peek: null, speechBeat: false, life: null }).entryAllowed;
   assert.equal(view(() => false), false);
   assert.equal(view(() => true), true);
@@ -238,7 +238,7 @@ test('the settings page: a switch for each gate, saved through the host, in Chin
   assert.deepEqual(calls, [['unboundEntry', false]]);
   assert.equal(inputs[0].checked, false);
   assert.equal(channelGateStatus(view, 'unboundEntry'), '已关闭');
-  assert.equal(channelGateStatus(view, 'touchSoft'), '已开启'); assert.equal(channelGateStatus(view, 'threeOnStage'), '已开启'); assert.match(labels[1].children[0].children.map(c => c.textContent).join(' '), new RegExp(`三人同框（Beta）.*最多三位.*每位都能说话.*只有和你说话的那位.*Beta.*三次 ${SLOT_AGENTS.chat.name} 和三份朗读`));
+  assert.equal(channelGateStatus(view, 'touchSoft'), '已开启'); assert.equal(channelGateStatus(view, 'threeOnStage'), '已开启'); assert.match(labels[1].children[0].children.map(c => c.textContent).join(' '), new RegExp(`三人同框.*最多三位.*每位都能说话.*只有和你说话的那位.*三次 ${SLOT_AGENTS.chat.name} 和三份朗读`));
   setUiLanguage('en');
   try { assert.equal(channelGateStatus(view, 'unboundEntry'), 'Off'); assert.equal(channelGateStatus(null, 'touchSoft'), 'Loading…'); } finally { setUiLanguage('zh-CN'); }
 });
@@ -258,7 +258,7 @@ test('边说边演 (docs/claude/2026-11-20-speech-beats-2-4.md): on in stable an
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test('三人同框（Beta）: the switch says what it does in English too (three at most, each talks, default only the one you talk with, Beta, three Claude calls)', async () => {
+test('三人同框: the switch says what it does in English too (three at most, each talks, default only the one you talk with, three Claude calls)', async () => {
   setUiLanguage('en');
   try {
     const root = new El();
@@ -266,8 +266,8 @@ test('三人同框（Beta）: the switch says what it does in English too (three
     await settle();
     const label = root.children.filter(child => child.children.length === 2)[1];
     const [title, hint] = label.children[0].children.map(c => c.textContent);
-    assert.equal(title, 'Three on stage (Beta)');
-    assert.match(hint, new RegExp(`up to three characters.*each can talk, be clicked and be pulled.*only the one you talk with.*Beta.*three ${SLOT_AGENTS.chat.name} calls and three read-alouds`));
+    assert.equal(title, 'Three on stage');
+    assert.match(hint, new RegExp(`up to three characters.*each can talk, be clicked and be pulled.*only the one you talk with.*three ${SLOT_AGENTS.chat.name} calls and three read-alouds`));
     assert.doesNotMatch(hint, /[一-鿿]/, 'no Chinese left in the English words');
   } finally { setUiLanguage('zh-CN'); }
 });

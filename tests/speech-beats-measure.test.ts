@@ -75,13 +75,15 @@ async function runTee(cap: number, messages: number) {
     child.stdin.on('error', () => { /* the tee may already have ended (the refused message) */ });
     const replies = () => out.split('\n').filter(line => line.includes('"type":"result"')).length;
     // 2026-11-21: wait for each reply (or the end) instead of a fixed 400 ms, so a busy machine cannot make a reply look missing.
+    // 2026-12-22: alone a reply takes under half a second; beside two other suites it took over ten. The limit only ends a run that hangs.
+    const WAIT_MS = 60_000;
     const until = async (done: () => boolean, ms: number) => { const end = Date.now() + ms; while (!done() && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 20)); };
     for (let i = 0; i < messages; i++) {
       child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: `hi ${i}` }] } }) + '\n');
-      await until(() => gone || replies() > i, 10_000);
+      await until(() => gone || replies() > i, WAIT_MS);
     }
     child.stdin.end();
-    const code = await Promise.race([exited, new Promise<null>(resolve => setTimeout(() => resolve(null), 10_000))]);
+    const code = await Promise.race([exited, new Promise<null>(resolve => setTimeout(() => resolve(null), WAIT_MS).unref())]);
     if (code === null) child.kill();
     return { code, ledger: parseLedger(existsSync(ledger) ? readFileSync(ledger, 'utf8') : ''), replies: out.split('\n').filter(line => line.includes('"type":"result"')).length, err, inputs: (await fake.inputs()).length };
   } finally { await fake.cleanup(); }

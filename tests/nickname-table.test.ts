@@ -11,6 +11,7 @@ import {
 import { validateRelationship } from '../electron/memory/relationship/store';
 import { RelationshipHost } from '../electron/memory/relationship/host';
 import { createNicknameRoute } from '../electron/memory/relationship/nickname-route';
+import { until } from './helpers/until';
 
 test('the list grows: a new name is added at the end, the same one again only moves, the oldest leaves past the cap', () => {
   let list: string[] = [];
@@ -87,6 +88,6 @@ test('the nickname route adds a name for her only when the user really said it',
   });
   route('r1', 'c1', '以后叫你小艾吧');
   route('r2', 'c1', '以后叫你小艾菲吧');
-  await new Promise(resolve => setTimeout(resolve, 10));
+  await until(() => added.length >= 1); await new Promise(resolve => setTimeout(resolve, 10)); // pause-ok: and no other
   assert.deepEqual(added, ['小艾菲'], 'only the message where the name appears');
 });

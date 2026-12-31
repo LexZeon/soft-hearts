@@ -1,5 +1,6 @@
 /**
- * I-117: what the windows hear about the safety card (desk:safety-card) and the one answer they may give (safetyCardAnswer).
+ * I-117: what the windows hear about the safety card (desk:safety-card) and the one answer they may give (safetyCardAnswer);
+ * and the id they say back once it is drawn (safetyCardSeen).
  * The view carries only the region (the windows build the card from shared/safety/crisis-lines.ts); never any text of the user's.
  */
 import { isCrisisRegion, type CrisisRegion } from './crisis-lines';
@@ -20,10 +21,13 @@ export function readSafetyCardAnswer(value: unknown): SafetyCardAnswer | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   if (Object.keys(record).sort().join(',') !== 'answer,id') return null;
-  if (typeof record.id !== 'string' || !/^card-\d{1,9}$/u.test(record.id)) return null;
+  if (readSafetyCardId(record.id) === null) return null;
   if (record.answer !== 'safe' && record.answer !== 'close') return null;
-  return { id: record.id, answer: record.answer };
+  return { id: record.id as string, answer: record.answer };
 }
+
+/** The id of a card, as a window names it; anything else is null. */
+export const readSafetyCardId = (value: unknown): string | null => typeof value === 'string' && /^card-\d{1,9}$/u.test(value) ? value : null;
 
 export function readSafetyCardView(value: unknown): SafetyCardView | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;

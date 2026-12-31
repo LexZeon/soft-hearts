@@ -412,14 +412,14 @@ test('the pretend cheat lives in her words: the fake hand shows only while she s
   const prompts: string[] = [];
   let tell: (raw: string) => void = () => {};
   const h = await harness({ random: () => 0, voiceRandom: () => 0, quick: prompt => { prompts.push(prompt);
-    return /其实出的是/u.test(prompt) ? new Promise<string>(resolve => { tell = resolve; }) : Promise.resolve('{"text":"哼"}'); } });
+    return /先比成/u.test(prompt) ? new Promise<string>(resolve => { tell = resolve; }) : Promise.resolve('{"text":"哼"}'); } });
   h.host.chatTurn('a', '来玩猜拳'); h.host.chatDone('a', true); h.clock.advance(800);
   // Round 1.
   h.host.throwHand({ gameId: last(h)!.id, round: 1, hand: 'rock', source: 'click' }); await flush();
   for (let i = 0; i < 80 && last(h)!.round === 1; i++) { await flush(); const v = last(h)!; if (v.say) h.host.respond({ id: v.say.id, action: 'said' }); h.clock.advance(250); }
   // Round 2: the tease. Her words come a moment after the reveal.
   h.host.throwHand({ gameId: last(h)!.id, round: 2, hand: 'paper', source: 'click' }); await flush();
-  assert.ok(prompts.some(prompt => /其实出的是剪刀/u.test(prompt)), 'asked for the pretend cheat, naming the hand that beats paper');
+  assert.ok(prompts.some(prompt => /先比成剪刀/u.test(prompt)), 'asked for the pretend cheat, naming the hand that beats paper');
   for (let i = 0; i < 40 && last(h)!.phase !== 'reveal'; i++) h.clock.advance(100);
   h.clock.advance(800);
   assert.equal(last(h)!.phase, 'reveal');

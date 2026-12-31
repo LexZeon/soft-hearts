@@ -8,7 +8,7 @@ import type { AgentAppBridge } from '../electron/safety/agent-channel/app-tools'
 import { handbookDocsReader } from '../electron/safety/assistant/docs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const context = { signal: new AbortController().signal, check: () => {}, offerUndo: () => {} };
+const context = { signal: new AbortController().signal, check: () => {}, offerUndo: () => {}, unchanged: () => {}, partly: () => {} };
 const tool = createAppTools({} as AgentAppBridge, { docs: handbookDocsReader(root) }).find(item => item.name === 'read_handbook')!;
 const handbook = async (args: unknown) => tool.run(await (tool.prepare?.(tool.validate(args)) ?? tool.validate(args)), context) as Promise<unknown>;
 

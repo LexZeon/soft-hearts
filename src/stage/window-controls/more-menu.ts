@@ -11,13 +11,13 @@ export interface MoreMenuDom {
 
 export class MoreMenu {
   private openNow = false;
-  constructor(private readonly dom: MoreMenuDom, private readonly hooks: { opened?(): void; closed?(): void } = {}) {
+  constructor(private readonly dom: MoreMenuDom, private readonly hooks: { opened?(): void; closed?(): void; /** Before it is hidden; returns what to do after. */ closing?(): () => void } = {}) {
     this.paint();
   }
   get isOpen(): boolean { return this.openNow; }
   toggle(): void { if (this.openNow) this.close(); else this.open(); }
   open(): void { if (this.openNow) return; this.openNow = true; this.paint(); this.hooks.opened?.(); }
-  close(): void { if (!this.openNow) return; this.openNow = false; this.paint(); this.hooks.closed?.(); }
+  close(): void { if (!this.openNow) return; this.openNow = false; const after = this.hooks.closing?.(); this.paint(); after?.(); this.hooks.closed?.(); }
   /** Esc: closes the panel when it is open and says so (the caller then does nothing else with this key). */
   escape(): boolean { if (!this.openNow) return false; this.close(); return true; }
   private paint(): void {

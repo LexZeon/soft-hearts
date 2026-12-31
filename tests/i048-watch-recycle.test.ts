@@ -13,6 +13,8 @@ import { MemoryStore } from '../electron/memory/memory';
 import { MemoryRecycleBin } from '../electron/memory/memory-recycle-bin';
 import { forgetRecoverably, restoreRecoverably } from '../electron/memory/recoverable-forget';
 import { WatchTogether } from '../electron/senses/watch-notes/wiring';
+import { WatchNotesStore } from '../electron/senses/watch-notes/store';
+import { RecallTexts } from '../electron/senses/watch-notes/recall-texts';
 
 const T0 = 2_000_000_000_000, DAY = 86_400_000;
 const A = 'card-a', B = 'card-b', providerScope = 'claude-scope';
@@ -55,7 +57,8 @@ test('forget moves her watch notes into the chat entry: not recalled, files gone
     assert.deepEqual(await together.notes.list(A), [], 'the live notes are gone');
     assert.equal((await together.keywordStore.load(A)).size, 0, 'and their keywords');
     assert.equal(recalled(together, A, '那把红伞呢'), '', 'no longer recalled');
-    assert.equal(await together.screenshots.get(A, `s-${A}`), null, 'the ephemeral screenshot cache goes right away');
+    const frames = async () => (await readdir(path.join(dir, 'watch-screens'), { recursive: true })).filter(f => f.endsWith('.frame')).map(f => path.basename(f));
+    assert.deepEqual(await frames(), [`${T0}_s-${B}.frame`], 'only the other character keeps a screenshot');
     // The data is in the bin entry's file, and only there.
     const files = await readdir(path.join(dir, 'recycle-bin', A));
     assert.equal(files.length, 2);
@@ -63,7 +66,7 @@ test('forget moves her watch notes into the chat entry: not recalled, files gone
     // Another character is untouched.
     assert.equal((await together.notes.list(B)).length, 1);
     assert.match(recalled(together, B, '那个蓝杯呢'), /蓝杯/u);
-    assert.ok(await together.screenshots.get(B, `s-${B}`));
+    assert.deepEqual(await frames(), [`${T0}_s-${B}.frame`]);
 
     const restored = await restoreRecoverably(forgot.entries[0].id, ports);
     assert.equal(restored.count, 1);
@@ -111,4 +114,50 @@ test('watch notes with no chat memory get an entry of their own and come back th
     assert.deepEqual(forgot.failed, ['chat']);
     assert.equal((await together.notes.list(A)).length, 1, 'a bin that cannot write keeps her watch notes too');
   });
+});
+
+test('a line taken back as talk leaves her other watch notes to be recalled, at once and with a new one beside them', async () => {
+  await rig(async ({ together }) => {
+    const umbrella = note('n1', '红伞'), cup = note('n2', '蓝杯');
+    await together.notes.add(A, umbrella); await together.keywords.ensure(A); await together.texts.ensure(A);
+    assert.match(recalled(together, A, '那把红伞呢'), /红伞/u, 'fixture');
+    together.listenPorts().heardTaken!(A, [T0], []);
+    assert.match(recalled(together, A, '那把红伞呢'), /红伞/u, 'nothing of it went away');
+    await together.notes.add(A, cup); together.texts.added(A, cup); await together.keywords.ensure(A); await together.texts.ensure(A);
+    assert.match(recalled(together, A, '那把红伞呢'), /红伞/u); assert.match(recalled(together, A, '那个蓝杯呢'), /蓝杯/u);
+  });
+});
+
+test('a new note before the old ones were ever read, or while they are being read: both are recalled; what goes meanwhile does not come back', async () => {
+  await rig(async ({ together }) => {
+    await together.notes.add(A, note('n1', '红伞')); await together.notes.add(A, note('n3', '黄灯')); await together.notes.add(A, note('n2', '蓝杯'));
+    const fresh = () => new RecallTexts({ readNote: () => null }, together.notes), seen = (texts: RecallTexts) => ['n1', 'n2', 'n3'].filter(id => texts.text(A, `watch:${id}`, 'watch') !== null);
+    const before = fresh(); before.added(A, note('n2', '蓝杯')); assert.deepEqual(seen(before), ['n2']);
+    await before.ensure(A); assert.deepEqual(seen(before), ['n1', 'n2', 'n3'], 'told of one first, then read');
+    const during = fresh(), reading = during.ensure(A); during.added(A, note('n2', '蓝杯')); during.gone(A, ['n3']); await reading;
+    assert.deepEqual(seen(during), ['n1', 'n2'], 'told of one and rid of one while reading');
+    during.added(A, note('n3', '黄灯')); assert.deepEqual(seen(during), ['n1', 'n2'], 'a write that ends late does not bring it back');
+    const all = fresh(), old = all.ensure(A); all.forget(A); await old; assert.deepEqual(seen(all), [], 'all of hers forgotten while they were being read');
+    await all.ensure(A); assert.deepEqual(seen(all), ['n1', 'n2', 'n3']);
+  });
+});
+
+test('the notes could not be opened the first time: that is not "she has none", the next turn reads them again', async () => {
+  let held = true;
+  const texts = new RecallTexts({ readNote: () => null }, { list: async () => [], opened: async () => held ? null : [note('n1', '红伞')] });
+  await texts.ensure(A); assert.equal(texts.text(A, 'watch:n1', 'watch'), null);
+  held = false; await texts.ensure(A); assert.match(texts.text(A, 'watch:n1', 'watch')!, /红伞/u);
+});
+
+test('a note that had to go while the disk refused: not read any more, and out of the file with the next one written', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'soft-watch-owed-'));
+  try {
+    let full = false; const { atomicWriteFile } = await import('../electron/foundation/atomic-file');
+    const store = new WatchNotesStore(dir, {}, undefined, async (file, data) => { if (full) throw new Error('disk full (made up)'); await atomicWriteFile(file, data); });
+    await store.add(A, note('n1', '红伞')); await store.add(A, note('n2', '蓝杯')); full = true;
+    await assert.rejects(store.remove(A, 'n1')); full = false;
+    assert.deepEqual((await store.list(A)).map(one => one.id), ['n2']);
+    await store.add(A, note('n3', '黄灯'));
+    const [file] = await readdir(path.join(dir, 'watch-notes')); assert.equal((await readFile(path.join(dir, 'watch-notes', file!), 'utf8')).includes('红伞'), false);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

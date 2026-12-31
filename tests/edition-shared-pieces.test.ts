@@ -27,7 +27,7 @@ test('the Claude edition: the same names, every page, the fake Claude Code, pict
   const claude = await probeSharedPieces();
   assert.equal(claude.edition, 'claude');
   assert.equal(claude.names.written, true);
-  assert.equal(claude.names.loginHint, '需要重新登录一次：看一下说明，在终端运行 claude 完成登录，然后点「重试」。');
+  assert.equal(claude.names.loginHint, '需要登录一次：看一下说明，在终端运行 claude 完成登录，然后点「重试」。');
   assert.match(claude.names.channelHints.command, /^Claude Code：三方互通打开时会自动接上/);
   assert.deepEqual(claude.pages, ALL_PAGES);
   assert.deepEqual(claude.smokePages, ALL_PAGES);
@@ -42,7 +42,7 @@ test('a made-up edition: its own names, no task or assistant page anywhere, its 
   const mumi = under('tests/fixtures/edition-direct.json');
   assert.equal(mumi.edition, 'mumi');
   assert.equal(mumi.names.written, false);
-  assert.equal(mumi.names.loginHint, '需要重新登录一次：看一下说明，在终端运行 mumi 完成登录，然后点「重试」。');
+  assert.equal(mumi.names.loginHint, '需要登录一次：看一下说明，在终端运行 mumi 完成登录，然后点「重试」。');
   assert.equal(mumi.names.installHint, '请安装 Mumi Direct，并在终端运行一次 mumi 登录，然后点「重试」。');
   for (const text of Object.values(mumi.names.channelHints) as string[]) assert.doesNotMatch(text, /Claude/);
   assert.match(mumi.names.channelHints.command, /^Mumi Direct：第一次安装时由它接上/);

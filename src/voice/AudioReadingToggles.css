@@ -3,15 +3,15 @@
 .audio-reading-toggles legend { padding: 0 .25rem; }
 .audio-reading-toggles__choice { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: .45rem; }
 .audio-reading-toggles__choice input { margin: 0; }
-.audio-reading-toggles__cell-status, .audio-reading-toggles__source-status, .audio-reading-toggles__total { font-size: .85em; overflow-wrap: anywhere; }
+.audio-reading-toggles__cell-status, .audio-reading-toggles__source-status, .audio-reading-toggles__total { font-size: .85em; overflow-wrap: anywhere; } /* small-ok: 设置页在 readable.css 里放大 */
 .audio-reading-toggles__cell-status { text-align: end; }
 
 .audio-rhythm-controls { display: grid; gap: 7px; grid-column: 1 / -1; min-width: 0; margin: 0; padding: 8px; border: 1px solid var(--sh-line); border-radius: var(--sh-radius-s); }
-.audio-rhythm-controls label { display: flex; gap: 7px; align-items: center; font-size: 11px; }
+.audio-rhythm-controls label { display: flex; gap: 7px; align-items: center; font-size: 11px; } /* small-ok: 设置页在 readable.css 里放大 */
 .audio-rhythm-controls input { accent-color: var(--sh-sense); }
-.audio-rhythm-controls legend { padding: 0 4px; font-size: 11px; }
-.audio-rhythm-controls output, .audio-rhythm-controls p { margin: 0; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
-.audio-rhythm-controls button { padding: 5px 9px; border: 1px solid var(--sh-line); border-radius: var(--sh-radius-s); color: inherit; background: var(--sh-raise); font-size: 11px; }
+.audio-rhythm-controls legend { padding: 0 4px; font-size: 11px; } /* small-ok: 设置页在 readable.css 里放大 */
+.audio-rhythm-controls output, .audio-rhythm-controls p { margin: 0; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; } /* small-ok: 设置页在 readable.css 里放大 */
+.audio-rhythm-controls button { padding: 5px 9px; border: 1px solid var(--sh-line); border-radius: var(--sh-radius-s); color: inherit; background: var(--sh-raise); font-size: 11px; } /* small-ok: 设置页在 readable.css 里放大 */
 
 /* The companion's reading panel shares the toolbar's compact, soft-green surface. */
 .pet-mode #ambient-audio-controls > .ambient-audio-panel:not([hidden]) {
@@ -30,7 +30,7 @@
   border-radius: var(--sh-radius-s);
   color: var(--sh-text);
   background: var(--sh-raise);
-  font-size: 11px;
+  font-size: 11px; /* small-ok: 小窗 */
 }
 .pet-mode #ambient-audio-controls > .ambient-audio-panel > button:hover {
   border-color: var(--sh-line-strong);
@@ -50,13 +50,13 @@
   border-radius: var(--sh-radius-s);
   background: var(--sh-tint);
 }
-.pet-mode #ambient-audio-controls .audio-reading-toggles legend { color: var(--sh-text); font-size: 11px; }
+.pet-mode #ambient-audio-controls .audio-reading-toggles legend { color: var(--sh-text); font-size: 11px; } /* small-ok: 小窗 */
 .pet-mode #ambient-audio-controls .audio-reading-toggles__choice { gap: 7px; min-height: 25px; }
 .pet-mode #ambient-audio-controls .audio-reading-toggles__choice input { accent-color: var(--sh-sense); }
 .pet-mode #ambient-audio-controls .audio-reading-toggles output {
   margin: 0;
   color: var(--sh-text);
-  font-size: 10px;
+  font-size: 10px; /* small-ok: 小窗 */
   line-height: 1.5;
 }
 
@@ -64,6 +64,6 @@
 .listen-together-switch { display: grid; gap: 6px; grid-column: 1 / -1; min-width: 0; padding: 8px; border: 1px solid var(--sh-line); border-radius: var(--sh-radius-s); }
 .listen-together-switch__choice { display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 600; }
 .listen-together-switch__choice input { margin: 0; accent-color: var(--sh-sense); }
-.listen-together-switch__status { font-size: 11px; overflow-wrap: anywhere; }
+.listen-together-switch__status { font-size: 11px; overflow-wrap: anywhere; } /* small-ok: 设置页在 readable.css 里放大 */
 .listen-together-switch__status[data-active="true"] { color: var(--sh-sense); }
-.listen-together-switch__note { margin: 0; font-size: 10px; line-height: 1.5; color: var(--sh-muted); overflow-wrap: anywhere; }
+.listen-together-switch__note { margin: 0; font-size: 10px; line-height: 1.5; color: var(--sh-muted); overflow-wrap: anywhere; } /* small-ok: 设置页在 readable.css 里放大 */

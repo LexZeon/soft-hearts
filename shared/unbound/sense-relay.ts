@@ -32,9 +32,10 @@ export const UNBOUND_SENSE_EVENTS = Object.freeze({
 
 /**
  * What her page may tell of hers (the companion window's noteJournalFact kinds 'gaze', 'music-reaction', 'music-verdict', noteMusicTier, and
- * since 2026-11-24 noteStageState: 'stage-state', what her body does to the sound, the one value the next turn's line says).
+ * since 2026-11-24 noteStageState: 'stage-state', what her body does to the sound, the one value the next turn's line says; since 2026-12-15
+ * 'arm-reach': what her arms can do on the model she shows, shared/unbound/arm-ability.ts, which her turn's line reads too).
  */
-export const HER_FACT_KINDS = Object.freeze(['gaze', 'music-reaction', 'music-verdict', 'music-tier', 'stage-state'] as const);
+export const HER_FACT_KINDS = Object.freeze(['gaze', 'music-reaction', 'music-verdict', 'music-tier', 'stage-state', 'arm-reach', 'real-looking'] as const);
 export type HerFactKind = typeof HER_FACT_KINDS[number];
 export const isHerFactKind = (value: unknown): value is HerFactKind => typeof value === 'string' && (HER_FACT_KINDS as readonly string[]).includes(value);
 

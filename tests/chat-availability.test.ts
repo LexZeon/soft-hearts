@@ -26,6 +26,28 @@ function setup(options: { cards?: { key: string } } = {}) {
   return { availability, clock, card, views, worked: () => worked };
 }
 
+test('a quota reset uses the next real reading of a repeated wall minute', () => {
+  const reset = (wall: string, now: string) => {
+    const { availability, clock } = setup();
+    clock.now = Date.parse(now);
+    availability.failure(new ClaudeFailureError('x', "You've hit your session limit · resets " + wall));
+    return availability.view().resumeAt;
+  };
+  const la = '1:45am (America/Los_Angeles)';
+  // The server reports a minute, not a second. A message in that minute keeps the existing grace.
+  assert.equal(reset(la, '2026-11-01T08:45:59.999Z'), Date.parse('2026-11-01T08:45:00Z'));
+  assert.equal(reset(la, '2026-11-01T08:46:00Z'), Date.parse('2026-11-01T09:45:00Z'));
+  assert.equal(reset(la, '2026-11-01T09:45:30Z'), Date.parse('2026-11-01T09:45:00Z'));
+  assert.equal(reset(la, '2026-11-01T09:05:00Z'), Date.parse('2026-11-01T09:45:00Z'));
+  assert.equal(reset(la, '2026-11-01T08:05:00Z'), Date.parse('2026-11-01T08:45:00Z'));
+  assert.equal(reset(la, '2026-11-01T09:50:00Z'), Date.parse('2026-11-02T09:45:00Z'));
+  assert.equal(reset('Nov 1, ' + la, '2026-11-01T08:55:00Z'), Date.parse('2026-11-01T09:45:00Z'));
+  assert.equal(reset('Sun ' + la, '2026-11-01T09:01:00Z'), Date.parse('2026-11-01T09:45:00Z'));
+  assert.equal(reset('12:45am (America/Los_Angeles)', '2026-11-01T08:05:00Z'), Date.parse('2026-11-02T08:45:00Z'));
+  assert.equal(reset('02:45 (Europe/Paris)', '2026-10-25T00:05:00Z'), Date.parse('2026-10-25T00:45:00Z'));
+  assert.equal(reset('01:45 (Australia/Lord_Howe)', '2026-04-04T15:05:00Z'), Date.parse('2026-04-04T15:15:00Z'));
+});
+
 test('a real quota failure makes chat unavailable with the reset time, and a working turn clears it', () => {
   const { availability, views } = setup();
   assert.deepEqual(availability.view(), { state: 'ok', checking: false });
@@ -119,8 +141,35 @@ test('unrecognised failures are reported as other and clear on the next success'
   assert.deepEqual(availability.notice(error), { kind: 'other', speak: true, line: null });
 });
 
-test('background callers: the wait depends on the cause, and login or a missing Claude Code never ends by itself', () => {
+test('the network minute survives a wall-clock rollback and starts over at the latest failure', t => {
+  let run = 50_000;
+  t.mock.method(performance, 'now', () => run);
   const { availability, clock } = setup();
+  availability.failure(NETWORK);
+  clock.now -= 3_600_000;
+  run += 59_999; clock.now += 59_999;
+  assert.equal(availability.isAvailable(), false);
+  assert.equal(availability.isAvailable(clock.now + 1), true, 'one millisecond from now');
+  run++; clock.now++;
+  assert.equal(availability.isAvailable(), true);
+  run += 1000; clock.now += 1000;
+  assert.equal(availability.isAvailable(), true);
+  assert.equal(availability.view().since, NOW);
+  availability.failure(NETWORK);
+  clock.now += 7_200_000;
+  assert.equal(availability.isAvailable(), false, 'turning the clock forward does not pay the wait');
+  run += 60_000;
+  assert.equal(availability.isAvailable(), true);
+  availability.success();
+  clock.now = NOW;
+  availability.failure(QUOTA);
+  run += 24 * 3_600_000;
+  assert.equal(availability.isAvailable(), false, 'a stated quota reset stays absolute');
+});
+
+test('background callers: the wait depends on the cause, and a lost login never ends by itself', t => {
+  const { availability, clock } = setup();
+  t.mock.method(performance, 'now', () => clock.now);
   availability.failure(QUOTA);
   assert.equal(availability.isAvailable(), false);
   clock.now = Date.UTC(2026, 10, 2, 21, 19);
@@ -138,11 +187,20 @@ test('background callers: the wait depends on the cause, and login or a missing 
   assert.equal(availability.isAvailable(), true);
   availability.success();
 
-  for (const detail of ['Not logged in · Please run /login', 'spawn claude ENOENT']) {
+  clock.now = NOW;
+  availability.failure(new ClaudeFailureError('x', 'Not logged in · Please run /login'));
+  clock.now = NOW + 30 * 24 * 3_600_000;
+  assert.equal(availability.isAvailable(), false);
+  availability.success();
+
+  // 2026-12-25: gone while it updates itself, or a wrong clock: looked at again (nothing is asked of the model by such a try).
+  for (const [detail, minutes] of [['spawn claude ENOENT', 2], ['SSL certificate is not yet valid', 10]] as const) {
     clock.now = NOW;
     availability.failure(new ClaudeFailureError('x', detail));
-    clock.now = NOW + 30 * 24 * 3_600_000;
+    clock.now = NOW + minutes * 60_000 - 1;
     assert.equal(availability.isAvailable(), false, detail);
+    clock.now = NOW + minutes * 60_000;
+    assert.equal(availability.isAvailable(), true, detail);
     availability.success();
   }
   assert.equal(availability.isAvailable(), true);

@@ -11,6 +11,13 @@ export interface PetReplyUpdate {
   interactionOpacity?: number;
   /** Ordinary completed reply only; proactive and ambient presentation keep their original mode. */
   segmented?: boolean;
+  /**
+   * The reply has arrived text the bubble does not show yet (the paced reveal, or waiting for her voice): while true a click on the
+   * bubble shows it all (docs/claude/2026-12-21-long-reply-pace.md). Sent when it changes.
+   */
+  more?: boolean;
+  /** All of the reply was asked for outside the bubble (the chat page's click): it stays where it is and can be scrolled. */
+  opened?: true;
   /** Ordinary chat only, sent with `text`: display-only layout of that exact text (R27). */
   pieces?: PetReplyPieces;
 }

@@ -50,6 +50,25 @@ export function t(key: string, params: UiCopyParams = {}): string {
     Object.hasOwn(params, name) ? String(params[name]) : marker);
 }
 
+/** Authored copy with {0}, {1}… filled in: how the functions that write a dialog's text take the language they write in. */
+export type CopyText = (source: string, ...values: readonly unknown[]) => string;
+/** The source line itself (Chinese), only filled in: what an agent reads, whatever the interface language. */
+export const sourceCopy: CopyText = (source, ...values) => source.replace(/\{(\d+)\}/g, (marker, index: string) => Number(index) < values.length ? String(values[Number(index)]) : marker);
+/** The line in the interface language (t's lookup): what the user reads. */
+export const uiCopy: CopyText = (source, ...values) => t(source, Object.fromEntries(values.map((value, index) => [String(index), String(value)])));
+
+/**
+ * The same for a word that means different things in different places (关闭: “Close” on a button, “Off” as a setting's value): the dictionary may hold it
+ * as `word〔where〕`; without such an entry it is the word's ordinary translation. In Chinese it is always the word itself.
+ */
+export const uiCopyIn = (where: string, source: string): string => {
+  const mark = `〔${where}〕`, found = t(`${source}${mark}`);
+  return found.endsWith(mark) ? t(source) : found;
+};
+
+/** Whole sentences of one paragraph, one after the other: Chinese puts nothing between them, English a space. Empty ones are left out. */
+export const joinSentences = (parts: readonly string[]): string => parts.filter(Boolean).join(activeUiLanguage === SOURCE_UI_LANGUAGE ? '' : ' ');
+
 /** UI presentation only. Never changes ASR, character persona, chat or protocol language. */
 export function resolveUiLanguage(preference: UiLanguagePreference, systemLocale: string): UiLanguage {
   if (preference !== 'system') return preference;

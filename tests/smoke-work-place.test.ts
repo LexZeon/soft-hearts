@@ -12,7 +12,7 @@ const load = (relative: string) => import(new URL(relative, import.meta.url).hre
 const helper = await load('../scripts/lib/smoke-isolation.mjs');
 const { pretrialEnvironment, pretrialWorkPlace } = await load('../scripts/pretrial/edition-fake.mjs');
 
-const owned = { codexHome: 'owned-home', sentinel: 'owned-missing', claudeHome: 'owned-claude-home', claudePlaceholder: 'owned-placeholder', profile: 'owned-profile', localAppData: 'owned-local' };
+const owned = { codexHome: 'owned-home', sentinel: 'owned-missing', claudeHome: 'owned-claude-home', claudePlaceholder: 'owned-placeholder', profile: 'owned-profile', localAppData: 'owned-local', home: 'owned-home-folder' };
 const readLogs = () => ({ spawns: [], turns: [] });
 const OPEN_LIKE = { agent: 'codex-like', script: 'scripts/editions/x/fake.mjs', marker: '--soft-hearts-fake-codex', reply: ['你好'], readLogs,
   process: 'whole-run', programVariable: 'MUMI_PATH', workPlaceVariable: 'MUMI_WORK_ROOT', pretrial: { script: 'scripts/editions/x/pretrial-fake.mjs', marker: '--soft-hearts-relay-codex' } };

@@ -39,8 +39,8 @@ test('really covers: with click-through on, the transparent edge of her window d
   assert.deepEqual(bodyFootprint(body, true), { x: 1100, y: 556, width: 200, height: 504 });
 });
 
-test('the step is the nearest clear place inside the work area, at most maxStep; none farther', () => {
-  const region = { x: 300, y: 742, width: 1244, height: 200 };
+test('the step is the nearest clear place at her side inside the work area, at most maxStep; none farther', () => {
+  const region = { x: 300, y: 742, width: 944, height: 200 };
   const home = { x: 1000, y: 470, width: 400, height: 560 }; // body 1100..1300 x 526..1030
   const target = stepAsideTarget(home, region, area, true)!;
   assert.ok(target);
@@ -48,10 +48,28 @@ test('the step is the nearest clear place inside the work area, at most maxStep;
   assert.ok(Math.hypot(target.x - home.x, target.y - home.y) <= STEP_ASIDE.maxStep);
   assert.ok(target.x >= area.x && target.y >= area.y && target.x + target.width <= area.width && target.y + target.height <= area.height);
   assert.equal(target.width, home.width); assert.equal(target.height, home.height);
+  assert.equal(target.y, home.y, 'sideways only');
   // A tall protected area under her whole body, wide on both sides: nowhere within reach.
   const huge = { x: 0, y: 0, width: 1920, height: 1040 };
   assert.equal(stepAsideTarget(home, huge, area, true), null);
   assert.deepEqual(decideStepAside({ current: home, home: null, region: huge, area, clickThrough: true, suppressed: false }).target, home, 'no place within reach: she stays');
+});
+
+// The user, 2026-12-30: opening the control window made her float up. She stood on the lower edge of the screen and the nearest free place was above.
+test('she never leaves the ground: with room only above her she stays, and a window reaching under the taskbar is not lifted either', () => {
+  const screen = { x: 0, y: 0, width: 1536, height: 912 };
+  for (const [width, height] of [[1100, 760], [1180, 820], [1280, 860], [960, 700]] as const) {
+    const control = { x: Math.round((1536 - width) / 2), y: Math.round((912 - height) / 2), width, height };
+    const region = { x: control.x, y: control.y + height - 200, width, height: 200 };
+    for (const y of [912 - 645, 912 - 600]) for (const x of [0, 285, 420, 571]) {
+      const home = { x, y, width: 965, height: 645 };
+      const { target } = decideStepAside({ current: home, home: null, region, area: screen, clickThrough: true, suppressed: false });
+      assert.equal(target.y, home.y, `control ${width}x${height}, she at ${x},${y}`);
+    }
+  }
+  const low = { x: 1000, y: 520, width: 400, height: 560 }; // 40 DIP under the work area's edge, and room at her right
+  const aside = stepAsideTarget(low, { x: 300, y: 742, width: 944, height: 200 }, area, true)!;
+  assert.ok(aside && aside.x > low.x); assert.equal(aside.y, low.y);
 });
 
 // ---------------------------------------------------------------- the moving part
@@ -61,7 +79,7 @@ function rig(options: { tickMs?: number } = {}) {
   const timers: { at: number; fn: () => void; id: number }[] = [];
   let nextId = 0;
   const win = { bounds: { x: 1000, y: 470, width: 400, height: 560 }, calls: [] as string[], destroyed: false };
-  const state = { region: { x: 300, y: 742, width: 1244, height: 200 } as StepRect | null, dragging: false, enabled: true, clickThrough: true };
+  const state = { region: { x: 300, y: 742, width: 944, height: 200 } as StepRect | null, dragging: false, enabled: true, clickThrough: true };
   let aside!: CompanionStepAside;
   const window = {
     isDestroyed: () => win.destroyed,
@@ -136,7 +154,7 @@ test('not while dragging: no move starts, a drag that begins mid-move stops it a
   r.state.dragging = false;
   r.aside.check(); r.advance(1000);
   assert.equal(r.win.calls.length, 0, 'released on the band: the user put her there, she stays');
-  r.state.region = { x: 310, y: 742, width: 1244, height: 200 }; // the control window moves a little
+  r.state.region = { x: 310, y: 742, width: 944, height: 200 }; // the control window moves a little
   r.aside.check(); r.advance(100);
   const calls = r.win.calls.length;
   assert.ok(calls > 0 && r.aside.moving, 'the move began');
@@ -150,7 +168,7 @@ test('not while dragging: no move starts, a drag that begins mid-move stops it a
   r.aside.check(); r.advance(1000);
   assert.equal(r.win.calls.length, calls, 'she stays where the user put her');
   // The control window moves: the rule applies again.
-  r.state.region = { x: 320, y: 742, width: 1244, height: 200 };
+  r.state.region = { x: 320, y: 742, width: 944, height: 200 };
   r.aside.check(); r.advance(1000);
   assert.ok(r.win.calls.length > calls);
   assert.equal(coversRegion(r.win.bounds, r.state.region, true), false);
@@ -183,8 +201,8 @@ test('a move by anyone else in the middle of her step stops the step at once', (
 
 test('farther than maxStep: no step even when a far place would be clear', () => {
   const home = { x: 1000, y: 470, width: 400, height: 560 }; // body 1100..1300 x 526..1030
-  const tall = { x: 0, y: 600, width: 1700, height: 440 }; // up needs 442; right clears only at x 1520 (520 away)
-  assert.equal(stepAsideTarget(home, tall, area, true), null);
+  const wide = { x: 600, y: 600, width: 900, height: 440 }; // clear at her right, 412 away
+  assert.equal(stepAsideTarget(home, wide, area, true), null);
 });
 
 test('hidden, minimized or out in Unbound: no move; a band she does not really cover: no move', () => {

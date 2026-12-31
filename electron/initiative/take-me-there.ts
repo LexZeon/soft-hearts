@@ -32,6 +32,9 @@ export class TakeMeThere {
     return { ticket: this.generation, destination: matchTakeMeThere(userText, this.currentName()) };
   }
 
+  /** I-257: `beginTurn` would find a page in these words. Nothing changes. */
+  wants(userText: unknown): boolean { return matchTakeMeThere(userText, this.currentName()) !== null; }
+
   private currentName(): string | undefined { try { return this.options.characterName?.(); } catch { return undefined; } }
 
   /** Character, conversation or provider changed, or a new turn began. */
@@ -52,6 +55,9 @@ export class TakeMeThere {
     return structuredClone(view);
   }
 
+  /** The computer's clock was set (electron/mood/mood-clock.ts): the button works for as long as it had left. */
+  clockMoved(by: number): void { if (this.active) this.active.expiresAt += by; }
+
   /** A tap from the owning window. Unknown, stale, foreign or malformed requests open nothing. */
   go(sender: number, request: unknown): boolean {
     const input = request && typeof request === 'object' && !Array.isArray(request) ? request as Record<string, unknown> : {};
@@ -62,6 +68,12 @@ export class TakeMeThere {
     this.options.open(active.view.destination);
     return true;
   }
+
+  /** How long the live button still works: the copy beside her leaves then (0: there is none). */
+  timeLeft(): number { return this.active ? Math.max(0, this.active.expiresAt - this.now()) : 0; }
+
+  /** A tap on the copy of the button beside her (electron/unbound/card-surface.ts): the same live offer, the same expiry. */
+  goMirrored(request: unknown): boolean { return this.active ? this.go(this.active.owner, request) : false; }
 
   private send(owner: number, view: TakeMeThereView): void {
     try { this.options.send(owner, structuredClone(view)); } catch { /* The window may be gone. */ }

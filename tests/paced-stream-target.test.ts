@@ -13,10 +13,11 @@ import type { ChatMessage, StreamEvent } from '../shared/contracts';
 import type { VoiceConversationEvent } from '../shared/voice/voice-conversation';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
 import { ReplyPresentationState } from '../src/brain/reply-presentation';
+import * as replyReveal from '../src/wiring/reply-reveal-wiring';
 import { statusNotice } from '../src/brain/chat-status-notice';
 import { ImmersiveNotice } from '../src/stage/ImmersiveNotice';
 import { formatReplySegments } from '../src/brain/reply-segments';
-import { SpeechBeatsView } from '../src/brain/speech-beats-view';
+import { SpeechBeatsView, voiceTerminalStreamEvent } from '../src/brain/speech-beats-view';
 import { speechBeatShownText } from '../shared/behaviors/speech-beats/history';
 import { appendReplyHistory, appendVoiceReply, trimReplyHistory } from '../src/brain/reply-history';
 import { buildCodexChatPrompt } from '../electron/brain/conversation-context';
@@ -38,7 +39,7 @@ import { rendererSource as readRendererSource } from './helpers/renderer-source'
 const mainSource = readRendererSource();
 const mainSha256 = createHash('sha256').update(mainSource).digest('hex');
 const ast = ts.createSourceFile('src/main.ts', mainSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = ['shown', 'renderReadout', 'syncBodyInputGate', 'onStream', 'receiveChat', 'receiveVoiceConversation', 'setHistory', 'setVoiceSpeechReady', 'stopChat', 'hideWaitingPresentation', 'beginChat', 'clearChat', 'endReplySpeech', 'addMessage',
+const names = ['shown', 'renderReadout', 'syncBodyInputGate', 'onStream', 'receiveChat', 'receiveVoiceConversation', 'dropHeld', 'setHistory', 'setVoiceSpeechReady', 'stopChat', 'hideWaitingPresentation', 'beginChat', 'clearChat', 'clearVoiceDrafts', 'endReplySpeech', 'addMessage',
   'replySpeechContext', 'kickCompletedReply', 'startStreamingReplySpeech', 'reportReplySpeechError', 'prepareReplySpeechPresentation', 'finishReplySpeechPresentation', 'acceptWindowVisibility', 'projectPetVisibility', 'displayFailure', 'clearCommandMessageRows', 'receiveReadoutControl'];
 const declarations = names.map(name => {
   const found = ast.statements.filter(statement => ts.isFunctionDeclaration(statement) && statement.name?.text === name);
@@ -65,23 +66,26 @@ function findVisibilityCallbacks(node: ts.Node): void {
 findVisibilityCallbacks(ast);
 assert.equal(callbackSources.host.length, 1); assert.equal(callbackSources.document.length, 1);assert.equal(callbackSources.segment.length, 1);
 const transpiled = transformSync(`function createFlow(deps: any) {
-  const {document,window,$,petUI,speech:speechOutput,chatChannel,chatContext,text,notify,setChatBusy,
+  const {document,window,$,petUI,speech:speechOutput,chatChannel,chatWho,text,notify,setChatBusy,
     renderReplyWaiting,renderAttachments,showCharacterGreeting,replyPresentation,
-    formatReplySegments,appendReplyHistory,appendVoiceReply,trimReplyHistory,isPet,windowKind,settings,stage,HTMLElement,VoiceDraftInput,characterName,CompletedReplySpeechQueue,splitReplySegments,reportReadingDropped,speechDropWhy,statusNotice} = deps;
+    formatReplySegments,appendReplyHistory,appendVoiceReply,trimReplyHistory,isPet,windowKind,settings,stage,HTMLElement,VoiceDraftInput,characterName,CompletedReplySpeechQueue,splitReplySegments,reportReadingDropped,speechDropWhy,statusNotice,outageDisplayText} = deps;
   let {activeChat,activeUser,reply,history,assistantNode,chatOwner,hostVisible,awaitingChatState} = deps.initial;
   // 边说边演 (src/wiring/speech-beats-wiring.ts): this window's view (it performs nothing here) and the history cleaner.
   const speechBeatsView = new SpeechBeatsView({ now: () => 0, setTimer: () => 0, clearTimer() {}, pacing: () => 'shown' });
   const bubbleFollow = () => ({ engage() {}, over() {}, heard() {}, segment() {} }); // I-165: not followed in this fixture
+  const { replyStatusLine, revealReply, settleReadoutStatus, markUnshownRow, followChat, paintChatRow, revealFromElsewhere } = replyReveal; // the real helpers of the chat line and the click
   const speechBeats = () => speechBeatsView, shownReplyText = (content: string) => speechBeatShownText(content).text;
   // 边说边演 (grey lines of a reloaded conversation): none in this fixture.
   const rememberRefilledRows = (_base: unknown, _rows: unknown) => {}, refilledRowsFor = (_history: unknown) => undefined, cleanChatRows = (_value: unknown) => null, drawChatRows = (_rows: unknown) => {};
   ${commandRowsDeclaration}
-  const readoutControlTurns = new Map(); const sendGuard = { release() {} }; // src/brain/send-guard.ts (its own tests: tests/typed-line-drops.test.ts)
+  const readoutControlTurns = new Map(); const sendGuard = { release() {}, forgetPictures() {}, pastedOf() {} }; // src/brain/send-guard.ts (its own tests: tests/typed-line-drops.test.ts)
   const voiceUiGroups = new Map<string, { epoch: string; seq: number; message: ChatMessage; node: HTMLElement }>();
   const voiceReplyIds = new Set<string>();
   const voiceDraftInput = new VoiceDraftInput();
   const voiceContinuationStatus = deps.voiceContinuationStatus;
-  const callControls = null; // I-091: no call in this fixture
+  const mediaInput = null; // no microphone in this fixture
+  const callControls = deps.callControls ?? null; // I-091: no call in this fixture unless a test says so
+  const talkYield = { holding: false, verdict() {}, stopped() {} }; // T held while she reads (tests/talk-over-her.test.ts): never here
   const voiceDraftRecords = new Map<string, { root: HTMLElement; text: HTMLTextAreaElement }>();
   ${voiceReadyDeclaration}
   let releaseReplySpeech = null, initiativeGeneration = 0, chatRefillGeneration = 0, provisionalInitiative = null,
@@ -115,7 +119,7 @@ const transpiled = transformSync(`function createFlow(deps: any) {
     async cancelReplySpeech(id) {queueEpoch++;deps.record?.('speech-queue-cancel',id);}
   },piece=>speechOutput.speak(piece.text,{...(ordinaryVoiceConfig??settings.voice)},piece.context),
     ()=>settings.voice.enabled&&(!isPet||(hostVisible&&!document.hidden)));
-  const replySpeechQueue = {get replyId(){return queue.replyId;},cancel:()=>queue.cancel(),speak(id){deps.record?.('speech-queue',id);queuedText=reply;queuedPieces=splitReplySegments(reply).filter(p=>p.text.trim());return queue.speak(id);}};
+  const replySpeechQueue = {get replyId(){return queue.replyId;},cancel:()=>queue.cancel(),wasCut:id=>queue.wasCut(id),finishCurrent:id=>queue.finishCurrent(id),speak(id){deps.record?.('speech-queue',id);queuedText=reply;queuedPieces=splitReplySegments(reply).filter(p=>p.text.trim());return queue.speak(id);}};
   const speech = {...speechOutput,stop(){replySpeechQueue.cancel();speechOutput.stop();}};
   ${declarations}
   const segmentCallback = ${callbackSources.segment[0]};
@@ -129,7 +133,7 @@ const transpiled = transformSync(`function createFlow(deps: any) {
   };
 }`, { loader: 'ts', target: 'es2022' }).code;
 // clearChat keeps the user's own draft snapshots when sharing is turned off (src/senses/look-send.ts, Codex T-205 round 4).
-const createFlow = new Function('uiText','uiHtml','uiMarkup','uiTemplate','draftAfterClear','SpeechBeatsView','speechBeatShownText',`${transpiled}\nreturn createFlow;`).bind(null, uiText, uiHtml, uiMarkup, uiTemplate, draftAfterClear, SpeechBeatsView, speechBeatShownText)() as (deps: Record<string, unknown>) => {
+const createFlow = new Function('replyReveal','uiText','uiHtml','uiMarkup','uiTemplate','draftAfterClear','SpeechBeatsView','speechBeatShownText','voiceTerminalStreamEvent',`${transpiled}\nreturn createFlow;`).bind(null, replyReveal, uiText, uiHtml, uiMarkup, uiTemplate, draftAfterClear, SpeechBeatsView, speechBeatShownText, voiceTerminalStreamEvent)() as (deps: Record<string, unknown>) => {
   onStream(event: StreamEvent): void;
   receiveChat(message: Record<string, unknown>): void;
   receiveVoiceConversation(event: VoiceConversationEvent): void;
@@ -157,7 +161,7 @@ class StubNode {
   remove() { this.removed = true; }
 }
 type Call = { type: string; args: unknown[] };
-function fixture(options: { developer?: boolean; isPet?: boolean; accepted?: boolean; active?: boolean; body?: string; voice?: boolean; owner?: 'pet' | 'controls'; history?: ChatMessage[]; notice?: ImmersiveNotice; backend?: 'claude' } = {}) {
+function fixture(options: { developer?: boolean; isPet?: boolean; accepted?: boolean; active?: boolean; body?: string; voice?: boolean; owner?: 'pet' | 'controls'; history?: ChatMessage[]; notice?: ImmersiveNotice; backend?: 'claude'; inCall?: boolean } = {}) {
   const isPet = options.isPet ?? true, id = 'accepted-chat', user: ChatMessage = { role: 'user', content: '原问题：先解释，不执行。' };
   const body = options.body ?? '第一句。第二句。\n```js\nconst literal = "<b> & raw";\n```';
   const calls: Call[] = [], record = (type: string, ...args: unknown[]) => calls.push({ type, args });
@@ -188,14 +192,15 @@ function fixture(options: { developer?: boolean; isPet?: boolean; accepted?: boo
   const settings = structuredClone(DEFAULT_SETTINGS); settings.provider.kind=options.backend??'claude'; settings.voice.enabled = options.voice ?? true;
   const voiceStatus = {textContent:'',hidden:false,setAttribute(){}};
   const api = createFlow({
+    callControls: options.inCall ? { inCall: true, readsOut: false, text() {}, firstChar() {}, replyDone() {}, overHerHeld() {} } : null,
     voiceContinuationStatus:new VoiceContinuationStatus(voiceStatus as unknown as HTMLElement),
     document: { hidden: false, activeElement: null, createElement: () => new StubNode(), getElementById: () => null },
-    WindowVisibilityTracker, replyMayRun, conciseFailure, statusNotice, developerMode: options.developer, immersiveNotice: options.notice, // I-222: statusNotice (src/brain/chat-status-notice.ts)
+    WindowVisibilityTracker, replyMayRun, conciseFailure, statusNotice, outageDisplayText: () => null, developerMode: options.developer, immersiveNotice: options.notice, // I-222: statusNotice (src/brain/chat-status-notice.ts)
     HTMLElement: StubNode, stage: { setBodyInputBlocked: (blocked: boolean) => record('body-input', blocked), setVisible: (visible: boolean) => record('stage-visible', visible) },
-    window: { desktop: { cancel: async (cancelled: string) => { record('cancel', cancelled); },
+    window: { desktop: { noteReplySpeechHeard: async () => {}, cancel: async (cancelled: string) => { record('cancel', cancelled); },
       acknowledgeReplySpeechReady:async(replyId:string)=>{record('speech-ready',replyId);return true;},cancelReplySpeech:async(replyId:string)=>{record('speech-queue-cancel',replyId);} } },
     $: (key: string) => nodes.get(key), petUI: isPet ? petUI : undefined, speech,
-    chatChannel: { postMessage: (message: unknown) => record('broadcast', message) }, chatContext: () => 'same-context',
+    chatChannel: { postMessage: (message: unknown) => record('broadcast', message) }, chatWho: () => 'same-context',
     text: (key: string, value: string) => { record('text', key, value); const node = nodes.get(key); if (node) node.textContent = value; },
     notify: (...args: unknown[]) => record('toast', ...args), setChatBusy: (...args: unknown[]) => record('busy', ...args),
     renderReplyWaiting: (...args: unknown[]) => record('waiting-state', ...args), renderAttachments() {}, showCharacterGreeting() {},
@@ -323,4 +328,32 @@ test('R27 wiring: the actual renderReadout hands stable sentence ends to the pet
  f.onStream(event(f.id,'delta','第一句。'));f.onStream(event(f.id,'delta','第二句。'));
  assert.deepEqual(f.of('show').map(c=>[c.args[0],c.args[2],c.args[3],c.args[4]]),[['第一句。',f.id,false,[4]]]);
  f.advance(650);assert.deepEqual(f.of('show').at(-1)!.args.slice(0,5),['第一句。第二句。',true,f.id,false,[4,8]]);
+});
+
+// 2026-12-24: in a call her reply is read while it is written. The microphone closing (switch, "关掉麦克风", full screen left, unplugged)
+// stops that reply being written, but the sentence being heard plays out; anything else that cancels it still stops her at once.
+function callReading(micClosed: boolean) {
+ const f=fixture({active:false,body:'',voice:true,inCall:true});
+ const identity={epoch:'voice-epoch',owner:'pet' as const,groupId:'voice-group'}; // no-pet-ok: the window's owner id
+ f.receiveVoiceConversation({...identity,type:'row',seq:1,text:'原语音问题'});
+ f.receiveVoiceConversation({...identity,type:'start',replyId:f.id});
+ f.receiveVoiceConversation({...identity,type:'delta',replyId:f.id,text:'第一句。第二句。'});
+ return {f,cancel:()=>f.receiveVoiceConversation({...identity,type:'cancelled',replyId:f.id,...(micClosed?{micClosed:true as const}:{})})};
+}
+
+test('the microphone closing while she reads a call reply leaves the sentence being heard, and nothing after it is read',async()=>{
+ const {f,cancel}=callReading(true);await drain();await drain();
+ assert.equal(f.speechPending(),true,'she is saying the first sentence');
+ const stops=f.of('speech-stop').length;cancel();await drain();
+ assert.equal(f.of('speech-stop').length,stops,'her voice goes on');assert.equal(f.speechPending(),true);
+ assert.equal(f.state().activeChat,null,'the reply itself has ended');
+ assert.equal(f.state().history.filter(m=>m.role==='assistant').length,1,'kept once, as shown');
+ await f.finishSpeech();assert.equal(f.of('speech').length,1,'nothing of the cut reply is read after that sentence');
+});
+
+test('a call reply cancelled for any other reason stops her at once',async()=>{
+ const {f,cancel}=callReading(false);await drain();await drain();
+ assert.equal(f.speechPending(),true);
+ cancel();await drain();
+ assert.ok(f.of('speech-stop').length>0);assert.equal(f.speechPending(),false);
 });

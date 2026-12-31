@@ -289,7 +289,7 @@ export class CharacterUnderstandingPanel {
     for (const edit of edits) {
       const item = element('li');
       const where = edit.field ? uiTemplate`${uiText(CARD_FIELD_LABELS[edit.field])}：` : '';
-      item.append(element('span', '', `${where}「${edit.quote}」 → 「${edit.suggestion}」`));
+      item.append(element('span', '', uiText('{0}「{1}」 → 「{2}」', where, edit.quote, edit.suggestion)));
       if (edit.reason) item.append(element('p', 'understanding-reason', edit.reason));
       list.append(item);
     }

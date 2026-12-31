@@ -30,6 +30,7 @@ const dayKey = (now: number): string => { const d = new Date(now); return `${d.g
 
 /** startPoseAndFace calls this once. */
 export function wirePoseUses(needs: PoseUsesNeeds): PoseUsesHost {
+  herId = () => needs.journalCharacterId();
   poseUses = new PoseUsesHost({
     dayKey,
     language: () => { const cards = needs.characterCards(); return cards ? cardLanguageOf(cards.getActive()) : 'zh-CN'; },
@@ -45,15 +46,20 @@ export function wirePoseUses(needs: PoseUsesNeeds): PoseUsesHost {
     // #3 sends only when a typed message could go now: chat available, not typing, no call, no turn running, the control window there.
     canAnswer: () => { const controls = needs.controls(); return chatAvailability.isAvailable() && Date.now() >= userInputUntil && !voiceCallOn() && !needs.chatRunning() && !!controls && !controls.isDestroyed(); },
     // The control window's own chat box path (the same message full-screen Unbound's small box uses: src/wiring/control-window-wiring.ts).
-    answer: text => { const controls = needs.controls(); if (!controls || controls.isDestroyed()) return false; controls.webContents.send('desk:unbound-say', text); return true; },
+    answer: text => { const controls = needs.controls(); if (!controls || controls.isDestroyed()) return false; controls.webContents.send('desk:unbound-say', { text, nod: true }); return true; },
     journal: row => { needs.record({ type: 'pose-use', characterId: needs.journalCharacterId(), ...row }); },
   });
   return poseUses;
 }
 
+let herId: () => string | null = () => null;
+
+/** This message is a nod or a shake sent as the user's answer: nothing heard lately goes with it (electron/wiring/brain-chat-wiring.ts). */
+export function nodTurn(text: unknown): boolean { try { return poseUses?.nodTurn(text) === true; } catch { return false; } }
+
 /** The chat turn's pose lines ('' when none): read through momentsChatTurn. */
-export function poseUsesChatTurn(text: unknown): string {
-  try { return poseUses?.chatTurn(text) ?? ''; } catch { return ''; }
+export function poseUsesChatTurn(text: unknown, owner: string | null = null): string {
+  try { return poseUses?.chatTurn(text, !!owner && !!herId() && owner !== herId()) ?? ''; } catch { return ''; }
 }
 
 /** A window's 'pose-use' fact (noteJournalFact): #1 her reading paused / resumed / ended, #2 a turned face held a barge-in. */

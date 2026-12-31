@@ -42,13 +42,14 @@ function ownVertices(mesh: SkinnedMesh, bones: Set<Bone>, visit: (p: Vector3, bo
   const position = mesh.geometry?.getAttribute('position'), skinIndex = mesh.geometry?.getAttribute('skinIndex'), skinWeight = mesh.geometry?.getAttribute('skinWeight');
   if (!position || !skinIndex || !skinWeight || !mesh.skeleton) return;
   const list = mesh.skeleton.bones, p = new Vector3(), moves = openMouthMoves(mesh);
+  mesh.updateWorldMatrix(true, false); // once: localToWorld would walk up from the mesh for every vertex
   for (let i = 0; i < position.count; i++) {
     let best = -1, weight = 0;
     for (let k = 0; k < skinIndex.itemSize; k++) { const w = skinWeight.getComponent(i, k); if (w > weight) { weight = w; best = skinIndex.getComponent(i, k); } }
     const bone = list[best];
     if (!bone || !bones.has(bone)) continue;
     mesh.getVertexPosition(i, p);
-    visit(mesh.localToWorld(p), bone, moves?.[i] ?? 0);
+    visit(p.applyMatrix4(mesh.matrixWorld), bone, moves?.[i] ?? 0);
   }
 }
 

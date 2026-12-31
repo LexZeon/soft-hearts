@@ -101,7 +101,7 @@ test('a list file that does not read is left exactly as it is and nothing is wri
   await s.close(); await again.close();
 }));
 
-test('turning the switch off by hand deletes every upcoming file (and only those): other characters, an unreadable one, and leaves profiles alone', () => withDir(async dir => {
+test('turning the switch off keeps every upcoming file and shows none; deleting what was recorded takes every one (and only those): other characters, an unreadable one', () => withDir(async dir => {
   const s = wired(dir); await s.profiles.activate(a); await s.on();
   await s.book.add({ from: 's1', items: [plan] });
   await s.book.add({ from: 's2', scope: idOf(b), items: [plan] } as never);
@@ -109,6 +109,9 @@ test('turning the switch off by hand deletes every upcoming file (and only those
   assert.equal((await names(dir, 'upcoming-')).length, 3);
   const profileBytes = await readFile(profileFile(dir), 'utf8');
   s.rec.on = false; s.profiles.setEnabled(false); await s.profiles.settled(); await s.upcoming.settled();
+  assert.equal((await names(dir, 'upcoming-')).length, 3, 'off: kept'); assert.deepEqual(s.profiles.view().upcoming, []);
+  s.rec.on = true; s.profiles.setEnabled(true); assert.equal(s.profiles.view().upcoming?.length, 1, 'on: read again'); s.rec.on = false; s.profiles.setEnabled(false); await s.profiles.settled();
+  await s.upcoming.purgeAll();
   assert.deepEqual(await names(dir, 'upcoming-'), [], 'all of them');
   assert.ok((await names(dir, 'profile-')).length >= 1, 'the profile files are still there');
   assert.ok((await readFile(profileFile(dir), 'utf8')).length > 0 && profileBytes.length > 0);

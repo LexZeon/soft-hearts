@@ -51,7 +51,7 @@ test('a click is the "我出了什么" input: once per round, with the round it 
     speak: async (id, text) => { said.push(`speak ${id} ${text}`); }, ended: id => said.push(`ended ${id}`) };
   const overlay = new RpsOverlay(root as never, { rpsGet: async () => null, rpsThrow: async input => { throws.push(input); return 'accepted'; },
     rpsRespond: async input => { responses.push(input); return true; },
-    rpsEvents: callback => { emit = callback; return () => {}; } }, { stage: { setRps: value => staged.push(value) }, say, now: () => 0, document: doc as never });
+    rpsEvents: callback => { emit = callback; return () => {}; } }, { stage: { setRps: value => { staged.push(value); } }, say, now: () => 0, document: doc as never });
   await overlay.init(); await flush();
   emit(view());
   const buttons = all(root).filter(n => n.className === 'rps-hand');
@@ -220,4 +220,28 @@ test('round 028: the overlay answers `skipped` for a line it did not show, `said
   // 2026-11-25: each one says why it was not read aloud (a chat had the window; read-aloud was off), so the journal can show it.
   assert.deepEqual(responses, [{ id: 'g1l1', action: 'skipped', unread: 'busy' }, { id: 'g1l2', action: 'said', unread: 'voice-off' }]);
   overlay.dispose();
+});
+
+test('a closing event outranks the pending initial game snapshot, including its score and speech', async () => {
+  for (const close of [true, false]) {
+    const root = new Element('div'), staged: (RpsView | null)[] = [], receipts: string[] = [];
+    let emit: (value: RpsView | null) => void = () => {};
+    let resolve!: (value: RpsView) => void;
+    const pending = new Promise<RpsView>(done => { resolve = done; });
+    const overlay = new RpsOverlay(root as never, {
+      rpsGet: () => pending, rpsThrow: async () => 'accepted',
+      rpsRespond: async input => { receipts.push(input.id); return true; },
+      rpsEvents: callback => { emit = callback; return () => {}; },
+    }, { stage: { setRps: value => { staged.push(value); } }, document: doc as never });
+    const init = overlay.init();
+    if (close) emit(null);
+    const end = view({ phase: 'end', accepting: false, result: 'her', score: { her: 2, user: 0 },
+      revealed: { hand: 'paper', intent: 'fair', nonce: 'n' }, outcome: 'her', userHand: 'rock', say: { id: 'result', text: '赢啦' } });
+    resolve(end); await init; await flush();
+    try {
+      assert.deepEqual(staged, [close ? null : end]);
+      assert.equal(root.children[0].hidden, close);
+      assert.deepEqual(receipts, close ? [] : ['result']);
+    } finally { overlay.dispose(); }
+  }
 });

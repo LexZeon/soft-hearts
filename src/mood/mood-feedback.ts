@@ -43,6 +43,8 @@ export interface StageMoodState {
   responding: boolean;
   /** Main mood stays in `mood`; a companion only modifies its rendering. */
   companion?: string | null;
+  /** How strong that companion is (MoodSnapshot.tendencies: 0 at her own baseline, about 1 ten points above it). */
+  lift?: number;
   context?: MoodContext;
   trend?: Partial<Record<MoodChannel, number>>;
   fast?: Partial<Record<MoodChannel, 'up' | 'down' | 'steady'>>;
@@ -99,6 +101,10 @@ const SERIOUS = /^(关切|担心|紧张|失落|不满|伤感|想念|害怕|conce
 /** The labels whose share of the mood's reading reads as sad in her body (the soft layer's slump): their own weight. */
 const SLUMPS: Readonly<Record<string, number>> = Object.freeze({ sad: 1, 伤感: 1, disappointed: 0.8, 失落: 0.8, longing: 0.4, 想念: 0.4 }); // ui-zh-ok: mood labels as data
 const SAD = /^(sad|disappointed|伤感|失落)$/;
+/** The companions that say she is above her own baseline and pleased (shared/foundation/mood.ts tendencies). */
+const PLEASED: ReadonlySet<string> = new Set(['close', 'comfortable', 'playful']);
+/** How strong the companion is (1: about ten points above her own baseline) from which a stroke narrows her eyes by all of the feeling (I-306). */
+const FELT_LIFT = 1;
 
 /** Local, bounded offsets. Never changes a VMD, camera, window or internal mood. */
 export class MoodFeedback {
@@ -253,7 +259,12 @@ export class MoodFeedback {
       smileTarget += weight * (grave ? 0
         : (acknowledge ? (pleasant ? (ack === 1 ? 0.27 : 0.16 + 0.11 * ack) : 0.09 * ack) : 0.16 * (idleShare ?? (pleasant ? 1 : 0))) * face * (1 + positive * 0.5) * (1 - negative * 0.75) * (wistful ? 0.65 : 1));
       if (pleasant && comfortable) deepWeight += weight;
-      eyeTarget += weight * (pleasant ? 0.38 * (comfortable ? 1.15 : 1) : grave && comfortable ? 0.05 : 0) * face * touching;
+      // I-306: under a stroke her eyes narrow by the feeling her smile reads too (share), not only by a pleasant name: with a pleasant
+      // companion (above her own baseline) a calm label narrows them as far as that feeling goes, from nothing at her baseline to all of it
+      // FELT_LIFT (a companion is there from the first hundredth of a point on: its name alone would switch the lids).
+      const named = pleasant ? 0.38 * (comfortable ? 1.15 : 1) : grave && comfortable ? 0.05 : 0;
+      const felt = !grave && PLEASED.has(c.label) ? 0.38 * (share?.pleasant ?? 0) * smoothstep(number(state.lift ?? 0, 0, 100) / FELT_LIFT) : 0;
+      eyeTarget += weight * Math.max(named, felt) * face * touching;
     }
     // A long, comfortable pat: toward PAT_DEEP_CLOSE of her own full amount (face 1 = her usual expressiveness), never below the base.
     const deep = deepPat * Math.min(1, deepWeight);

@@ -13,6 +13,7 @@ import { ChatSettingProposals } from '../electron/brain/chat-settings';
 import { AudioCaptureHost } from '../electron/senses/audio-capture-host';
 import { createHostBridge, type AgentHostWiring, type IpcHandler } from '../electron/safety/agent-channel/bridge';
 import { senseCardApplier } from '../electron/senses/sense-cards';
+import { senseTools } from '../electron/safety/agent-channel/tools/senses';
 import { setUiLanguage } from '../shared/foundation/ui-language';
 
 setUiLanguage('zh-CN');
@@ -59,6 +60,15 @@ test('rhythm only: the facts say the computer\'s sound is on for the rhythm, and
   assert.equal(done?.state, 'applied');
   assert.equal(w.dancing(), false, 'the off card stops the rhythm too');
   assert.equal(w.bridge.perception!().systemAudioRhythmOnly ?? false, false);
+});
+
+test('set_perception on, the words refused: the answer says the sound is captured for the rhythm, never that nothing was opened; off stops it (2026-12-30)', async () => {
+  const w = world({ words: false });
+  const tool = senseTools({ bridge: w.bridge } as never).find(item => item.name === 'set_perception')!, context = { check: () => {}, unchanged: () => {}, offerUndo: () => {} } as never;
+  const on = await tool.run(tool.validate({ kind: 'system_audio', state: 'on' }), context) as { rhythmOnly?: boolean; note?: string };
+  assert.equal(w.dancing(), true); assert.equal(on.rhythmOnly, true); assert.match(on.note!, /在采.*只听得到节奏/u); assert.doesNotMatch(on.note!, /^没有打开/u);
+  const off = await tool.run(tool.validate({ kind: 'system_audio', state: 'off' }), context) as { on: boolean; rhythmOnly?: boolean; note?: string };
+  assert.deepEqual([w.dancing(), off.on, off.rhythmOnly, off.note], [false, false, undefined, undefined]);
 });
 
 test('with words, the facts are as before: the purpose is on, no rhythm-only mark; nothing on, no off card', async () => {

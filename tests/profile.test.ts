@@ -8,6 +8,8 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { prepareProfileDirectory } from "../electron/profile";
@@ -52,6 +54,31 @@ test("profile rename prefers the previous profile, copies only settings and reta
   } finally {
     await rm(appData, { recursive: true, force: true });
   }
+});
+
+test("two starts at the same moment, or one that ends in the middle of the copy: settings.json is there whole or not at all, and one that exists is kept", async () => {
+  const appData = await mkdtemp(path.join(os.tmpdir(), "soft-hearts-profile-"));
+  const real = { ...fs };
+  const patch = (name: "copyFileSync" | "linkSync", value: unknown) => { (fs as unknown as Record<string, unknown>)[name] = value; syncBuiltinESMExports(); };
+  try {
+    await mkdir(path.join(appData, "delicate-hearts"));
+    await writeFile(path.join(appData, "delicate-hearts", "settings.json"), '{"whole":true}');
+    const directory = path.join(appData, "soft-hearts-claude-dev"), target = path.join(directory, "settings.json");
+    // The process dies halfway through the copy.
+    patch("copyFileSync", (_from: string, to: string) => { real.writeFileSync(to, '{"who'); throw Object.assign(new Error("cut off"), { code: "EIO" }); });
+    assert.throws(() => prepareProfileDirectory(appData), /cut off/);
+    assert.ok(!fs.existsSync(target), "no half file: the next start copies again");
+    // The other instance gets there first, between this one's copy and its place.
+    patch("copyFileSync", (from: string, to: string) => { real.copyFileSync(from, to); if (!real.existsSync(target)) real.writeFileSync(target, "the other one's"); });
+    prepareProfileDirectory(appData);
+    assert.equal(await readFile(target, "utf8"), "the other one's");
+    await rm(target);
+    // A disk without links.
+    patch("copyFileSync", real.copyFileSync); patch("linkSync", () => { throw Object.assign(new Error("no links"), { code: "EPERM" }); });
+    prepareProfileDirectory(appData);
+    assert.equal(await readFile(target, "utf8"), '{"whole":true}');
+    assert.deepEqual(await readdir(directory), ["settings.json"]);
+  } finally { patch("copyFileSync", real.copyFileSync); patch("linkSync", real.linkSync); await rm(appData, { recursive: true, force: true }); }
 });
 
 test("profile rename falls back to the older profile only when previous settings are absent", async () => {

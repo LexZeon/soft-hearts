@@ -60,24 +60,25 @@ export class PetPull {
   get active(): boolean { return this.pointer !== null; }
 
   /** A press not on her cheek (`point`: CSS px in the surface). True when it is a press on her: the pointer is now ours. */
-  press(pointerId: number, point: { x: number; y: number }): boolean {
+  press(pointerId: number, point: { x: number; y: number }, at = this.now()): boolean {
     if (this.pointer !== null) return false;
     let hit: Hit | null = null;
     try { hit = this.options.stage.pullHit(point.x, point.y); } catch { hit = null; }
     if (!hit) return false;
     try { this.surface.setPointerCapture(pointerId); if (!this.surface.hasPointerCapture(pointerId)) return false; } catch { return false; }
-    this.pointer = pointerId; this.hit = hit; this.last = { ...point }; this.pressedAt = this.now();
+    this.pointer = pointerId; this.hit = hit; this.last = { ...point }; this.pressedAt = at;
     this.session.down(point.x, point.y, this.pressedAt, { part: hit.part, side: hit.side }, hit.heightPx);
     this.options.stage.softPress?.(hit, point.x, point.y);
     try { this.session.setSoftSpan(this.options.stage.softSpan?.() ?? null); } catch { /* a soft stretch is never a reason for an error */ }
     return true;
   }
 
-  move(point: { x: number; y: number }): void {
+  /** `at` (here and at the release): when the hand did it, by the event's own stamp; the pacing of her body stays on the page's clock. */
+  move(point: { x: number; y: number }, at = this.now()): void {
     if (this.pointer === null) return;
     this.last = { ...point };
     this.options.stage.softHand?.(point.x, point.y);
-    const phase = this.session.move(point.x, point.y, this.now());
+    const phase = this.session.move(point.x, point.y, at);
     if (phase === 'started') this.begin();
     if ((phase === 'started' || phase === 'pulling') && this.now() >= this.followFrom) this.options.stage.pullTo(point.x, point.y);
   }
@@ -93,9 +94,11 @@ export class PetPull {
   }
 
   /** The release: a pull ends 'released' (a press that never became one reports nothing). */
-  release(): void {
+  release(at = this.now()): void {
+    // Held long enough while no tick of ours ran (a busy page): the press was a pull, as it would have been.
+    if (this.pointer !== null && this.session.tick(at) === 'started') { this.begin(); this.session.tick(at); }
     const pulling = this.session.phase === 'pulling';
-    this.session.up(this.now());
+    this.session.up(at);
     if (pulling) this.options.stage.pullEnd();
     this.drop();
   }

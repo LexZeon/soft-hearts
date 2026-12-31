@@ -44,7 +44,7 @@ function host(options: { typing?: () => boolean; asleep?: boolean } = {}) {
   const c = clock(), sequence = new CloseBeatSequence(c.ports);
   const closePorts: CloseMomentPorts = {
     clock: () => now, random: () => 0.4, day: () => 'today', mood: () => ({ ...WARM }), view: () => null,
-    typing: options.typing ?? (() => false), playing: () => false, moment: () => true,
+    typing: options.typing ?? (() => false), moment: () => true,
   };
   const close = new CloseMomentsHost(closePorts);
   const ports: PeekPorts = {

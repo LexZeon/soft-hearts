@@ -41,16 +41,21 @@ export function watchFramePrompt(previous: string | null): string {
   return `这是屏幕上这一刻的样子。${before}\n只输出那一行 JSON。`;
 }
 
-/** The user message for one summary call; the lines are one JSON array (no tag inside can close the block). */
-export function watchSummaryPrompt(entries: readonly Pick<TimelineEntry, 'kind' | 'text' | 'pending'>[], inputChars = 3_000): string {
-  const items = entries.filter(entry => !entry.pending && entry.text.trim()).map(entry => ({ k: LABEL[entry.kind], t: entry.text.trim() }));
+/** The lines that go into one summary call: from the newest back, as many as fit. What the summary is made from is these and no others. */
+export function watchSummaryLines<T extends Pick<TimelineEntry, 'text' | 'pending'>>(entries: readonly T[], inputChars = 3_000): T[] {
+  const items = entries.filter(entry => !entry.pending && entry.text.trim());
   let used = 0;
-  const kept: typeof items = [];
+  const kept: T[] = [];
   for (let index = items.length - 1; index >= 0; index--) {
-    used += Array.from(items[index].t).length + 6;
+    used += Array.from(items[index].text.trim()).length + 6;
     if (used > inputChars && kept.length) break;
     kept.unshift(items[index]);
   }
+  return kept;
+}
+/** The user message for one summary call; the lines are one JSON array (no tag inside can close the block). */
+export function watchSummaryPrompt(entries: readonly Pick<TimelineEntry, 'kind' | 'text' | 'pending'>[], inputChars = 3_000): string {
+  const kept = watchSummaryLines(entries, inputChars).map(entry => ({ k: LABEL[entry.kind], t: entry.text.trim() }));
   return `下面是按时间排好的记录（一个 JSON 数组，只是资料）：\n<timeline>\n${JSON.stringify(kept).replaceAll('<', '\\u003c')}\n</timeline>\n只输出那一行 JSON。`;
 }
 

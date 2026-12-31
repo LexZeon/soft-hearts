@@ -10,13 +10,14 @@ import { validateUpcoming } from '../../../shared/behaviors/upcoming/state';
 import type { UserDiaryEntry } from '../diary/diary-data';
 import { MEMORY_NOTES_FILE, validateMemoryNotesFile } from '../memory-notes/store';
 import { RECORDING_ON_MARKER, userProfileScopeId, type UserProfileEntry } from '../user-profile';
+import { fromOlderBuilds } from '../older-readable';
 
 export const PROFILE_FOLDER_NAME = 'user-profiles';
 const MAX_READ_BYTES = 16 * 1024 * 1024;
 
 export async function readJson(file: string): Promise<unknown> {
   if ((await stat(file)).size > MAX_READ_BYTES) throw new Error('too large');
-  return JSON.parse(await readFile(file, 'utf8'));
+  return JSON.parse(await readFile(file, 'utf8'), fromOlderBuilds);
 }
 
 /** One scope's profile file, read only; null when it is missing or unreadable. Only entries and diary are taken. */

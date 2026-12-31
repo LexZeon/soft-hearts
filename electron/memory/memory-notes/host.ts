@@ -4,6 +4,7 @@
 
 import type { MemoryScope } from '../../../shared/memory/memory';
 import type { MemoryNoteState, MemoryNoteWriter, MemoryRecallHints, NoteArchive, RecordsRemoval } from '../../../shared/memory/memory-notes/interface';
+import { pageNames } from '../../../shared/memory/memory-notes/note';
 import { MemoryNotesCore, NOT_A_SEGMENT, type MemoryNotesPart } from './core';
 import { MemoryNotesStore } from './store';
 import type { KeywordRecall } from '../memory-keywords/recall';
@@ -60,26 +61,30 @@ export class MemoryNotes {
   readonly core: MemoryNotesCore;
   /** I-088: her people and things, gathered from the notes under all the names they go by (electron/memory/people-things/). */
   readonly people: PeopleThings;
+  private readonly indexJobs = new Set<Promise<unknown>>();
   private timer: ReturnType<typeof setInterval> | null = null;
 
+  /** The file is there and was not opened or moved aside: what it holds is not known in this run, so the bin cannot take a copy (2026-12-25-readings-held.md). */
+  get unopened(): boolean { return this.store.readOnly; }
   constructor(private readonly deps: MemoryNotesHostDeps, private readonly store = new MemoryNotesStore(deps.directory, { now: deps.now })) {
     this.people = new PeopleThings({ store: new PeopleThingsStore({ directory: () => deps.directory }), directory: () => deps.directory,
       notesOf: character => this.notesOfCharacter(character), currentCharacter: () => this.currentCharacter() });
     this.core = new MemoryNotesCore({
-      notesChanged: removed => this.people.notesChanged(removed), aliasNotes: squashed => this.people.matching(squashed),
+      notesChanged: removed => this.people.notesChanged(removed), aliasNotes: (squashed, characterId) => this.people.matching(squashed, characterId),
       archive: deps.archive, write: deps.write, save: file => store.save(file),
-      userBusy: deps.userBusy, modelBusy: deps.modelBusy, lastActivityAt: deps.lastActivityAt,
+      userBusy: deps.userBusy, modelBusy: () => store.readOnly || deps.modelBusy(), // a file that was not opened has notes nobody knows of: none is asked for again, and none could be kept
+      lastActivityAt: deps.lastActivityAt,
       currentScope: () => this.scopeKey(), changed: () => deps.changed?.(), now: deps.now,
       // Developer mode only, and only the kind and how long it took: never a note or a message.
       report: event => { if (deps.developerMode?.()) console.info('[soft hearts] memory note', event.kind, `${event.ms} ms`); },
       ...(deps.keywords ? {
-        noted: info => { const character = this.characterOf(info.scope); if (character) void deps.keywords!.noteChat(character, info.recordId, info.at, info.body, info.keywords); },
+        noted: info => { const character = this.characterOf(info.scope); if (character) this.trackIndex(deps.keywords!.noteChat(character, info.recordId, info.at, info.body, info.keywords)); },
         keywordScores: text => { const character = this.currentCharacter(); this.warm(character); return deps.keywords!.chatScores(character, [text, ...(deps.previousLines?.() ?? [])]); },
       } : {}),
       ...(deps.semantic ? { semanticScores: (text: string) => deps.semantic!.scores(text) } : {}),
       dropped: ids => {
-        if (deps.keywords) void deps.keywords.removeEverywhere(ids);
-        if (deps.semantic) void deps.semantic.removeEverywhere(ids); // I-111: the meaning vectors of deleted memories go with them
+        if (deps.keywords) this.trackIndex(deps.keywords.removeEverywhere(ids));
+        if (deps.semantic) this.trackIndex(deps.semantic.removeEverywhere(ids)); // I-111: the meaning vectors of deleted memories go with them
         try { deps.upcoming?.dropped(ids); } catch { /* The plan memory catches up when it reconciles. */ }
       },
       ...(deps.upcoming ? { marked: (id: string) => deps.upcoming!.marked(id), upcomingNoted: (info: Parameters<NotebookUpcomingHooks['noted']>[0]) => deps.upcoming!.noted(info),
@@ -90,11 +95,11 @@ export class MemoryNotes {
   private warmed: string | null = null;
   /**
    * I-049: the character's keyword index is loaded (off the reply path) and her old notes get keywords from their people, things and
-   * tags, once, locally. Called at start and the first time a turn needs the character's keywords.
+   * tags, once, locally. Called at start and whenever a turn finds nothing held: deleting a character lets go of it, and she may have been found back since.
    */
   warm(character: string | null): void {
     const keywords = this.deps.keywords;
-    if (!keywords || !character || this.warmed === character) return;
+    if (!keywords || !character || (this.warmed === character && keywords.index(character))) return;
     this.warmed = character;
     void keywords.ensure(character).then(() => {
       const mine = new Map<string, string>();
@@ -110,20 +115,20 @@ export class MemoryNotes {
     const out: PeopleNoteInput[] = [];
     for (const note of this.core.written()) {
       const scope = scopes.get(note.recordId);
-      if (scope && this.characterOf(scope) === character) out.push({ recordId: note.recordId, at: note.at, people: note.body.people, things: note.body.things });
+      if (scope && this.characterOf(scope) === character) out.push({ recordId: note.recordId, at: note.at, ...pageNames(note.body) });
     }
     return out;
   }
   /**
    * I-088 第 1 条: the titles and summaries of the written notes of ONE character and connection whose chat began in [start, end), oldest first
-   * (what her weekly look-back reads; never the chat itself). Deleted notes are not here. Empty when the archive cannot be read.
+   * (what her weekly look-back reads; never the chat itself), with the id of that chat. Deleted notes are not here. Empty when the archive cannot be read.
    */
-  notesBetween(scope: MemoryScope, start: number, end: number): { at: number; title: string; summary: string }[] {
+  notesBetween(scope: MemoryScope, start: number, end: number): { id: string; at: number; title: string; summary: string }[] {
     try {
       const key = this.deps.archive.noteScope(scope), mine = new Set<string>();
       for (const segment of this.deps.archive.noteSegments(this.deps.now?.() ?? Date.now())) if (segment.scope === key) mine.add(segment.id);
       return this.core.written().filter(note => mine.has(note.recordId) && note.at >= start && note.at < end)
-        .sort((a, b) => a.at - b.at || a.recordId.localeCompare(b.recordId)).map(note => ({ at: note.at, title: note.body.title, summary: note.body.summary }));
+        .sort((a, b) => a.at - b.at || a.recordId.localeCompare(b.recordId)).map(note => ({ id: note.recordId, at: note.at, title: note.body.title, summary: note.body.summary }));
     } catch { return []; }
   }
   private currentCharacter(): string | null { try { return this.deps.scope()?.characterId ?? null; } catch { return null; } }
@@ -161,6 +166,13 @@ export class MemoryNotes {
     return this.core.restoreNote(part, key);
   }
 
+  // A cold index scans the directory before any atomic write is visible to the quit handler.
+  private trackIndex(job: Promise<unknown>): void {
+    this.indexJobs.add(job);
+    const done = () => this.indexJobs.delete(job);
+    void job.then(done, done);
+  }
+
   /** Quitting: the timer stops, a running call is abandoned, pending saves are written. */
   async dispose(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
@@ -168,6 +180,7 @@ export class MemoryNotes {
     this.core.dispose();
     await this.core.flush();
     await this.people.dispose();
+    while (this.indexJobs.size) await Promise.allSettled(this.indexJobs);
   }
 
   private scopeKey(): string | null {

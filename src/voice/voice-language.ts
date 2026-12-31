@@ -3,6 +3,7 @@
 import { systemVoiceGender, type VoiceGender } from '../../shared/voice';
 import type { ReadingEntry } from '../../shared/foundation/character-voice-reading';
 import type { VoicePlan } from '../../shared/foundation/tts-config';
+import { uiTemplate, uiText } from '../foundation/ui-language';
 export type SpeechLanguage = 'zh-CN' | 'en';
 let source: () => SpeechLanguage = () => 'zh-CN';
 /** The window says where the active card's language is read from (once, at start); it is looked at when a reply is read aloud. */
@@ -18,8 +19,23 @@ let wishSource: () => SystemVoiceWish | null = () => null;
 /** The window says where the active character's wish is read from (once, at start: src/wiring/voice-wiring.ts startVoiceOutput). */
 export function setSystemVoiceWishSource(next: () => SystemVoiceWish | null): void { wishSource = next; }
 function systemVoiceWish(): SystemVoiceWish | null { try { return wishSource(); } catch { return null; } }
+/** Null is a captured absence of a wish. Undefined would ask for the current reader again. */
+export function captureSystemPreview(): { language: SpeechLanguage; wish: SystemVoiceWish | null } {
+  const wish = systemVoiceWish();
+  return { language: speechLanguage(), wish: wish && { ...wish, reading: wish.reading?.map(entry => ({ ...entry })) } };
+}
 /** Her own pace and pitch for the system voice (step 2: the character page); 1 when she has none. */
 export function systemVoiceDelivery(wish: SystemVoiceWish | null = systemVoiceWish()): { rate: number; pitch: number } { return { rate: wish?.rate ?? 1, pitch: wish?.pitch ?? 1 }; }
+/**
+ * Her delivery on one utterance: hers on top of the global pace and of the pitch this one has by itself (absent: the engine's own). Everything she says in
+ * the system voice goes through here: a reply (./speech.ts), her short sounds in a call (./voice-call/filler-player.ts) and the feeding and waiting
+ * sounds (src/initiative/feed-cue-player.ts), so all of them are at one pace. `wish` null: a reply captured when she had none.
+ */
+export function deliverAsHers(utterance: Pick<SpeechSynthesisUtterance, 'rate' | 'pitch'>, rate: number, pitch?: number, wish?: SystemVoiceWish | null): void {
+  const hers = systemVoiceDelivery(wish);
+  utterance.rate = hers.rate === 1 ? rate : Math.min(10, Math.max(0.1, rate * hers.rate));
+  if (pitch !== undefined || hers.pitch !== 1) utterance.pitch = Math.min(2, Math.max(0, (pitch ?? 1) * hers.pitch));
+}
 /**
  * What the active character's voice plan asks of the system voice (the window's wiring reads it for every system-voice pick and reading).
  * Her reading map goes along only when the system voice really reads her: another provider's entries (Drama 3's while its month is used up
@@ -63,6 +79,6 @@ export function fallbackUtteranceLang(language: SpeechLanguage = speechLanguage(
 export function systemVoiceLine<V extends VoiceLike>(voices: readonly V[], voiceURI: string, language: SpeechLanguage): string {
   const voice = pickSystemVoice(voices, voiceURI, language);
   const name = voice ? (voice.name || voice.voiceURI) : '';
-  if (language === 'en') return name ? `当前角色是英文：系统朗读会用英文声音「${name}」` : '当前角色是英文：没找到英文系统声音，会用系统默认声音';
-  return name ? `当前角色是中文：系统朗读会用「${name}」` : '当前角色是中文：系统朗读会用系统默认中文声音';
+  if (language === 'en') return name ? uiTemplate`当前角色是英文：系统朗读会用英文声音「${name}」` : uiText('当前角色是英文：没找到英文系统声音，会用系统默认声音');
+  return name ? uiTemplate`当前角色是中文：系统朗读会用「${name}」` : uiText('当前角色是中文：系统朗读会用系统默认中文声音');
 }

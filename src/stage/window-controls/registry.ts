@@ -79,6 +79,7 @@ export const OTHER_BUTTONS: Readonly<Record<string, string>> = Object.freeze({
   'pet-resize-ne': 'window adjustment mode: corner handle',
   'pet-resize-sw': 'window adjustment mode: corner handle',
   'pet-resize-se': 'window adjustment mode: corner handle',
+  'ub-call-dot': 'the small dot that stays while the buttons are hidden during a call (I-298): brings them back',
   'pet-reply-reader-close': 'inside the full-reply dialog',
   'notice-detail-close': 'inside the problem-details panel',
 });
@@ -143,6 +144,10 @@ export function morePanelMarkup(): string {
 /** The strip of small "on" icons shown while the bar itself is not (filled by senses-strip.ts). */
 // ui-zh-ok: translated by uiMarkup where the window is drawn (renderPet)
 export const SENSE_DOTS_MARKUP = '<div id="ub-sense-dots" class="ub-sense-dots" role="group" aria-label="她能感知什么"></div>';
+
+/** I-298: the one dot that stays when the buttons are hidden during a voice call (fold-all.ts callDotShown; drawn only with body.ub-call-dot-on). */
+// ui-zh-ok: translated by uiMarkup where the window is drawn (renderPet)
+export const CALL_DOT_MARKUP = '<button id="ub-call-dot" class="ub-call-dot" type="button" title="通话开着，麦克风在听：点一下把按钮拿回来" aria-label="通话开着，点一下拿回按钮"></button>';
 
 /** What goes inside `#pet-toolbar`: the senses strip, then what is left of the old toolbar (the fold key), then the size readout. */
 export function toolbarInnerMarkup(): string {

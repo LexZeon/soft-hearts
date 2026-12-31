@@ -18,6 +18,7 @@
 import type { Camera } from 'three';
 import { pullGatesOf, pullRefusal, type PullGroup, type PullMoodReading } from '../../../shared/stage';
 import type { StageSurface } from '../../stage';
+import { hitCheek, type CheekRegion } from '../../mood';
 
 type S = StageSurface;
 export type WindowPullHit = NonNullable<ReturnType<S['pullHit']>>;
@@ -30,7 +31,7 @@ export interface WindowPullFigure {
   pullTo(view: WindowPullView, x: number, y: number): void;
   pullEnd(): void;
   setPullStance(stance: { compliance: number; pace: number } | null): void;
-  setStance(stance: 'both' | 'left' | 'right'): void;
+  holdStance(stance: 'left' | 'right' | null): void;
   readonly pullEngaged: boolean;
   softPress?(view: WindowPullView, x: number, y: number): boolean;
   softSpanPx?(): number | null;
@@ -73,6 +74,16 @@ export class WindowPull {
     return hit;
   }
 
+  /**
+   * What a tap there lands on: the pull's own hit test with no gate (a tap moves nothing). On a cheek she would be pinched by it is her
+   * face, which the capsules (the head bone's) cannot tell.
+   */
+  tap(x: number, y: number, cheeks: readonly CheekRegion[]): { part: WindowPullHit['part']; side: WindowPullHit['side'] } | null {
+    const hit = this.ports.shown() ? this.ports.figure()?.pullHit(this.ports.view(), x, y) ?? null : null;
+    if (!hit) return null;
+    return hit.part !== 'hair' && hitCheek(x, y, cheeks) ? { part: 'face', side: null } : { part: hit.part, side: hit.side };
+  }
+
   /** The press became a pull: her body starts to answer from what it shows. */
   start(hit: WindowPullHit): boolean {
     const figure = this.ports.figure();
@@ -82,7 +93,7 @@ export class WindowPull {
     if (!figure.pullStart(hit, this.ports.view())) return false;
     // A pulled leg: her weight goes onto the other foot first; the gait lifts this one a little (window mode: she does not walk).
     const leg = hit.group === 'leg' && hit.side ? hit.side : null;
-    if (leg) figure.setStance(leg === 'left' ? 'right' : 'left');
+    if (leg) figure.holdStance(leg === 'left' ? 'right' : 'left');
     this.held = { figure, group: hit.group, leg };
     return true;
   }
@@ -98,7 +109,7 @@ export class WindowPull {
     this.held = null;
     if (!held) return;
     held.figure.pullEnd();
-    if (held.leg) held.figure.setStance('both');
+    if (held.leg) held.figure.holdStance(null);
   }
 
   /** A pull going on may continue: the same figure, shown, not asleep, her hand not taken meanwhile. */

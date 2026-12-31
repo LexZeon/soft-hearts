@@ -16,7 +16,7 @@ import { DEFAULT_TTS_CONFIG, effectiveTtsConfig } from '../shared/voice/tts';
 import { characterTtsConfig } from '../shared/voice/character-voice-resolver';
 import { VoiceOutput } from '../src/voice/VoiceOutput';
 import { WIRING_PRELUDE, wiringDeclaration, wiringFunction, wiringHandler } from './helpers/wiring-source';
-import { ownLineYields } from '../shared/behaviors/interrupt/own-line';
+import { isTouchCause, ownLineYields, touchAnswerHold } from '../shared/behaviors/interrupt/own-line';
 import { readingScope } from '../electron/voice/stage-voices';
 // Reads as text (test-affected selects this test when they change): 'electron/main.ts', 'electron/wiring/voice-wiring.ts'.
 
@@ -50,7 +50,8 @@ async function until(predicate: () => boolean) {
 }
 function harness() {
   const owner = 7, leases = new SpeechPlaybackActivity(), styles = new ReplySpeechStyles();
-  const config = structuredClone(DEFAULT_TTS_CONFIG);
+  // I-288 batch 2: the default is her instrument voice now; this is about the system voice, so it is named.
+  const config = { ...structuredClone(DEFAULT_TTS_CONFIG), provider: 'system' as const };
   let currentCard = { id: 'card-A', personality: 'Calm public fixture.', description: '', systemPrompt: '' };
   let modelPath = '/synthetic/model-A.pmx', available = true, visible = true, minimized = false;
   let activity: any, host: any;
@@ -60,7 +61,7 @@ function harness() {
   // No active visual/audio initiative exists. These are closed native-service ports,
   // while the real host cancellation declarations and style/runtime objects execute.
   const context: Record<string, any> = {
-    ownLineYields, readingScope, // I-174 item 3: the rule noteVisionUserActivity asks; I-209 stage voice: whose reading scope
+    ownLineYields, isTouchCause, touchAnswerHold, readingScope, // I-174 item 3: the rule noteVisionUserActivity asks; I-209 stage voice: whose reading scope
     r20ProactiveOffers:null, unbound: null, pet: null, createHash, structuredClone, Date, prepareCharacterSpeechPreview, effectiveTtsConfig, characterTtsConfig, DEFAULT_TTS_CONFIG,
     companion: { currentSpeechScope: () => { if (!available) throw Error('context unavailable'); return currentCard.id; },
       mood: { get: () => ({ snapshot: { primary: 'calm', context: 'neutral' } }) } },
@@ -70,8 +71,8 @@ function harness() {
     fatigueActivityReady: true, exiting: false, fatigueActivity: bridge, speechPlaybackActivity: leases,
     speechRuntime: runtime, completedReplySpeech: new CompletedReplySpeech(), replySpeechStyles: styles,
     pending: new Map(), asrTask: null, foregroundAsr: { foregroundBusy: false }, readingInputSpeech: false,
-    ambientSpeakingOwners: new Set(), userInputUntil: 0, visionGeneration: 0, ambientDeliveryGeneration: 0,
-    lastVisionSpeech: null, lastAmbientSpeech: null, ambientAudio: null, audioReading: null,
+    ambientSpeakingOwners: new Set(), userInputUntil: 0, userTypingUntil: 0, visionGeneration: 0, ambientDeliveryGeneration: 0,
+    lastVisionSpeech: null, lastAmbientSpeech: null, ambientAudio: null, audioReading: null, setTimeout,
     visionPresentation: { clear() {} }, proactiveSpeechGate: { cancel() {} },
     visualSelfRuntime: new VisualSelfRuntime(),
     proactiveVision: { cancel() {} }, cameraSamples: { cancel() {} }, ambientComments: { interrupt() {} },

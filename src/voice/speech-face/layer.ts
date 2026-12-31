@@ -115,7 +115,11 @@ export class SpeechFace {
 
   /** A fact from the voice output or the bubble (cues.ts). */
   cue(cue: SpeechFaceCue): void {
-    if (cue.kind === 'stop') { this.cancelTurn('stop'); return; }
+    if (cue.kind === 'stop') { if (cue.key === undefined || turnOf(cue.key) === this.turn) this.cancelTurn('stop'); return; } // I-288: with a key, only that sound's turn
+    if (cue.kind === 'hold') { this.hold(this.now + cue.aheadMs / 1000); return; }
+    if (cue.kind === 'begin') return; // 2026-12-19: only her mouth reads a preview's beginning
+    if (cue.kind === 'vowels') return; // I-286: only her mouth reads the vowels (src/unbound/voice-mouth/)
+    if (cue.kind === 'levels' && cue.mouthOnly) return; // I-286 step 5: the shadow's / a preview's loudness moves her lips, never the accents
     const turn = turnOf(cue.key);
     if (cue.kind === 'levels') {
       if (turn !== this.turn && this.turn) this.cancelTurn('new-reply');
@@ -400,6 +404,19 @@ export class SpeechFace {
     }
     for (const item of this.active) if (item.family === family) this.record({ at: this.now, turn: item.turn, intent: item.intent, family, variant: item.variant.id, timing: item.timing, outcome: 'released', reason });
     this.active = this.active.filter(item => item.family !== family);
+  }
+
+  /**
+   * The voice is held from `from` (a snack, B06): its levels from then on are forgotten (the voice output sends them again, retimed, when
+   * it continues), and a voiced accent planned on them is dropped, never played on the old time. Not an end: the turn and its segment stay.
+   */
+  private hold(from: number): void {
+    this.levels.dropFrom(from);
+    this.pending = this.pending.filter(item => {
+      if (!item.voiced || item.startAt < from) return true;
+      this.record({ at: this.now, turn: item.turn, intent: item.intent, family: item.family, variant: item.variant.id, timing: item.timing, outcome: 'dropped', reason: 'hold' });
+      return false;
+    });
   }
 
   private cancelTurn(reason: string): void {

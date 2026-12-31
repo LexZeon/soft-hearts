@@ -29,7 +29,8 @@ type GameRequest = (typeof UNBOUND_GAME_REQUESTS)[keyof typeof UNBOUND_GAME_REQU
 
 /**
  * An answer that only stops or reports (never a start, never a reward): her line was or was not shown, you declined or quit, an offer or a
- * reach ended untaken, interrupted or let go. Those are taken from the window she is shown in even when she cannot be touched right now
+ * reach ended untaken, interrupted or let go, or her hand is back at rest after it (I-279: until the host hears that, her body counts as
+ * held). Those are taken from the window she is shown in even when she cannot be touched right now
  * (a full-screen program stepped her back, a peek forces click-through), so a game she can no longer play still closes ("禁止只是不开始
  * 新的动作"). Everything else (a throw, accepting, taking what she holds out, touching her hand, asking for her hand) is your own act on
  * her and needs her touchable. Anything this does not recognise is not an ending.
@@ -39,7 +40,7 @@ export function isPlayEnding(request: string, value: unknown): boolean {
   switch (request as GameRequest) {
     case UNBOUND_GAME_REQUESTS.rpsRespond: return ['said', 'skipped', 'decline', 'quit'].includes(field('action') as string);
     case UNBOUND_GAME_REQUESTS.giveAnswer: return ['not-taken', 'interrupted'].includes(field('outcome') as string);
-    case UNBOUND_GAME_REQUESTS.handsAnswer: return ['not-taken', 'interrupted', 'let-go'].includes(field('outcome') as string);
+    case UNBOUND_GAME_REQUESTS.handsAnswer: return ['not-taken', 'interrupted', 'let-go'].includes(field('outcome') as string) || field('refused') !== undefined || field('back') === true;
     default: return false;
   }
 }

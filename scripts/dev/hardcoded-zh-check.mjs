@@ -21,8 +21,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { repoFiles } from './repo-files.mjs';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
@@ -30,14 +30,20 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 export const BASELINE_FILE = 'scripts/dev/hardcoded-zh-baseline.json';
 export const EXTRA_FILES = ['electron/brain/reply-html.ts'];
 const CJK = /[㐀-鿿　-〿＀-￯]*[㐀-鿿]/;
-const WRAPPERS = new Set(['uiText', 'uiTemplate', 'uiHtml', 'uiMarkup', 't', 'registerUiMessages', 'translateUiCopy']);
+/** Chinese punctuation with no Chinese word beside it (`${name}：${value}。`, `.join('、')`): it lands in the English sentence as it is.
+ *  (“” ‘’ … are English too, so they are not here.) */
+const PUNCT = /[：。，；？！、（）「」《》【】]+/g;
+/** String methods that read a text by its punctuation; what they are given is never shown. */
+const READERS = new Set(['split', 'includes', 'indexOf', 'lastIndexOf', 'startsWith', 'endsWith', 'replace', 'replaceAll', 'has']);
+const WRAPPERS = new Set(['tr', 'uiText', 'uiTemplate', 'uiHtml', 'uiMarkup', 't', 'registerUiMessages', 'translateUiCopy']);
+/** Those that look up only their first argument: the rest is put into the sentence as it is written. */
+const FIRST_ONLY = new Set(['tr', 'uiText', 't']);
 const MARK = /ui-zh-ok:/;
 
 export const HINT = '请经过 uiText（或 uiTemplate / uiHtml），并在 shared/foundation/ui-copy.*.en.ts 里给英文；确实不是界面文字（开发者专用、给模型的话）就在同一行或上一行写 // ui-zh-ok: 理由';
 
 function listFiles(root) {
-  const out = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '--', 'src/', 'shared/foundation/', 'electron/', 'shared/voice/'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return out.split('\0').map((f) => f.replace(/\\/g, '/')).filter(Boolean);
+  return repoFiles(root, ['src/', 'shared/foundation/', 'electron/', 'shared/voice/']);
 }
 
 const tag = (node) => ts.isIdentifier(node) ? node.text : ts.isPropertyAccessExpression(node) ? node.name.text : '';
@@ -76,7 +82,7 @@ function insideWrapper(node) {
   for (let cur = node.parent, child = node; cur; child = cur, cur = cur.parent) {
     if (ts.isCallExpression(cur) && cur.expression !== child) {
       const callee = cur.expression;
-      if (WRAPPERS.has(tag(callee))) return true;
+      if (WRAPPERS.has(tag(callee)) && (!FIRST_ONLY.has(tag(callee)) || cur.arguments[0] === child)) return true;
       if (ts.isPropertyAccessExpression(callee) && tag(callee.expression) === 'console') return true;
     }
     if (ts.isStatement(cur)) return false;
@@ -91,6 +97,18 @@ function isTaggedChunk(node) {
   return !!tagged && ts.isTaggedTemplateExpression(tagged) && tagged.template === template && WRAPPERS.has(tag(tagged.tag));
 }
 
+/** The literal a string method reads a text with: `text.split('；')`. */
+function readsText(node) {
+  const call = node.parent;
+  return !!call && ts.isCallExpression(call) && call.arguments[0] === node && ts.isPropertyAccessExpression(call.expression) && READERS.has(call.expression.name.text);
+}
+
+/** All the fixed text of the template a chunk belongs to (a plain literal: itself). */
+function wholeText(node, value) {
+  const template = ts.isTemplateHead(node) ? node.parent : ts.isTemplateMiddle(node) || ts.isTemplateTail(node) ? node.parent.parent : null;
+  return template ? [template.head.text, ...template.templateSpans.map((span) => span.literal.text)].join(' ') : value;
+}
+
 /** Hard-coded Chinese literals in one TypeScript source: [{ line, text }]. */
 export function scanTs(file, text, translatable = new Set()) {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
@@ -98,12 +116,16 @@ export function scanTs(file, text, translatable = new Set()) {
   const found = [];
   const ok = (line) => MARK.test(lines[line] ?? '') || MARK.test(lines[line - 1] ?? '');
   const add = (node, value) => {
-    if (!CJK.test(value)) return;
+    // Punctuation alone counts too, unless the literal is English copy (it has words) or only reads a text.
+    const whole = wholeText(node, value); // a template is one sentence: its comma between two Chinese words is not alone
+    const marks = CJK.test(whole) || /[A-Za-z]{2}|[぀-ヿ]/.test(whole) || readsText(node) ? null : value.match(PUNCT);
+    if (!CJK.test(value) && !marks) return;
     const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
     if (ok(line) || insideWrapper(node) || isTaggedChunk(node)) return;
     const key = norm(value);
-    if (translatable.has(key) || translatable.has(norm(value.replace(/\$\{[^}]*\}/g, '{0}')))) return;
-    for (const run of zhRuns(value)) found.push({ line: line + 1, text: run });
+    // A bare 「、」 has a dictionary entry, but only a literal that is looked up gets it: a whole phrase (with its holes) may be looked up later.
+    if ((!marks || /\{\d+\}/.test(value)) && (translatable.has(key) || translatable.has(norm(value.replace(/\$\{[^}]*\}/g, '{0}'))))) return;
+    for (const run of marks ?? zhRuns(value)) found.push({ line: line + 1, text: run });
   };
   const visit = (node) => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;

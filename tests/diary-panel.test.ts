@@ -1,6 +1,9 @@
+import { EraseRecordedOption } from '../src/memory/EraseRecordedOption';
+import { closeDrawerOnEscape } from '../src/memory/drawer-escape';
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
+import { focusBack } from '../src/foundation/focus-back';
 import { transformSync } from 'esbuild';
 import { uiText, uiTemplate } from '../src/foundation/ui-language';
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
@@ -24,7 +27,7 @@ const tick = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); 
 function PanelCtor() {
   const source = readFileSync(new URL('../src/memory/UserProfilePanel.ts', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '').replace('export class UserProfilePanel', 'class UserProfilePanel');
   const js = transformSync(source, { loader: 'ts', target: 'es2022' }).code;
-  return new Function('ProfileViewGate', 'uiText', 'uiTemplate', `${js};return UserProfilePanel`)(ProfileViewGate, uiText, uiTemplate);
+  return new Function('ProfileViewGate', 'focusBack', 'uiText', 'uiTemplate', 'EraseRecordedOption', 'closeDrawerOnEscape', `${js};return UserProfilePanel`)(ProfileViewGate, focusBack, uiText, uiTemplate, EraseRecordedOption, closeDrawerOnEscape);
 }
 const view = (revision = 0, diary = [
   { date: '2026-10-30', text: '前几天的日记', writtenAt: 1 },
@@ -43,12 +46,13 @@ function mount(initial = view()) {
         : { ...current, revision: current.revision + 1, diary: current.diary.map(entry => entry.date === request.date ? { ...entry, text: String(request.text), editedAt: 9 } : entry) };
     return current;
   };
-  const api = { onUserProfileChanged: () => () => {}, getUserProfile: async () => current,
+  let publish!: (value: typeof initial) => void;
+  const api = { onUserProfileChanged: (fn: typeof publish) => { publish = value => { current = value; fn(value); }; return () => {}; }, getUserProfile: async () => current,
     setUserProfileEnabled: async () => { throw Error('unexpected'); }, editUserProfile: async () => { throw Error('unexpected'); }, deleteUserProfile: async () => { throw Error('unexpected'); },
     editUserDiary: respond('editUserDiary'), deleteUserDiary: respond('deleteUserDiary'), clearUserDiary: respond('clearUserDiary'), deleteUserUpcoming: respond('deleteUserUpcoming'), clearUserUpcoming: respond('clearUserUpcoming') };
   const panel = new Element('section', doc), trigger = new Element('button', doc); panel.hidden = true;
   const Panel = PanelCtor(), instance = new Panel(panel, trigger, api, (message: string) => { throw Error(message); });
-  return { panel, instance, calls };
+  return { panel, instance, calls, publish };
 }
 const diarySection = (panel: Element) => find(panel, n => n.className === 'user-profile-diary')!;
 const upcomingSection = (panel: Element) => find(panel, n => n.className === 'user-profile-upcoming')!;
@@ -133,6 +137,13 @@ test('P-001: what she remembers is listed under the diary as text, deletable one
   instance.dispose();
 });
 
+test('c641: while 「允许记录」 is off the plans section says so, not that she noted nothing', async () => {
+  const { panel, instance } = mount({ ...view(), enabled: false }); await tick(); instance.open();
+  assert.match(texts(upcomingSection(panel)), /「允许记录」关着，先不显示。/u);
+  assert.doesNotMatch(texts(upcomingSection(panel)), /她还没有记下什么/u);
+  instance.dispose();
+});
+
 test('P-001: a view from a host without the field still renders, and the English copy covers the new block', async () => {
   registerUiMessages({ en: ENGLISH_SETTINGS_UI_COPY, 'zh-CN': {} }); setUiLanguage('en');
   try {
@@ -145,4 +156,19 @@ test('P-001: a view from a host without the field still renders, and the English
     assert.ok(texts(upcomingSection(legacy.panel)).includes('She has not noted anything yet.'));
     legacy.instance.dispose();
   } finally { setUiLanguage('zh-CN'); }
+});
+
+test('a diary draft cannot silently overwrite a later edit from the companion window', async () => {
+  const { panel, instance, calls, publish } = mount(); await tick(); instance.open();
+  button(panel, '修改日记').onclick?.();
+  const edit = find(diarySection(panel), n => n.tagName === 'textarea')!;
+  edit.value = '控制窗的草稿'; edit.oninput?.();
+  publish({ ...view(), revision: 1, diary: view().diary.map(row => ({ ...row, text: '小窗已保存的字' })) });
+  button(panel, '保存日记修改').onclick?.(); await tick();
+  assert.equal(calls.length, 0);
+  assert.ok(texts(panel).includes('小窗已保存的字'));
+  assert.equal(find(diarySection(panel), n => n.tagName === 'textarea')?.value, '控制窗的草稿');
+  button(panel, '核对后使用最新版本').onclick?.(); button(panel, '保存日记修改').onclick?.(); await tick();
+  assert.equal(calls.length, 1);
+  assert.equal(calls.at(0)?.request.revision, 1);
 });

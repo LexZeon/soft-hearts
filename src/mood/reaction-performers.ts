@@ -15,6 +15,8 @@ import type { ExpressionRecipe, ExpressionSupport } from '../../shared/stage';
 import { readReactionStageCue } from '../../shared/behaviors/reactions/stage';
 import type { ReactionLevel } from '../../shared/behaviors/reactions/knobs';
 import { playUniversalShy } from './shy-show';
+import type { TasteFaceCue } from '../../shared/behaviors/taste-face';
+import type { SecretSignalCue } from '../../shared/mood';
 
 export type ReactionStageResult = 'played' | 'busy' | 'unsupported' | 'invalid';
 
@@ -23,6 +25,10 @@ export interface ReactionStagePort {
   showingOther(): boolean;
   /** MmdStage.playExpression: the model-agnostic show at a strength (null for an unknown recipe or a disposed stage). */
   playExpression(recipe: ExpressionRecipe, strength?: number): ExpressionSupport | null;
+  /** 暗号: her answer to your signal (src/unbound/window-mode/window-secret.ts); absent: not shown here. */
+  playSecret?(cue: SecretSignalCue): boolean;
+  /** 尝出味道的脸 (src/unbound/window-mode/window-taste.ts); false: it will not play (asleep, expressions off). Absent: not shown here. */
+  playTaste?(cue: TasteFaceCue): boolean;
 }
 
 /** The level's strength (0–1; 1 = the preview buttons' full show). */
@@ -40,5 +46,7 @@ export function playReactionCue(value: unknown, port: ReactionStagePort): Reacti
   if (!cue) return 'invalid';
   switch (cue.kind) {
     case 'shy': return playShy(port, SHY_STRENGTH[cue.level]);
+    case 'secret': return !port.playSecret ? 'unsupported' : port.playSecret(cue) ? 'played' : 'busy';
+    case 'taste': return !port.playTaste ? 'unsupported' : port.playTaste(cue) ? 'played' : 'busy';
   }
 }

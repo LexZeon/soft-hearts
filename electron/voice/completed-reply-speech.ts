@@ -11,6 +11,8 @@ interface CompletedReply {
   presentationReady: boolean;
   /** L-03: the window said the last sentence ended or the reading is over; until then a finished plan's last sentence may still be sounding. */
   soundedOut?: boolean;
+  /** The last sentence the window said it heard start (or skipped), and whether that one is over (`readingNow`). */
+  heard?: { index: number; ended: boolean };
   prefixEligible:boolean; receiptText:string|null;
   /** I-165: frozen when the reply was accepted: her bubble shows each sentence when its audio starts, so a sentence's proof is the one before it. */
   follow:boolean;
@@ -24,11 +26,15 @@ interface PendingCommit { owner:number;id:string;scope:string;token:object;expir
 /** What this plan needs of a sentence parser (the first-piece and incremental parsers, or a wrapper such as MergeShortPieces). */
 export interface ReplyPieceParser { push(delta:string):Piece[];finish():Piece[];cancel():void }
 const LIMIT = 6000;
+/** For a late reading of a reply this plan never saw (one read whole): longer than this is not readable (c642 24). */
+export const REPLY_READ_LIMIT = LIMIT;
 const TOO_LONG = '这条回复超过自动朗读的6000字符限制，完整文字仍可查看。';
 const UNSAFE = '这条回复无法安全分段朗读，完整文字仍可查看。';
 /** One transient, completed ordinary reply. This class has no provider, reward or archive access. */
 export class CompletedReplySpeech {
   private latest: CompletedReply | null = null;
+  /** The reply the reading window said it is through with (read out, or cut short: the plan may still stand). */
+  private throughWith: string | null = null;
   private pendingCommit:PendingCommit|null=null;
   /**
    * `options.follow` (I-165, electron/wiring/voice-wiring.ts): read once when a reply is accepted; true when her bubble shows each sentence
@@ -127,7 +133,19 @@ export class CompletedReplySpeech {
     const committed=await p.promise;return committed&&this.latest===committed&&!!this.match(owner,id,scope)?committed:null;
   }
   commitCurrent(fence:object,owner:number,id:string,scope:string):boolean{return this.match(owner,id,scope)===fence;}
-  cancelPending(fence:object):void{if(this.pendingCommit?.token===fence)this.clear();}
+  /**
+   * This reply stopped being written: nothing more of it is read. A sentence already handed to the window may still be sounding (the
+   * microphone closing lets it be said to its end, 2026-12-24), so the plan stays, ending at that sentence, for a stop to reach
+   * (`cancelTarget`, `captureReadout`: "停止朗读" asks here first). Nothing handed out yet, or `drop` (talked over): it is cleared.
+   */
+  cancelPending(fence:object,drop=false):void{
+    const p=this.pendingCommit;if(p?.token!==fence)return;
+    const s=this.latest?.stream?.token===p.token?this.latest:null;
+    if(drop||!s||s.index<0){this.clear();return;}
+    this.pendingCommit=null;if(p.timer!==null)clearTimeout(p.timer);p.parser?.cancel();
+    s.pieces.length=s.index+1;s.finished=true;
+    const stream=s.stream!;s.stream=null;for(const waiter of [...stream.waiters])waiter();
+  }
   isPrefixReply(owner:number,id:string,scope:string):boolean{return !!this.match(owner,id,scope)?.prefixEligible
     ||!!this.pendingCommit&&this.pendingCommit.owner===owner&&this.pendingCommit.id===id&&this.pendingCommit.scope===scope;}
 
@@ -154,12 +172,15 @@ export class CompletedReplySpeech {
       pending.resolve(streamed);return true;
     }
     this.clear();
-    const slot: CompletedReply = { owner, id, scope, text: '', pieces: [], index: -1, cloudClaimed: false, finished: false, expires: this.now() + 15 * 60_000, lease: null, receiptApproved: false, presentationAbort: null, presentationReady: false,prefixEligible:!!options?.prefix,receiptText:null,follow:!!options?.prefix&&pending?.follow===true };
+    const slot: CompletedReply = { owner, id, scope, text: '', pieces: [], index: -1, cloudClaimed: false, finished: false, expires: this.now() + 15 * 60_000, lease: null, receiptApproved: false, presentationAbort: null,
+      // 2026-12-21: a prefix reply never waits for the companion page's word, whether or not a sentence was complete while it streamed (accept):
+      // that page may be dead or not there, and each sentence's own bubble proof is asked for anyway.
+      presentationReady: !!options?.prefix,prefixEligible:!!options?.prefix,receiptText:null,follow:!!options?.prefix&&pending?.follow===true };
     this.latest = slot;
     if (typeof text !== 'string' || text.length > LIMIT) slot.error = '这条回复超过自动朗读的6000字符限制，完整文字仍可查看。';
     else { slot.text = text;
     try {
-      const all = splitReplySegments(text);
+      const all = splitReplySegments(text, { complete: true });
       let end = 0;
       for (const p of all) {
         if (p.start !== end || p.end <= p.start || p.end > text.length || p.text !== text.slice(p.start, p.end) || p.text.length > 2000) throw Error('回复句段边界不正确。');
@@ -253,6 +274,10 @@ export class CompletedReplySpeech {
     if(!s.follow||!s.prefixEligible)return lease.visibleText.length;
     return 0;
   }
+  /** 2026-12-21: this reply's text cannot be read at all (too long, or no safe way to cut it into sentences). */
+  unreadable(id:string):boolean{return this.latest?.id===id&&!!this.latest.error||this.pendingCommit?.id===id&&!!this.pendingCommit.error;}
+  /** 2026-12-21: a sentence of this reply was offered and waits for her bubble (its proof has not come). */
+  waitingForBubble(id:string):boolean{return this.latest?.id===id&&!!this.latest.lease&&!this.latest.receiptApproved;}
   /** I-165: whether reply `id`'s bubble follows the voice (frozen at acceptance), for the host's full-screen Unbound bubble. */
   follows(id:string):boolean{const s=this.latest?.id===id?this.latest:this.pendingCommit?.id===id?this.pendingCommit:null;return !!s?.follow;}
   /** I-165, host only: where the current reply's sentence `index` ends in its shown text (null: not known yet, or another reply). */
@@ -293,7 +318,7 @@ export class CompletedReplySpeech {
   }
   cancelReply(id: string): void { if (this.latest?.id === id||this.pendingCommit?.id===id) this.clear(); }
   dropOwner(owner: number): void { if (this.latest?.owner === owner||this.pendingCommit?.owner===owner) this.clear(); }
-  clear(): void { const prior = this.latest,pending=this.pendingCommit;this.latest = null;this.pendingCommit=null;prior?.presentationAbort?.abort();
+  clear(): void { const prior = this.latest,pending=this.pendingCommit;this.throughWith=null;this.latest = null;this.pendingCommit=null;prior?.presentationAbort?.abort();
     if(prior?.stream){const stream=prior.stream;prior.stream=null;for(const waiter of [...stream.waiters])waiter();}
     if(pending){pending.parser?.cancel();if(pending.timer!==null)clearTimeout(pending.timer);pending.resolve(null);} }
   /** I-209 stage voice: the id of the reply last planned (finished or not), whose reading scope the playback lease checks. */
@@ -314,8 +339,22 @@ export class CompletedReplySpeech {
   /** L-03: the window's fact about the sentence being heard (the one that moves the full-screen bubble): the last one ended, or the reading is over. */
   noteHeard(id: string, index: number, phase: 'start' | 'end' | 'skip' | 'over'): void {
     const s = this.latest;
+    if (phase === 'over') this.throughWith = id;
+    if (s?.id === id && phase !== 'over' && index >= 0 && index < s.pieces.length && index >= (s.heard?.index ?? -1))
+      s.heard = { index, ended: phase !== 'start' || (s.heard?.index === index && s.heard.ended) };
     if (!s || s.id !== id || !s.finished) return;
     if (phase === 'over' || ((phase === 'end' || phase === 'skip') && index >= s.pieces.length - 1)) s.soundedOut = true;
+  }
+  /**
+   * The reply being read now, for the bubble that takes it over when she changes between the small window and the full screen
+   * (electron/unbound/read-on.ts): its text so far, how far her voice is, whether it is written to its end. Null: nothing is being read.
+   */
+  readingNow(): { id: string; text: string; heard: number; ended: boolean; done: boolean; follows: boolean } | null {
+    if (!this.busy && !this.sounding()) return null; // `busy` also lets go of an expired one
+    const s = this.latest, p = this.pendingCommit;
+    if ((s ?? p)?.id === this.throughWith) return null; // cut by the microphone: nothing more of it is asked for, so nothing goes on
+    if (s) return { id: s.id, text: p?.id === s.id ? p.text : s.text, heard: s.heard?.index ?? -1, ended: s.heard?.ended ?? false, done: p?.id !== s.id, follows: s.follow && s.prefixEligible };
+    return p && !p.error ? { id: p.id, text: p.text, heard: -1, ended: false, done: false, follows: p.follow } : null;
   }
   private sounding(): CompletedReply | null {
     if (this.latest && this.now() >= this.latest.expires) this.clear();

@@ -10,15 +10,18 @@ import { proactiveTalk } from '../../../shared/behaviors/inner-rhythm/knobs';
 import type { InitiativeRow } from '../../../shared/behaviors/impulse/interface';
 import type { MoodMomentKind } from '../../../shared/foundation/mood-moments';
 import type { CardSlips } from '../../../shared/foundation/character-card';
+import { seriousNow } from '../serious';
 import { ImpulseHost,type ImpulseMoodRead } from './host';
 
 export interface ImpulseWiring {
   mood(): {
+    onClockMoved?(...followers: { clockMoved(by: number): void }[]): void;
     get(): Pick<MoodView, 'characterId' | 'expressions' | 'parameters' | 'snapshot' | 'fatigue'>;
     unansweredSpeech(): number;
     welcomeAttention(): boolean;
     glanceAttention(): boolean;
-    moments: { note(kind: Exclude<MoodMomentKind, 'tailless'>, characterId?: string, key?: string): boolean };
+    moments: { note(kind: Exclude<MoodMomentKind, 'tailless'>, characterId?: string, key?: string): boolean;
+      answeredAt?(characterId: string): number | null };
   } | null;
   budget(): { room(characterId: string, kind: BudgetSpendKind, ask?: BudgetAsk): BudgetRoom } | null;
   herLife?(): { offer(characterId: string, canExpress: boolean): HerLifeSwitchOffer | null; switchTo(characterId: string, activity: HerLifeActivity, canExpress: boolean): boolean } | null;
@@ -42,17 +45,20 @@ export interface ImpulseWiring {
 }
 
 export function createImpulseHost(w: ImpulseWiring): ImpulseHost {
+  let heard: ReturnType<ImpulseWiring['mood']> = null;
   const read = (): ImpulseMoodRead | null => {
     const mood = w.mood();
-    if (!mood || w.enabled?.() === false) return null;
+    if (mood && mood !== heard) { heard = mood; mood.onClockMoved?.(host); } // the mood host comes after this one
+    if (!mood || w.enabled?.() === false || seriousNow(mood)) return null; // I-313: nothing pulls her to you for its own sake, and no plan or moment of hers is a topic
     const view = mood.get();
     if (!view.characterId || !view.expressions) return null;
     const s = view.snapshot, p = view.parameters;
     return { characterId: view.characterId, values: s.values, baseline: p.baseline, evidence: p.evidence?.level ?? 1, boredom: s.boredom, longing: s.longing,
       A: typeof view.fatigue?.A === 'number' ? view.fatigue.A : null, personality: p.weights, cardSlips: w.cardSlips?.(view.characterId) ?? null, lastInteractionAt: s.lastInteractionAt,
+      answeredAt: mood.moments.answeredAt?.(view.characterId) ?? null,
       unanswered: mood.unansweredSpeech(), primary: s.primary, context: s.context, reason: s.reason };
   };
-  return new ImpulseHost({
+  const host: ImpulseHost = new ImpulseHost({
     clock: w.clock, random: w.random, mood: read, quiet: w.quiet, presence: w.presence, canExpress: w.canExpress,
     talk: () => proactiveTalk(w.talk()),
     balance: (characterId, want, mood) => {
@@ -77,4 +83,5 @@ export function createImpulseHost(w: ImpulseWiring): ImpulseHost {
     ...(w.lookFirst ? { lookFirst: w.lookFirst } : {}),
     plan: { due:() => w.plan?.()?.topic() ?? null, asked: id => { w.plan?.()?.asked(id); } },
   });
+  return host;
 }

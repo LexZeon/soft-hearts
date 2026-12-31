@@ -19,6 +19,9 @@ import {
   BufferGeometry, CanvasTexture, CylinderGeometry, DoubleSide, Group, Matrix4, Mesh, MeshLambertMaterial, MeshBasicMaterial, PlaneGeometry, Quaternion,
   SphereGeometry, SRGBColorSpace, Vector3, type Bone, type Camera, type Material, type Object3D, type SkinnedMesh,
 } from 'three';
+import { PalmCookie } from './palm-cookie';
+import { armOn, boneByNames } from '../../shared/foundation/bone-lookup';
+import { standardBoneOfName, type StandardBone } from '../../shared/foundation/universal-skeleton';
 import type { LifeActivity } from '../stage';
 import { MinJerk, alignTwo } from './rps-performance';
 import { touchTargetRadius } from './touch-target';
@@ -61,13 +64,13 @@ export interface GiveRig {
   restUpper: Vector3; restFore: Vector3; restHand: Vector3; restPalm: Vector3; restHinge: Vector3;
   /** Rest-space frame of her body: forward (toward the viewer), up, outward on the reaching side. */
   fwd: Vector3; up: Vector3; out: Vector3;
-  handLength: number; height: number;
+  handLength: number; height: number; snackHeight?: number; indexRoot?: Bone | null; littleRoot?: Bone | null;
 }
 
-function findBone(bones: readonly Bone[], names: readonly string[]): Bone | null {
-  for (const name of names) { const bone = bones.find(b => b.name === name); if (bone) return bone; }
-  return null;
-}
+/** The first bone whose name is an alias of a standard bone (any naming: MMD, VRM, the others the shared skeleton knows). */
+function standardBone(bones: readonly Bone[], slot: StandardBone): Bone | null { return bones.find(bone => standardBoneOfName(bone.name) === slot) ?? null; }
+/** The exact names first, else the standard part they stand for (shared/foundation/bone-lookup.ts, as the window's arm reach finds them). */
+const findBone = (bones: readonly Bone[], names: readonly string[]): Bone | null => boneByNames(bones, names);
 function restPositions(mesh: SkinnedMesh): Map<Bone, Vector3> {
   const out = new Map<Bone, Vector3>(), matrix = new Matrix4();
   mesh.skeleton.bones.forEach((bone, i) => {
@@ -78,15 +81,21 @@ function restPositions(mesh: SkinnedMesh): Map<Bone, Vector3> {
 }
 const horizontal = (v: Vector3) => { const out = v.clone(); out.y = 0; return out.lengthSq() > 1e-12 ? out.normalize() : out; };
 
-export function buildGiveRig(mesh: SkinnedMesh): GiveRig | null {
+/**
+ * `side` (the window, 2026-12-14): only that arm, the one the engine's reach can carry the offer on (WindowGames.startGive asks); null: no
+ * arm of hers is written (only the prop and the face). Omitted: the right arm, else the left.
+ */
+export function buildGiveRig(mesh: SkinnedMesh, side?: 'right' | 'left' | null): GiveRig | null {
   const bones = mesh.skeleton?.bones ?? [];
   const chest = findBone(bones, ['上半身2', '上半身', 'spine', 'Spine', 'Chest']);
   if (!chest) return null;
   const rest = restPositions(mesh);
-  const pick = (prefix: string) => ({ upper: findBone(bones, [`${prefix}腕`]), elbow: findBone(bones, [`${prefix}ひじ`]), wrist: findBone(bones, [`${prefix}手首`]) });
-  let side: 'right' | 'left' = 'right', arm = pick('右');
-  if (!arm.upper || !arm.elbow || !arm.wrist) { const left = pick('左'); if (left.upper && left.elbow && left.wrist) { side = 'left'; arm = left; } }
-  const prefix = side === 'right' ? '右' : '左', other = side === 'right' ? '左' : '右';
+  // T-718: an arm counts only when it is one arm (wholeArm: unique names, each joint under the one before); otherwise she offers with the other.
+  const none = { upper: null, elbow: null, wrist: null };
+  let arm = side === null ? none : armOn(bones, side ?? 'right');
+  if (side === undefined && !arm.upper) { const left = armOn(bones, 'left'); if (left.upper) { side = 'left'; arm = left; } } // neither whole: no arm of hers is written
+  const hand = side ?? 'right';
+  const prefix = hand === 'right' ? '右' : '左', other = hand === 'right' ? '左' : '右';
   const at = (bone: Bone | null) => bone ? rest.get(bone) ?? null : null;
   const up = new Vector3(0, 1, 0);
   const head = findBone(bones, ['頭']), eyes = [findBone(bones, ['左目']), findBone(bones, ['右目'])].filter((b): b is Bone => !!b && !!rest.get(b));
@@ -97,20 +106,35 @@ export function buildGiveRig(mesh: SkinnedMesh): GiveRig | null {
     if (candidate.lengthSq() > 0.5) fwd = candidate;
   }
   const otherUpper = findBone(bones, [`${other}腕`]);
-  let out = side === 'right' ? fwd.clone().cross(up) : up.clone().cross(fwd);
+  let out = hand === 'right' ? fwd.clone().cross(up) : up.clone().cross(fwd);
   if (arm.upper && otherUpper && at(arm.upper) && at(otherUpper)) { const c = horizontal(at(arm.upper)!.clone().sub(at(otherUpper)!)); if (c.lengthSq() > 0.5) out = c; }
   let lowest = Infinity, highest = -Infinity;
   for (const p of rest.values()) { lowest = Math.min(lowest, p.y); highest = Math.max(highest, p.y); }
+  // Anchor the snack scale to the body in bind space. Allow a generous half
+  // head-to-ankle span at each end for ordinary shoes, hair and control bones.
+  const height = Number.isFinite(highest - lowest) && highest > lowest ? highest - lowest : 20;
+  let snackHeight = height;
+  const crown = at(head), foot = at(standardBone(bones, 'ankleRight') ?? standardBone(bones, 'ankleLeft')), trunk = at(chest);
+  if (crown && foot && trunk && crown.y > trunk.y && trunk.y > foot.y) {
+    const margin = .5 * (crown.y - foot.y);
+    let lo = foot.y, hi = crown.y;
+    for (const { y } of rest.values()) {
+      if (y < foot.y - margin || y > crown.y + margin || !Number.isFinite(y)) continue;
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+    }
+    if (Number.isFinite(hi - lo)) snackHeight = hi - lo;
+  }
   const twist = findBone(bones, [`${prefix}手捩`]);
-  const rig: GiveRig = { owner: mesh, side, chest, upper: arm.upper, elbow: arm.elbow, wrist: arm.wrist,
+  const rig: GiveRig = { owner: mesh, side: hand, chest, upper: arm.upper, elbow: arm.elbow, wrist: arm.wrist,
     twist: twist && arm.wrist?.parent === twist && twist.parent === arm.elbow ? twist : null, grants: [],
     restUpper: new Vector3(), restFore: new Vector3(), restHand: new Vector3(), restPalm: new Vector3(), restHinge: new Vector3(),
-    fwd, up, out: out.normalize(), handLength: 1, height: Number.isFinite(highest - lowest) && highest > lowest ? highest - lowest : 20 };
+    fwd, up, out: out.normalize(), handLength: 1, height, snackHeight };
   if (!arm.upper || !arm.elbow || !arm.wrist || !at(arm.upper) || !at(arm.elbow) || !at(arm.wrist)) { rig.upper = rig.elbow = rig.wrist = rig.twist = null; return rig; }
   const A = at(arm.upper)!, E = at(arm.elbow)!, W = at(arm.wrist)!;
   rig.restUpper.subVectors(E, A).normalize(); rig.restFore.subVectors(W, E).normalize();
   const finger = (name: string, n: number) => findBone(bones, [`${prefix}${name}${n}`, `${prefix}${name}${String.fromCharCode(0xff10 + n)}`]);
   const middle1 = finger('中指', 1), index1 = finger('人指', 1), little1 = finger('小指', 1);
+  rig.indexRoot = index1; rig.littleRoot = little1;
   const handEnd = at(middle1) ?? at(findBone(bones, [`${prefix}手先`]));
   rig.restHand.copy(handEnd ? handEnd.clone().sub(W) : rig.restFore).normalize();
   const across = at(index1) && at(little1) ? at(index1)!.clone().sub(at(little1)!) : fwd.clone();
@@ -226,6 +250,8 @@ export class GivePerformance {
   private faceSpeed: Record<string, number> = {};
   private readonly group = new Group();
   private propObject: Object3D | null = null;
+  // The plain snack on a hand rests on her palm (Codex T-764 / T-774); a pillow, a picture and a pushed offer keep the old place.
+  private seat: PalmCookie | null = null;
   private propKind: string | null = null;
   private readonly materials: Material[] = [];
   private pushFrom = new Vector3(); private pushTo = new Vector3();
@@ -250,14 +276,23 @@ export class GivePerformance {
   get phase(): GiveStagePhase { return this.phaseValue; }
   get id(): string | null { return this.cueValue?.id ?? null; }
 
-  /** A new offer (the host's desk:give offer). An offer already on the stage is withdrawn first (as interrupted). */
-  start(cue: GiveStageCue, onOutcome?: (id: string, outcome: GiveStageOutcome) => void): void {
+  /**
+   * A new offer (the host's desk:give offer). An offer already on the stage is withdrawn first (as interrupted). `side`: the arm to offer
+   * with (the window: the hand its engine can carry the offer on, WindowGames.startGive); omitted: the right arm, else the left. `owner`: the
+   * body that hand was chosen on; a performer that has not posed a body yet takes it as its own, so a body swapped in before the offer's first
+   * frame ends the offer (interrupted, frame) instead of holding it out with a hand chosen for another body (DeepSeek C-560, 2026-12-14).
+   */
+  start(cue: GiveStageCue, onOutcome?: (id: string, outcome: GiveStageOutcome) => void, side?: 'right' | 'left', owner?: SkinnedMesh | null): void {
     if (this.cueValue && this.phaseValue !== 'idle' && this.phaseValue !== 'back') this.end('interrupted');
+    if (owner && this.rigOwner === null) this.rigOwner = owner;
+    // Another arm than the one the rig holds: built again on the next frame (the window's reach eases the old arm down, the new one up).
+    if (side !== this.sideWanted) { this.sideWanted = side; this.rig = null; this.design = null; this.base.clear(); this.baseSet.clear(); }
     this.cueValue = { ...cue, waitMs: Math.max(1000, Math.min(60_000, Number.isFinite(cue.waitMs) ? cue.waitMs : 15_000)) };
     this.outcome = onOutcome ?? null;
     this.phaseValue = 'reach'; this.phaseClock = 0; this.holdClock = 0; this.planned = false;
     this.faceKind = cue.playful ? 'playful' : 'offer';
     this.fly.snap(0);
+    this.seat = cue.stage === 'hand' && cue.prop === 'snack' && !cue.picture ? new PalmCookie() : null;
     this.makeProp(cue);
   }
 
@@ -277,6 +312,7 @@ export class GivePerformance {
   }
 
   private end(outcome: Exclude<GiveStageOutcome, 'taken'>): void {
+    if (outcome === 'not-taken') this.seat?.retire();
     this.phaseValue = 'back'; this.phaseClock = 0; this.planned = false; this.faceKind = 'fine';
     this.report(outcome);
   }
@@ -298,7 +334,7 @@ export class GivePerformance {
       if (replaced && this.phaseValue !== 'idle') { this.report('interrupted'); this.phaseValue = 'idle'; this.cueValue = null; }
     }
     const cue = this.cueValue;
-    if (cue && !this.rig && owner) { this.rig = buildGiveRig(owner); this.design = this.rig ? giveDesign(this.rig, cue.stage) : null; }
+    if (cue && !this.rig && owner) { this.rig = buildGiveRig(owner, this.sideWanted); this.design = this.rig ? giveDesign(this.rig, cue.stage) : null; }
     if (cue && this.rig && this.design && this.designStage !== cue.stage) { this.design = giveDesign(this.rig, cue.stage); }
     this.designStage = cue?.stage ?? this.designStage;
     if (!this.planned) this.plan();
@@ -327,9 +363,11 @@ export class GivePerformance {
       : this.phaseValue === 'taken' ? 1 - this.fly.x
         : this.phaseValue === 'back' ? Math.max(push ? this.push.x : 0, Math.min(1, Math.max(0, (p - 0.02) / GIVE_MOTION.tuckFrom))) : 0;
     this.followShown(Math.max(0, Math.min(1, wantShown)), dt);
+    this.seat?.advance(dt, p);
     this.updateFace(dt);
   }
   private designStage: 'hand' | 'push' | null = null;
+  private sideWanted: 'right' | 'left' | undefined = undefined;
   private shownSpeed = 0;
   /** The prop's visibility follows its target by a critically damped spring: a target that changes at once still eases. */
   private followShown(target: number, dt: number): void {
@@ -432,7 +470,8 @@ export class GivePerformance {
   armAim(): PerformerArmAim | null {
     const w = this.presence.x, rig = this.rig, design = this.design;
     if (!(w > 1e-5) || !rig || !design || rig.owner !== this.rigOwner || !rig.upper || !rig.elbow || !rig.wrist) return null;
-    return { side: rig.side, weight: w, upper: design.upper.clone(), fore: design.fore.clone(), hand: design.hand.clone(), palm: design.palm.clone(), fingers: null };
+    // On its way down (back, or after the take: its goal is 0): begins nowhere on a hand that does not carry it (as the hand reach's back).
+    return { offer: true, ...(this.presence.goal === 0 ? { leaving: true as const } : {}), side: rig.side, weight: w, upper: design.upper.clone(), fore: design.fore.clone(), hand: design.hand.clone(), palm: design.palm.clone(), fingers: null };
   }
 
   private write(port: GivePort, bone: Bone, target: Quaternion, weight: number): void {
@@ -445,11 +484,13 @@ export class GivePerformance {
     bone.quaternion.slerp(target, Math.min(1, Math.max(0, weight)));
   }
 
+  private get propHeight(): number { return (this.seat ? this.rig?.snackHeight : null) ?? this.rig?.height ?? 20; }
+
   private makeProp(cue: GiveStageCue): void {
     const kind = cue.prop === 'pillow' ? 'pillow' : cue.picture ? `card:${cue.picture.length}:${cue.picture.slice(-24)}` : 'cookie';
     if (kind === this.propKind && this.propObject) return;
     this.disposeProp();
-    const height = this.rig?.height ?? 20, size = height * 0.035;
+    const height = this.propHeight, size = height * 0.035;
     let object: Object3D;
     if (cue.prop === 'pillow') {
       const material = new MeshLambertMaterial({ color: 0xf3e3d3, transparent: true, opacity: 0 });
@@ -469,10 +510,13 @@ export class GivePerformance {
   place(camera: Camera | null): void {
     const object = this.propObject, cue = this.cueValue, rig = this.rig, shown = this.shown.x;
     if (!object) return;
-    object.visible = shown > 0.002;
-    for (const m of this.materials) { (m as MeshLambertMaterial).opacity = shown; m.transparent = shown < 0.999; }
+    const seat = this.seat;
+    if (seat && (!rig || !(shown > .002) || !seat.place(rig, this.phaseValue))) { object.visible = false; return; }
+    const alpha = shown * (seat?.opacity ?? 1);
+    object.visible = alpha > 0.002;
+    for (const m of this.materials) { (m as MeshLambertMaterial).opacity = alpha; m.transparent = alpha < 0.999; }
     if (!object.visible || !rig) return;
-    const height = rig.height, target = this.v1;
+    const height = this.propHeight, target = this.v1;
     const cameraPos = camera ? camera.getWorldPosition(this.v2) : null;
     if (object.name === 'give-pillow') {
       if (this.pushFrom.lengthSq() === 0 || this.phaseValue === 'reach' && this.push.x < 1e-3) this.pushEnds(camera);
@@ -487,11 +531,16 @@ export class GivePerformance {
         object.lookAt(cameraPos); object.rotateZ(0.09);
       } else object.quaternion.copy(chestQ);
     }
+    if (seat && seat.weight > 0) {
+      target.lerp(seat.center, seat.weight);
+      object.quaternion.slerp(seat.rotation, seat.weight);
+    }
     if (this.fly.x > 0 && cameraPos) target.lerp(cameraPos, this.fly.x * 0.45);
     object.position.copy(target);
     if (object.parent) object.parent.worldToLocal(object.position);
     const s = 0.6 + 0.4 * Math.min(1, shown * 1.3) + this.fly.x * 0.5;
-    object.scale.setScalar(s);
+    const radius = seat ? ((object.children[0] as Mesh).geometry as CylinderGeometry).parameters.radiusTop : 1;
+    object.scale.setScalar(seat ? s + (seat.radius / radius * (1 + this.fly.x * .5) - s) * seat.weight : s);
   }
 
   private pushEnds(camera: Camera | null): void {
@@ -510,7 +559,8 @@ export class GivePerformance {
     const object = this.propObject;
     if (!camera || !object?.visible || !(this.shown.x > 0.6) || (this.phaseValue !== 'reach' && this.phaseValue !== 'hold')) return null;
     const center = object.getWorldPosition(this.sv[1]), edge = this.sv[2].copy(center);
-    const size = (this.rig?.height ?? 20) * (object.name === 'give-pillow' ? 0.11 : 0.06);
+    const original = this.propHeight * (object.name === 'give-pillow' ? 0.11 : 0.06);
+    const size = this.seat ? original + (this.seat.radius - original) * this.seat.weight : original;
     edge.y += size;
     center.project(camera); edge.project(camera);
     if (![center.x, center.y, edge.y].every(Number.isFinite) || center.z < -1 || center.z > 1) return null;
@@ -521,7 +571,7 @@ export class GivePerformance {
   getState(): GivePerformanceState {
     const round = (n: number) => Math.round(n * 1000) / 1000;
     return { active: this.active, phase: this.phaseValue, id: this.cueValue?.id ?? null, presence: round(this.presence.x), prop: round(this.shown.x), push: round(this.push.x),
-      fly: round(this.fly.x), arm: !!this.rig?.upper, side: this.rig?.side ?? null };
+      fly: round(this.fly.x), arm: !!this.rig?.upper, side: this.rig?.upper ? this.rig.side : null };
   }
 
   /** Corners of the shown prop in world space (the stray-pixel sentinel's reach must include it). */

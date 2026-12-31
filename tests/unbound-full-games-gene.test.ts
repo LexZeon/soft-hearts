@@ -88,7 +88,7 @@ async function run(fps: number, scene: Scene_, withGames: boolean): Promise<Run>
   const face = new HerOutFace(random);
   face.attach({ body: figure, mesh, profile: measured.profile, painter: measured.painter, reviewed: true, standard: false, url: 'gene' });
   const camera = laptopCamera(), lens = laptopLens(), world = new Scene();
-  const games = new HerOutGames(world, () => ({ camera, width: DIP.width, height: DIP.height }));
+  const games = new HerOutGames(world, () => ({ camera, width: DIP.width, height: DIP.height }), () => figure);
   games.attach(mesh);
   const life = new LifePlayer(LIFE_ACTION_IDS, () => {}, () => idle.quickBusy);
   if (withGames) games.onStart = () => life.yieldNow();

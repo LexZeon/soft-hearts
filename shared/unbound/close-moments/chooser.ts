@@ -10,7 +10,8 @@
  *           away a step, or nothing. After a kiss or a hug, pulling her again within pulledCooldownMinutes never gets another one.
  *
  * What makes it likely (all relative to the card: the mood levels are against the card's baseline, the weights are the card's):
- *  - warmth: closeness (O) and ease (E) above her baseline, longing a little, the label (close, happy… up; upset, afraid… down);
+ *  - warmth: closeness (O) and ease (E) above her baseline, missing you (only ever closer: shared/foundation/missing-you.ts missingPull), the label
+ *    (close, happy… up; upset, afraid… down). Hurt (upset, disappointed): missing you adds only the little it always did;
  *  - (no familiarity: the relationship stage no longer shapes these choices, rules audit item 15, 2026-11-25; her mood and the card decide)
  *  - boldness from the card's mood template: playful and close weights and the playful / expression intensity up, cautious down;
  *  - tension (N and C above baseline) and sleep pressure (A) down.
@@ -19,14 +20,19 @@
  */
 import { tension, curiosity, type MoodReading } from '../director';
 import type { MoodLabel } from '../../foundation/mood';
+import { isHurtLabel, missingPull } from '../../foundation/missing-you';
 import { CLOSE_MOMENT_KNOBS, type CloseMomentKnobs } from './knobs';
 
 export const CLOSE_KINDS = ['look', 'kiss', 'hug', 'shy', 'none'] as const;
 export type CloseKind = (typeof CLOSE_KINDS)[number];
 /** The ones that are a performance of their own (look is the peek, none is nothing). */
-export type CloseAct = 'kiss' | 'hug' | 'shy';
+/** I-278: 'forehead' (forehead/) has its own reading of whether she wants to; it shares the family's gates, caps and performance. */
+export type CloseAct = 'kiss' | 'hug' | 'shy' | 'forehead';
+/** The ones that count as having happened. */
+export type CloseDone = Exclude<CloseAct, 'shy'>;
 /** I-185: 'chat' — she wrote ⟦kiss⟧ or ⟦hug⟧ in a reply (shared/unbound/close-moments/chat.ts: no chooser, the family's gates and cooldown). */
-export type CloseVia = 'own' | 'pulled' | 'chat';
+/** I-278: 'waited' — you held your pointer on her forehead and waited for her. */
+export type CloseVia = 'own' | 'pulled' | 'chat' | 'waited';
 
 /** The card's mood template, as far as this reads it: weights 0..4 (1 = neutral), intensity 0..100 (50 = neutral). */
 export interface CloseTemperament {
@@ -68,11 +74,17 @@ export function closeBlock(g: CloseGates): CloseBlock | null {
   return null;
 }
 
-/** The label's own pull toward or away from closeness. */
+/**
+ * The label's own pull toward or away from closeness. longing and sad only ever mean she misses you, so the name adds nothing: how much she
+ * misses you does (MISSING_WARMTH, growing with M, so no step where the name changes). The host hands in the label underneath (missingYou).
+ */
 export const LABEL_WARMTH: Readonly<Record<MoodLabel, number>> = Object.freeze({
-  close: 0.25, happy: 0.15, excited: 0.12, content: 0.1, relieved: 0.08, longing: 0.12, calm: 0,
-  concerned: -0.15, disappointed: -0.25, upset: -0.4, sad: -0.2, 'tense-expectation': -0.1, afraid: -0.4,
+  close: 0.25, happy: 0.15, excited: 0.12, content: 0.1, relieved: 0.08, longing: 0, calm: 0,
+  concerned: -0.15, disappointed: -0.25, upset: -0.4, sad: 0, 'tense-expectation': -0.1, afraid: -0.4,
 });
+
+/** The most that missing you adds to her warmth (as much as the label 亲近). */
+export const MISSING_WARMTH = 0.25;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
 const clamp01 = (v: number) => clamp(v, 0, 1);
@@ -82,7 +94,8 @@ const dev = (w: number) => clamp((Number.isFinite(w) ? w : 1) - 1, -1, 1.5);
 export interface CloseReading { warmth: number; boldness: number; tension: number; sleepy: number; affection: number }
 export function closeReading(mood: MoodReading, label: MoodLabel | null, t: CloseTemperament = NEUTRAL_TEMPERAMENT): CloseReading {
   const labelWarmth = label && Object.hasOwn(LABEL_WARMTH, label) ? LABEL_WARMTH[label] : 0;
-  const warmth = clamp01(0.45 + 0.35 * (mood.O - 50) / 50 + 0.15 * (mood.E - 50) / 50 + 0.1 * (mood.D - 50) / 50 + 0.1 * Math.min(60, Math.max(0, mood.M)) / 60 + labelWarmth);
+  const missing = isHurtLabel(label) ? 0.1 * Math.min(60, Math.max(0, mood.M)) / 60 : MISSING_WARMTH * missingPull(mood.M);
+  const warmth = clamp01(0.45 + 0.35 * (mood.O - 50) / 50 + 0.15 * (mood.E - 50) / 50 + 0.1 * (mood.D - 50) / 50 + missing + labelWarmth);
   const w = t.weights, i = t.intensity;
   const boldness = clamp01(0.5 + 0.15 * dev(w.playful) + 0.1 * dev(w.close) - 0.15 * dev(w.cautious) + 0.05 * dev(w.comfortable)
     + (clamp(i.playful, 0, 100) - 50) / 250 + (clamp(i.expression, 0, 100) - 50) / 300);
@@ -103,7 +116,7 @@ export function closeScores(r: CloseReading, mood: MoodReading, t: CloseTemperam
 }
 
 /** Kisses and hugs she did (the days by the caller's local day key). Memory only: a restart starts the counts and cooldowns again. */
-export interface CloseRecord { kind: 'kiss' | 'hug'; via: CloseVia; at: number; day: string }
+export interface CloseRecord { kind: CloseDone; via: CloseVia; at: number; day: string }
 export class CloseMomentHistory {
   private readonly items: CloseRecord[] = [];
   record(item: CloseRecord): void { this.items.push({ ...item }); while (this.items.length > 64) this.items.shift(); }

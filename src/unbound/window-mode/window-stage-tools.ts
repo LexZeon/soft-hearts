@@ -12,12 +12,13 @@ import { WindowDiagnostics, windowActivities } from './window-diagnostics';
 import { WindowPreviewMode, bodyPreviewBlocked, visualPreviewBlocked } from './window-preview-mode';
 import type { WindowPreviewStage } from './window-previews';
 import type { WindowPreviewGrants } from './preview-port';
+import { WindowPressHair } from './window-press-hair';
 import type { WindowMotionEnv } from './window-motions';
 
 /** What the tools read of the stage after a render. */
 export interface WindowToolsFrame {
   mesh: SkinnedMesh | null; camera: Camera; height: number; gl: WebGL2RenderingContext; canvas: HTMLCanvasElement;
-  physicsBones: readonly number[] | null; fps: number | null; frameMs: number; props: () => readonly { x: number; y: number; z: number }[];
+  physicsBones: readonly number[] | null; frameMs: number; props: () => readonly { x: number; y: number; z: number }[];
   env: WindowMotionEnv;
   /** What plays now beyond the env (her motions' players, her own life, a transition). */
   playing: { chat: boolean; action: boolean; body: boolean; herLife: boolean; transition: boolean };
@@ -38,7 +39,7 @@ export class WindowStageTools {
   /** Before her body's frame: 试一下's amounts (on the stage's clock; a new model drops them), the previews' gates and weights. */
   beforeBody(dt: number, owner: object | null, env: WindowMotionEnv, gates: BodyStageGates): CapabilityPreviewFrame {
     this.preview?.frame(dt, bodyPreviewBlocked(gates), visualPreviewBlocked(env));
-    return this.capability.frame(dt, owner);
+    return this.capability.frame(dt, owner, env.view?.characterId);
   }
 
   /** The figure's overlay this frame (a personal pose preview, after the sleep body and a pose reaction); null when none. */
@@ -48,8 +49,10 @@ export class WindowStageTools {
   afterRender(frame: WindowToolsFrame): void {
     this.preview?.afterRender();
     const previewing = this.preview?.busy === true;
+    // Report the reciprocal of the accepted interval. The animation step caps at 100 ms even on a long stall.
+    const fps = frame.frameMs > 0 ? Math.round(1000 / frame.frameMs) : 0;
     this.diagnostics.afterRender({ mesh: frame.mesh, camera: frame.camera, height: frame.height, gl: frame.gl, canvas: frame.canvas,
-      physicsBones: frame.physicsBones, fps: frame.fps, frameMs: frame.frameMs, grid: this.preview?.grid.visible === true, props: frame.props,
+      physicsBones: frame.physicsBones, fps: fps || null, frameMs: frame.frameMs, grid: this.preview?.grid.visible === true, props: frame.props,
       activities: () => windowActivities(frame.env, { ...frame.playing, preview: previewing }) });
   }
 
@@ -60,8 +63,12 @@ export class WindowStageTools {
   notShown(): void { this.diagnostics.forget(); this.capability.clear(); }
   /** The WebGL context came back: GL objects the diagnostics kept are dropped. */
   contextBack(): void { this.diagnostics.contextBack(); }
-  /** The model went (or the window hid): 试一下 and the previews end now. */
+  /** The pinch's question: is this press on a strand of hair (window-press-hair.ts). */
+  readonly pressHair = new WindowPressHair();
+  /** The window hid (or the model went): 试一下 and the previews end now. What belongs to the loaded model (the hair check) stays: it is attached once, at load. */
   modelGone(): void { this.capability.clear(); this.preview?.dropAll(); }
+  /** The model itself is gone (cleared, changed): everything of it ends, the hair check too. */
+  modelCleared(): void { this.modelGone(); this.pressHair.clear(); }
   /** Something here eases now (the pace stays full). */
   get busy(): boolean { return this.capability.active || this.preview?.busy === true; }
   start(id: unknown, owner: object | null, ctx: WindowCapabilityContext): boolean { return this.capability.start(id, owner, ctx); }

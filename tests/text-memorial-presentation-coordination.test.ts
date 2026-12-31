@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { transformSync } from 'esbuild';
 import { ReplyPresentationState } from '../src/brain/reply-presentation';
+import { boxHoldsDraft } from '../src/brain/send-guard';
 import { TextMemorialOfferController } from '../src/memory/TextMemorialOffer';
 import type { TextMemorialEvent } from '../shared/memory/text-memorials';
 import { rendererSource as readRendererSource } from './helpers/renderer-source'; // overhaul step 5: src/main.ts and src/wiring/*.ts
@@ -23,17 +24,17 @@ function property(name: string, parentText: string): string {
 const currentSource = property('current', 'provisionalMemorialId = offer.id');
 const publishSource = property('publish', 'provisionalMemorialId = offer.id');
 const speakingSource = property('onSpeaking', 'speechChannel.postMessage(active)');
-const code = transformSync(`function make(replyPresentation, calls) {
+const code = transformSync(`function make(replyPresentation, calls, boxHoldsDraft) {
   let petUI = { showAnswer: (_text, _stream, id) => calls.push('publish:' + id) };
   let hostVisible = true, activeChat = null, ordinaryReplyPresentation = null, voicePlaybackActive = false, provisionalMemorialId = null;
   const $ = () => ({value: ''});
   const speech = { stop: () => calls.push('stop') };
   const window = { desktop: { updatePetReply: async () => {}, setAmbientAudioSpeaking: async () => {} } };
-  const stage = {setSpeaking() {}}, mediaInput = {setSpeaking() {}}, ambientAudioController = {setSpeaking() {}}, speechChannel = {postMessage() {}}, callControls = null;
+  const stage = {setSpeaking() {}}, mediaInput = {setSpeaking() {}}, ambientAudioController = {setSpeaking() {}}, speechChannel = {postMessage() {}}, callControls = null, windowAudio = { standsIn: false };
   return { current: ${currentSource}, publish: ${publishSource}, speaking: ${speakingSource},
     plan: value => { ordinaryReplyPresentation = value; } };
 } return make;`, {loader:'ts',target:'es2022'}).code;
-const make = new Function(code)() as (readout: ReplyPresentationState, calls: string[]) => {
+const make = new Function(code)() as (readout: ReplyPresentationState, calls: string[], holdsDraft: typeof boxHoldsDraft) => {
   current: () => boolean; publish: (offer: any) => Promise<void>; speaking: (active: boolean) => void; plan: (value: any) => void;
 };
 const offer = (id: string) => ({ id, invite: 'Please remember this?', quote: 'this', purpose: 'memory' });
@@ -41,7 +42,7 @@ const tick = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); 
 function fixture() {
   let now = 0, timer: (() => void) | null = null;
   const clock = { now: () => now, set: (fn: () => void, _delay: number) => { timer = fn; return 1 as any; }, clear: () => { timer = null; } };
-  const readout = new ReplyPresentationState(clock); const calls: string[] = []; const glue = make(readout, calls);
+  const readout = new ReplyPresentationState(clock); const calls: string[] = []; const glue = make(readout, calls, boxHoldsDraft);
   let event!: (event: TextMemorialEvent) => void;
   const controller = new TextMemorialOfferController({
     onTextMemorialEvent: cb => {event = cb; return () => {};},

@@ -1,4 +1,5 @@
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { developerTools, markFiltering } from './motion-dev-tools';
 import type { CatalogMotion, MotionCatalog, MotionPackId } from '../../shared/actions/motion-library';
 import { matchesMotionTrackFilter, passesMotionTrackExclusion, motionTrackKey, MOTION_STRUCTURE_PARTS,
   type MotionTrackAssetId, type MotionTrackCoverage, type MotionTrackCoverageView, type MotionTrackFilter, type MotionTrackExclusion } from '../../shared/actions/motion-track-coverage';
@@ -49,6 +50,9 @@ export class MotionTrackCoverageControls {
     this.element.append(title,hint,label,excludeLabel,this.status,this.compare,this.comparison);this.rebuildFilters();this.updateSummary();
     this.unsubscribe=api.onWindowVisibility(view=>{if(!view.visible)this.invalidate();});
   }
+  /** The whole block behind the 「开发者工具」 line. */
+  folded():HTMLElement{return this.fold=developerTools(this.element);}
+  private fold:HTMLElement|null=null;
   get filtering():boolean{return this.filter.kind!=='all'||this.exclusion.kind!=='none';}
   matches(packId:MotionPackId,motion:CatalogMotion):boolean{
     if(!this.filtering)return true;const fact=this.cache.get(motionTrackKey({packId,motionId:motion.id}));
@@ -82,7 +86,7 @@ export class MotionTrackCoverageControls {
     for(const part of MOTION_STRUCTURE_PARTS)this.exclude.append(new Option(uiText('排除已核源部位：')+uiText(partLabels[part])+uiText('（部位未知不证不含）'),'part:'+part));
     for(const row of this.targets())this.exclude.append(new Option((row.channel==='bone'?uiText('排除VMD骨目标：'):uiText('排除VMD morph目标：'))+row.target,row.value));
     this.exclude.value=oldExclude||'none';if(this.exclude.selectedIndex<0){this.exclude.value='none';this.exclusion={kind:'none'};}}
-  private updateSummary():void{const total=this.catalog.packs.reduce((n,p)=>n+p.motions.length,0),known=[...this.cache.values()].some(f=>f.modelMapping==='verified-public-gene');this.status.textContent=uiTemplate`已主动读取${this.cache.size}个内容版本；其余未评估，不作“不包含”判断。${known?uiText('当前固定Gene内容已核头／颈／双臂／躯干根／下肢结构；眉眼口morph部位未核。'):uiText('当前模型部位映射未知，回退到VMD源目标。')}骨链及IK/grant组合依赖闭包仍未知。${this.filtering?uiText('仅匹配已读、已知结构事实；unknown不虚签。'):uiText('精确AND及七维权重保持原语义。')}目录共${total}项。硬排除按播放器完整保留的轨道判断；已省略全默认骨轨／全零morph，非默认静态仍占用。部位未知不证不含。`;
+  private updateSummary():void{markFiltering(this.fold,this.filtering);const total=this.catalog.packs.reduce((n,p)=>n+p.motions.length,0),known=[...this.cache.values()].some(f=>f.modelMapping==='verified-public-gene');this.status.textContent=uiTemplate`已主动读取${this.cache.size}个内容版本；其余未评估，不作“不包含”判断。${known?uiText('当前固定Gene内容已核头／颈／双臂／躯干根／下肢结构；眉眼口morph部位未核。'):uiText('当前模型部位映射未知，回退到VMD源目标。')}骨链及IK/grant组合依赖闭包仍未知。${this.filtering?uiText('仅匹配已读、已知结构事实；unknown不虚签。'):uiText('精确AND及七维权重保持原语义。')}目录共${total}项。硬排除按播放器完整保留的轨道判断；已省略全默认骨轨／全零morph，非默认静态仍占用。部位未知不证不含。`;
     this.compare.disabled=!this.a||!this.b;this.compare.textContent=uiTemplate`比较两动作轨道（A：${this.a?.motionId??uiText('未选')}；B：${this.b?.motionId??uiText('未选')}）`;}
   private validate(view:MotionTrackCoverageView,ids:MotionTrackAssetId[]):void{if(!view||view.assets.length!==ids.length)throw Error(uiText('轨道回执不匹配。'));
     ids.forEach((id,i)=>{const fact=view.assets[i],motion=this.catalog.packs.find(p=>p.id===id.packId)?.motions.find(m=>m.id===id.motionId);
@@ -105,7 +109,7 @@ export class MotionTrackCoverageControls {
     catch(error){if(!this.disposed&&epoch===this.epoch&&serial===pack.serial)pack.output.textContent=String(error);}
     finally{if(!this.disposed&&epoch===this.epoch&&serial===pack.serial){pack.reading=false;pack.read.disabled=!pack.available;}}}
   private showComparison(view:MotionTrackCoverageView):void {
-    const overlap=view.directOverlap.map(row=>row.target+' · '+row.kind).join('；');
+    const overlap=view.directOverlap.map(row=>row.target+' · '+row.kind).join(uiText('；'));
     this.comparison.replaceChildren(node('p',uiTemplate`文件同名属性重叠：${view.directOverlap.length}项；当前已核模型索引重叠：${view.assets.every(a=>a.modelMapping==='verified-public-gene')?view.modelOverlap.length:uiText('未知')}。${overlap} 父子骨链、IK/grant动态组合耦合闭包未知；${view.directOverlap.length?uiText('存在直接文件属性重叠。'):uiText('未见直接同名重叠，仍不代表可安全组合。')}组合效果未验证，不提取片段或生成mask。`));
     const facts=view.recordedRelations;
     if(!facts||facts.status!=='recorded-public-gene'){this.comparison.append(node('p',uiText('当前模型结构绑定未知，不能列出已记录静态结构关系。')));return;}

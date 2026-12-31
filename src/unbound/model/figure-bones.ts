@@ -7,23 +7,23 @@
  * has the exact names and never needs the second step.
  */
 import type { Bone, SkinnedMesh } from 'three';
-import { fingerSlotOfName, standardBoneOfName } from '../../../shared/foundation/universal-skeleton';
-
-/** The standard part a name stands for (a standard bone or a finger joint), or null. */
-const partOf = (name: string): string | null => standardBoneOfName(name) ?? fingerSlotOfName(name);
+import { boneByNames } from '../../../shared/foundation/bone-lookup';
 
 /** For tests: every lookup that was answered by the alias table rather than by an exact name ("name→bone"). */
 export const aliasHits: string[] = [];
 
-/** The first bone with one of `names`; else the first bone that is the same standard part as one of them; else null. */
+const told = new WeakMap<object, Bone>();
+/** The model's check-up knows which bone her head is (haiku read its odd name, checked on the mesh): every part of her body then finds it. Before her figure is made. */
+export function tellHead(mesh: Pick<SkinnedMesh, 'skeleton'>, head: Bone | null | undefined): void { if (head) told.set(mesh, head); }
+/** Her head bone: by its name, else the one the check-up knows; null: nobody can tell, and touching her head, pinching and turning it are off. */
+export function headBone(mesh: Pick<SkinnedMesh, 'skeleton'>): Bone | null {
+  return figureBone(mesh, ['頭', 'head', 'Head']) ?? told.get(mesh) ?? null; // ui-zh-ok: MMD bone names inside the model file, not interface text
+}
+
+/**
+ * The first bone with one of `names`; else the first bone that is the same standard part as one of them; else null (the one lookup,
+ * shared/foundation/bone-lookup.ts, which the arm reach and the performers' rigs use too).
+ */
 export function figureBone(mesh: Pick<SkinnedMesh, 'skeleton'>, names: readonly string[]): Bone | null {
-  const bones = mesh.skeleton.bones;
-  for (const name of names) { const bone = bones.find(b => b.name === name); if (bone) return bone; }
-  for (const name of names) {
-    const part = partOf(name);
-    if (!part) continue;
-    const bone = bones.find(b => partOf(b.name) === part);
-    if (bone) { if (aliasHits.length < 256) aliasHits.push(`${name}→${bone.name}`); return bone; }
-  }
-  return null;
+  return boneByNames(mesh.skeleton.bones, names, (name, bone) => { if (aliasHits.length < 256) aliasHits.push(`${name}→${bone.name}`); });
 }

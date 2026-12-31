@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import ts from 'typescript';
 import { ReplyRhythmHost } from '../electron/brain/reply-rhythm-host';
+import { minimizedAway } from '../shared/foundation/step-away';
 import { WIRING_PRELUDE, wiringFunction, wiringHandler } from './helpers/wiring-source';
 // Reads as text (test-affected selects this test when they change): 'electron/main.ts', 'electron/wiring/voice-wiring.ts'.
 import {CompletedReplySpeech} from '../electron/voice/completed-reply-speech';import {CompletedPrefixProof} from '../electron/voice/completed-prefix-proof';import {ReplyPresentation} from '../electron/brain/reply-presentation';import {ReplySpeechStyles} from '../electron/mood/speech-emotion';import {SpeechRuntime} from '../electron/voice/speech-runtime';import {SpeechPlaybackActivity} from '../electron/voice/speech-playback-activity';import {DEFAULT_TTS_CONFIG} from '../shared/voice/tts';import {UnboundBubbleProof} from '../electron/unbound/read-aloud';
@@ -31,7 +32,7 @@ function fixture(out=false,reader=8){
  /** Her own line the hidden companion window reads (electron/main.ts lastVisionSpeech; its guard is the line's display proof). */
  const line={owner:7,id:'line-1',shown:false,guard:{canSpeak:(id:string)=>id==='line-1'&&line.shown}};
  const pet={webContents:{id:7,send:(_c:string,_v:unknown)=>{}},isDestroyed:()=>false,isVisible:()=>place.petShown,isMinimized:()=>false};
- const env={completedReplySpeech:plans,replySpeechStyles:styles,replyRhythm:new ReplyRhythmHost(),speechRuntime:runtime,speechPlaybackActivity:activity,petReply:surface,pet,controls,windows:()=>[pet,controls],speechScope:()=>scope,
+ const env={minimizedAway,completedReplySpeech:plans,replySpeechStyles:styles,replyRhythm:new ReplyRhythmHost(), voiceCall: { breath: () => null },speechRuntime:runtime,speechPlaybackActivity:activity,petReply:surface,pet,controls,windows:()=>[pet,controls],speechScope:()=>scope,
    store:{current:{voice:{enabled:true}}},textMemorialHost:null,unbound:away,lastVisionSpeech:line,lastAmbientSpeech:null,visionPresentation:null,broadcast:(channel:string,value:unknown)=>effects.push({channel,value}),syncFatigueActivity:()=>{},suspendAmbientSpeech:()=>{}};
  const host=new Function(...Object.keys(env),compiled)(...Object.values(env)) as {next:(owner:number,id:string,prior?:number)=>Promise<any>;ready:(owner:number,id:string)=>Promise<boolean>;synth:(owner:number,id:string,text:string,context:unknown)=>Promise<void>;begin:(owner:number,id:string)=>Promise<string|null>;end:(owner:number,id:string,lease:string)=>void;cancel:(id?:string)=>void};
  const id='reply',body='第一句。第二句。';let fence=plans.beginCommit(reader,id,scope);styles.begin(reader,id,scope);
@@ -46,7 +47,7 @@ function fixture(out=false,reader=8){
    /** She comes home (electron/main.ts modeChanged, wired to electron/unbound/host.ts stateChanged). */
    home(cancel=true){away.state='normal';place.bubbleSeen=false;place.petShown=true;proof.invalidate();if(cancel)host.cancel();},finishTransport:()=>transport.resolve(),renewSameId(){host.cancel(id);fence=plans.beginCommit(reader,id,scope);styles.begin(reader,id,scope);},close(){host.cancel();transport.resolve();runtime.stop();activity.dispose();surface.close();}};
 }
-test('actual host commit fence and current prefix release first lease before whole body, then all3 proof consumers stay aligned',{timeout:4000},async t=>{
+test('actual host commit fence and current prefix release first lease before whole body, then all3 proof consumers stay aligned',{timeout:60_000},async t=>{
  const f=fixture();t.after(()=>f.close());let settled=false;
  const ready=f.host.ready(7,f.id),next=f.host.next(8,f.id).then(x=>{settled=true;return x;});await flush();assert.equal(settled,false);assert.equal(f.requests.length,0);
  f.surface.publish('第一');f.commit();assert.equal(await ready,true);await flush();assert.equal(settled,false);assert.equal(f.surface.waits,0);assert.equal(f.plans.busy,true);
@@ -58,16 +59,16 @@ test('actual host commit fence and current prefix release first lease before who
  const second=f.host.next(8,f.id,0);await flush();assert.equal(f.plans.busy,true);f.surface.publish(f.body);await flush();f.surface.ack();assert.equal((await second).index,1,'same plan full-body fallback');
  assert.equal(await f.host.next(8,f.id,1),null);assert.equal(f.plans.busy,false);assert.equal(f.requests.length,1);
 });
-test('actual ready/next cannot use a cancelled same-ID completion or a foreign owner',{timeout:4000},async t=>{
+test('actual ready/next cannot use a cancelled same-ID completion or a foreign owner',{timeout:60_000},async t=>{
  const f=fixture();t.after(()=>f.close());const oldReady=f.host.ready(7,f.id),oldNext=f.host.next(8,f.id);await flush();f.renewSameId();
  assert.equal(await oldReady,false);assert.equal(await oldNext,null);f.commit();await assert.rejects(f.host.next(99,f.id));assert.equal(f.plans.busy,true);assert.equal(f.plans.approvedCurrentSegment(8,'scope'),null);assert.equal(f.requests.length,0);
 });
-test('actual waiting prefix and late native ACK cannot revive a cancelled lease or start synthesis',{timeout:4000},async t=>{
+test('actual waiting prefix and late native ACK cannot revive a cancelled lease or start synthesis',{timeout:60_000},async t=>{
  const f=fixture();t.after(()=>f.close());f.commit();assert.equal(await f.host.ready(7,f.id),true);f.surface.publish('第一句。');const next=f.host.next(8,f.id);await flush();f.host.cancel(f.id);assert.equal(f.surface.native.acknowledge(f.surface.token,f.surface.recipient,true),false);assert.equal(await next,null);assert.equal(f.requests.length,0);assert.equal(f.plans.busy,false);
 });
 
 // ---- read-aloud while she is out in Unbound: the same real handlers, her bubble as the one proof -----------------------------------
-test('out in Unbound: a sentence is read only after her bubble reported it painted; a forged or partial report reads nothing',{timeout:4000},async t=>{
+test('out in Unbound: a sentence is read only after her bubble reported it painted; a forged or partial report reads nothing',{timeout:60_000},async t=>{
  const f=fixture(true);t.after(()=>f.close());let settled=false;
  const first=f.say('第一');const next=f.host.next(8,f.id).then(x=>{settled=true;return x;});await flush();assert.equal(settled,false,'nothing shown yet');
  assert.equal(f.paint(first),true);await flush();assert.equal(settled,false,'half a sentence shown: not yet');
@@ -81,7 +82,7 @@ test('out in Unbound: a sentence is read only after her bubble reported it paint
  const speaking=f.host.synth(8,'transport',piece.text,piece.context);await flush();assert.equal(f.requests.length,1);assert.equal(f.requests[0].text,'第一句。');
  f.finishTransport();await speaking;f.runtime.release(8,'transport');f.host.end(8,'playback',lease!);
 });
-test('out in Unbound: her bubble leaving the screen while a sentence waits cancels the readout; a late report never revives it',{timeout:4000},async t=>{
+test('out in Unbound: her bubble leaving the screen while a sentence waits cancels the readout; a late report never revives it',{timeout:60_000},async t=>{
  const f=fixture(true);t.after(()=>f.close());const rev=f.say('第一句。');
  const next=f.host.next(8,f.id);await flush();
  f.place.bubbleSeen=false;f.proof.invalidate(); // her bubble left the screen (she went home; electron/unbound/host.ts stateChanged)
@@ -89,13 +90,13 @@ test('out in Unbound: her bubble leaving the screen while a sentence waits cance
  f.place.bubbleSeen=true;assert.equal(f.paint(rev),true,'painted again later');
  assert.equal(await f.host.next(8,f.id).catch(()=>null),null,'the cancelled reply is not read (refused or nothing)');assert.equal(f.requests.length,0);
 });
-test('out in Unbound: a hidden-away bubble (not out, or her window not shown) gives no playback lease',{timeout:4000},async t=>{
+test('out in Unbound: a hidden-away bubble (not out, or her window not shown) gives no playback lease',{timeout:60_000},async t=>{
  const f=fixture(true);t.after(()=>f.close());const rev=f.say('第一句。');assert.equal(f.paint(rev),true);
  const piece=await f.host.next(8,f.id);assert.equal(piece.index,0);
  f.place.bubbleSeen=false;f.proof.invalidate();
  assert.equal(await f.host.begin(8,'playback'),null,'nothing on screen: the hidden controls window may not start playing');
 });
-test('out in Unbound: her coming home mid-reply ends the readout; no sentence is ever read twice, none unshown',{timeout:4000},async t=>{
+test('out in Unbound: her coming home mid-reply ends the readout; no sentence is ever read twice, none unshown',{timeout:60_000},async t=>{
  for(const cancel of [true,false]){
   const f=fixture(true);t.after(()=>f.close());const rev=f.say('第一句。');assert.equal(f.paint(rev),true);
   const piece=await f.host.next(8,f.id);assert.equal(piece.index,0);
@@ -113,7 +114,7 @@ test('out in Unbound: her coming home mid-reply ends the readout; no sentence is
   assert.equal(f.requests.filter((r:any)=>r.text==='第一句。').length,1,'the first sentence was read once');
  }
 });
-test('out in Unbound: the hidden pet window may start playing her own line only while that line is proven in her bubble',{timeout:4000},async t=>{
+test('out in Unbound: the hidden pet window may start playing her own line only while that line is proven in her bubble',{timeout:60_000},async t=>{
  const f=fixture(true);t.after(()=>f.close());
  assert.equal(await f.host.begin(7,'line-play'),null,'her line is not on screen yet');
  f.line.shown=true;const lease=await f.host.begin(7,'line-play');assert.equal(typeof lease,'string');f.host.end(7,'line-play',lease!);
@@ -122,7 +123,7 @@ test('out in Unbound: the hidden pet window may start playing her own line only 
 });
 // Unbound v1 step 3 (docs/claude/2026-11-17-unbound-step3.md): a call from her companion window goes on while she is out; that hidden window
 // reads its replies, under exactly the proof the control window reads a typed reply under (her bubble), and nothing without it.
-test('out in Unbound: the hidden pet window reads its call reply only after her bubble proved it',{timeout:4000},async t=>{
+test('out in Unbound: the hidden pet window reads its call reply only after her bubble proved it',{timeout:60_000},async t=>{
  const f=fixture(true,7);t.after(()=>f.close());const rev=f.say('第一句。');
  const next=f.host.next(7,f.id);await flush();
  assert.equal(await f.host.begin(7,'call-play'),null,'not painted yet: no playback');
@@ -131,7 +132,7 @@ test('out in Unbound: the hidden pet window reads its call reply only after her 
  const speaking=f.host.synth(7,'transport',piece.text,piece.context);await flush();assert.equal(f.requests.length,1);assert.equal(f.requests[0].text,'第一句。');
  f.finishTransport();await speaking;f.runtime.release(7,'transport');f.host.end(7,'call-play',lease!);
 });
-test('out in Unbound: the hidden pet window gets no playback for a call reply her bubble no longer shows, nor at home',{timeout:4000},async t=>{
+test('out in Unbound: the hidden pet window gets no playback for a call reply her bubble no longer shows, nor at home',{timeout:60_000},async t=>{
  const f=fixture(true,7);t.after(()=>f.close());const rev=f.say('第一句。');assert.equal(f.paint(rev),true);
  const piece=await f.host.next(7,f.id);assert.equal(piece.index,0);
  f.place.bubbleSeen=false;f.proof.invalidate();

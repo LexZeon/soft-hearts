@@ -168,9 +168,10 @@ try {
     { characterId: cardId, parameters: structuredClone(DEFAULT_MOOD_PARAMETERS), state: serializeMoodState(state) }] }, null, 2));
   fixtureHashes = { settings: await fileSha(path.join(profile, 'settings.json')), cards: await fileSha(path.join(profile, 'characters.json')) };
   phase = 'launch';
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (/^(?:ELECTRON_RUN_AS_NODE|VITE_DEV_SERVER_URL|MMD_DESK_USER_DATA|MMD_TEST_|CODEX_|OPENAI_|ANTHROPIC_|DASHSCOPE_)/.test(key)) delete env[key];
-  Object.assign(env, claude.environment({}));
+  const inherited = { ...process.env };
+  for (const key of Object.keys(inherited)) if (/^(?:ELECTRON_RUN_AS_NODE|VITE_DEV_SERVER_URL|MMD_DESK_USER_DATA|MMD_TEST_|CODEX_|OPENAI_|ANTHROPIC_|DASHSCOPE_)/.test(key)) delete inherited[key];
+  // Through the helper, not laid over a copy of our own: what it removes has to be gone from the app's environment too.
+  const env = claude.environment(inherited);
   app = await electron.launch({ executablePath: executable, cwd: source, env,
     args: [`--behavior-body-qa=${choice}`, `--user-data-dir=${profile}`] });
   identity = await app.evaluate(({ app }) => ({ packaged: app.isPackaged, profile: app.getPath('userData'), appPath: app.getAppPath(),

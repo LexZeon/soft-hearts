@@ -130,6 +130,8 @@ export class VadSpeechDetector {
   private last = false;
   constructor(private readonly knobs: VoiceCallKnobs['vad'] = VOICE_CALL_KNOBS.vad) {}
   reset(): void { this.run = 0; this.last = false; }
+  /** Speech so far, too short yet to be certain. */
+  get rising(): boolean { return this.run > 0; }
 
   /**
    * One chunk's probabilities. `inUtterance`: an utterance is being collected (then a window counts as speech down to the

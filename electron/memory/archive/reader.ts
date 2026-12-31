@@ -6,11 +6,11 @@
 // No Electron import: tests drive it with real files.
 import type { CardMilestone, CardObject } from '../../../shared/foundation/character-card';
 import { cardMilestoneView } from '../../../shared/cards';
-import { parseSpecialDates } from '../../../shared/memory';
+import { calendarTexts, parseSpecialDates, type CalendarEntry } from '../../../shared/memory';
 import type { NoteSegmentInfo, RelationshipData } from '../../../shared/memory';
 import { effectiveDays, dayNumber } from '../../../shared/memory/relationship';
 import { shownUpcoming } from '../../../shared/behaviors/upcoming/state';
-import { ARCHIVE_KINDS, ARCHIVE_LIMITS, parseArchiveRequest, type ArchiveKind, type CharacterArchiveView } from '../../../shared/memory/archive';
+import { ARCHIVE_KINDS, ARCHIVE_LIMITS, ARCHIVE_SHOWN_CHARACTER, parseArchiveRequest, type ArchiveKind, type CharacterArchiveView } from '../../../shared/memory/archive';
 import { localDateKey } from '../diary/diary-dates';
 import { readSourceNotes, readSourceProfile, readSourceUpcoming } from './readers';
 import { objectArchiveItems } from './object-items';
@@ -18,6 +18,8 @@ import { archiveSections, type RawArchive, type RawArchiveItem } from './search'
 
 export interface ArchivePorts {
   profileDirectory: string;
+  /** Whose card is on stage now (ARCHIVE_SHOWN_CHARACTER asks for hers). */
+  shown(): string | Promise<string>;
   /** The card as the card store has it (only the milestone and object declarations are read); undefined: no such card, so an empty archive and nothing opened. */
   card(characterId: string): { readonly milestone?: CardMilestone; readonly object?: CardObject } | undefined;
   /** Every connection her memories may sit under (the data map's: the current one, the usual model names, the ones the chat archive learned). */
@@ -26,6 +28,8 @@ export interface ArchivePorts {
   noteSegments(now: number): readonly NoteSegmentInfo[];
   /** RelationshipHost.snapshot: read only, a missing file is not created. */
   relationship(characterId: string): Promise<RelationshipData>;
+  /** 「允许记录」 now: off, the plans are kept and not read (electron/memory/recording-allowed.ts). */
+  recording(): boolean;
   now(): number;
 }
 
@@ -35,16 +39,16 @@ const REUSE_MS = 3000;
 const dayOf = (ms: number): string => { try { return localDateKey(ms); } catch { return ''; } };
 
 export class CharacterArchiveReader {
-  private last: { readonly characterId: string; readonly at: number; readonly raw: RawArchive; readonly milestone: CharacterArchiveView['milestone']; readonly object: CharacterArchiveView['object'] } | null = null;
+  private last: { readonly characterId: string; readonly at: number; readonly recording: boolean; readonly raw: RawArchive; readonly milestone: CharacterArchiveView['milestone']; readonly object: CharacterArchiveView['object'] } | null = null;
   constructor(private readonly ports: ArchivePorts) {}
 
   /** The one call: `value` is whatever the window sent; anything but a valid request throws a fixed message. */
   async read(value: unknown): Promise<CharacterArchiveView> {
-    const request = parseArchiveRequest(value);
+    const asked = parseArchiveRequest(value), request = asked.characterId === ARCHIVE_SHOWN_CHARACTER ? { ...asked, characterId: await this.ports.shown() } : asked;
     // The user profile page asks for the milestone alone: the card and her relationship file are all that is read.
     const gathered = request.kind === 'milestone' ? await this.collect(request.characterId, this.ports.now(), 'milestone')
       : await this.gather(request.characterId, !request.query && request.offset === 0); // opening reads the files again; a further page and a typed search reuse the last reading
-    return { characterId: request.characterId, query: request.query, sections: archiveSections(gathered.raw, request), milestone: gathered.milestone, object: gathered.object };
+    return { characterId: request.characterId, query: request.query, sections: archiveSections(gathered.raw, request), milestone: gathered.milestone, object: gathered.object, ...(this.ports.recording() ? {} : { plansOff: true as const }) };
   }
 
   /** The card's milestone as the page shows it (null: the card declares none) and as a line of the archive. */
@@ -54,10 +58,10 @@ export class CharacterArchiveReader {
   }
 
   private async gather(characterId: string, fresh = false): Promise<NonNullable<CharacterArchiveReader['last']>> {
-    const now = this.ports.now();
-    if (!fresh && this.last && this.last.characterId === characterId && now - this.last.at >= 0 && now - this.last.at < REUSE_MS) return this.last;
+    const now = this.ports.now(), recording = this.ports.recording();
+    if (!fresh && this.last && this.last.characterId === characterId && this.last.recording === recording && now - this.last.at >= 0 && now - this.last.at < REUSE_MS) return this.last;
     const gathered = await this.collect(characterId, now);
-    this.last = { characterId, at: now, ...gathered };
+    this.last = { characterId, at: now, recording, ...gathered };
     return this.last;
   }
 
@@ -71,7 +75,7 @@ export class CharacterArchiveReader {
 
     // Diary and portrait: each connection's profile file (a model the user typed earlier has its own); the same day written twice keeps the later one.
     const diary = new Map<string, RawArchiveItem & { readonly written: number }>();
-    const portrait: RawArchiveItem[] = [], told: string[] = [];
+    const portrait: RawArchiveItem[] = [], told: CalendarEntry[] = [];
     const plans: RawArchiveItem[] = [];
     for (const [index, providerScope] of scopes.entries()) {
       const profile = await readSourceProfile(this.ports.profileDirectory, characterId, providerScope);
@@ -82,10 +86,10 @@ export class CharacterArchiveReader {
       }
       for (const entry of profile?.entries ?? []) {
         portrait.push({ id: `portrait:${index}:${entry.id}`, date: dayOf(entry.updatedAt), title: '', text: entry.text, tag: entry.kind, sort: entry.updatedAt, words: '' });
-        told.push(entry.text);
+        told.push(entry);
       }
-      const upcoming = await readSourceUpcoming(this.ports.profileDirectory, characterId, providerScope);
-      for (const item of shownUpcoming(upcoming, now))
+      const upcoming = this.ports.recording() ? await readSourceUpcoming(this.ports.profileDirectory, characterId, providerScope) : null;
+      for (const item of upcoming && this.ports.recording() ? shownUpcoming(upcoming, now) : [])
         plans.push({ id: `plan:${index}:${item.id}`, date: dayOf(item.dueAt), title: '', text: item.said ? `${item.what}（${item.said}）` : item.what, tag: item.state, sort: item.dueAt, words: '' });
     }
 
@@ -96,7 +100,7 @@ export class CharacterArchiveReader {
       tag: '', sort: note.segmentAt, words: [...note.body.people, ...note.body.things, ...note.body.tags, note.body.mood].filter(Boolean).join(' ') }));
 
     // Dates the user told her (a birthday, an anniversary): worked out from her portrait's own words, the way the special days find them.
-    const anniversaries = parseSpecialDates(told).map<RawArchiveItem>((date, index) => ({
+    const anniversaries = parseSpecialDates(calendarTexts(told)).map<RawArchiveItem>((date, index) => ({
       id: `anniversary:${date.kind}-${date.month}-${date.day}`, date: '', title: '', text: `${date.month}-${date.day}`, tag: date.kind, sort: -index,
       words: `${date.kind === 'birthday' ? '生日 birthday' : '纪念日 anniversary'} ${date.month}月${date.day}日` }));
 

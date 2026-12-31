@@ -135,6 +135,7 @@ export class SpeechRuntime {
       // The reply's frozen mood rides beside the config (never stored in it): Drama 3 turns it into an acting direction.
       if (isFishMood(raw?.speechMood)) mood = raw.speechMood;
     } catch (error) {
+      if (error instanceof TtsError && error.quiet) { this.send(owner, { id, type: 'error', cancelled: true, message: '语音已停止。' }); return; }
       // A settings problem (TtsError) is a failed reading too; a reply that is no longer on screen is not.
       if (error instanceof TtsError) try { this.failed?.(error.failure, paid, failureInfo(error, replyId, segmentIndex)); } catch { /* Same. */ }
       this.send(owner, { id, type: 'error', message: error instanceof TtsError ? error.publicMessage : '语音合成失败，请稍后重试。' });

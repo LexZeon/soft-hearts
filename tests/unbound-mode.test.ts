@@ -9,6 +9,7 @@ import { unboundSource } from '../electron/unbound/source';
 import { UNBOUND_EVENTS, UNBOUND_REQUESTS, parseUnboundControlPatch, type UnboundControlView, type UnboundScene } from '../shared/unbound/scene';
 import type { DisplayFacts, Rect } from '../shared/unbound/world';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
+import { until } from './helpers/until';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
@@ -159,7 +160,7 @@ test('Unbound v1 step 1: in and out work in any mode; the knobs stay developer-o
   const on = setup();
   await enter(on);
   on.setDeveloper(false);
-  await new Promise(resolve => setTimeout(resolve, 1_700)); // the old 1.5 s developer-mode check would have sent her back by now
+  await new Promise(resolve => setTimeout(resolve, 1_700)); // pause-ok: she stays; the old 1.5 s developer-mode check would have sent her back by now
   assert.equal(on.host.state, 'unbound');
   on.host.apply({ active: false });
   assert.equal(on.host.state, 'normal');
@@ -175,15 +176,14 @@ test('Unbound v1 step 1: every state change reaches modeChanged after the host h
   const failStates: string[] = [];
   const failing = setup({ readyFirstMs: 20, readyTimeoutMs: 20, modeChanged: state => { failStates.push(state); } });
   failing.host.apply({ active: true });
-  await new Promise(resolve => setTimeout(resolve, 80)); await settle();
+  await until(() => failStates.length >= 2); await settle();
   assert.deepEqual(failStates, ['entering', 'normal'], 'an entry that fails ends in normal too (the bundle puts things back)');
 });
 
 test('she never appears: the attempt ends, the pet never moved, the reason is shown', async () => {
   const late = setup({ readyFirstMs: 30, readyTimeoutMs: 30 });
   late.host.apply({ active: true });
-  await new Promise(resolve => setTimeout(resolve, 80)); await settle();
-  assert.equal(late.host.state, 'normal');
+  await until(() => late.host.state === 'normal'); await settle();
   assert.equal(late.windows[0].destroyed, true);
   assert.equal(late.pet.visible, true);
   assert.deepEqual(late.pet.calls, []);

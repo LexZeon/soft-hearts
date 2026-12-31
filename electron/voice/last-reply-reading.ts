@@ -23,14 +23,14 @@ export class LastReplyReading {
   }
 
   /** A per-segment record of a reply (kind 'reply' only); a first segment starts a new reply. */
-  segment(characterId: string | null, record: { kind: string; segmentIndex: number | null; outcome: string; t?: { playbackStart?: number } }): void {
+  segment(characterId: string | null, record: { kind: string; segmentIndex: number | null; outcome: string; cancelBy?: string; t?: { playbackStart?: number } }): void {
     try {
       if (!characterId || record.kind !== 'reply') return;
       if (record.segmentIndex === null || record.segmentIndex === 0) this.byCharacter.set(characterId, fresh());
       else if (!this.byCharacter.has(characterId)) return; // the start of this reply was not seen
       const reading = this.current(characterId);
       if (record.t?.playbackStart !== undefined) reading.heard = true;
-      if (record.outcome === 'ended') reading.ended++; else if (record.outcome === 'cancelled') reading.cancelled++; else reading.failed++;
+      if (record.outcome === 'ended') reading.ended++; else if (record.outcome === 'cancelled' && record.cancelBy !== 'device-asleep') reading.cancelled++; /* her sound device never woke: not heard, as a failed one */ else reading.failed++;
     } catch { /* never blocks speech */ }
   }
 
@@ -40,6 +40,11 @@ export class LastReplyReading {
       if (!characterId) return;
       this.byCharacter.set(characterId, { ...fresh(), hidden: why === 'hidden' });
     } catch { /* same */ }
+  }
+
+  /** 2026-12-21: the reply was meant to be read and was lost on the way (READING_LOST_BYS): as a failed one. */
+  lost(characterId: string | null): void {
+    try { if (characterId) this.byCharacter.set(characterId, { ...fresh(), failed: 1 }); } catch { /* same */ }
   }
 
   /** What to tell her now, once for the latest reply of this character; null when there is nothing to say. */

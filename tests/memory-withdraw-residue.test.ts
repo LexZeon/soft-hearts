@@ -19,12 +19,13 @@ import { VECTOR_FOLDER, VectorStore } from '../electron/memory/memory-semantic/v
 import { characterKey } from '../electron/memory/memory-keywords/store';
 import type { MemoryScope } from '../shared/memory/memory';
 import { conceptVector } from './helpers/semantic-fakes';
+import { until as waitUntil } from './helpers/until';
 
 const DAY = 86_400_000, T0 = 1_800_000_000_000, NOW = T0 + 30 * DAY;
 const girl: MemoryScope = { characterId: 'girl', providerScope: 'claude:test-model' };
 const flush = async () => { for (let i = 0; i < 25; i++) await new Promise(resolve => setImmediate(resolve)); };
 /** Waits for something the test can see (a file read or a batch reaching the model), at most about two seconds. */
-const until = async (seen: () => boolean) => { for (let i = 0; i < 400 && !seen(); i++) await new Promise(resolve => setTimeout(resolve, 5)); };
+const until = (seen: () => unknown) => waitUntil(seen);
 
 /** The model process, held: each batch waits for `release()` (or answers at once while `held` is false). */
 function heldEmbedder() {

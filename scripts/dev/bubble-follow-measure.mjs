@@ -161,6 +161,7 @@ async function run(mode, stage) {
     version: 1, model: null, motion: null, provider: claude.provider, persona: 'Synthetic measurement companion.',
     pet: { visible: true, alwaysOnTop: true, clickThrough: false, scale: 1, followMouse: false }, // no-pet-ok: the app's own names (the ?pet window query, #pet-status, settings.pet, updatePetReply, PetUI)
     voice: { enabled: true, voiceURI: '', rate: 1, volume: 0 },
+    instrumentVoiceMigration: { version: 1, at: '', global: false, cards: [], cardsDone: true, filled: 0 }, // I-288: stay on the system voice
     tts: { provider: 'system', apiHost: '', region: '', model: 'qwen-audio-3.1-tts-flash', voice: 'longanlingxin_v3.1', instruction: '', emotion: 'custom', rate: 1, apiKey: '', introduced: true, styleBindings: [] },
   }));
   const env = claude.environment({ ...process.env, MMD_DESK_USER_DATA: profile });

@@ -9,6 +9,7 @@
 import type { GoWord } from './ask';
 import type { GoStayWhy } from './journal';
 import type { GoOutcome } from './outcome';
+import type { FullSide } from './toward';
 import type { NearTable } from './reach';
 import { SEEN_WORDS, type HerSeenView } from './seen';
 
@@ -45,10 +46,13 @@ const WORD = {
 } as const satisfies Record<'zh' | 'en', Record<GoWord, string>>;
 const WHY = {
   zh: { 'not-shown': '你当时不在屏幕上', asleep: '你当时睡着了', pulled: '用户正拉着你', playing: '你们正在玩游戏', typing: '用户正在给你打字', 'close-moment': '正在亲亲抱抱或凑近看',
-    'already-there': '你已经在那儿了', 'cursor-stale': '不知道用户的鼠标在哪', covered: '那个位置会挡住用户正在用的东西', 'no-place': '还不知道你站在哪', queued: '前一个位置记号还没做完', dropped: '等了太久，没做成' },
+    'already-there': '你已经在那儿了', 'cursor-stale': '不知道用户的鼠标在哪', covered: '那个位置会挡住用户正在用的东西', 'no-place': '还不知道你站在哪', queued: '前一个位置记号还没做完', dropped: '等了太久，没做成',
+    hands: '你正伸着手或和用户牵着手', giving: '你手里正拿着要给用户的东西', touched: '用户正在摸你或喂你', 'no-room': '那边被别人占着，没有你能站的空位' },
   en: { 'not-shown': 'you were not on the screen', asleep: 'you were asleep', pulled: 'the user was pulling you', playing: 'you two were playing a game', typing: 'the user was typing to you',
     'close-moment': 'a kiss, a hug or a close look was on', 'already-there': 'you were already there', 'cursor-stale': "the user's pointer was not known", covered: 'that spot would cover what the user is using',
-    'no-place': 'where you stand was not known', queued: 'the marker before it was not done yet', dropped: 'it waited too long and did not happen' },
+    'no-place': 'where you stand was not known', queued: 'the marker before it was not done yet', dropped: 'it waited too long and did not happen',
+    hands: 'you were reaching out or holding hands with the user', giving: 'you were holding something out to the user', touched: 'the user was touching or feeding you',
+    'no-room': 'others were in the way and there was no free spot for you there' },
 } as const satisfies Record<'zh' | 'en', Record<GoStayWhy, string>>;
 /** "Already there" said for the two words that stop at a limit (come-near at the nearest, go-far at the farthest). */
 const AT_LIMIT = {
@@ -56,12 +60,23 @@ const AT_LIMIT = {
   en: { 'come-near': 'you were already at the nearest you can stand', 'go-far': 'you were already at the farthest you can stand' },
 } as const;
 
+const SIDE = { zh: { left: '左边', middle: '中间', right: '右边' }, en: { left: 'the left', middle: 'the middle', right: 'the right' } } as const;
+/** Sides of the screen others have, known before she answers ('' for none). */
+export function fullSidesLine(sides: readonly FullSide[] | null | undefined, en: boolean): string {
+  if (!sides?.length) return '';
+  return en ? ` Others have ${sides.map(s => SIDE.en[s]).join(' and ')} of the screen: there is no free spot for you there now.` : `${sides.map(s => SIDE.zh[s]).join('、')}现在有别人占着，没有你能站的空位。`;
+}
+
 /** How her go-markers since the last turn went ('' for none): went (where she is now is the line above) or stayed, with the reason in plain facts. */
 export function goOutcomeLine(outcomes: readonly GoOutcome[] | null, en: boolean): string {
   if (!outcomes?.length) return '';
   const lang = en ? 'en' : 'zh';
   const parts = outcomes.map(o => {
     const what = WORD[lang][o.word];
+    if (o.cut) return en ? `${what}: you stopped before you got there` : `${what}——半路停下了，没有到位`;
+    if (o.walking && o.short) return en ? `${what}: you are still on your way, but not to the spot you wrote, others are in the way` : `${what}——还在路上；那边被别人占着，到不了你写的位置`;
+    if (o.walking) return en ? `${what}: you are still on your way there` : `${what}——还在路上，没到`;
+    if (o.outcome === 'went' && o.short) return en ? `${what}: you changed place, but not to the spot you wrote, others are in the way` : `${what}——换了地方，但那边被别人占着，没到你写的位置`;
     if (o.outcome === 'went') return en ? `${what}: you changed place (where you are now is above)` : `${what}——换了位置，现在就在上面说的地方`;
     const why = o.why === 'already-there' && (o.word === 'come-near' || o.word === 'go-far') ? AT_LIMIT[lang][o.word] : o.why ? WHY[lang][o.why] : '';
     return en ? `${what}: you stayed where you were${why ? `, ${why}` : ''}` : `${what}——没有动${why ? `，${why}` : ''}`;

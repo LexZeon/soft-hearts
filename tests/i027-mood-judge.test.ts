@@ -16,6 +16,7 @@ import { MoodJudgeHost, type MoodJudgeHostOptions, type MoodJudgeQuiet } from '.
 import { MoodJudgeStore } from '../electron/mood/mood-judge/store';
 import { createMoodJudge, moodJudgeFrame, type MoodJudgeMoodPort } from '../electron/mood/mood-judge/wiring';
 import { MoodHost } from '../electron/mood/mood';
+import { pinchReason } from '../electron/mood/pinch-step';
 import { MoodJournal, type MoodJournalEvent } from '../electron/memory/journal/sources';
 import { settingDetail } from '../electron/safety/agent-channel/app-tools';
 import {
@@ -429,6 +430,9 @@ test('merging: a pinch, the recognized taste joining its snack, a game, her need
   assert.deepEqual(items.map(item => item.kind), ['touch', 'feed', 'game', 'need', 'message']);
   const lines = items.map(item => moodJudgePromptLine(item));
   assert.match(lines[0], /你捏了捏她的脸/);
+  // I-291: a pinch on her hair is told as one (the reason is the host's own fixed one).
+  const hair = mergeMoodNote([], { characterId: 'gene', type: 'rua', id: 'cheek:h1', session: 'h1', reason: pinchReason('hair'), effectiveMs: 300, applied: values({ O: 1 }) }, at);
+  assert.match(moodJudgePromptLine(hair[0]), /你捏了捏她的头发/);
   assert.match(lines[1], /认出来是她爱吃的）。本机：期待 \+18\.0、舒适 \+6\.0/);
   assert.match(lines[2], /一场猜拳，她赢了。本机：期待 \+6\.0、亲近 \+3\.0/);
   assert.match(lines[3], /被你哄好了/);
@@ -573,7 +577,7 @@ test('three-way (I-025): the switch is registered; turning it on needs the user\
   const spec = agentSetting('mood_judge');
   assert.equal(spec?.kind, 'boolean');
   assert.deepEqual(spec?.confirmWhen, [true]);
-  assert.match(settingDetail('mood_judge', true) ?? '', /用量.*200/);
+  assert.match(settingDetail('mood_judge', true) ?? '', new RegExp(`用量.*最多 ${MOOD_JUDGE_KNOBS.callsPerDayMax} 次`));
   assert.equal(settingDetail('mood_judge', false), undefined);
 });
 

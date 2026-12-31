@@ -11,6 +11,9 @@ import { MoodHost } from '../electron/mood/mood';
 import { CompanionService, type CompanionTurn } from '../electron/brain/companion';
 import { MotionLibrary } from '../electron/actions/motion-library';
 import { resolveChatGestureResource, chatGestureDurationMs } from '../electron/actions/chat-gesture';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const appraisal: ChatGestureAppraisal = { context: 'neutral', delta: {}, reason: '原创说明测试', gesture: 'explain' };
 const cue = (intent: ChatGestureCue['intent'] = 'explain'): ChatGestureCue => ({

@@ -5,14 +5,16 @@
 // host sends it), with no model, and the real round trip: switch on, press 试一下 (the host asks the small window's stage, which really does it and answers),
 // the setting file on disk. Builds nothing (run the build first). Same isolation as head-rhythm-look.mjs: a fresh temporary profile, an inert Claude Code path,
 // deleted at the end; nothing is clicked on the desktop (the page's own controls are driven inside its window).
-//   node scripts/dev/heavy.mjs --label deform-page -- node scripts/dev/deform-page-look.mjs [--out DIR] [--only zh,en]
+//   node scripts/dev/heavy.mjs --label deform-page -- node scripts/dev/deform-page-look.mjs [--out DIR] [--only zh,en] [--exe <a candidate's packaged program>]
 // Output: <DIR>/<language>-<scene>.png and numbers.json (what the page said, what the file holds, what the stage answered).
 import { _electron as electron } from 'playwright';
 import { armSmokeWatchdog, closeElectron } from '../lib/electron-cleanup.mjs';
+import { assertOnProfile, lookLaunch } from '../lib/look-launch.mjs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withTestHome } from '../lib/test-home.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -24,9 +26,9 @@ await Promise.all([profile, claudeHome, localAppData].map(dir => mkdir(dir, { re
 const placeholder = path.join(temp, 'claude-placeholder.txt');
 await writeFile(placeholder, '# deform page look: CLAUDE_PATH placeholder, never a real Claude Code\n');
 const pick = keys => Object.fromEntries(Object.entries(process.env).filter(([key]) => keys.includes(key.toUpperCase())));
-const env = { ...pick(['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'SYSTEMDRIVE']),
+const env = withTestHome({ ...pick(['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'SYSTEMDRIVE']),
   LOCALAPPDATA: localAppData, CLAUDE_PATH: placeholder, CLAUDE_CONFIG_DIR: claudeHome, CODEX_PATH: path.join(temp, 'no-codex'), CODEX_HOME: path.join(temp, 'codex-home'),
-  MMD_DESK_USER_DATA: profile, SOFT_HEARTS_TEST_PET_CORNER: 'top-left' }; // no-pet-ok: the launcher's existing variable name
+  MMD_DESK_USER_DATA: profile, SOFT_HEARTS_TEST_PET_CORNER: 'top-left' }, path.join(temp, 'home'), { localAppData }); // no-pet-ok: the launcher's existing variable name
 const report = { output, scenes: {}, errors: [] };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 let app = null;
@@ -43,7 +45,8 @@ const find = async wanted => {
   throw new Error('a window is missing');
 };
 async function launch() {
-  app = await electron.launch({ args: ['.'], cwd: root, env });
+  app = await electron.launch(lookLaunch({ exe: arg('--exe', null), root, env, profile })); // --exe: a packaged candidate (scripts/lib/look-launch.mjs)
+  await assertOnProfile(app, profile);
   await app.firstWindow();
   await pause(3500);
   const pet = await find(true), controls = await find(false);
@@ -99,6 +102,26 @@ try {
     await controls.locator('#soft-layer-feel').selectOption('soft'); await settle();
     report.scenes[`${tag}-soft-feel`] = JSON.parse(await readFile(path.join(profile, 'deform-settings.json'), 'utf8').catch(() => 'null'));
     await controls.locator('#soft-layer-feel').selectOption('real'); await settle();
+
+    // Every other row as the user meets it: scrolled to, switched on, 试一下 pressed; what the page says after, and a picture of the row.
+    for (const tool of ['puff', 'spot', 'box', 'press', 'eyes', 'sway']) {
+      const row = controls.locator(`.soft-tool[data-tool="${tool}"]`), toggle = controls.locator(`#soft-tool-${tool}-enabled`), button = controls.locator(`#soft-tool-${tool}-try`);
+      if (!await row.count()) { report.scenes[`${tag}-row-${tool}`] = { missing: true }; continue; } // a build from before this tool
+      await row.scrollIntoViewIfNeeded();
+      const wasOn = await toggle.isChecked(), greyed = await toggle.isDisabled();
+      if (!wasOn && !greyed) await toggle.setChecked(true);
+      await settle();
+      let said = null, mid = null;
+      if (!await button.isDisabled()) {
+        await button.click(); await pause(250);
+        mid = await pet.evaluate(() => [...document.querySelectorAll('canvas')].map(c => c.dataset.soft ?? null).find(Boolean)).catch(() => null);
+        await pause(1500); said = await text(controls, '#soft-layer-status');
+      }
+      report.scenes[`${tag}-row-${tool}`] = { title: await row.locator('strong').first().innerText().catch(() => null), wasOn, greyed,
+        reason: await row.locator('.soft-reason').innerText().catch(() => null), amount: await text(controls, `#soft-tool-${tool}-amount-value`), tried: said, mid };
+      await writeFile(path.join(output, `${tag}-row-${tool}.png`), await row.screenshot());
+    }
+    report.scenes[`${tag}-file-all`] = JSON.parse(await readFile(path.join(profile, 'deform-settings.json'), 'utf8').catch(() => 'null'));
 
     await theme('dark'); await controls.emulateMedia({ colorScheme: null }); await settle();
     await grab(controls, `${tag}-dark-wide`);

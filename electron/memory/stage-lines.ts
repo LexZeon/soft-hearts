@@ -12,28 +12,39 @@
 import type { ProactiveOrigin } from '../../shared/foundation/chat';
 import type { MemoryMessage, MemoryScope, MemoryStageLine } from '../../shared/memory/memory';
 import { validSpeaker, type MemorySpeaker } from '../../shared/memory/speaker';
+import { stoppedUnsaid } from './recent-turns';
 
 /** The conversation id stage records carry (never a real conversation's: those are 'default', 'initiative' or a UUID). */
 export const STAGE_CONVERSATION = 'stage';
 /** A stage line is at most this long (as a host initiative). */
 export const STAGE_LINE_MAX = 2000;
 
+/** A line too long for a copy: its beginning and its end, whole signs only (a flag or a family is several code points), with the usual mark of an omission in any language. */
+function bothEnds(text: string): string {
+  const gap = ' […] ', room = Math.floor((STAGE_LINE_MAX - gap.length) / 2);
+  const signs = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)].map(sign => sign.segment);
+  const fitting = (list: readonly string[]): number => { let used = 0, count = 0; for (const sign of list) { used += Array.from(sign).length; if (used > room) break; count++; } return count; };
+  return signs.slice(0, fitting(signs)).join('') + gap + signs.slice(signs.length - fitting([...signs].reverse())).join('');
+}
+
 /** The input checked and bounded; throws on anything else. `by`/`to` that do not read are dropped (never someone else's name by mistake). */
 export function checkStageLine(input: MemoryStageLine): MemoryStageLine {
-  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(field => !['id', 'text', 'at', 'role', 'by', 'to'].includes(field))) throw new Error('同框记录格式不正确。');
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(field => !['id', 'text', 'at', 'until', 'role', 'by', 'to'].includes(field))) throw new Error('同框记录格式不正确。');
   const { id, text, at, role } = input;
   if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id)) throw new Error('同框记录编号不正确。');
   if (!Number.isSafeInteger(at) || at < 0) throw new Error('记忆时间必须为有效的毫秒时间。');
   if (role !== 'user' && role !== 'assistant') throw new Error('同框记录的说话人不正确。');
-  if (typeof text !== 'string' || !text.trim() || Array.from(text).length > STAGE_LINE_MAX || text.includes('\0')) throw new Error('同框记录需要 1～2000 字符的文字。');
+  if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw new Error('同框记录需要非空的文字。');
+  const copy = Array.from(text).length > STAGE_LINE_MAX ? bothEnds(text) : text;
+  const until = role === 'user' && Number.isSafeInteger(input.until) && input.until! > at ? input.until : undefined;
   const by = role === 'assistant' ? validSpeaker(input.by) : undefined, to = role === 'user' ? validSpeaker(input.to) : undefined;
-  return { id, text, at, role, ...(by ? { by } : {}), ...(to ? { to } : {}) };
+  return { id, text: copy, at, role, ...(until ? { until } : {}), ...(by ? { by } : {}), ...(to ? { to } : {}) };
 }
 
 /** The one message of a stage record. */
 export function stageMessage(line: MemoryStageLine, messageId: string, own: MemorySpeaker | undefined): MemoryMessage {
   const by = line.role === 'assistant' ? line.by ?? own : undefined;
-  return { id: messageId, turnId: line.id, role: line.role, content: line.text, createdAt: line.at, updatedAt: line.at, status: 'complete',
+  return { id: messageId, turnId: line.id, role: line.role, content: line.text, createdAt: line.at, updatedAt: line.until ?? line.at, status: 'complete',
     ...(by ? { by } : {}), ...(line.to ? { to: line.to } : {}) };
 }
 
@@ -84,8 +95,10 @@ export function chatWindowLines(records: Iterable<WindowRecord>, key: string, co
       if (user.role !== 'user' || !user.content?.trim() || user.turnId === excludeTurnId) continue;
       const reply = record.messages.find(message => message.role === 'assistant' && message.turnId === user.turnId);
       const said = reply && replyFor ? replyFor(user.turnId, reply.content ?? '') ?? reply.content : reply?.content;
+      const line = { role: 'user' as const, content: user.content, createdAt: user.createdAt, ...(user.speaker === 'visitor' ? { speaker: 'visitor' as const } : {}) };
+      if (stoppedUnsaid(reply, said)) { out.push(line); continue; } // stopped before her first word: what the user said still reaches her next turn
       if (!reply || !said?.trim() || (reply.status !== 'complete' && reply.status !== 'stopped')) continue;
-      out.push({ role: 'user', content: user.content, createdAt: user.createdAt, ...(user.speaker === 'visitor' ? { speaker: 'visitor' as const } : {}) }, { role: 'assistant', content: said, createdAt: Math.max(reply.createdAt, user.createdAt) });
+      out.push(line, { role: 'assistant', content: said, createdAt: Math.max(reply.createdAt, user.createdAt) });
     }
   }
   return out.map((message, index) => ({ message, index })).sort((a, b) => a.message.createdAt - b.message.createdAt || a.index - b.index).map(({ message }) => message);
@@ -93,13 +106,13 @@ export function chatWindowLines(records: Iterable<WindowRecord>, key: string, co
 
 /** What the store tells about lines in one character's archive (the chat memory only). */
 export type StageLineEvent =
-  /** The user began a turn with this character (her line is not said yet). */
-  | { kind: 'begin'; scope: MemoryScope; turnId: string; at: number }
+  /** The user began a turn with this character (her line is not said yet). `speaker`: a visitor's (I-135). */
+  | { kind: 'begin'; scope: MemoryScope; turnId: string; at: number; speaker?: 'visitor' }
   /**
    * A line was said and archived in her own archive: her finished (or stopped) reply with the user's line it answered, a host initiative,
    * or her own stage line. `user` only for a reply (absent for a visitor's turn: a visitor's words are not passed on).
    */
-  | { kind: 'said'; scope: MemoryScope; turnId: string; at: number; text: string; user?: { text: string; at: number } };
+  | { kind: 'said'; scope: MemoryScope; turnId: string; at: number; text: string; user?: { text: string; at: number; until?: number } };
 
 /** Tells each listener on its own; a throwing listener never changes what is archived or stops the others. */
 export function tellStageLine(listeners: Iterable<(event: StageLineEvent) => void>, event: StageLineEvent): void {

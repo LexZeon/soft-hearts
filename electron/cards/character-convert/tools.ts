@@ -8,6 +8,7 @@ import {
 import type { CardLanguage } from '../../../shared/foundation/character-card';
 import { AgentToolError, type AgentCallContext, type AgentToolDefinition } from '../../safety';
 import type { ConversionService } from './service';
+import { currentUiLanguage, uiCopy as say } from '../../../shared/foundation/ui-language'; // say: the popup's words, in the interface language
 import { ASSISTANT_NAME } from '../../../shared/foundation/assistant-name';
 
 const INTRO_NEXT_KEY = CONVERSION_INTRO_NEXT_KEY;
@@ -43,18 +44,27 @@ interface Prepared { request: ConversionRequest; preview: ConversionPreview; cho
  * name left for later (taken out with it), and whether she asks again what to call the user.
  */
 export function leftOutPopupLines({ preview, chosen, request, extra, forms }: Prepared): string[] {
-  const lines = (forms ?? []).map(({ of, forms: other }) => `· 「${of}」先不带，这些写法也一起拿掉（模型看不到）：${other.join('、')}`);
+  const lines = (forms ?? []).map(({ of, forms: other }) => `· ${say('「{0}」先不带，这些写法也一起拿掉（模型看不到）：{1}', of, other.join(say('、')))}`);
   const aliasLeft = request.names.some(item => /^alias-/.test(item.id) && !item.ignore && !item.to.trim()) || extra.some(item => item.kind === 'alias' && !item.to.trim());
   const stored = preview.names.find(name => name.id === 'user-nickname')?.text ?? null;
-  if (nicknameAskStartsOver(stored, chosen['user-nickname'], aliasLeft)) lines.push('· 她叫你的称呼这次先不带：新卡上她会再自然地问你一次想让她怎么叫你');
+  if (nicknameAskStartsOver(stored, chosen['user-nickname'], aliasLeft)) lines.push(`· ${say('她叫你的称呼这次先不带：新卡上她会再自然地问你一次想让她怎么叫你')}`);
   return lines;
+}
+
+/**
+ * The popup's text within its limit. What it costs and how to stop it (`kept`, the last lines) is never what falls off: a long list of names used to
+ * cut the end of the text, and the end is where the cost stands. English takes about twice the letters for the same lines.
+ */
+export function fitPopup(lines: readonly string[], kept: readonly string[], limit: number): string {
+  const whole = [...lines, ...kept].join('\n'), end = `\n…\n${kept.join('\n')}`;
+  return whole.length <= limit ? whole : `${lines.join('\n').slice(0, Math.max(0, limit - end.length))}${end}`;
 }
 
 /** One popup line for a name: `to` null = ignored (an ordinary word), '' = left for later. */
 export function nameLine(text: string, to: string | null, term: boolean): string {
-  if (to === null) return term ? `「${text}」不是专有名词，按普通词翻译` : `「${text}」不是称呼，忽略`;
-  if (!to) return `「${text}」先不带，以后在聊天里起`;
-  return text === to ? `保留「${text}」` : `「${text}」换成「${to}」`;
+  if (to === null) return say(term ? '「{0}」不是专有名词，按普通词翻译' : '「{0}」不是称呼，忽略', text);
+  if (!to) return say('「{0}」先不带，以后在聊天里起', text);
+  return text === to ? say('保留「{0}」', text) : say('「{0}」换成「{1}」', text, to);
 }
 
 /** `lacking`: this edition has no assistant, so no conversion (I-246 step 3): every tool says so. */
@@ -94,7 +104,7 @@ export function createConversionTools(service: () => ConversionService | null, l
         const current = live();
         if (current.running) throw new AgentToolError('busy', '已经有一个转换在进行，等它完成或先用 cancel_character_conversion 取消。');
         let preview: ConversionPreview;
-        try { preview = await current.preview(request.characterId, request.language); } catch (error) { throw invalid(error); }
+        try { preview = await current.preview(request.characterId, request.language, say); } catch (error) { throw invalid(error); }
         let chosen, extra: ConversionExtraName[];
         try { chosen = resolveConversionNames(preview.names, request.names); extra = await current.checkExtra(request.characterId, request.extra ?? []); } catch (error) { throw invalid(error); }
         // The popup only shows them (the conversion computes them again); a failure here never stops the popup.
@@ -102,25 +112,27 @@ export function createConversionTools(service: () => ConversionService | null, l
         return { request, preview, chosen, extra, forms };
       },
       noticeDetail: ({ preview }: Prepared) => `${preview.source.name} → ${CONVERSION_TARGET_LABELS[preview.target]}`,
-      confirmation: (prepared: Prepared) => { const { preview, chosen, request, extra } = prepared; return {
-        title: `把「${preview.source.name}」转成${CONVERSION_TARGET_LABELS[preview.target]}？`,
-        detail: [
-          `会新建一个角色「${chosen['her-name']}」，原来的「${preview.source.name}」一个字都不动，之后两边各过各的、记忆不同步。`,
-          '带过去（翻译后复制一次）：', ...preview.copied.map(line => `· ${line}`),
-          ...preview.names.filter(name => name.id !== 'her-name').map(name => {
+      confirmation: (prepared: Prepared) => { const { preview, chosen, request, extra } = prepared, dots = (lines: readonly string[]) => lines.map(line => `· ${line}`), target = say(CONVERSION_TARGET_LABELS[preview.target]); return {
+        title: say('把「{0}」转成{1}？', preview.source.name, target),
+        detail: fitPopup([
+          say('会新建一个角色「{0}」，原来的「{1}」一个字都不动，之后两边各过各的、记忆不同步。', chosen['her-name'], preview.source.name),
+          say('带过去（翻译后复制一次）：'), ...dots(preview.copied),
+          ...dots(preview.names.filter(name => name.id !== 'her-name').map(name => {
             const choice = request.names.find(item => item.id === name.id);
             const to = /^(alias|term)-/.test(name.id) ? (choice?.ignore ? null : choice?.to.trim() ?? '') : chosen[name.id as keyof typeof chosen] ?? '';
-            return `· ${name.label}：${nameLine(name.text, to, name.id.startsWith('term-'))}`;
-          }),
-          ...extra.map(item => `· ${item.kind === 'term' ? CONVERSION_TERM_LABEL : CONVERSION_ALIAS_LABEL}（${CONVERSION_EXTRA_BY_LABELS[item.by ?? 'unknown']}）：${nameLine(item.from, item.to, item.kind === 'term')}`),
+            return say('{0}：{1}', say(name.label), nameLine(name.text, to, name.id.startsWith('term-')));
+          })),
+          ...dots(extra.map(item => say('{0}（{1}）：{2}', say(item.kind === 'term' ? CONVERSION_TERM_LABEL : CONVERSION_ALIAS_LABEL), say(CONVERSION_EXTRA_BY_LABELS[item.by ?? 'unknown']), nameLine(item.from, item.to, item.kind === 'term')))),
           ...leftOutPopupLines(prepared),
-          ...(preview.settings.carried.length ? ['带过去的设置：', ...preview.settings.carried.map(line => `· ${line}`)] : []),
-          '不带、保持关着的设置：', ...preview.settings.off.map(line => `· ${line}`),
-          `· 声音：${preview.voice}`,
-          '不带：', ...preview.notCopied.map(line => `· ${line}`),
-          preview.cost, '转换前先备份；中途取消或出错，不会留下半个角色。',
-        ].join('\n').slice(0, 1900),
-        buttons: ['不转换', '开始转换'],
+          ...(preview.settings.carried.length ? [say('带过去的设置：'), ...dots(preview.settings.carried)] : []),
+          say('不带、保持关着的设置：'), ...dots(preview.settings.off),
+          `· ${say('声音：{0}', preview.voice)}`,
+          say('不带：'), ...dots(preview.notCopied),
+        ], [
+          ...(preview.voiceCost ? [preview.voiceCost] : []),
+          preview.cost, say('转换前先备份；中途取消或出错，不会留下半个角色。'),
+        ], currentUiLanguage() === 'zh-CN' ? 1900 : 3800),
+        buttons: [say('不转换'), say('开始转换')],
       }; },
       wordsItem: ({ preview }: Prepared) => ({ item: 'convert_character_language', value: preview.target }),
       run: async ({ request }: Prepared, context: AgentCallContext) => {
@@ -138,10 +150,11 @@ export function createConversionTools(service: () => ConversionService | null, l
     {
       name: 'cancel_character_conversion', title: '取消转换', tier: 'reversible',
       validate: raw => { argsOf(raw, []); return null; },
-      run: () => {
+      run: (_input: unknown, context: AgentCallContext) => {
         const current = live(), view = current.view();
-        if (!view || view.state !== 'running') return { cancelled: false, note: '现在没有正在进行的转换。' };
+        if (!view || view.state !== 'running') { context.unchanged(); return { cancelled: false, note: '现在没有正在进行的转换。' }; }
         const cancelled = current.cancel(view.id);
+        if (!cancelled) context.unchanged();
         return { cancelled, note: cancelled ? '会马上停下：不留下任何新东西，原角色没有任何改动。' : '已经在保存新角色了，不能取消；稍后用 get_character_conversion 看结果。' };
       },
     },

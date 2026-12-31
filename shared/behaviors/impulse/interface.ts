@@ -4,8 +4,9 @@
  *
  *  1. 冲动（choose.ts impulseNow）：从激素 O、D、N（相对角色卡基线）和心情数值 B（无聊）、M（想念）推，C（压力）、A（困）、刚被晾过收，
  *     再乘角色卡性格。五种想做的事（说话、邀你玩、给你留东西、哼歌、看你一眼）各有一个冲动，都从同一组数里算。只读，不改心情。
- *  2. 调控（choose.ts initiativeFloor / regulateInitiative）：硬底线不动（深夜和困了安静、睡着不说、开会或不在、在打字或藏起来不打扰、
- *     上一句你没回就不追着说）；其余是软的：互动余额（I-010）按比例往下压，强烈的心情可以越过；她自己也可以选这次不说。
+ *  2. 调控（choose.ts initiativeFloor / regulateInitiative）：硬底线不动（深夜和困了安静、睡着不说、开会或不在、在打字或藏起来不打扰）；
+ *     其余是软的：互动余额（I-010）按比例往下压，强烈的心情可以越过；她说了你没回，每一句再把想说的分量除一次
+ *     （I-039 的 unansweredFactor，I-309 起不再硬停）；她自己也可以选这次不说。
  *     一次只挑一件。
  *  3. 表现（topic.ts、slip.ts）：内心循环的提示词里给一个真实的话头（她刚在做的事、刚经历的小事、你提过的事、她的日记、此刻的时间、
  *     她自己的心情：只从此刻真有的里挑），偶尔一点活人的小毛病（改口、走神、嘴硬），有冷却，不连着同一种。
@@ -29,6 +30,7 @@ export type UrgeBucket = (typeof URGE_BUCKETS)[number];
 export const INITIATIVE_WHYS = ['floor', 'balance', 'cooldown', 'chose-not'] as const;
 export type InitiativeWhy = (typeof INITIATIVE_WHYS)[number];
 /** The hard floor's closed reasons (the first one that holds). */
+/* 'unanswered' is no longer returned (I-309); it stays so that older journal rows still read. */
 export const INITIATIVE_FLOORS = ['night', 'meeting', 'away', 'not-now', 'unanswered'] as const;
 export type InitiativeFloor = (typeof INITIATIVE_FLOORS)[number];
 

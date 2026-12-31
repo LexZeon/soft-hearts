@@ -6,18 +6,18 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 // @ts-expect-error plain .mjs tool without types
 import { parseSuiteOutput, parseWorktrees, renderReport, syncEditions } from '../scripts/dev/editions-sync-core.mjs';
 
 type Call = { cwd: string; args: string[] };
 
-const EMPTY_CONFIG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'editions-sync-cfg-')), 'gitconfig');
-fs.writeFileSync(EMPTY_CONFIG, '');
-const ENV = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid', GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: '1' };
+const ENV = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid', GIT_CONFIG_NOSYSTEM: '1' };
 
 function rawGit(cwd: string, args: string[]) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: ENV });
+  // The repo and each worktree are direct children of this test’s root.
+  const env = { ...ENV, GIT_CONFIG_GLOBAL: path.join(path.dirname(cwd), 'gitconfig') };
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env });
   return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 
@@ -29,8 +29,10 @@ function sh(cwd: string, ...args: string[]) {
 
 function write(dir: string, file: string, text: string) { fs.writeFileSync(path.join(dir, file), text); }
 
-function makeWorld() {
+function makeWorld(t: TestContext) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'editions-sync-')); // macOS: git reports /private/var, not the /var symlink
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'gitconfig'), '');
   const repo = path.join(root, 'repo');
   fs.mkdirSync(repo);
   sh(repo, 'init', '-q', '-b', 'main');
@@ -84,8 +86,8 @@ function harness(world: ReturnType<typeof makeWorld>, over: { checks?: (dir: str
 const head = (world: ReturnType<typeof makeWorld>, name: string) => sh(world.repo, 'rev-parse', `edition/${name}`);
 const verbs = (calls: Call[]) => calls.map((c) => c.args[0] === '-C' ? c.args[2] : c.args[0]);
 
-test('a clean merge whose checks all pass becomes a merge commit with the numbers in its message', () => {
-  const w = makeWorld();
+test('a clean merge whose checks all pass becomes a merge commit with the numbers in its message', t => {
+  const w = makeWorld(t);
   const before = head(w, 'a');
   const h = harness(w, { names: ['a'] });
   const r = h.by('a');
@@ -101,8 +103,8 @@ test('a clean merge whose checks all pass becomes a merge commit with the number
   assert.ok(fs.existsSync(path.join(w.root, 'edition-a', 'main-new.txt')), 'the fixed work folder was created from the branch');
 });
 
-test('a conflict aborts the merge, leaves the branch where it was, lists the files, and the next edition is still done', () => {
-  const w = makeWorld();
+test('a conflict aborts the merge, leaves the branch where it was, lists the files, and the next edition is still done', t => {
+  const w = makeWorld(t);
   const bBefore = head(w, 'b');
   const cBefore = head(w, 'c');
   const h = harness(w, { names: ['b', 'c'] });
@@ -118,8 +120,8 @@ test('a conflict aborts the merge, leaves the branch where it was, lists the fil
   assert.match(renderReport(h.results, { when: 't', go: true, candidate: false, main: 'main' }), /shared\.txt/);
 });
 
-test('a failed check aborts, the branch is unchanged, and the full suite is not run', () => {
-  const w = makeWorld();
+test('a failed check aborts, the branch is unchanged, and the full suite is not run', t => {
+  const w = makeWorld(t);
   const before = head(w, 'c');
   let suiteRuns = 0;
   const h = harness(w, {
@@ -136,8 +138,8 @@ test('a failed check aborts, the branch is unchanged, and the full suite is not 
   assert.equal(sh(dir, 'status', '--porcelain'), '');
 });
 
-test('a failed full suite aborts and names the failing tests', () => {
-  const w = makeWorld();
+test('a failed full suite aborts and names the failing tests', t => {
+  const w = makeWorld(t);
   const before = head(w, 'c');
   const h = harness(w, { names: ['c'], suite: () => ({ ok: false, tests: 10, pass: 9, fail: 1, failures: ['the thing breaks'] }) });
   assert.equal(h.by('c').state, 'suite-failed');
@@ -145,8 +147,8 @@ test('a failed full suite aborts and names the failing tests', () => {
   assert.equal(head(w, 'c'), before);
 });
 
-test("someone else's work folder with uncommitted changes is skipped and left exactly as it is", () => {
-  const w = makeWorld();
+test("someone else's work folder with uncommitted changes is skipped and left exactly as it is", t => {
+  const w = makeWorld(t);
   write(w.dDir, 'wip.txt', 'half done\n');
   write(w.dDir, 'd.txt', 'edited, not committed\n');
   const before = head(w, 'd');
@@ -160,8 +162,8 @@ test("someone else's work folder with uncommitted changes is skipped and left ex
   assert.ok(!verbs(h.calls).includes('merge'), 'no merge was even tried');
 });
 
-test("someone else's clean work folder is used as it is (no second folder is made)", () => {
-  const w = makeWorld();
+test("someone else's clean work folder is used as it is (no second folder is made)", t => {
+  const w = makeWorld(t);
   const h = harness(w, { names: ['d'] });
   assert.equal(h.by('d').state, 'merged');
   assert.equal(path.resolve(h.by('d').dir), path.resolve(w.dDir));
@@ -169,8 +171,8 @@ test("someone else's clean work folder is used as it is (no second folder is mad
   assert.ok(fs.existsSync(path.join(w.dDir, 'main-new.txt')));
 });
 
-test('a folder in the middle of a merge is skipped', () => {
-  const w = makeWorld();
+test('a folder in the middle of a merge is skipped', t => {
+  const w = makeWorld(t);
   const g = (...a: string[]) => rawGit(w.dDir, a);
   g('merge', '--no-ff', '--no-commit', 'main');
   assert.equal(g('rev-parse', '-q', '--verify', 'MERGE_HEAD').status, 0);
@@ -180,8 +182,8 @@ test('a folder in the middle of a merge is skipped', () => {
   assert.equal(g('rev-parse', '-q', '--verify', 'MERGE_HEAD').status, 0, 'its merge is still there');
 });
 
-test('over a whole run nothing is pushed, reset, deleted or checked out away', () => {
-  const w = makeWorld();
+test('over a whole run nothing is pushed, reset, deleted or checked out away', t => {
+  const w = makeWorld(t);
   const mainBefore = sh(w.repo, 'rev-parse', 'main');
   const h = harness(w, { checks: (dir, e) => [{ name: 'typecheck', ok: e.name !== 'c' }] });
   assert.ok(h.calls.length > 10);
@@ -196,8 +198,8 @@ test('over a whole run nothing is pushed, reset, deleted or checked out away', (
   assert.equal(sh(w.repo, 'rev-parse', 'main'), mainBefore, 'main is not touched');
 });
 
-test('without go nothing changes and only reading git commands run', () => {
-  const w = makeWorld();
+test('without go nothing changes and only reading git commands run', t => {
+  const w = makeWorld(t);
   const before = ['a', 'b', 'c', 'd'].map((n) => head(w, n));
   const folders = fs.readdirSync(w.root).sort();
   const h = harness(w, { go: false });
@@ -211,8 +213,8 @@ test('without go nothing changes and only reading git commands run', () => {
   assert.ok(h.results.every((r: { state: string }) => r.state === 'planned'));
 });
 
-test('an edition that already has main is left alone; a missing branch is reported, not fatal', () => {
-  const w = makeWorld();
+test('an edition that already has main is left alone; a missing branch is reported, not fatal', t => {
+  const w = makeWorld(t);
   sh(w.repo, 'branch', 'edition/e', 'main');
   const h = harness(w, { names: ['e'] });
   assert.equal(h.by('e').state, 'current');

@@ -30,7 +30,7 @@ import { geneFigure } from './helpers/unbound-gene';
 import { normalizeModelPhysicsSettings } from '../shared/stage/model-physics';
 
 const status = (tool: string, usable: boolean, reason: string | null, ms: unknown = 0) => ({ tool, usable, reason, ms });
-const report = (over: Partial<SoftReport> = {}): SoftReport => ({ model: true, looked: true, supported: true, where: 'window', status: [{ tool: 'grab', usable: true, reason: null, ms: 0.1 }], ...over });
+const report = (over: Partial<SoftReport> = {}): SoftReport => ({ model: true, looked: true, supported: true, where: 'window', scene: 1, status: [{ tool: 'grab', usable: true, reason: null, ms: 0.1 }], ...over });
 const english = (key: string): string => { const before = currentUiLanguage(); setUiLanguage('en'); try { return t(key); } finally { setUiLanguage(before); } };
 
 // ---- the rows ---------------------------------------------------------------------------------------------------------------------------
@@ -349,7 +349,7 @@ test('a real figure: looking at the model changes nothing she shows; 试一下 n
 // ---- the internal channel ---------------------------------------------------------------------------------------------------------------
 test('the channel: each soft setting reads what the page shows and writes the same patch, and refuses what it does not take', () => {
   const base = defaultDeformSettings();
-  assert.deepEqual(SOFT_SETTING_IDS.map(id => softSettingValue(id, base)), [false, 'real', true, 7, 50, false, 5, false, 6, 50, false, 50, 50]);
+  assert.deepEqual(SOFT_SETTING_IDS.map(id => softSettingValue(id, base)), [false, 'real', true, 7, 50, false, 5, false, 6, 50, false, 50, 50, false, 5, false, 50, false, 60, 50]);
   assert.deepEqual(softSettingPatch('soft_box_breath', 80), softToolPatch('box', { breath: 0.8 })); assert.deepEqual(softSettingPatch('soft_box_amount', 100), softToolPatch('box', { amount: 1 }));
   for (const bad of [-1, 101, 12.5, '50', null]) { assert.equal(softSettingPatch('soft_box_breath', bad), null, `breath ${String(bad)}`); assert.equal(softSettingPatch('soft_box_amount', bad), null, `amount ${String(bad)}`); }
   assert.equal(softSettingValue('soft_box_breath', normalizeDeformSettings(softSettingPatch('soft_box_breath', 30)!, base)), 30);

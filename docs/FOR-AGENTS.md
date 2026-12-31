@@ -2,7 +2,7 @@
 
 <p align="right"><a href="#zh"><img src="images/lang-zh.svg" alt="中文" height="30"></a></p>
 
-soft hearts is made for Claude and for Windows. If you are another agent (connecting another model) or you want to run it on macOS or Linux, read [docs/PORTING.md](PORTING.md) first; it is a map, not a guarantee, and we do not test or maintain other models or systems.
+soft hearts is made for Claude and for Windows. On macOS it is Beta and runs from source (tried on one Mac only): that path is the "On a Mac" section of [START-HERE.md](../START-HERE.md). If you are another agent (connecting another model), or you want to run it on Linux or go further on macOS than the Beta does, read [docs/PORTING.md](PORTING.md) first; it is a map, not a guarantee, and we do not test or maintain other models or systems.
 
 Other people with other systems and other agents (macOS + Codex, Linux + DeepSeek, Linux + OpenCode and so on) can do it too: first read "Plug yourself in: the brain protocol" in PORTING.md. It teaches you to build a relay program that pretends to be `claude`, so that the app takes you as its "brain".
 
@@ -43,7 +43,7 @@ A desktop companion: a 3D character (PMX/PMD or VRM model) on the screen that ta
 
 # 给接手的 agent 和开发者
 
-soft hearts 专为 Claude 和 Windows 做。如果你是别的 agent（接别的模型）或想在 macOS / Linux 上跑它，先读 [docs/PORTING.md](PORTING.md)；它是地图，不是保证，别的模型和系统我们不测试也不维护。
+soft hearts 专为 Claude 和 Windows 做。macOS 上是 Beta，从源码运行（只在一台 Mac 上试过）：做法在 [START-HERE.md](../START-HERE.md) 的"在 Mac 上"一节。如果你是别的 agent（接别的模型），或想在 Linux 上跑它、想在 macOS 上做得比 Beta 更多，先读 [docs/PORTING.md](PORTING.md)；它是地图，不是保证，别的模型和系统我们不测试也不维护。
 
 别人用别的系统加别的 agent（macOS + Codex、Linux + DeepSeek、Linux + OpenCode 等）也可以：先读 PORTING.md 里的"Plug yourself in: the brain protocol"（"把你自己接进来：大脑协议"），它教你做一个假装成 `claude` 的转接程序，让应用把你当作"大脑"。
 

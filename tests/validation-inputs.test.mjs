@@ -49,8 +49,11 @@ test('a zero-test successful process is still a validation failure', () => {
   assert.throws(() => requireUnitSummary('# tests 2\n# pass 1\n# fail 1\n# skipped 0\n'), /nonempty/);
 });
 test('the final actual nonempty summary preserves its pass and skip counts', () => {
-  assert.deepEqual(requireUnitSummary('ℹ tests 49\nℹ pass 47\nℹ fail 0\nℹ skipped 2\n'), { tests: 49, pass: 47, fail: 0, skipped: 2 });
-  assert.deepEqual(requireUnitSummary('# tests 2\n# pass 2\n# fail 0\n# skipped 0\n'), { tests: 2, pass: 2, fail: 0, skipped: 0 });
+  assert.deepEqual(requireUnitSummary('ℹ tests 49\nℹ pass 47\nℹ fail 0\nℹ skipped 2\n'), { tests: 49, pass: 47, fail: 0, skipped: 2, todo: 0 });
+  // A fault that is known and left counts as itself; a test that was cancelled does not add up (2026-12-25: two of the first stopped a package).
+  assert.deepEqual(requireUnitSummary('ℹ tests 10\nℹ pass 8\nℹ fail 0\nℹ cancelled 0\nℹ skipped 1\nℹ todo 1\n'), { tests: 10, pass: 8, fail: 0, skipped: 1, todo: 1 });
+  assert.throws(() => requireUnitSummary('ℹ tests 10\nℹ pass 8\nℹ fail 0\nℹ cancelled 1\nℹ skipped 1\nℹ todo 0\n'), /nonempty/);
+  assert.deepEqual(requireUnitSummary('# tests 2\n# pass 2\n# fail 0\n# skipped 0\n'), { tests: 2, pass: 2, fail: 0, skipped: 0, todo: 0 });
 });
 
 test('reusing a compiled artifact permits validation and entry changes but rejects product or recipe changes', () => {

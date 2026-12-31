@@ -53,7 +53,7 @@ export const standInState: StandInState = { root, handlers: new Map(), sent: [],
 let nextContentsId = 1;
 class FakeContents extends EventEmitter {
   readonly id = nextContentsId++;
-  readonly mainFrame = { url: '' };
+  readonly mainFrame = { url: '', executeJavaScript: async (): Promise<unknown> => 0 };
   private destroyed = false;
   constructor(private readonly owner: FakeWindow) { super(); this.setMaxListeners(0); }
   send(channel: string, ...args: unknown[]): void { standInState.sent.push({ window: this.owner.role, channel, args }); }
@@ -62,8 +62,15 @@ class FakeContents extends EventEmitter {
   async loadURL(): Promise<void> { /* nothing loads */ }
   async loadFile(): Promise<void> { /* nothing loads */ }
   setWindowOpenHandler(): void { /* none */ }
+  setBackgroundThrottling(): void { /* nothing is drawn here */ }
   getOSProcessId(): number { return 0; }
   isLoading(): boolean { return false; }
+  private crashed = false;
+  isCrashed(): boolean { return this.crashed; }
+  isDevToolsOpened(): boolean { return false; }
+  /** The page's process ends, as Chromium tells it (tests/helpers/app-stand-in/page-dies.ts). */
+  forcefullyCrashRenderer(): void { this.crashed = true; this.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 2 }); }
+  revive(): void { this.crashed = false; }
   executeJavaScript(): Promise<unknown> { return Promise.resolve(undefined); }
   get session(): unknown { return session.defaultSession; }
 }
@@ -88,6 +95,7 @@ export class FakeWindow extends EventEmitter {
   isMinimized(): boolean { return this.minimized; }
   isFocused(): boolean { return false; }
   isAlwaysOnTop(): boolean { return this.top; }
+  getOpacity(): number { return 1; }
   setAlwaysOnTop(value: boolean): void { this.top = value; }
   show(): void { this.visible = true; this.emit('show'); }
   showInactive(): void { this.show(); }
@@ -98,6 +106,7 @@ export class FakeWindow extends EventEmitter {
   close(): void { this.emit('close', { preventDefault() { /* kept */ } }); }
   destroy(): void { this.destroyed = true; this.webContents.emit('destroyed'); this.emit('closed'); }
   getBounds() { return { ...this.bounds }; }
+  getNormalBounds() { return { ...this.bounds }; }
   getContentBounds() { return { ...this.bounds }; }
   setBounds(next: Partial<FakeWindow['bounds']>): void { this.bounds = { ...this.bounds, ...next }; }
   getPosition(): [number, number] { return [this.bounds.x, this.bounds.y]; }
@@ -120,8 +129,11 @@ async function fakeLoad(win: FakeWindow): Promise<void> {
   const contents = win.webContents;
   standInState.loaded.push(win.role);
   await new Promise(resolve => setTimeout(resolve, 0));
+  contents.revive();
   contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'file:///index.html', preventDefault() { /* none */ } });
   contents.emit('did-start-loading');
+  const failure = ((globalThis as Record<string, any>).__standInLoadFails as ((role: string, contents: unknown) => Error | null) | undefined)?.(win.role, contents);
+  if (failure) { contents.emit('did-fail-load', {}, (failure as Error & { errno?: number }).errno, failure.message, 'file:///index.html', true); throw failure; }
   ((globalThis as Record<string, any>).__standInOnLoad as ((role: string, contents: unknown) => void) | undefined)?.(win.role, contents);
   await new Promise(resolve => setTimeout(resolve, Number(process.env.STAND_IN_LOAD_MS ?? 40)));
   contents.emit('dom-ready');
@@ -167,7 +179,7 @@ export const ipcMain = standIn({
 }, 'ipcMain');
 export const dialog = standIn({
   showErrorBox: (title: string, text: string) => { standInState.dialogs.push({ title, text }); },
-  showMessageBox: async () => ({ response: 0, checkboxChecked: false }),
+  showMessageBox: async (...args: any[]) => { ((standInState as any).messageBoxes ??= []).push(args.at(-1)); return { response: (standInState as any).messageAnswer ?? 0, checkboxChecked: false }; },
   showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
   showSaveDialog: async () => ({ canceled: true }),
 }, 'dialog');
@@ -188,6 +200,7 @@ const powerEvents = Object.assign(new EventEmitter(), { getSystemIdleTime: () =>
 standInState.powerMonitor = standIn(powerEvents, 'powerMonitor') as never;
 export const powerMonitor = standInState.powerMonitor;
 export const session = standIn({ defaultSession: inert('session.defaultSession') }, 'session');
+export const crashReporter = standIn({ start: () => undefined }, 'crashReporter');
 export const globalShortcut = standIn({ register: () => true, unregister: () => undefined, unregisterAll: () => undefined, isRegistered: () => false }, 'globalShortcut');
 export const shell = standIn({ openExternal: async () => undefined, openPath: async () => '', showItemInFolder: () => undefined }, 'shell');
 export const nativeImage = inert('nativeImage');

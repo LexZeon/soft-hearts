@@ -233,9 +233,16 @@ function Assert-RuntimePath([string]$Target) {
     return $absolute
 }
 
+# A new computer with no network would otherwise show only PowerShell's own words and "Setup stopped" (2026-12-26).
+$offlineHint = 'Check that this computer is online (and any proxy or VPN), then double-click start-soft-hearts.cmd again.'
+function Invoke-Download([scriptblock]$Request) {
+    try { & $Request }
+    catch { throw "Could not download from nodejs.org. $offlineHint ($($_.Exception.Message))" }
+}
+
 function Install-PortableNode([string]$Architecture) {
     Write-Host 'Finding the current Node.js LTS from nodejs.org...'
-    $releases = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -TimeoutSec 60
+    $releases = Invoke-Download { Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -TimeoutSec 60 }
     $release = $releases | Where-Object {
         $_.lts -and ($_.files -contains "win-$Architecture-zip") -and ([version]$_.version.TrimStart('v') -ge $minimumNode)
     } | Sort-Object { [version]$_.version.TrimStart('v') } -Descending | Select-Object -First 1
@@ -245,7 +252,7 @@ function Install-PortableNode([string]$Architecture) {
     $folderName = "node-$version-win-$Architecture"
     $archiveName = "$folderName.zip"
     $baseUrl = "https://nodejs.org/dist/$version"
-    $manifest = (Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/SHASUMS256.txt" -TimeoutSec 60).Content
+    $manifest = (Invoke-Download { Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/SHASUMS256.txt" -TimeoutSec 60 }).Content
     if ($manifest -is [byte[]]) { $manifest = [Text.Encoding]::UTF8.GetString($manifest) }
     $entry = [regex]::Match($manifest, '(?m)^([a-fA-F0-9]{64})\s+\*?' + [regex]::Escape($archiveName) + '\s*$')
     if (-not $entry.Success) { throw "The official checksum manifest does not contain $archiveName." }
@@ -257,7 +264,7 @@ function Install-PortableNode([string]$Architecture) {
     try {
         if (-not (Test-Path -LiteralPath $archive -PathType Leaf) -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
             Write-Host "Downloading official $archiveName..."
-            Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/$archiveName" -OutFile $download -TimeoutSec 300
+            Invoke-Download { Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/$archiveName" -OutFile $download -TimeoutSec 300 }
             if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $expected) { throw 'Node.js ZIP SHA-256 verification failed; nothing was installed.' }
             Move-Item -LiteralPath $download -Destination $archive -Force
         }
@@ -432,7 +439,8 @@ try {
     Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
     Push-Location -LiteralPath $projectRoot
     $locationChanged = $true
-    Invoke-Pnpm -Arguments @('install', '--frozen-lockfile')
+    try { Invoke-Pnpm -Arguments @('install', '--frozen-lockfile') }
+    catch { throw "$($_.Exception.Message) The output above says why; if it could not reach the download server: $offlineHint" }
     # Electron 45 installs its binary on demand; prepare it without opening UI.
     & $node.Path '--input-type=commonjs' '-e' "require('electron')"
     if ($LASTEXITCODE -ne 0) { throw 'Electron runtime preparation failed. Keep the output and ask Claude Code to diagnose the download.' }

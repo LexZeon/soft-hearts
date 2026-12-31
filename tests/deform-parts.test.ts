@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { findParts, findSpot } from '../src/stage/deform/parts';
 import type { ModelParts, PartSource, PartWeights } from '../src/stage/deform/parts';
+import { ROLE_EYE, ROLE_HAIR, ROLE_HIGHLIGHT, roleOfName } from '../src/stage/deform/parts/roles';
 import { asMmd, asVrmLike, synthBody, weightsByPlace, type BodyOptions, type Synth } from './helpers/synthetic-parts-body';
 
 const parts = (options: BodyOptions = {}, edit?: (s: Synth) => void) => { const s = synthBody(options); edit?.(s); const { source } = asMmd(s); return { source, found: findParts(source), synth: s }; };
@@ -198,6 +199,36 @@ test('eyes: the highlights, from the hide shape or the small patches; neither: n
   assert.equal(oneSided.part, null); assert.match(oneSided.why, /一边/);
   const none = parts({ noHighlight: 'none' }).found.eyes;
   assert.equal(none.part, null); assert.equal(none.sure, 0); assert.match(none.why, /高光|小片/);
+});
+
+test('eyes: lights that are materials of their own, over a coarse iris, are found by their name and their place; a cheek\'s, the nose\'s, a hidden spare are not', () => {
+  const { source, found } = parts({ eyeRig: 'layered' });
+  const eyes = found.eyes, light = (m: string) => m === '目光' || m === '目光2';
+  assert.ok(eyes.part, eyes.why);
+  assert.match(eyes.why, /单独材质/);
+  assert.ok(eyes.sure > 0.55 && eyes.sure < 0.9, 'surer than the patches, less sure than the shape that hides them');
+  assert.deepEqual(eyes.part.map(e => e.side), [1, -1]);
+  for (const eye of eyes.part) {
+    const mine = pick(source, eye.highlight, (x, _y, _z, m) => light(m) && x * eye.side > 0);
+    assert.equal(mine.length, 16 + 15, 'the dot and the arc: the arc is over 0.4 of the iris across, the dot has more than a quarter of its points');
+    assert.ok(mine.every(v => v === 1), 'every point of both');
+    assert.equal(max(pick(source, eye.highlight, (_x, _y, _z, m) => !light(m))), 0, 'nothing else: not the iris, not the cheek\'s light, not the nose\'s');
+    assert.equal(max(pick(source, eye.highlight, x => x * eye.side < 0)), 0, 'not the other eye\'s');
+    assert.ok(Math.abs(eye.center[0] - eye.side * 0.49) < 0.06 && Math.abs(eye.center[1] - 18.05) < 0.06, `centre ${eye.center}`);
+  }
+  // the same lights deep in the head (a spare set a model hides there) are not over the eye: not found, and the iris is not taken for one
+  const behind = parts({ eyeRig: 'layered-behind' }).found.eyes;
+  assert.equal(behind.part, null, behind.why); assert.match(behind.why, /单独材质/);
+  // one eye's alone is not enough
+  const oneSided = parts({ eyeRig: 'layered' }, s => { const names = ['目光', '目光2'].map(n => s.materials.indexOf(n)); for (let i = 0; i < s.pos.length / 3; i++) if (names.includes(s.material[i]) && s.pos[i * 3] < 0) s.pos[i * 3 + 2] -= 0.6; }).found.eyes;
+  assert.equal(oneSided.part, null, oneSided.why);
+});
+
+test('a name says a thing is a light only as a hint: the eye\'s, the hair\'s and a cheek\'s all carry the word', () => {
+  for (const name of ['目光', '目光2', 'ハイライト', 'ﾊｲﾗｲﾄ', 'Eye_Highlight', 'eye_hilight', '高光', 'catchlight']) assert.ok(roleOfName(name) & ROLE_HIGHLIGHT, name);
+  for (const name of ['目', '目白', '瞳', 'Face_SKIN', '頬', 'light_blue_ribbon']) assert.equal(roleOfName(name) & ROLE_HIGHLIGHT, 0, name);
+  assert.ok(roleOfName('髪ハイライト') & ROLE_HAIR, 'the hair\'s light is hair too (the eye finder leaves it)');
+  assert.equal(roleOfName('目光') & ROLE_EYE, ROLE_EYE, 'and what it was before');
 });
 
 test('loose hair and cloth: only what no physics bone moves, fixed at the top and free at the bottom', () => {

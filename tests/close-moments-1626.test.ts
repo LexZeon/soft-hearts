@@ -19,7 +19,9 @@ import { withSpeechBeatMarkers } from '../shared/behaviors/speech-beats/history'
 import { contactCut } from '../shared/behaviors/speech-beats/contact-hold';
 import type { SpeechBeat } from '../shared/behaviors/speech-beats/interface';
 import type { SpeechBeatSituation } from '../shared/behaviors/speech-beats/availability';
-import { CHAT_CLOSE_BLOCKS, CLOSE_BEAT_ENDS, chatCloseBlock, closeArmsOf, closeEndWhy, handYieldsTo, type CloseBeatFate } from '../shared/unbound/close-moments';
+import { CHAT_CLOSE_BLOCKS, CLOSE_BEAT_ENDS, chatCloseBlock, closeBlockOfBody, closeEndWhy, type CloseBeatFate } from '../shared/unbound/close-moments';
+import { bodyStart } from '../shared/actions';
+import { bodyOf } from './helpers/body-hold';
 import { CLOSE_BEAT_WHYS } from '../shared/stage/journal-entries';
 import { buildJournalEntry, describeJournalEntry } from '../shared/memory/journal';
 import { ENGLISH_JOURNAL_UI_COPY } from '../shared/foundation/ui-copy.journal.en';
@@ -54,29 +56,29 @@ function clock() {
 const V = (o: Partial<Record<'D' | 'O' | 'E' | 'N' | 'C' | 'S', number>> = {}) => ({ D: 50, O: 50, E: 50, N: 50, C: 50, S: 50, ...o }) as HandsMood['values'];
 
 /** The app's chain as the wiring builds it: her hand reach (the real host), her close moments, the peek host, the sequence; rows recorded. */
-function world(o: { game?: boolean; dropHand?: boolean } = {}) {
+function world(o: { game?: boolean } = {}) {
   const c = clock(), caps: string[] = [], fates: CloseBeatFate[] = [], hands: HandsJournalInput[] = [], handEvents: HandsEvent[] = [];
-  let stored = emptyHandsLedger(), peek!: PeekDirectorHost;
+  let stored = emptyHandsLedger();
+  const body = bodyOf({ game: () => o.game === true }); // I-279: her body's one ledger, shared as the wiring shares it
   const hand = new HandsHost({
-    store: { load: async () => {}, loaded: () => true, ledger: () => stored, set: async (_id, next) => { stored = next; return true; }, known: () => ['gene'] },
-    enabled: () => true, free: () => true, closeOn: () => peek.active, characterId: () => 'gene', mood: () => ({ values: V(), baseline: V(), evidence: 1, A: 0.1 }),
+    store: { load: async () => {}, loaded: () => true, ledger: () => stored, set: async (_id, next) => { stored = next; return true; }, eraseRecorded: async () => {} },
+    enabled: () => true, free: () => true, body, characterId: () => 'gene', mood: () => ({ values: V(), baseline: V(), evidence: 1, A: 0.1 }),
     send: event => { handEvents.push(event); return true; }, moment: () => {}, journal: entry => { hands.push(entry); }, recording: () => false,
     clock: () => Date.UTC(2026, 10, 25, 8, 26, 0), random: () => 0, timers: { set: () => 0, clear: () => {} },
   });
   const sequence = new CloseBeatSequence({ ...c.ports, capped: (kind, phase) => caps.push(`${kind}:${phase}`) });
-  const arms = () => closeArmsOf({ game: o.game === true, give: false, hand: hand.active });
   const closePorts: CloseMomentPorts = { clock: () => Date.UTC(2026, 10, 25, 8, 26, 12), random: () => 0.4, day: () => 'today', mood: () => ({ ...WARM }), view: () => null,
-    typing: () => false, playing: () => o.game === true || hand.active, arms, ...(o.dropHand === false ? {} : { dropHand: () => hand.cancel() }), moment: () => true };
+    typing: () => false, moment: () => true };
   const sent: PeekCommand[] = [];
   let now = Date.UTC(2026, 10, 25, 8, 26, 12);
   const ports: PeekPorts = {
     clock: () => now, random: () => 0.4, idleSeconds: () => 0, asleep: () => false, inCall: () => false, userTalking: () => false,
     mood: () => ({ ...WARM }), lastInteractionAt: () => null, answered: () => true, readingAloud: () => false,
-    every: () => () => {}, close: new CloseMomentsHost(closePorts), sequence,
+    every: () => () => {}, close: new CloseMomentsHost(closePorts), sequence, body,
     notes: { missed: () => {}, interrupted: () => {}, outcome: fate => { fates.push(fate); } },
   };
   const link: PeekLink = { shown: () => true, fullscreen: () => false, send: command => sent.push(command), changed: () => {} };
-  peek = new PeekDirectorHost(ports, link);
+  const peek = new PeekDirectorHost(ports, link);
   const start = () => sent.filter((x): x is Extract<PeekCommand, { type: 'start' }> => x.type === 'start').at(-1)!;
   return { c, caps, fates, hands, handEvents, hand, sequence, peek, sent, start, later(ms: number) { now += ms; },
     play(id: string, phases: readonly string[], extra: Record<string, unknown> = {}) { for (const phase of phases) peek.report({ id, phase, ...extra }); } };
@@ -99,14 +101,15 @@ function feed(s: ReturnType<typeof stream>, text: string, beats: readonly Speech
 // ---- 1. her hand reach never swallows a hug she wrote ----------------------------------------------------------------------------------------
 
 test('16:26:12 as it was: her hand out for the user\'s mouse when the hug came: the hug was turned away (block "arms"), nothing walked up', () => {
-  const gates = { shown: true, asleep: false, inCall: false, typing: false, pulled: false, armsHeld: true };
-  // The old answer (no `arms`: anything holding her arms blocks a hug), and what holds them now.
-  assert.equal(chatCloseBlock({ kind: 'hug', gates, busy: false }), 'arms', 'the 16:26 build: her own hand reach blocked the hug she wrote');
-  assert.equal(chatCloseBlock({ kind: 'hug', gates, busy: false, arms: 'hand' }), null, 'now: only her own hand reach: the hug walks up');
-  assert.equal(chatCloseBlock({ kind: 'hug', gates, busy: false, arms: 'game' }), 'arms', 'a game or something she holds out still has her arms');
-  assert.deepEqual([closeArmsOf({ game: false, give: false, hand: true }), closeArmsOf({ game: true, give: false, hand: true }), closeArmsOf({ game: false, give: true, hand: false }), closeArmsOf({ game: false, give: false, hand: false })],
-    ['hand', 'game', 'game', 'free']);
-  assert.equal(handYieldsTo('kiss', 'hand'), true); assert.equal(handYieldsTo('hug', 'game'), false); assert.equal(handYieldsTo('shy', 'hand'), false);
+  // I-279: what holds her body is her body's one table; the 16:26 build read "her arms are held" as a no. Now her hand reach (hers or the one
+  // your resting mouse asked for) gives way to a kiss / hug she writes; a game or something she holds out still has her arms ('arms').
+  const gates = { shown: true, inCall: false, typing: false };
+  assert.equal(chatCloseBlock({ kind: 'hug', gates, busy: false }), null, 'nothing that is not her body holds it');
+  for (const row of ['hands-own', 'hands'] as const) assert.equal(bodyStart([row], 'close', 'reply').verdict, 'yield', row);
+  for (const row of ['game', 'give'] as const) {
+    const answer = bodyStart([row], 'close', 'reply');
+    assert.equal(answer.verdict, 'refuse', row); assert.equal(closeBlockOfBody(answer.why), 'arms', row);
+  }
 });
 
 test('16:26:12 now: her hand reach is out (nobody took it) when the hug comes: the hug walks up, the hand lets go first; no new reach while she is close; one row: played', async () => {

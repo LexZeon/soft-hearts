@@ -13,7 +13,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { companionHiddenStep } from '../electron/stage/companion-hidden';
-import { noteClickThrough, toggledVisibility } from '../electron/settings/click-through';
+import { noteClickThrough, shownOrHidden } from '../electron/settings/click-through';
+import { canBeSeen, lookedAtDisplay, togglePress, whenSeenChanges } from '../electron/stage/see-her';
+import { bringForward } from '../electron/stage/bring-forward';
 import { leaveClearsVision, abortsWithClosedWindow } from '../shared/foundation/step-away';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -61,7 +63,7 @@ test('dragging and resizing: only the focused, shown pet window starts one; it e
   const make = (state: Parameters<typeof win>[1]) => {
     const drag = { active: false, start: (operation: string) => { log.push(`start ${operation}`); drag.active = true; } };
     const env = { pet: win(2, state), petWindowDrag: drag, companion: { mood: { cancelInteraction: () => { log.push('cancel contact'); } } },
-      noteVisionUserActivity: () => { log.push('activity'); }, finishPetWindowOperation: async () => { log.push('finish'); } };
+      noteVisionUserActivity: (cause: string) => { log.push(`activity ${cause}`); }, finishPetWindowOperation: async () => { log.push('finish'); } };
     return evaluate<{ op: (sender: number, operation: unknown) => unknown; revision: () => number }>(
       `let windowOperationRevision = 0; const op = (${wiringHandler('setPetWindowOperation')}); return { op, revision: () => windowOperationRevision };`, env);
   };
@@ -70,7 +72,7 @@ test('dragging and resizing: only the focused, shown pet window starts one; it e
   assert.throws(() => ok.op(2, 'sideways'), /窗口操作不正确/u);
   assert.deepEqual(log, []);
   ok.op(2, 'move');
-  assert.deepEqual(log, ['cancel contact', 'activity', 'start move']);
+  assert.deepEqual(log, ['cancel contact', 'activity touch', 'start move'], 'your hand on her window (2026-12-21, before: it counted as typing)');
   assert.equal(ok.revision(), 1, 'a new drag makes an older finish stale');
   log.length = 0;
   for (const state of [{ focused: false }, { visible: false }, { minimized: true }]) assert.throws(() => make(state).op(2, 'move'), /请先激活桌宠窗口/u, JSON.stringify(state));
@@ -80,10 +82,10 @@ test('dragging and resizing: only the focused, shown pet window starts one; it e
 test('a drag\'s finish that arrives after the pet was recovered or hidden is not written into the settings', async () => {
   const persisted: unknown[] = [], synced: unknown[] = [];
   const box: { queued: (() => Promise<unknown>) | null } = { queued: null };
-  const store = { current: { pet: { scale: 1, size: undefined } }, persist: async (next: unknown) => { persisted.push(next); } };
+  const store = { current: { pet: { scale: 1, size: undefined } }, update: async (change: (value: { pet: { scale: number; size: undefined } }) => unknown) => { persisted.push(change(store.current)); }, persist: async (next: unknown) => { persisted.push(next); } }; // no-pet-ok: the settings field is named pet
   const env = { pet: win(2), store, screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 100, height: 100 } }) },
     petWindowDrag: { stop: () => ({ operation: 'nw', bounds: { x: 0, y: 0, width: 50, height: 60 } }) },
-    fittedPetScale: () => 0.5, sizedPetBounds: (bounds: unknown) => bounds,
+    fittedPetScale: () => 0.5, sizedPetBounds: (bounds: unknown) => bounds, rememberCompanionPlace: () => {},
     mutate: (operation: () => Promise<unknown>) => { box.queued = operation; return Promise.resolve(); }, sync: () => { synced.push(1); } };
   const api = evaluate<{ finish: () => Promise<void>; bump: () => void }>(
     `let windowOperationRevision = 0; ${wiringFunction('finishPetWindowOperation')} return { finish: finishPetWindowOperation, bump: () => { windowOperationRevision++; } };`, env);
@@ -101,19 +103,40 @@ test('a drag\'s finish that arrives after the pet was recovered or hidden is not
 
 test('找回桌宠 (recoverPet): a drag in progress ends and its late finish is stale; she comes back pinned on top and presented', async () => {
   const log: string[] = [], persisted: { pet: { alwaysOnTop: boolean } }[] = [], rows: unknown[][] = []; // no-pet-ok: the settings field is named pet
-  const pet = { ...win(2), webContents: { id: 2, send: (channel: string) => { log.push(channel); } } };
-  const env = { pet, controls: null, companionCommands: { invalidate: () => { log.push('commands.invalidate'); } }, unbound: { exit: () => { log.push('unbound.exit'); } },
+  const pet = { ...win(2), isAlwaysOnTop: () => true, webContents: { id: 2, send: (channel: string) => { log.push(channel); } } };
+  const env = { pet, controls: null, lookedAtDisplay, bringSmallPage: async () => { log.push('page asked'); return false; }, smallPageUp: () => true, smallPageHears: () => true, updateTray: () => {},
+    smallWindowFacts: () => ({}), recoverySteps: () => ['moved'], recoveredUntold: false, companionCommands: { invalidate: () => { log.push('commands.invalidate'); } }, unbound: { state: 'normal', exit: () => { log.push('unbound.exit'); } },
     petWindowDrag: { cancel: () => { log.push('drag.cancel'); } }, screen: { getDisplayNearestPoint: () => ({ workArea: {} }), getCursorScreenPoint: () => ({}) },
     petRecovery: () => ({ settings: { pet: { alwaysOnTop: false, scale: 1, clickThrough: true } }, bounds: 'bounds' }), noteClickThrough, appJournal: { setting: (...args: unknown[]) => { rows.push(args); } }, journalCharacterId: () => 'gene', mutate: (operation: () => Promise<unknown>) => operation(), // no-pet-ok: the settings field is named pet
-    store: { current: { pet: { alwaysOnTop: false, clickThrough: false } } as unknown, persist: async function (this: { current: unknown }, next: { pet: { alwaysOnTop: boolean } }) { persisted.push(next); this.current = next; return 'saved'; } }, // no-pet-ok: the settings field is named pet
+    store: { current: { pet: { alwaysOnTop: false, clickThrough: false } } as unknown, update: async function (this: { current: unknown }, change: (value: unknown) => { pet: { alwaysOnTop: boolean } }) { const next = change(this.current); persisted.push(next); this.current = next; return 'saved'; }, persist: async function (this: { current: unknown }, next: { pet: { alwaysOnTop: boolean } }) { persisted.push(next); this.current = next; return 'saved'; } }, // no-pet-ok: the settings field is named pet
     noteCompanionTopmostWrite: () => {}, sync: () => { log.push('sync'); }, petPresentation: { recover: (_w: unknown, bounds: string) => { log.push(`recover ${bounds}`); } } };
   const api = evaluate<{ recover: () => Promise<unknown>; revision: () => number }>(
     `let windowOperationRevision = 0, appliedPetScale; const recover = (${wiringHandler('recoverPet')}); return { recover, revision: () => windowOperationRevision };`, env);
-  assert.equal(await api.recover(), 'saved');
+  assert.deepEqual((await api.recover() as { recovered: string[] }).recovered, ['moved'], 'and says what was wrong');
   assert.equal(api.revision(), 1, 'a drag finish from before the recovery is stale');
   assert.deepEqual(persisted.map(next => next.pet.alwaysOnTop), [true]);
   assert.deepEqual(rows, [['click_through', false, true, 'recover', 'gene']], 'the rescue puts the pet back to its defaults, click-through included: one row says so'); // no-pet-ok: the settings field is named pet
-  assert.deepEqual(log, ['commands.invalidate', 'unbound.exit', 'drag.cancel', 'sync', 'recover bounds', 'desk:pet-recovered']);
+  assert.deepEqual(log, ['commands.invalidate', 'unbound.exit', 'drag.cancel', 'sync', 'recover bounds', 'desk:pet-recovered', 'page asked'], 'her window is there before a silent page is waited for');
+});
+
+test('找回桌宠: a page that was gone at the press and came back by itself meanwhile is still told as opened again', async () => {
+  // A busy computer: writing the settings took longer than the page's own return, and the answer was "nothing was wrong" (2026-12-29).
+  for (const [atPress, brought, expected] of [[false, false, true], [true, false, false], [true, true, true], [false, true, true]] as const) {
+    let up: boolean = atPress; const facts: { reopened?: boolean }[] = [], sent: string[] = [];
+    const env = { pet: { ...win(2), isAlwaysOnTop: () => true, webContents: { id: 2, send: (channel: string) => { sent.push(channel); } } }, controls: null, lookedAtDisplay, // no-pet-ok: the part's existing name for her window
+      smallPageHears: () => up, smallPageUp: () => up, bringSmallPage: async () => brought, updateTray: () => {}, smallWindowFacts: () => ({}),
+      recoverySteps: (before: { reopened?: boolean }) => { facts.push(before); return []; }, companionCommands: null, unbound: null, petWindowDrag: null, // no-pet-ok: the wiring's existing name
+      screen: { getDisplayNearestPoint: () => ({ workArea: {} }), getCursorScreenPoint: () => ({}) }, petRecovery: () => ({ settings: { pet: { scale: 1 } }, bounds: 'bounds' }), // no-pet-ok: the settings field
+      noteClickThrough: () => {}, appJournal: null, journalCharacterId: () => 'gene', mutate: (operation: () => Promise<unknown>) => operation(),
+      store: { current: { pet: {} }, update: async (change: (value: unknown) => unknown) => { change({ pet: {} }); up = true; return 'saved'; } }, // no-pet-ok: the settings field; she comes back while this is written
+      noteCompanionTopmostWrite: () => {}, sync: () => {}, petPresentation: { recover: () => {} } }; // no-pet-ok: the wiring's existing name
+    const api = evaluate<{ recover: () => Promise<unknown>; untold: () => boolean }>(
+      `let windowOperationRevision = 0, appliedPetScale, recoveredUntold = false; const recover = (${wiringHandler('recoverPet')}); return { recover, untold: () => recoveredUntold };`, env); // no-pet-ok: the existing handler
+    await api.recover();
+    assert.equal(facts[0]!.reopened, expected, `there at the press: ${atPress}; loaded again by the press: ${brought}`);
+    assert.deepEqual(sent, ['desk:pet-recovered'], 'the page that is there now is told'); // no-pet-ok: the existing channel
+    assert.equal(api.untold(), brought, 'told once more only when the page that was told is the one that ended');
+  }
 });
 
 test('the reply bubble and the presentation samples come from the pet window only; a shown line reaches the text memorials', () => {
@@ -133,17 +156,23 @@ test('the reply bubble and the presentation samples come from the pet window onl
 });
 
 test('showing her keeps the presentation armed (R37); topmost can only be set from the control window or the pet itself', async () => {
-  const armed: string[] = [];
+  const armed: string[] = [], asked: string[] = [];
+  const onScreen = { visible: true, minimized: false }, her = { isDestroyed: () => false, isVisible: () => onScreen.visible, isMinimized: () => onScreen.minimized, moveTop: () => { armed.push('front'); } };
+  const showHer = evaluate<() => Promise<{ persistence: string; seen: boolean }>>(`${wiringFunction('showHer')} return showHer;`, { smallWindowFacts: () => ({}), reword: null, bringForward, store: { current: { pet: { alwaysOnTop: true } } }, unbound: { state: 'unbound', exit: () => { armed.push('home'); } },
+    mutate: (operation: () => Promise<unknown>) => operation(), commitCompanionVisibility: async () => ({ persistence: 'committed', presentation: 'applied' }), pet: her, petPresentation: { arm: (why: string) => { armed.push(why); } } }); // no-pet-ok: the part's existing name for her window
   const show = handler<(visible: unknown) => Promise<unknown>>('setPetVisible', { mutate: (operation: () => Promise<unknown>) => operation(),
-    commitCompanionVisibility: async () => ({ persistence: 'committed', presentation: 'applied' }), petPresentation: { arm: (why: string) => { armed.push(why); } },
-    publicSettings: () => 'settings', store: { current: {} } });
+    store: { current: {} }, commitCompanionVisibility: async () => ({ persistence: 'committed', presentation: 'applied' }), showHer,
+    publicSettings: () => 'settings', updateTray: () => {}, bringSmallPage: async () => { asked.push('page'); return true; } });
   await show(false);
   assert.deepEqual(armed, []);
+  assert.deepEqual(asked, []);
   await show(true);
-  assert.deepEqual(armed, ['show']);
+  assert.deepEqual(armed, ['home', 'front', 'show'], 'home from the full screen, in front, and held there');
+  assert.deepEqual(asked, ['page'], 'a dead page comes back with the press');
+  onScreen.visible = false; await assert.rejects(show(true), /未能确认/u, 'an error only when she cannot be seen');
   const controls = win(1), pet = win(2), third = win(3), persisted: unknown[] = [];
   const top = handler<(sender: number, enabled: unknown) => Promise<unknown>>('setPetAlwaysOnTop', { controls, pet, windows: () => [controls, pet, third],
-    mutate: (operation: () => Promise<unknown>) => operation(), store: { current: { pet: { alwaysOnTop: false } }, persist: async (next: unknown) => { persisted.push(next); return next; } },
+    mutate: (operation: () => Promise<unknown>) => operation(), store: { current: { pet: { alwaysOnTop: false } }, update: async (change: (value: unknown) => unknown) => { const next = change({ pet: { alwaysOnTop: false } }); persisted.push(next); return next; }, persist: async (next: unknown) => { persisted.push(next); return next; } }, // no-pet-ok: the settings field is named pet
     publicSettings: () => 'same', noteCompanionTopmostWrite: () => {}, sync: () => {} });
   await assert.rejects(top(3, true), /未授权/u, 'a third window cannot pin her');
   assert.deepEqual(persisted, []);
@@ -164,12 +193,12 @@ function windowEvents(owner: 'pet' | 'controls') {
   const window = { on, webContents: { id: 2, on, send: () => {} }, isDestroyed: () => false, isVisible: () => false, isMinimized: () => false };
   const noop = () => {};
   const env: Record<string, unknown> = {
-    motionWeights: null, ambientSpeakingOwners: new Set(), ambientAudio: null, ambientComments: null, audioCapture: null, suspendAmbientSpeech: noop,
+    motionWeights: null, ambientSpeakingOwners: { gone: noop }, ambientAudio: null, ambientComments: null, audioCapture: null, suspendAmbientSpeech: noop,
     clearVisionContext: noop, media: { state: {}, dropOwner: noop, update: noop }, mediaChanged: noop, proactiveVision: { pendingId: null }, lookAttachments: { busy: false },
     codexTasks: null, surprisePreviewHost: null, voiceHost: { capture: null }, revokeVoice: noop, companion: { mood: { cancelBodyPresentation: noop, setBodyVisible: noop, invalidate: noop } },
-    companionHiddenStep, leaveClearsVision, abortsWithClosedWindow, herOnScreen: () => false, cancelCompletedReply: noop, petWindowDrag: { cancel: () => { log.push('drag.cancel'); } }, petPointerInput: { reset: () => { log.push('pointer.reset'); } },
+    companionHiddenStep, leaveClearsVision, abortsWithClosedWindow, herOnScreen: () => false, herHereNow: () => false, readingLeavesHome: () => false, cancelCompletedReply: noop, petWindowDrag: { cancel: () => { log.push('drag.cancel'); } }, petPointerInput: { reset: () => { log.push('pointer.reset'); } },
     stopSystemAudio: noop, speechRuntime: { dropOwner: noop }, dropReplySpeechOwner: noop, companionCommands: null, textMemorialHost: null,
-    onScreen: () => false, nativeVisibility: () => ({}), voiceCall: { check: noop }, store: { current: { pet: { visible: true } } }, refreshVisionContext: noop,
+    onScreen: () => false, nativeVisibility: () => ({}), voiceCall: { check: noop, pageGone: noop }, store: { current: { pet: { visible: true } } }, refreshVisionContext: noop,
     guardWindowNavigation: noop, languageAuthoring: null, visualAuthoring: null, bodyAuthoring: null, characterStickerHost: null, motionDownloadOwner: null,
     motionLibrary: { cancel: noop }, pending: new Map(), controls: null, queueMicrotask: noop,
   };
@@ -350,14 +379,14 @@ test('settings sync: the pet window always takes its settings (with Unbound\'s o
       sizedPetBounds: () => ({}), scaledPetBounds: () => ({ scale: 1, bounds: {} }),
       unbound: { petSettings: (pet: { visible: boolean }) => ({ ...pet, unbound: true }) }, petPointerInput: { pointer: true },
       applyPetWindowSettings: (_win: unknown, settings: { unbound?: boolean }, pointer: { pointer?: boolean }) => { log.push(`apply unbound=${settings.unbound} pointer=${pointer?.pointer}`); },
-      keepPetInWorkArea: () => { log.push('keepInArea'); }, petReply: { sync: () => { log.push('reply.sync'); } }, singleEmojiWindow: { sync: () => { log.push('emoji.sync'); } } });
+      keepPetInWorkArea: () => { log.push('keepInArea'); }, refreshKeepDrawing: () => { log.push('drawing'); }, petReply: { sync: () => { log.push('reply.sync'); } }, singleEmojiWindow: { sync: () => { log.push('emoji.sync'); } } });
   const settings = (visible: boolean) => ({ pet: { visible, scale: 1 } });
   make(false).sync(settings(true));
-  assert.deepEqual(log, ['apply unbound=true pointer=true', 'keepInArea', 'reply.sync', 'emoji.sync']);
+  assert.deepEqual(log, ['apply unbound=true pointer=true', 'keepInArea', 'drawing', 'reply.sync', 'emoji.sync']);
   log.length = 0;
   const dragged = make(true);
   dragged.sync(settings(false));
-  assert.deepEqual(log, ['drag.cancel', 'apply unbound=true pointer=true', 'reply.sync', 'emoji.sync'], 'hiding her ends a drag; no taskbar move mid-drag');
+  assert.deepEqual(log, ['drag.cancel', 'apply unbound=true pointer=true', 'drawing', 'reply.sync', 'emoji.sync'], 'hiding her ends a drag; no taskbar move mid-drag');
   assert.equal(dragged.revision(), 1, 'the ended drag\'s finish is stale');
 });
 
@@ -423,13 +452,61 @@ test('follow the mouse: the pointer is reported only while the setting is on', (
 // I-223: the wiring's togglePet (tray item, Ctrl+Alt+P, the companion window's close) flips only `visible`; click-through stays as saved. // no-pet-ok: the settings field is named pet
 for (const clickThrough of [true, false]) test(`show / hide her with click-through ${clickThrough ? 'on' : 'off'}: it stays ${clickThrough ? 'on' : 'off'}`, async () => {
   const store = { current: { pet: { visible: true, clickThrough } } as { pet: { visible: boolean; clickThrough: boolean } }, // no-pet-ok: the settings field is named pet
-    persist: async (next: { pet: { visible: boolean; clickThrough: boolean } }) => { store.current = next; } }; // no-pet-ok: the settings field is named pet
+    update: async (change: (current: never) => unknown) => { store.current = change(store.current as never) as typeof store.current; } }; // no-pet-ok: the settings field is named pet
   const toggle = evaluate<() => Promise<void>>(`${wiringFunction('togglePet')} return togglePet;`, { // no-pet-ok: the settings field is named pet
-    unbound: null, toggledVisibility, mutate: (operation: () => Promise<unknown>) => operation(), sync: () => {}, store });
+    unbound: null, shownOrHidden, togglePress, companionSeen: () => store.current.pet.visible, bringHer: async () => { store.current = shownOrHidden(store.current as never, true) as never; }, mutate: // no-pet-ok: the settings field is named pet
+      (operation: () => Promise<unknown>) => operation(), sync: () => {}, store });
   await toggle();
   assert.deepEqual(store.current.pet, { visible: false, clickThrough }, 'hidden'); // no-pet-ok: the settings field is named pet
   await toggle();
   assert.deepEqual(store.current.pet, { visible: true, clickThrough }, 'shown again'); // no-pet-ok: the settings field is named pet
+});
+
+// 2026-12-22 (docs/claude/2026-12-22-tray-when-covered.md): wholly under other windows her page says hidden, and a press must not hide her.
+function trayBench(alwaysOnTop: boolean) {
+  const done: string[] = [], tray: string[] = [], heard: Record<string, () => void> = {};
+  const areas = [{ workArea: { x: 0, y: 0, width: 100, height: 100 } }];
+  const store = { current: { pet: { visible: true, alwaysOnTop } }, update: async () => { done.push('hidden'); } }; // no-pet-ok: the settings field is named pet
+  const window_ = { ...win(2), on: () => {}, once: () => {}, getOpacity: () => 1, getBounds: () => ({ x: 0, y: 0, width: 10, height: 10 }) };
+  window_.webContents = Object.assign(window_.webContents, { isCrashed: () => false });
+  const api = evaluate<{ report: (sender: number, hidden: unknown) => void; toggle: () => Promise<void> }>(
+    `let pageHidden = false, reword = null; const updateTray = () => { tray.push(companionSeen() ? '隐藏' : '显示'); };
+    ${['smallWindowFacts', 'companionSeen', 'trayFollows', 'showHer', 'bringHer', 'togglePet'].map(name => wiringFunction(name)).join('\n')}
+    trayFollows(pet); return { report: (${wiringHandler('notePageHidden')}), toggle: togglePet };`, { // no-pet-ok: the existing function name
+      pet: window_, store, tray, unbound: null, togglePress, canBeSeen, whenSeenChanges, smallPageUp: () => true, bringSmallPage: async () => true,
+      screen: { getAllDisplays: () => areas, on: (name: string, listener: () => void) => { heard[name] = listener; } },
+      shownOrHidden: (value: unknown) => value, mutate: (operation: () => Promise<unknown>) => operation(), sync: () => {},
+      bringForward: (_: unknown, state: { onTop: boolean; asleep: boolean }) => { done.push(`brought${state.onTop ? ', on top' : ''}${state.asleep ? ', woken' : ''}`); },
+      commitCompanionVisibility: async () => ({ persistence: 'saved' }), petPresentation: { arm: () => {} } });
+  return { ...api, done, tray, unplug: () => { areas.length = 0; heard['display-removed']!(); } };
+}
+test('under other windows: a press brings her awake, the next one hides her; with 始终置顶 on nothing changes; only her own page is heard', async () => {
+  for (const alwaysOnTop of [false, true]) {
+    const { report, toggle, done, tray } = trayBench(alwaysOnTop);
+    report(1, true); // the control window
+    await toggle();
+    report(2, true);
+    assert.equal(tray.at(-1), alwaysOnTop ? '隐藏' : '显示', 'the tray says so without a press');
+    await toggle();
+    assert.equal(tray.at(-1), '隐藏');
+    await toggle(); // her page said nothing new (an always-on-top window stays above her): never trapped
+    assert.deepEqual(done, alwaysOnTop ? ['hidden', 'hidden', 'hidden'] : ['hidden', 'brought, woken', 'hidden'], `alwaysOnTop ${alwaysOnTop}`);
+  }
+});
+
+test('under other windows a second time: brought again; and a screen that goes away after she was brought still changes the tray\'s word', async () => {
+  const { report, toggle, done, tray, unplug } = trayBench(false);
+  for (let i = 0; i < 2; i++) {
+    report(2, true);
+    await toggle();
+    report(2, false); // the woken page
+    assert.equal(tray.at(-1), '隐藏');
+  }
+  assert.deepEqual(done, ['brought, woken', 'brought, woken']);
+  report(2, true);
+  await toggle(); // and this time her page stays silent
+  unplug();
+  assert.equal(tray.at(-1), '显示');
 });
 
 // ---------------------------------------------------------------- the stage wiring module itself (after the move)

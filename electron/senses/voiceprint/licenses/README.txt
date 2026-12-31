@@ -4,7 +4,7 @@ These files were downloaded by soft hearts next onto this computer, with your co
 not part of the application package. They are used only to tell whether a short piece of speech is your voice: the sound
 is processed on this computer, never saved and never uploaded. Your own voice is kept only as numbers (not a recording),
 encrypted, in the app's profile; nobody else is stored or identified. Delete the numbers from the app (语音输入 > 只认你的声音 >
-删除我的声纹; turning 「允许记录」 off deletes them too) and these files from the same place, or remove this folder by hand.
+删除我的声纹; 「把已经记下的也删掉」 under 「允许记录」 deletes them too) and these files from the same place, or remove this folder by hand.
 
 Where the files come from
 

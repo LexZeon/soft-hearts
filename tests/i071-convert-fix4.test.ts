@@ -215,7 +215,7 @@ test('prepare gives the plain intro the assistant shows first, with the exact nu
   assert.match(conversionCostText(1, 'sonnet', 'low'), /一共 1 次调用（人设 1 次）；/);
   const [prepareTool] = createConversionTools(() => fixture.service);
   const result = await prepareTool!.run(prepareTool!.validate({ characterId: fixture.sourceId }), {} as never) as { intro: string; next: string; introNext: string };
-  assert.match(result.intro, new RegExp(`^会新建一个英文版角色，原来的「阿澄」一个字都不动，之后两边记忆不同步。\\n带过去（翻译后复制一次）：.*\\n不带：.*\\n额度：会用你自己的 ${ASSISTANT_CLI_NAME}`, 'u'));
+  assert.match(result.intro, new RegExp(`^会新建一个英文版角色，原来的「阿澄」一个字都不动，之后两边记忆不同步。\\n带过去（翻译后复制一次）：.*\\n不带：.*\\n声音：新角色的默认声音现在是 Drama 3，.*计费；.*\\n额度：会用你自己的 ${ASSISTANT_CLI_NAME}`, 'u'));
   assert.ok(result.intro.includes(preview.cost));
   // Fix 5: the external channel's Claude Code still gets the duty to show it first; the Claude 助手 shows it itself (assistant.test.ts)
   assert.match(result.introNext, /^这一轮先把 intro 原样发给用户（在问任何名字之前/);

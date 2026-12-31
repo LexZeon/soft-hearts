@@ -10,6 +10,7 @@ import { userProfileScopeId } from '../electron/memory/user-profile';
 import { buildDiaryPrompt } from '../electron/memory/diary/diary-prompt';
 import { rpsDiaryLine, rpsHabits } from '../shared/initiative/rps-memory';
 import { quickLineWithClaude, decideWithClaude, INNER_LOOP_MODEL } from '../electron/initiative/inner-loop/model';
+import { until } from './helpers/until';
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const awake: InnerLoopQuiet = { asleep: false, drowsy: false, night: false, quiet: false };
@@ -94,11 +95,11 @@ test('diary: a day they played is written with one line about it (even without c
     saveDiary: async () => true, recentDiaryPoints: () => '',
   };
   const writer = new DiaryWriter({ profiles: profiles as never, scope: () => ({ ...scope }),
-    messages: () => [], character: () => ({ persona: '角色', language: '' }), model: () => 'opus',
+    messages: () => [], character: () => ({ persona: '角色', language: '', english: false }), model: () => 'opus',
     generate: async request => { prompts.push(request.prompt); return '{"entry":"今天和你玩了猜拳。","meme":"你老是先出石头"}'; },
     written: () => {}, games: (_scope, start) => start <= Date.now() && prompts.length === 0 ? line : '' });
   writer.tick();
-  for (let i = 0; i < 50 && writer.busy; i++) await new Promise(resolve => setTimeout(resolve, 2));
+  await until(() => !writer.busy);
   assert.equal(prompts.length, 1, 'one day had games and no chat: written once, the other days skipped');
   assert.ok(prompts[0].includes('玩了猜拳'));
   writer.dispose();

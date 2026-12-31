@@ -11,7 +11,7 @@ export interface InitiativeDesktopAPI {
   /** I-195 her own alarms (the user profile page): see the switch and her waiting alarms, flip the switch, cancel one ('all' = every one). */
   /** I-208: and the archive page's edit or delete of one of her margin notes ('object-note-edit' / 'object-note-delete'): the answer is in `objectNote`. */
   /** I-207: the same channel also carries a card's milestone ('milestone-view' / 'milestone-clear'): the view comes back in `milestone` (null: the card declares none). */
-  herAlarms(request: import('../behaviors/alarms/interface').HerAlarmsRequest | import('../cards').CardMilestoneRequest | import('../cards').ObjectNoteRequest): Promise<import('../behaviors/alarms/interface').HerAlarmsView & { milestone?: import('../cards').CardMilestoneView | null; objectNote?: { changed: boolean } }>;
+  herAlarms(request: import('../behaviors/alarms/interface').HerAlarmsRequest | import('../cards').CardMilestoneRequest | import('../cards').ObjectNoteRequest | import('../mood').SecretSignalsRequest | import('./said-words').SaidWordsRequest | import('../behaviors/moments/reminder-repeat-view').RepeatRemindersRequest | import('../foundation/reminder-ear-view').EarUndoRequest): Promise<import('../behaviors/alarms/interface').HerAlarmsView & { /** 只有你们懂的暗号 ('secret-signals'). */ secretSignals?: import('../mood').SecretSignalsView;  /** I-317: the repeating reminders, and whether 「撤销」 took it back. */ earUndone?: boolean; earChanged?: boolean; earKept?: readonly string[]; repeats?: import('../behaviors/moments/reminder-repeat-view').RepeatRemindersView; /** 状态原话 ('said-words'). */ saidWords?: import('./said-words').SaidView; milestone?: import('../cards').CardMilestoneView | null; objectNote?: { changed: boolean } }>;
   getInnerLoop(): Promise<import('../initiative').InnerLoopView>;
   setInnerLoop(enabled: boolean): Promise<import('../initiative').InnerLoopView>;
   onInnerLoop(callback: (view: import('../initiative').InnerLoopView) => void): () => void;
@@ -42,7 +42,7 @@ export interface InitiativeDesktopAPI {
   chooseHerFolder(): Promise<import('../initiative').HerFolderView>;
   turnOffHerFolder(): Promise<import('../initiative').HerFolderView>;
   /** I-247: also the page's own-folder requests (the switch that lets her ask, 收回), so the preload does not grow. */
-  restoreHerFolderItem(actionId: string | import('./her-own-folder').HerFolderControlRequest | import('./own-time').OwnTimeControlRequest): Promise<import('../initiative').HerFolderView>;
+  restoreHerFolderItem(actionId: string | import('./her-own-folder').HerFolderControlRequest | import('./own-time').OwnTimeControlRequest | import('./left-with-her').LeftRequest): Promise<import('../initiative').HerFolderView>;
   openHerFolder(): Promise<boolean>;
   /** I-247: also a tap on her own folder's card (its id and a closed answer; never a path), so the preload does not grow. */
   openHerFolderFromNote(request: { noteId: string } | import('./her-own-folder').HerOwnFolderAnswer): Promise<boolean>;
@@ -64,7 +64,7 @@ export interface InitiativeDesktopAPI {
    * for a hold let go; not taken; interrupted), and may say the mouse rested near her ({ use: 'hold' }; the host decides by mood).
    */
   onHands(callback: (event: import('../initiative').HandsEvent) => void): () => void;
-  handsAnswer(answer: import('../initiative').HandsAnswer): Promise<boolean>;
+  handsAnswer(answer: import('../initiative').HandsReport): Promise<boolean>;
   handsRequest(request: import('../initiative').HandsRequest): Promise<boolean>;
   getOurThings(): Promise<import('../initiative').OurThingsView>;
   ourThingPicture(id: string): Promise<string | null>;

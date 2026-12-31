@@ -23,7 +23,7 @@ export const TAKE_ME_THERE_PLACES = {
   'physics-lab': place('privacy-developer', '物理调参台（开发者模式里）', '物理调参台', '物理窗口', '物理实验室', '物理调参', '调参台', '物理参数', '软体调参', '果冻调参'),
   'unbound-lab': place('privacy-developer', 'Unbound 试验开关（开发者模式里）', 'Unbound试验', 'Unbound 试验', 'Unbound设置', 'Unbound 设置', 'Unbound的设置', 'Unbound 参数'),
   // The stable channel's switches that start off (让她出来, 碰了才软).
-  'trial-features': place('privacy-channel-gates', '还在试用的功能', '还在试用的功能', '试用的功能', '试用功能', '试验功能', '试用开关'),
+  'trial-features': place('privacy-channel-gates', '还在试用的功能', '还在试用的功能', '试用的功能', '试用功能', '试验功能', '实验功能', '实验', '试用开关', '早开的新功能', '早开功能'),
   'unbound-entry': place('privacy-channel-gates', '让她出来（Unbound）', '让她出来', 'Unbound', 'unbound', '出来玩', '她出来'),
   // moved to 「软软的」 on 她 (docs/claude/2026-12-01-deform-page.md); the old words still find it.
   'touch-soft': place('soft-touch', '碰了才软', '碰了才软', '拉她', '拉伸', '果冻', '软一点', '软体', '陷下去'),
@@ -34,8 +34,10 @@ export const TAKE_ME_THERE_PLACES = {
   voiceprint: place('voiceprint', '只认你的声音', '只认你的声音', '只认我的声音', '声纹', '认我的声音', '认你的声音'),
   'voice-input': place('voice-input-config', '语音输入', '语音输入设置', '识别方式', '语音识别', '本机语音识别'),
   // Chat memory, the profile drawer and the things she keeps.
-  'user-profile': place('chat-profile', '用户画像 · 称呼表', '称呼表', '用户画像', '她对我的称呼', '我对她的称呼', '画像', '日记'),
+  'user-profile': place('chat-profile', '用户画像 · 称呼表', '称呼表', '用户画像', '她对我的称呼', '我对她的称呼', '画像', '日记', '她会等你回答', '等我回答'),
   'moving-memory': place('memory-moving', '最打动她的一件事', '最打动她的一件事', '最打动她', '打动她的事'),
+  // I-287 她的一天: the page is only there while her day is switched on in this build (the panel hides itself otherwise).
+  'her-day': place('memory-her-day', '她的一天', '她的一天', '她今天做了什么', '她写的日子', '她的世界', '她不说的话', '屏幕外的生活', '她的世界页'),
   'our-things': place('memory-our-things', '我们的小东西', '我们的小东西', '小点心', '她给我的东西', '零食记录'),
   'people-things': place('memory-people-things', '你生活里的人和事', '人和事', '叫法归并', '人物称呼', '她认识的人'),
   'memory-search': place('memory-query', '查找记忆', '查找记忆', '搜索记忆', '翻记忆', '看记忆', '记忆列表'),
@@ -44,7 +46,7 @@ export const TAKE_ME_THERE_PLACES = {
   // Characters. I-173: deleting a card comes first (its names say 删除, so 「怎么删除角色卡片」 is not the plain wall); the tile's 「更多」 has it.
   'delete-character': place('character-wall', '角色卡片 · 更多 → 删除', '删除角色', '删掉角色', '删角色', '删除角色卡', '删掉角色卡', '删除这个角色'),
   'characters-page': place('character-wall', '角色', '角色页', '角色卡片', '换角色', '切换角色', '角色列表', '角色墙'),
-  'character-voice': place('character-voice', '她的声音', '她的声音', '角色的声音', '角色声音', '换她的声音', '声音描述', '兼容提示词', '新角色的默认声音'), // I-162 step 2
+  'character-voice': place('character-voice', '她的声音', '她的声音', '角色的声音', '角色声音', '换她的声音', '声音描述', '兼容提示词', '新角色的默认声音', '乐器声怎么演'), // I-162 step 2
   'character-persona': place('character-cards', '人设与心情模板', '人设', '心情模板', '改人设', '性格设置', '台词设置'),
   'character-response': place('character-response', '按心情反应细调', '反应细调', '心情反应', '按心情反应'),
   'blush-calibration': place('character-blush', '模型红晕校准', '红晕校准', '脸红校准', '红晕', '脸红位置'),
@@ -56,11 +58,11 @@ export const TAKE_ME_THERE_PLACES = {
   'stage-camera': place('camera-values', '镜头', '镜头设置', '调镜头', '取景', '全身取景', '半身取景', '镜头角度'),
   'head-rhythm': place('head-rhythm', '待着时头动得多少', '待着时的头', '头的节奏', '头动得多少', '头动多少', '待机头动'), // I-269
   'single-emoji': place('appearance-emoji', '独立表情与贴纸', '独立表情', '角色贴纸', '表情贴纸', '贴纸'),
-  'natural-motion': place('natural-gaze', '自然表现', '视线跟随', '呼吸幅度', '渲染帧率', '帧率', '自然表现'),
+  'natural-motion': place('natural-gaze', '自然表现', '视线跟随', '笑眼先松一点', '站着时松一点', '站姿', '呼吸幅度', '渲染帧率', '帧率', '自然表现'),
   // Connection and voice output.
   'chat-model': place('provider-model', '聊天模型', '聊天模型', '换聊天模型', '换模型档位', '聊天连接'),
   // Privacy and settings sections.
-  'face-check': place('privacy-face-check', '认出是不是你（Beta）', '认出是不是你', '认脸', '脸部识别', '登记我的脸', '登记脸'),
+  'face-check': place('privacy-face-check', '认出是不是你', '认出是不是你', '认脸', '脸部识别', '登记我的脸', '登记脸'),
   'pose-sensing': place('privacy-pose-sensing', '本机姿态感知组件', '姿态感知', '姿势识别组件', '感知组件'),
   'ui-language': place('privacy-ui-language', '界面语言', '界面语言', '界面换成', '换成英文界面', '换界面语言'),
   theme: place('privacy-theme', '外观（深色 / 浅色）', '外观设置', '深色模式', '浅色模式', '暗色模式', '夜间模式', '界面颜色'), // I-264: right under the interface language
@@ -69,6 +71,7 @@ export const TAKE_ME_THERE_PLACES = {
   'proactive-talk': place('privacy-proactive-talk', '她主动找你说话', '主动找我说话', '主动说话', '主动聊天', '主动搭话'),
   'crisis-region': place('privacy-crisis-region', '所在地区（求助信息用）', '所在地区', '求助信息', '求助电话', '我在哪个地区'),
   'user-activity': place('privacy-user-activity', '知道你是不是在忙', '知道我在不在忙', '在不在忙', '忙不忙'),
+  'window-places': place('privacy-window-places', '知道你别的程序的窗口在哪', '窗口在哪', '看我的窗口', '窗口位置'),
   'mood-judge': place('privacy-mood-judge', '心情调整员', '心情调整员', '心情判断', '心情调整'),
   reactions: place('privacy-reactions', '新的反应方式', '新的反应方式', '新反应', '反应方式'),
   journal: place('privacy-journal', '体验记录', '体验记录', '体验日志', '体验记录开关'),

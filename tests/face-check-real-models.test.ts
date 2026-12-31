@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { alignFace } from '../electron/senses/face/align';
 import { classifyCheck } from '../electron/senses/face/decision';
+import { cpuOptions } from '../electron/senses/face/engine';
 import { FACE_KNOBS } from '../electron/senses/face/knobs';
 import { cosine, l2normalize } from '../electron/senses/face/score';
 import { decodeYunet, detectorInput, largestFace } from '../electron/senses/face/yunet';
@@ -31,16 +32,19 @@ function findLocal(): string | null {
 const local = findLocal();
 const skip = local ? false : 'the models and the runtime are not on this computer';
 
-async function open() {
+/**
+ * The one model a test uses, opened as the product opens it (one thread, no spinning: cpuOptions) and released when the test is over.
+ * Before 12-04 each test opened both models with the runtime's own thread pools and released neither; with three full suites running at
+ * once one of them stood in this file for two hours (seen once, not reproduced; Codex C-459). A stall inside the runtime's native code
+ * cannot be timed out from this thread: the suite's own ten-minute watch is what ends it.
+ */
+async function withModel<T>(model: string, use: (ort: any, session: any) => Promise<T>): Promise<T> {
   const ort = createRequire(import.meta.url)(path.join(local!, 'ml', 'models', 'ort-1.31.1', 'runtime', 'node_modules', 'onnxruntime-node'));
-  const options = { executionProviders: ['cpu'], logSeverityLevel: 3 };
-  const detector = await ort.InferenceSession.create(readFileSync(path.join(local!, 'face-models-download', 'face_detection_yunet_2023mar.onnx')), options);
-  const recognizer = await ort.InferenceSession.create(readFileSync(path.join(local!, 'face-models-download', 'face_recognition_sface_2021dec_int8.onnx')), options);
-  return { ort, detector, recognizer };
+  const session = await ort.InferenceSession.create(readFileSync(path.join(local!, 'face-models-download', model)), cpuOptions(1));
+  try { return await use(ort, session); } finally { await session.release(); }
 }
 
-test('real SFace: the same drawn face scores high, two different drawn faces score low, and the old 0.20 line would have let them through', { skip }, async () => {
-  const { ort, recognizer } = await open();
+test('real SFace: the same drawn face scores high, two different drawn faces score low, and the old 0.20 line would have let them through', { skip }, () => withModel('face_recognition_sface_2021dec_int8.onnx', async (ort, recognizer) => {
   const embed = async (face: typeof FACE_A, noise: number, seed: number) => {
     const aligned = alignFace(drawFace(face, 320, 240, noise, seed), 320, 240, drawnLandmarks(face));
     const out = await recognizer.run({ [recognizer.inputNames[0]]: new ort.Tensor('float32', aligned.rgb, [1, 3, 112, 112]) });
@@ -56,10 +60,9 @@ test('real SFace: the same drawn face scores high, two different drawn faces sco
   for (const score of other) assert.ok(['clear-not', 'weak-not'].includes(classifyCheck(look(score))), String(score));
   for (const score of same) assert.equal(classifyCheck(look(score)), 'match');
   assert.ok(other.some(score => score >= 0.2), 'fixture: at least one stranger score sat in the band the old 0.20 line called "unsure, taken as you"');
-});
+}));
 
-test('real YuNet: finds a drawn face, its landmarks come back in the order and place they were drawn (right eye, left eye, nose, right mouth, left mouth)', { skip }, async () => {
-  const { ort, detector } = await open();
+test('real YuNet: finds a drawn face, its landmarks come back in the order and place they were drawn (right eye, left eye, nose, right mouth, left mouth)', { skip }, () => withModel('face_detection_yunet_2023mar.onnx', async (ort, detector) => {
   const rgba = drawFace(FACE_B, 320, 240, 0, 3);
   const input = detectorInput(rgba, 320, 240, 640);
   const outputs = await detector.run({ [detector.inputNames[0]]: new ort.Tensor('float32', input.data, [1, 3, 640, 640]) });
@@ -71,4 +74,4 @@ test('real YuNet: finds a drawn face, its landmarks come back in the order and p
   // The eyes and the nose are close to where they were drawn (a cartoon, so a generous distance), which pins the scale and the padding.
   for (const index of [0, 1, 2]) assert.ok(Math.hypot(face!.landmarks[index].x - truth[index].x, face!.landmarks[index].y - truth[index].y) < 25, `landmark ${index}`);
   assert.ok(face!.x >= 0 && face!.y >= 0 && face!.x + face!.width <= 330 && face!.y + face!.height <= 250, 'the box is in source pixels');
-});
+}));

@@ -2,6 +2,7 @@
 // the journal note are ports. Same shape as the character switch gate (electron/cards/character-switch.ts), but nothing is dropped:
 // every waiting change runs once, in the order it came, when she is quiet, when you cut in with a new message (`flush`: you cut her
 // off yourself then), or at the safety cap (a turn that never ends must not hold a change for ever).
+import { runMs } from '../../shared/foundation/run-clock';
 import type { DeferredWhile, SettingDeferral } from '../../shared/voice/interrupt-policy';
 
 export interface SettleWhenQuietPorts {
@@ -58,7 +59,7 @@ export class SettleWhenQuiet {
   /** Looks until she is quiet (then what waited runs and the busy stretch ends). */
   private watch(): void {
     if (this.stopPoll) return;
-    this.since = (this.ports.now ?? Date.now)();
+    this.since = (this.ports.now ?? runMs)();
     this.stopPoll = this.ports.every(this.ports.pollMs ?? 250, () => this.look());
   }
 
@@ -78,7 +79,7 @@ export class SettleWhenQuiet {
   cancel(): void { this.take(); }
 
   private look(): void {
-    const capped = (this.ports.now ?? Date.now)() - this.since >= (this.ports.capMs ?? 10 * 60_000);
+    const capped = (this.ports.now ?? runMs)() - this.since >= (this.ports.capMs ?? 10 * 60_000);
     if (this.ports.busy() && !capped) return;
     void this.flush();
   }

@@ -1,9 +1,14 @@
 // Renderer wiring, 设置: the settings this window holds, saving, always-on-top, the settings form (bindControls), page navigation, the companion's show/hide request, settings broadcasts and the companion window's recovery.
 // Moved out of src/main.ts as it was (overhaul step 5: docs/claude/2026-11-16-src-main-split.md); src/main.ts calls the steps in order.
 // Nothing here runs on import (tests/renderer-golden.test.mjs).
+import { cleanInstrumentPlay } from "../../shared/foundation/instrument-voice"; // I-299
+import { instrumentPlaySetting, showInstrumentPlay } from "./instrument-trial-wiring"; // has two places
+import { callHangUpMinutes } from "../../shared/foundation/call-hang-up"; // I-298
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { focusOpened } from '../foundation/focus-opened';
 import { showTheme } from '../foundation/theme'; // I-264 「外观」
 import { ThemeSetting } from '../settings/theme-setting';
+import { showPath } from '../foundation/path-words';
 import { HeadRhythmSetting } from '../settings/head-rhythm-setting';
 import { announceUnsaved, watchWindowForUnsaved } from '../foundation/unsaved-sign'; // 2026-11-24: leaving a page or closing the window with unsaved changes says so once (never blocks)
 import { ControlNavigation, CONTROL_PAGE_TITLES, HeaderMenu, PanelView, type ControlNavigationLocation } from '../settings';
@@ -21,24 +26,30 @@ import { PetVisibilityIntent, WindowVisibilityTracker } from '../stage/window-vi
 import { checkPetPresentation } from '../stage';
 import { latchSignal } from '../stage';
 import { bindPreviewCardButtons } from '../stage';
+import { LOADED_MODEL_PRESET, announceLoadFraming, modelLoadWords, modelSummary } from '../stage'; // 「载入」: her window is told the framing ahead
 import { $, isPet, notify, text } from './shell-wiring';
 import { chatModelBadge, chosenChatModel, syncChatModelSelect } from '../settings/chat-model-select';
 import { memoryConnectionChanged as memoryConnectionMoved } from '../../shared/foundation/memory-connection';
-import { applyStage, bindModelPhysicsControls, bindMusicSettingsControls, cameraEditing, stage, stopMotionPreview } from './stage-wiring';
+import { recoverySentence } from '../../shared/stage/recovery'; // 2026-12-21: 一键恢复桌宠 says what it did
+import { applyStage, bindModelPhysicsControls, bindMusicSettingsControls, cameraEditing, shownHere, stage, stopMotionPreview } from './stage-wiring';
 import { moodCompanion } from './mood-wiring';
-import { currentTtsConfig, feedCuePrefetch, replySpeechQueue, speech } from './voice-wiring';
-import { acceptWindowVisibility, activeChat, attachments, clearChat, clearCommandMessageRows, hostVisible, refillChat, sendChat, stopChat } from './chat-wiring';
+import { currentTtsConfig, feedCuePrefetch, replySpeechQueue, speech, tryVoice } from './voice-wiring';
+import { boundVoiceHub } from '../voice/bound-voice-hub'; // T-1907
+import { sendBox } from './voice-chat-wiring';
+import { acceptWindowVisibility, activeChat, attachments, clearChat, hostVisible, refillChat, sendChat, stopChat } from './chat-wiring';
+import { clearCommandMessageRows } from './command-rows-wiring';
 import { renderAttachments } from './chat-view-wiring';
-import { explainRuntimeReply, runtime } from './senses-wiring';
-import { ambientTranscriptHistory, memoryPanel } from './memory-wiring';
+import { bindSenseControls, syncAsrEngine } from './sense-controls-wiring';
+import { ambientTranscriptHistory, memoryPanel, refreshProfileSettings } from './memory-wiring';
 import { petFramingController, petUI } from './pet-window-wiring';
-import { characterPage, codexTasks, emotionalVoiceControls, motionLibraryControls, motionPreview } from './control-window-wiring';
+import { characterPage, codexTasks, emotionalVoiceControls, instrumentMigrationRow, motionLibraryControls, motionPreview } from './control-window-wiring';
 export let settings: AppSettings = structuredClone(DEFAULT_SETTINGS);
 export let hostSettings: AppSettings = structuredClone(DEFAULT_SETTINGS);
 export let alwaysOnTopPending = false;
 export let settingsBroadcastEpoch = 0;
 export let saveQueue: Promise<boolean> = Promise.resolve(true);
 export let saveTimer: ReturnType<typeof setTimeout>;
+let unsent = false; // a change of this window the host has not been sent yet (c648-5)
 export let captureController: AbortController | null = null;
 export const windowVisibility = new WindowVisibilityTracker();
 export let petVisibilityIntent: PetVisibilityIntent | null = null;
@@ -55,14 +66,24 @@ let headerMenu: HeaderMenu | null = null; // I-264: the 「…」 menu of the he
 /** 2026-11-25: 'desk:settings' is listened to from before the first read (src/settings/startup-updates.ts); wireSettingsUpdates attaches the handler. */
 let settingsUpdates: SettingsStartup<AppSettings> | null = null;
 const hostSettingsStartup = () => settingsUpdates ??= settingsStartup<AppSettings>({ subscribe: callback => window.desktop.onSettings(callback), read: () => window.desktop.getSettings(), onError: error => notify(String(error), true) });
+const send = (sent: AppSettings): Promise<AppSettings> => isPet
+  ? window.desktop.savePetView({ camera: sent.camera, scale: sent.pet.scale ?? 1 })
+  : window.desktop.saveSettings(sent, motionAssetBaseline(hostSettings), hostSettings); // only what this window changed is saved (c638-7)
+/** The page is going (closed, reloaded, the app quitting): what still waits is sent at once, not behind the queue (no later step of a gone page runs). */
+export function flushSave(): void {
+  clearTimeout(saveTimer);
+  if (!unsent || recoveringPetView) return; // no-pet-ok: the existing flag name
+  unsent = false;
+  void send(structuredClone(settings)).catch(() => {});
+}
 export function save(): Promise<boolean> {
   clearTimeout(saveTimer);
+  unsent = true;
   const operation = async () => {
     const sent = structuredClone(settings);
+    unsent = false;
     try {
-      const accepted = isPet
-        ? await window.desktop.savePetView({ camera: sent.camera, scale: sent.pet.scale ?? 1 })
-        : await window.desktop.saveSettings(sent, motionAssetBaseline(hostSettings));
+      const accepted = await send(sent);
       const memoryConnectionChanged = memoryConnectionMoved(hostSettings.provider, accepted.provider); // I-222: a chat model change keeps the page
       settings = mergeSettings(sent, settings, accepted);
       projectPetVisibility();
@@ -91,6 +112,7 @@ export function saveBeforeSend(): Promise<boolean> {
 }
 export function queueSave(): void {
   clearTimeout(saveTimer);
+  unsent = true;
   saveTimer = setTimeout(() => void save(), 240);
 }
 export async function requestAlwaysOnTop(enabled: boolean): Promise<void> {
@@ -205,22 +227,18 @@ export function updateSummary(): void {
     petUI?.applySettings(settings);
     return;
   }
-  text("model-name", settings.model?.name ?? uiText("尚未载入模型"));
-  text(
-    "footer-model",
-    settings.model ? uiTemplate`${settings.model.name} · 本地模型` : uiText("等待载入模型"),
-  );
-  text(
-    "model-path",
-    settings.model?.path ?? uiText("选择 .pmx、.pmd 或 .vrm；MMD 模型保留原贴图目录"),
-  );
+  const model = modelSummary(settings.model, shownHere); // whether she really stands there, not only which file was picked
+  text("model-name", model.name);
+  text("footer-model", model.line);
+  if (settings.model) showPath($("model-path"), settings.model.path);
+  else { text("model-path", uiText("选择 .pmx、.pmd 或 .vrm；MMD 模型保留原贴图目录")); $("model-path").title = ""; }
   const preview = motionPreview?.state;
   text("motion-name", preview && preview.phase !== 'idle'
     ? uiTemplate`预览：${preview.name ?? uiText('动作')}`
     : settings.motion?.name ?? uiText("未载入 · 使用默认站姿"));
   motionLibraryControls?.refresh();
   text("fps-label", `${settings.pet.fps} FPS`);
-  $("preview-empty").classList.toggle("hidden", !!settings.model);
+  $("preview-empty").classList.toggle("hidden", !model.nobody);
   text("provider-badge", chatModelBadge(settings.provider.model)); // I-222
 }
 export function syncCameraMode(): void {
@@ -230,12 +248,6 @@ export function syncCameraMode(): void {
   $('preview-camera-help')?.classList.toggle('hidden', !cameraEditing);
   document.querySelector('.preview-card')?.classList.toggle('camera-editing', cameraEditing);
   text('preview-camera-hint', cameraEditing ? uiText('调整后自动保存 · Esc 完成') : uiText('点击「调整模式」控制镜头 · 构图同步至桌宠'));
-}
-/** 识别方式: the local recognizer's panel or the compatible address fields (control window). */
-export function syncAsrEngine(): void {
-  const local = settings.voiceInput?.engine !== 'compatible', localFields = $('asr-local-fields'), compatibleFields = $('asr-compatible-fields');
-  if (localFields) localFields.hidden = !local;
-  if (compatibleFields) compatibleFields.hidden = local;
 }
 export function syncCamera(): void {
   for (const key of [
@@ -260,7 +272,9 @@ export function syncForm(): void {
     "voice-volume": settings.voice.volume,
     "voice-mood": settings.voice.moodInfluence ?? DEFAULT_SETTINGS.voice.moodInfluence!,
     "voice-first-chunk": settings.voice.firstChunk === 'comma' ? 'comma' : 'sentence',
+    "voice-instrument-style": cleanInstrumentPlay(settings.voice.instrumentStyle), // I-299
     "proactive-talk": settings.proactiveTalk === 'less' || settings.proactiveTalk === 'more' ? settings.proactiveTalk : 'normal',
+    "call-hang-up": callHangUpMinutes(settings.callHangUpMin), // I-298
     "crisis-region": settings.crisisRegion ?? 'auto', // I-117
     'asr-url': settings.voiceInput?.baseUrl ?? DEFAULT_SETTINGS.voiceInput!.baseUrl,
     'asr-model': settings.voiceInput?.model ?? DEFAULT_SETTINGS.voiceInput!.model,
@@ -269,7 +283,9 @@ export function syncForm(): void {
     'asr-engine': settings.voiceInput?.engine === 'compatible' ? 'compatible' : 'local',
   };
   syncAsrEngine();
+  instrumentPlaySetting().moved(); // 「她的声音」 shows the same choice
   headRhythmSetting?.refresh();
+  refreshProfileSettings(); // I-304
   themeSetting?.refresh();
   syncChatModelSelect($<HTMLSelectElement>("provider-model"), settings.provider.model); // I-222: the four choices (src/settings/chat-model-select.ts)
   for (const [id, value] of Object.entries(values)) {
@@ -284,12 +300,19 @@ export function syncForm(): void {
     "always-on-top": settings.pet.alwaysOnTop,
     "click-through": settings.pet.clickThrough,
     "self-look": settings.selfLook !== false, // I-085 她自己看一眼 (absent: on)
+    "smile-eyes-on-return": settings.smileEyesOnReturn === true, // T-956 (absent: off)
+    "call-early-think": settings.callEarlyThink === true, // I-257 (absent: off)
+    "easy-stand": settings.easyStand !== false, // I-292 (absent: on)
+    "ground-shadow": settings.groundShadow === true, // absent: off
+    "delete-shots-on-share-off": settings.deleteShotsOnShareOff === true, // absent: off
   };
   for (const [id, value] of Object.entries(toggles))
     $<HTMLInputElement>(id).checked = value;
   populateVoices();
   $('system-voice-options').classList.toggle('hidden', currentTtsConfig().provider !== 'system');
   emotionalVoiceControls?.refresh();
+  boundVoiceHub.changed(); // T-1907: a saved limit or voice moves both pages' bound-voice notes, also the voice page while it holds an unsaved edit
+  instrumentMigrationRow?.refresh(); // I-288 batch 2
   codexTasks?.syncSettings();
   updateSummary();
 }
@@ -333,7 +356,7 @@ export function showControlLocation(location: ControlNavigationLocation, previou
     target = target.parentElement;
   if (target !== requestedTarget) notify(uiText('当前配置未显示此项，已定位到所属设置。'));
   if (!target.matches('button, input, select, textarea, a[href], [tabindex]')) target.tabIndex = -1;
-  target.focus({ preventScroll: true });
+  focusOpened(target);
   target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 export function populateVoices(): void {
@@ -366,14 +389,14 @@ export function bindControls(): void {
       stage.setCameraEditMode(false);
       await saveQueue;
       const sent = structuredClone(settings);
-      const accepted = await window.desktop.recoverPet();
+      const { recovered = [], ...accepted } = await window.desktop.recoverPet();
       settings = mergeSettings(sent, settings, accepted);
       hostSettings = structuredClone(accepted);
       projectPetVisibility();
       applyStage();
       syncForm();
       updateSummary();
-      notify(accepted.model ? uiText('桌宠已恢复到显示器中央，正在自动取景') : uiText('桌宠窗口已恢复，请先载入 MMD 模型'));
+      notify(accepted.model ? recoverySentence(recovered, (source, ...values) => uiText(source).replace('{0}', values[0] ?? '')) : uiText('桌宠窗口已恢复，请先载入 MMD 模型'));
     } catch (error) { notify(String(error), true); }
     finally {
       recoveringPetView = false;
@@ -391,13 +414,16 @@ export function bindControls(): void {
       await motionPreview?.stop();
       const asset = await window.desktop.selectAsset("model");
       if (asset) {
-        settings.model = asset;
-        settings.motion = null;
-        delete settings.motionLayers;
+        const framed = announceLoadFraming(asset.url, $("stage"), settings.camera); // her window frames it as the preview will, before she shows (no jump)
+        const accepted = await window.desktop.getSettings(); // the host put it on and decided what goes with it: an edit made here would be saved back (c638-6/7)
+        settings = mergeSettings(hostSettings, settings, accepted);
+        hostSettings = accepted;
+        projectPetVisibility(); // no-pet-ok: an existing function name
         await stage.applySettings(settings);
         updateSummary();
-        stage.frame("portrait");
-        notify(uiText("模型已载入，贴图从原目录读取"));
+        framed(shownHere?.on === asset.url ? stage.frame(LOADED_MODEL_PRESET) : null); // a file that did not load frames nothing: the one from before keeps its camera
+        const words = modelLoadWords(await window.desktop.modelLoadOutcome(asset.url)); // she is there, or the host has put the old one back
+        if (words) notify(words);
       }
     } catch (error) {
       notify(String(error), true);
@@ -455,26 +481,7 @@ export function bindControls(): void {
   $("frame-full").onclick = () => stage.frame("full");
   $('camera-edit').setAttribute('aria-pressed', 'false');
   $('camera-edit').onclick = () => stage.setCameraEditMode(!cameraEditing);
-  for (const [id, feature] of [['runtime-voice','voiceInput'],['runtime-screen','screenSharing'],['runtime-camera','cameraLocal'],['runtime-camera-images','cameraImages']] as const)
-    $<HTMLInputElement>(id).onchange = event => void window.desktop.setRuntimeState({ [feature]: (event.target as HTMLInputElement).checked })
-      // A refused switch flips back (no state change is broadcast for it) and says why.
-      .then(reply => { (event.target as HTMLInputElement).checked = reply[feature] === true; explainRuntimeReply(reply); }, error => notify(String(error), true));
-  $<HTMLSelectElement>('asr-engine').onchange = event => {
-    settings.voiceInput ??= structuredClone(DEFAULT_SETTINGS.voiceInput!);
-    settings.voiceInput.engine = (event.target as HTMLSelectElement).value === 'compatible' ? 'compatible' : 'local';
-    syncAsrEngine();
-    if (runtime.voiceInput) void window.desktop.setRuntimeState({ voiceInput: false });
-    void save();
-  };
-  for (const [id, key] of [['asr-url','baseUrl'],['asr-model','model'],['asr-language','language'],['asr-key','apiKey']] as const)
-    $<HTMLInputElement>(id).onchange = event => {
-      settings.voiceInput ??= structuredClone(DEFAULT_SETTINGS.voiceInput!);
-      const value = (event.target as HTMLInputElement).value.trim();
-      if (key === 'baseUrl' && settings.voiceInput.baseUrl !== value) settings.voiceInput.apiKey = '';
-      settings.voiceInput[key] = value;
-      if (runtime.voiceInput) void window.desktop.setRuntimeState({ voiceInput: false });
-      void save();
-    };
+  bindSenseControls();
   for (const key of [
     "yaw",
     "pitch",
@@ -503,6 +510,11 @@ export function bindControls(): void {
     "voice-pause-talk": (v) => (settings.voice.pauseTalk = v), // F7 停停说说: from the next message
     "click-through": (v) => (settings.pet.clickThrough = v),
     "self-look": (v) => (settings.selfLook = v), // I-085: the host reads it at her next minute's decision
+    "smile-eyes-on-return": (v) => (settings.smileEyesOnReturn = v), // T-956: the small window's stage reads it at once (applySettings)
+    "call-early-think": (v) => (settings.callEarlyThink = v), // I-257: read at the next check of a call that is on
+    "easy-stand": (v) => (settings.easyStand = v), // I-292: the small window's stage reads it at once (applySettings)
+    "ground-shadow": (v) => (settings.groundShadow = v), // the small window at once, full screen with her next scene
+    "delete-shots-on-share-off": (v) => (settings.deleteShotsOnShareOff = v),
   };
   for (const [id, update] of Object.entries(toggles))
     $<HTMLInputElement>(id).onchange = (e) => {
@@ -551,6 +563,14 @@ export function bindControls(): void {
     settings.voice.firstChunk = (e.target as HTMLSelectElement).value === 'comma' ? 'comma' : 'sentence';
     void save();
   };
+  // I-299 乐器声怎么演: read at the start of each reply, so it applies from the next one.
+  $<HTMLSelectElement>("voice-instrument-style").onchange = (e) => void instrumentPlaySetting().set(cleanInstrumentPlay((e.target as HTMLSelectElement).value));
+  $("voice-instrument-style-go").onclick = showInstrumentPlay;
+  // I-298 通话多久没人说话就挂断: the host reads it from the saved settings at every check of a call, so it reaches a call that is already on.
+  $<HTMLSelectElement>("call-hang-up").onchange = (e) => {
+    settings.callHangUpMin = callHangUpMinutes(Number((e.target as HTMLSelectElement).value));
+    void save();
+  };
   // 她主动找你说话: the host reads it from the saved settings on its next opportunity.
   $<HTMLSelectElement>("proactive-talk").onchange = (e) => {
     const value = (e.target as HTMLSelectElement).value;
@@ -561,18 +581,15 @@ export function bindControls(): void {
   headRhythmSetting = new HeadRhythmSetting($('head-rhythm-setting'), { get: () => settings.headRhythm, set: value => { settings.headRhythm = value; void save(); } }); // I-269
   themeSetting = new ThemeSetting($('theme-setting'), { get: () => settings.appearance, set: value => { settings.appearance = value; showTheme(settings); void save(); } }); // I-264 外观
   speechSynthesis.onvoiceschanged = populateVoices;
-  $("test-voice").onclick = () => void (currentTtsConfig().provider === 'system'
-    ? speech.preview('你好，我会在这里，陪你度过平常的一天。')
-    : speech.previewCharacter('你好，我会在这里，陪你度过平常的一天。', () => window.desktop.prepareCharacterSpeechPreview()))
-    .catch(error => notify(String(error), true));
+  $("test-voice").onclick = () => void tryVoice('你好，我会在这里，陪你度过平常的一天。').catch(error => notify(String(error), true));
   $<HTMLFormElement>("chat-form").onsubmit = (e) => {
     e.preventDefault();
-    void sendChat();
+    void sendBox();
   };
   $<HTMLTextAreaElement>("chat-input").onkeydown = (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      void sendChat();
+      void sendBox();
     }
   };
   $("new-chat").onclick = () => {

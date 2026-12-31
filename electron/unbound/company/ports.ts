@@ -12,10 +12,10 @@ export interface CompanyCardSource {
   presetGeneId(): Promise<string | null>;
   publicState(): { activeId: string };
 }
-/** The models this may hand out: the bundled Gene (checked), any other model file the card links (registered, its folder only). */
+/** The models this may hand out: the bundled Gene (checked), any other model the card links, by its reference (a file, or the key of one that comes with the app; granted, its folder only). */
 export interface CompanyModelSource {
   bundledModel(): Promise<{ url: string }>;
-  register(file: string): Promise<{ url: string }>;
+  register(reference: string): Promise<{ url: string }>;
 }
 export const BUNDLED_MODEL_REFERENCE = 'bundled:gene';
 

@@ -62,18 +62,22 @@ function projectGeneExclusions(anchors: BlushAnchors, head: Bone, camera: Perspe
   if (Math.abs(right.dot(up)) > 1e-3 || Math.abs(right.dot(forward)) > 1e-3 || Math.abs(up.dot(forward)) > 1e-3) return null;
   const mouthY = vector(anchors.mouth).sub(origin).dot(up) / anchors.eyeDistance;
   if (!Number.isFinite(mouthY) || mouthY < -2 || mouthY > -0.3) return null;
-  const boxes = [
-    { x: [-0.84, -0.16], y: [-0.36, 0.36], z: [-0.18, 0.18] },
-    { x: [0.16, 0.84], y: [-0.36, 0.36], z: [-0.18, 0.18] },
-    { x: [-0.27, 0.27], y: [mouthY + 0.18, 0.25], z: [-0.06, 0.51] },
-    // Actual primary-six mouth support, including the conservative independent
-    // [0,1] mixture envelope; broad mouth morph membership is not lip anatomy.
-    { x: [-0.54, 0.54], y: [-2.02, -0.04], z: [-0.64, 0.51] },
+  // Each guard is a prism: its outline seen from above (x, forward z) times a height (y).
+  const box = (x: number[], z: number[]) => [[x[0], z[0]], [x[1], z[0]], [x[1], z[1]], [x[0], z[1]]];
+  const guards = [
+    { outline: box([-0.84, -0.16], [-0.18, 0.18]), y: [-0.36, 0.36] },
+    { outline: box([0.16, 0.84], [-0.18, 0.18]), y: [-0.36, 0.36] },
+    { outline: box([-0.27, 0.27], [-0.06, 0.51]), y: [mouthY + 0.18, 0.25] },
+    // The mouth (primary-six mixture envelope in front view; broad morph membership is not lip anatomy). Its outline follows the skin you can
+    // see: furthest forward at the lips, back at the face's own depth toward the corners. A deep box here (it reached the inside of the mouth,
+    // 0.64 E behind the face) turned with her head and covered the middle of BOTH cheeks from about 17 degrees, so a press on a cheek she
+    // showed became a pull (docs/claude/2026-12-22-small-window-tap.md).
+    { outline: [[-0.56, 0], [-0.30, -0.05], [0.30, -0.05], [0.56, 0], [0.30, 0.42], [-0.30, 0.42]], y: [-2.02, -0.04] },
   ];
   const exclusions: CheekExclusion[] = [];
-  for (const box of boxes) {
+  for (const guard of guards) {
     const points: ScreenPoint[] = [];
-    for (const x of box.x) for (const y of box.y) for (const z of box.z) {
+    for (const [x, z] of guard.outline) for (const y of guard.y) {
       const world = origin.clone().addScaledVector(right, x * anchors.eyeDistance).addScaledVector(up, y * anchors.eyeDistance)
         .addScaledVector(forward, z * anchors.eyeDistance).applyMatrix4(head.matrixWorld);
       const view = world.clone().applyMatrix4(camera.matrixWorldInverse), point = world.project(camera);

@@ -12,7 +12,8 @@ import path from 'node:path';
 
 /** One more place a block says its program is often installed: a folder the app knows by name, then the path below it (the last part is the file). */
 export interface AgentProgramPlace {
-  readonly under: 'home' | 'appData' | 'localAppData';
+  /** 'applications': the Mac's own /Applications folder (a desktop app that ships its agent's command line inside itself); macOS only. */
+  readonly under: 'home' | 'appData' | 'localAppData' | 'applications';
   readonly path: readonly string[];
   /** Only on these platforms (all when unset). */
   readonly platforms?: readonly NodeJS.Platform[];
@@ -42,7 +43,7 @@ export function placePaths(places: readonly AgentProgramPlace[], options: Discov
   const platform = options.platform ?? process.platform, env = options.env ?? process.env;
   const paths = platform === 'win32' ? path.win32 : path.posix;
   const home = platform === 'win32' ? (env.USERPROFILE || options.home || os.homedir()) : (options.home ?? os.homedir());
-  const roots = { home, appData: env.APPDATA, localAppData: env.LOCALAPPDATA } as const;
+  const roots = { home, appData: env.APPDATA, localAppData: env.LOCALAPPDATA, applications: platform === 'darwin' ? '/Applications' : undefined } as const;
   const out: string[] = [];
   for (const place of places) {
     if (place.platforms && !place.platforms.includes(platform)) continue;
@@ -110,6 +111,20 @@ export function withProgramFolders(env: NodeJS.ProcessEnv, program: string, opti
   const wanted = [path.posix.dirname(program), path.posix.join(home, '.local', 'bin'), ...(platform === 'darwin' ? ['/opt/homebrew/bin'] : []), '/usr/local/bin', '/usr/bin', '/bin'];
   const added = wanted.filter((folder, index) => path.posix.isAbsolute(folder) && !have.includes(folder) && wanted.indexOf(folder) === index);
   return added.length ? { ...env, PATH: [...have, ...added].join(':') } : env;
+}
+
+/**
+ * I-272 step 1b: the word a terminal needs for an agent's program, in a line the user is given to copy. Its bare command when PATH
+ * leads to the file the app found; otherwise that file's full path (a Mac whose only copy sits inside a desktop app: the bare word
+ * is "command not found" in a terminal there). The app's own PATH is asked: after a Dock start that is the short one, and a program
+ * in a folder only the shell's PATH has is then written out in full, which is longer and just as right. Windows: always the bare
+ * command, as before (a quoted path is not a command in PowerShell).
+ */
+export function programWordForTerminal(command: string, found: string | null | undefined, options: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}): string {
+  const platform = options.platform ?? process.platform;
+  if (platform === 'win32' || !found || !path.posix.isAbsolute(found)) return command;
+  const folders = ((options.env ?? process.env).PATH ?? '').split(':').filter(Boolean);
+  return folders.some(folder => path.posix.resolve(folder, command) === found) ? command : found;
 }
 
 /**

@@ -13,7 +13,7 @@
  */
 import { Bone, Quaternion, Vector3, type SkinnedMesh } from 'three';
 import { COM_SEGMENTS, centerOfMass, type FootSize, type Point2 } from './balance';
-import type { FootState, GaitBody } from './gait';
+import type { FootState, GaitBody, ToeLever } from './gait';
 import { figureBone } from './model/figure-bones';
 
 interface Solver { update(): unknown }
@@ -39,9 +39,18 @@ export class BodyRig {
 
   /** Leg geometry from the bind pose (mesh-local units): the straight leg, the ankle's and hip's heights, the foot's length. */
   private readonly rest: { legLength: number; ankleY: number; hipY: number; toeLength: number | null };
+  /** Each ankle's bind-pose turn against her mesh, [left, right]: what a square sole is built from (ContactOwner.writeAndSolve). */
+  readonly ankleRest: readonly Readonly<Quaternion>[];
+  /**
+   * Each つま先ＩＫ's bind-pose offset under its 足ＩＫ, [left, right] (null: that leg has none). T-717: the one record of the toe
+   * pivots: the contact owner rolls each toe target by it and the gait moves each ankle about it, so the two never disagree (the
+   * gait used to read the left target as the motion had posed it, for both feet: a planted toe sank or floated ~9 mm).
+   */
+  readonly toeRest: readonly ({ position: Readonly<Vector3>; quaternion: Readonly<Quaternion> } | null)[];
 
   private constructor(readonly mesh: SkinnedMesh, legs: [LegBones, LegBones], center: Bone | null) {
     this.legs = legs; this.center = center;
+    this.toeRest = legs.map(leg => leg.toeIk ? { position: leg.toeIk.position.clone(), quaternion: leg.toeIk.quaternion.clone() } : null);
     this.segments = COM_SEGMENTS.flatMap(s => {
       const a = byName(mesh, s.from), b = byName(mesh, s.to);
       return a && b && a !== b ? [{ a, b, share: s.share }] : [];
@@ -49,6 +58,8 @@ export class BodyRig {
     // Measured once, before any motion has played (find() is called on the freshly loaded mesh).
     mesh.updateMatrixWorld(true);
     const local = (bone: Bone) => mesh.worldToLocal(bone.getWorldPosition(new Vector3()));
+    const facing = mesh.getWorldQuaternion(new Quaternion()).invert();
+    this.ankleRest = legs.map(leg => facing.clone().multiply(leg.ankle.getWorldQuaternion(new Quaternion())));
     const ankle = local(legs[0].ankle), hip = local(legs[0].hip);
     const toe = legs[0].toeIk ? local(legs[0].toeIk) : legs[0].toe ? local(legs[0].toe) : null;
     this.rest = {
@@ -81,10 +92,11 @@ export class BodyRig {
     const home = this.legs.map(leg => { const p = local(leg.ik); return { x: p.x * m, z: p.z * m }; }) as [Point2, Point2];
     const toeLength = this.rest.toeLength !== null ? Math.max(0.05, this.rest.toeLength * m) : 0.12;
     const foot: FootSize = { heel: toeLength * 0.3, toe: toeLength, halfWidth: toeLength * 0.3 };
-    const toeIk = this.legs[0].toeIk?.position;
-    const toe = toeIk ? { forward: toeIk.z * m, drop: -toeIk.y * m } : { forward: toeLength, drop: (this.rest.ankleY + floorUnits) * m };
+    // Each foot's lever about its toe from the bind pose (never a target the motion has moved), the same offsets the contact owner uses.
+    const toes = this.toeRest.map(rest => rest ? { forward: rest.position.z * m, drop: -rest.position.y * m }
+      : { forward: toeLength, drop: (this.rest.ankleY + floorUnits) * m }) as [ToeLever, ToeLever];
     // Heights above her floor: the mesh's own origin sits floorUnits above the floor.
-    return { home, ankleHeight: (this.rest.ankleY + floorUnits) * m, legLength: this.rest.legLength * m, hipHeight: (this.rest.hipY + floorUnits) * m, foot, toe };
+    return { home, ankleHeight: (this.rest.ankleY + floorUnits) * m, legLength: this.rest.legLength * m, hipHeight: (this.rest.hipY + floorUnits) * m, foot, toe: toes[0], toes };
   }
 
   /** The COM proxy, world (scene units), or null when no segment was found. */
@@ -98,16 +110,32 @@ export class BodyRig {
   }
 }
 
-export interface FootReport { planted: boolean; pitch: number; target: Vector3; ankle: Vector3; toe: Vector3 | null; ikWorld: Vector3 }
+/**
+ * soleLift: how much of target.y the sole follow (T-761) added this frame (scene units). The toe pivot keeps the toe bone put; the
+ * sole follow then lifts the whole foot so a shoe that reaches past the toe bone stays on the floor, so a test of a planted toe
+ * takes this commanded lift out and measures the rest (C-520 peek follow-up, docs/claude/2026-12-14-codex-c520-t761.md).
+ */
+export interface FootReport { planted: boolean; pitch: number; target: Vector3; ankle: Vector3; toe: Vector3 | null; ikWorld: Vector3; soleLift: number }
+
+export interface SoleFollow {
+  lowestM(side: number): number;
+  step(side: number): number | null;
+  hopping: boolean;
+  /** Her heels stay as high in the swing as on the floor (a turn in place): a foot carries its lift over, or it would be found missing one frame after landing. */
+  carry?: boolean;
+}
 
 /**
  * The one writer of her foot targets. `mode`: 'ground' plants her feet where the gait says; 'motion' writes nothing, so a
  * motion's own foot IK plays as authored (for dances later, and the pass-through test).
  */
 export class ContactOwner {
+  private readonly lift = [0, 0];
+  private readonly pending = [0, 0];
+  /** Each foot's heel pitch when it was last down (rad). */
+  private readonly leftPitch = [0, 0];
+  private readonly applied = [0, 0];
   mode: 'ground' | 'motion' = 'ground';
-  private readonly toeRest: (Vector3 | null)[];
-  private readonly toeRestQ: (Quaternion | null)[];
   private readonly targets = [new Vector3(), new Vector3()];
   private readonly planted = [true, true];
   private readonly pitch = [0, 0];
@@ -117,10 +145,7 @@ export class ContactOwner {
   private readonly hipPoint = new Vector3();
   private written = false;
 
-  constructor(private readonly rig: BodyRig, private readonly unitsPerM: number, private readonly ik: Solver | null, private readonly grant: Solver | null) {
-    this.toeRest = rig.legs.map(leg => leg.toeIk?.position.clone() ?? null);
-    this.toeRestQ = rig.legs.map(leg => leg.toeIk?.quaternion.clone() ?? null);
-  }
+  constructor(private readonly rig: BodyRig, private readonly unitsPerM: number, private readonly ik: Solver | null, private readonly grant: Solver | null) {}
 
   /** Bones this owner writes (callers save and restore them with their other residuals). */
   get bones(): Bone[] { return this.rig.legs.flatMap(leg => leg.toeIk ? [leg.ik, leg.toeIk] : [leg.ik]); }
@@ -148,24 +173,42 @@ export class ContactOwner {
     return drop;
   }
 
-  /** Puts the IK targets where the feet are (world meters), last, then solves IK and grants. */
-  writeAndSolve(feet: readonly FootState[], ankleHeightM: number): void {
+  private supportLift(side: number, foot: FootState, probe?: SoleFollow): number {
+    if (probe && !probe.hopping) {
+      if (foot.phase === 'planted') { this.leftPitch[side] = foot.pitch; return this.lift[side] = this.pending[side]; }
+      // The lift is there because the raised heel points the shoe's tip down: as the heel comes down in the air, it goes with it.
+      if (probe.carry && foot.phase === 'swing') return this.pending[side] = this.lift[side] * (this.leftPitch[side] > 1e-3 ? Math.min(1, Math.max(0, foot.pitch / this.leftPitch[side])) : 1);
+      this.pending[side] = 0;
+      const phase = foot.phase === 'swing' ? probe.step(side) : null;
+      if (phase !== null && phase >= 0 && phase < .5) {
+        const u = phase * 2;
+        return this.lift[side] * (1 - u*u*u*(10 - 15*u + 6*u*u));
+      }
+    }
+    this.pending[side] = this.lift[side] = 0;
+    return 0;
+  }
+
+  /** Puts the IK targets where the feet are (world meters), last, then solves IK and grants. `square`: keep each sole exactly at its yaw. */
+  writeAndSolve(feet: readonly FootState[], ankleHeightM: number, probe?: SoleFollow, square = false): void {
     const k = this.unitsPerM;
     this.written = this.mode === 'ground';
     if (this.written) {
       this.rig.mesh.updateMatrixWorld(true);
       this.rig.legs.forEach((leg, i) => {
-        const foot = feet[i], target = this.targets[i].set(foot.x * k, (ankleHeightM + foot.lift) * k, foot.z * k);
+        const foot = feet[i], sole = this.supportLift(i, foot, probe), target = this.targets[i].set(foot.x * k, (ankleHeightM + foot.lift + sole) * k, foot.z * k);
+        this.applied[i] = sole * k;
         this.planted[i] = foot.phase === 'planted'; this.pitch[i] = foot.pitch;
         const parent = leg.ik.parent!;
         leg.ik.position.copy(parent.worldToLocal(target.clone()));
         parent.getWorldQuaternion(this.parentQ);
         leg.ik.quaternion.copy(this.parentQ.invert().multiply(this.q.setFromAxisAngle(this.up, foot.yaw)));
         // The toe target under the foot at its pitch (0: flat, as at rest; heel up: rolled about the toe, which stays put).
-        if (leg.toeIk && this.toeRest[i]) {
-          leg.toeIk.position.copy(this.toeRest[i]!);
+        const rest = this.rig.toeRest[i];
+        if (leg.toeIk && rest) {
+          leg.toeIk.position.copy(rest.position);
           if (foot.pitch) leg.toeIk.position.applyAxisAngle(AXIS_X, foot.pitch);
-          leg.toeIk.quaternion.copy(this.toeRestQ[i]!);
+          leg.toeIk.quaternion.copy(rest.quaternion);
         }
       });
       this.rig.mesh.updateMatrixWorld(true);
@@ -173,8 +216,19 @@ export class ContactOwner {
     }
     this.rig.mesh.updateMatrixWorld(true);
     this.ik?.update();
+    if (square && this.written) this.squareAnkles(feet);
     this.grant?.update();
     this.rig.mesh.updateMatrixWorld(true);
+    if (!this.written || !probe || probe.hopping) {
+      this.lift.fill(0); this.pending.fill(0);
+    } else {
+      // Observe once, after IK and grants. Subtract the signed residual from the lift already applied.
+      for (let i = 0; i < 2; i++) if (this.planted[i]) {
+        const y = probe.lowestM(i);
+        const next = this.lift[i] - y;
+        this.pending[i] = Math.abs(y) <= .025 && next > .00005 ? Math.min(.025, next) : 0;
+      }
+    }
   }
 
   /**
@@ -216,6 +270,16 @@ export class ContactOwner {
   private readonly seedTurn = new Quaternion();
   private readonly seedWorld = new Quaternion();
 
+  /** The leg IK only aims ankle → toe, so a foot can roll about that slanted line while the hips go far round it: this sets the ankle
+   *  to exactly the foot's yaw and heel pitch, before the grants copy it on. */
+  private squareAnkles(feet: readonly FootState[]): void {
+    this.rig.legs.forEach((leg, i) => {
+      this.q.setFromAxisAngle(this.up, feet[i].yaw).multiply(this.seedTurn.setFromAxisAngle(AXIS_X, feet[i].pitch)).multiply(this.rig.ankleRest[i]);
+      leg.ankle.quaternion.copy(leg.ankle.parent!.getWorldQuaternion(this.parentQ).invert().multiply(this.q));
+      leg.ankle.updateMatrixWorld(true);
+    });
+  }
+
   /** After the frame: where each IK target and each ankle ended up (world scene units), for tests and the debug line. */
   report(): FootReport[] {
     return this.rig.legs.map((leg, i) => ({
@@ -224,6 +288,7 @@ export class ContactOwner {
       ankle: leg.ankle.getWorldPosition(new Vector3()),
       toe: leg.toe ? leg.toe.getWorldPosition(new Vector3()) : null,
       ikWorld: leg.ik.getWorldPosition(new Vector3()),
+      soleLift: this.written ? this.applied[i] : 0,
     }));
   }
 }

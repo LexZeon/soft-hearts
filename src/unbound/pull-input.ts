@@ -20,6 +20,7 @@
  * action goes on; once it reaches ACTION_END_KNOBS.largePullPx from the press point the action ends (`endAction`) and this becomes the pull
  * exactly as it works when she is free. The wheel over her does nothing while she is doing something.
  */
+import { EventClock, moveSamples } from '../../shared/foundation/event-time';
 import { PULL_KNOBS, PullSession, pullAttitudeNow, pullGiveNow, type PullGroup, type PullReport, type PullStanceOf } from '../../shared/stage';
 import { pullReportMessage, type UnboundPullMessage } from '../../shared/unbound/pull';
 import type { Camera } from 'three';
@@ -44,7 +45,7 @@ export interface UnboundPullFigure {
   pullShownM(): { x: number; z: number };
   readonly rootM: { x: number; z: number };
   followTo(point: { x: number; z: number }): void;
-  setStance(stance: 'both' | 'left' | 'right'): void;
+  holdStance(stance: 'left' | 'right' | null): void;
   readonly heightM: number;
   readonly report: { steps: number } | null;
   /** The soft layer's half of the same press (looks only, nothing is told or decided by it): the piece under it goes with the hand first. */
@@ -69,10 +70,14 @@ export interface UnboundPullPorts {
   near?(): NearStations | null;
   /** The viewer's distance from the screen (m), for the drag-to-depth way in. */
   viewerDistanceM?(): number;
+  /** Only a wheel goal actually handed to her gait supersedes an earlier near return. */
+  wheelTaken?(): void;
   /** I-159 E: she was let go nearer than the face station: what happens ('face': she walks back; 'eyes': the host plays the peek) and the face point. */
   nearEnd?(outcome: Exclude<NearOutcome, 'stay'>, face: { x: number; z: number }): void;
   /** Batch B: this part of her is not a pull now (her hand and arm while she holds your hand: shared/behaviors/pull/gates.ts). */
   refuse?(group: PullGroup): boolean;
+  /** I-297: the stick leaned against this display's left (-1) or right (1) edge long enough (the pull has been let go): hand her to the display beyond it. */
+  edge?(side: -1 | 1): void;
   /** I-196: the small dot at the press point (the joystick's centre). */
   dot?: PullDotPorts;
   /** I-194: the press that began on her was held still: one touch (the page's ClickReporter.hold). */
@@ -96,6 +101,9 @@ export class UnboundPull {
   private figure: UnboundPullFigure | null = null;
   private last: { x: number; y: number } | null = null;
   private pressedAt = 0;
+  /** The mouse events' own times (a busy page hears of them later); everything she does stays on the page's clock. */
+  private readonly times = new EventClock(() => this.ports.clock());
+  private movedAt = 0;
   /** The soft stretch (px) of the press the soft layer took (null: none); the session counts only what the hand drags past it. */
   private softSpan: number | null = null;
   /** null: not asked yet; false: the host said no; an answer: the body follows. */
@@ -121,7 +129,15 @@ export class UnboundPull {
   /** 2026-11-23: the action she was doing when this press began (null: none), and the tug while it is small (its press point). */
   private during: ActionKind | null = null;
   private tug: { kind: ActionKind; anchor: { x: number; y: number } } | null = null;
+  private pressSizePx: { width: number; height: number } | null = null;
   private pressPoint: { x: number; y: number } | null = null;
+  private edgeSide: -1 | 0 | 1 = 0;
+  /**
+   * Which press this is (one more at every begin). The host's answer to a start arrives later over IPC: it acts only on the press that
+   * asked it, so a cancelled press's late answer or late failure never touches a later press (12-05, Codex C-461 item 6: a late failure
+   * dropped a later leg pull without letting her leg go, and her weight stayed on one foot after the release).
+   */
+  private press = 0;
 
   constructor(private readonly ports: UnboundPullPorts, private readonly knobs = PULL_KNOBS, private readonly stick: StickKnobs = STICK_KNOBS,
     private readonly ends: ActionEndKnobs = ACTION_END_KNOBS) {
@@ -141,12 +157,12 @@ export class UnboundPull {
   private get holding(): boolean { return this.judge.phase === 'pending' || this.judge.phase === 'touched'; }
 
   /** A left press (window px). True when it is on her (a pull may follow; a quick one stays a click). */
-  down(x: number, y: number): boolean {
+  down(x: number, y: number, event: { timeStamp?: number } = {}): boolean {
     this.cancel();
     const figure = this.ports.eligible() ? this.ports.figure() : null;
     const hit = figure?.pullHit(this.ports.view(), x, y) ?? null;
     if (!figure || !hit || this.ports.refuse?.(hit.group) === true) return false;
-    this.begin(figure, hit, { x, y });
+    this.begin(figure, hit, { x, y }, this.times.at(event));
     try { this.softSpan = figure.softPress?.(this.ports.view(), x, y) === true ? figure.softSpanPx?.() ?? null : null; } catch { this.softSpan = null; }
     try { this.during = this.ports.action?.() ?? null; } catch { this.during = null; }
     if (hit.group === 'arm' || hit.group === 'leg') { const down = this.session.down(x, y, this.pressedAt, { part: hit.part, side: hit.side }, hit.heightPx); this.session.setSoftSpan(this.softSpan); return down; }
@@ -154,19 +170,42 @@ export class UnboundPull {
     return true;
   }
 
-  private begin(figure: UnboundPullFigure, hit: StagePullHit, at: { x: number; y: number } | null): void {
-    this.figure = figure; this.hit = hit; this.last = at; this.pressPoint = at; this.pressedAt = this.ports.clock(); this.mode = 'limb'; this.dotShown = false; this.during = null; this.tug = null;
+  private begin(figure: UnboundPullFigure, hit: StagePullHit, at: { x: number; y: number } | null, when = this.ports.clock()): void {
+    const view = at ? this.ports.view() : null;
+    this.pressSizePx = view ? { width: view.width, height: view.height } : null;
+    this.press++; this.figure = figure; this.hit = hit; this.last = at; this.pressPoint = at; this.pressedAt = when; this.mode = 'limb'; this.dotShown = false; this.during = null; this.tug = null;
     this.softSpan = null; this.answer = null; this.asking = false; this.following = false; this.endPlace = null; this.endNear = false; this.nearSince = null; this.endNearHeldMs = 0;
     this.wheelPending = 0; this.drive.reset();
   }
 
-  move(x: number, y: number): void {
+  /** A coordinate from the previous CSS viewport cannot be aimed through the current one.
+   * End it before either the next move or a stationary-pointer frame. Wheels have no pixel anchor. */
+  private changedView(): boolean {
+    if (!this.pressSizePx) return false;
+    const view = this.ports.view();
+    const changed = view.width !== this.pressSizePx.width || view.height !== this.pressSizePx.height;
+    if (changed) this.pressSizePx = null; // once is enough: whichever way the press ends, it is not asked again
+    return changed;
+  }
+
+  move(x: number, y: number, event: { timeStamp?: number } = {}): void {
+    this.movedAt = this.times.at(event);
+    if (this.changedView()) { this.cancel(); return; }
     if (this.hit && this.mode !== 'wheel') this.figure?.softHand?.(this.ports.view(), x, y);
     if (this.tug) { this.tugMove(x, y); return; }
-    if (this.holding) { if (this.judge.move(x, y) === 'started') { if (this.during) this.startTug(x, y); else this.startStick(x, y); } return; }
+    if (this.holding) { this.touchIfHeld(this.movedAt); if (this.judge.move(x, y) === 'started') { if (this.during) this.startTug(x, y); else this.startStick(x, y); } return; }
     if (!this.running) return;
     this.last = { x, y };
-    if (this.session.move(x, y, this.ports.clock()) === 'started') { if (this.during && this.mode === 'limb') this.startTug(x, y); else this.ask(); }
+    if (this.session.move(x, y, this.movedAt) === 'started') { if (this.during && this.mode === 'limb') this.startTug(x, y); else this.ask(); }
+  }
+
+  /**
+   * The page's pointermove, seen just before the mousemove of the same motion: a busy page folds that motion into one mousemove with only the
+   * last time and place, so the path before it is read here, each point with its own time. Nothing on a page that keeps up.
+   */
+  passed(event: PointerEvent): void {
+    if (!this.active) return;
+    for (const sample of moveSamples(event).slice(0, -1)) this.move(sample.clientX, sample.clientY, sample);
   }
 
   /** 2026-11-23: a press left the dead zone while she does something: a tug first (her body gives a little, the action goes on). */
@@ -202,7 +241,7 @@ export class UnboundPull {
 
   /** The pointer left the dead zone: this press is a pull now (never a touch, and no click is reported for it). */
   private startStick(x: number, y: number): void {
-    const anchor = this.judge.anchor, hit = this.hit, now = this.ports.clock();
+    const anchor = this.judge.anchor, hit = this.hit, now = this.movedAt;
     if (!anchor || !hit) { this.drop(); return; }
     this.last = { x, y }; this.pressedAt = now;
     this.session.down(anchor.x, anchor.y, now, { part: hit.part, side: hit.side }, hit.heightPx);
@@ -232,6 +271,7 @@ export class UnboundPull {
 
   /** Every animation frame: a held press may become a touch; "still holding"; the body follows the mouse; she walks along; her attitude. */
   frame(): void {
+    if (this.changedView()) { this.cancel(); return; }
     if (this.tug) { if (!this.ports.eligible() || this.ports.figure() !== this.figure) this.endTug(); return; }
     if (this.holding) { this.holdFrame(); return; }
     if (!this.running) return;
@@ -242,6 +282,7 @@ export class UnboundPull {
     const figure = this.figure!, view = this.ports.view();
     if (this.last && now >= this.followFrom) figure.pullTo(view, this.last.x, this.last.y);
     this.walk(figure, now);
+    if (this.edgeSide) { const side = this.edgeSide; this.edgeSide = 0; this.cancel(); this.ports.edge?.(side); return; } // I-297: let her go first, then the host moves the window (her place follows the new scene)
     // I-184: how long you have held her at the nearest (nearer than the gate): a let-go after a hold there lets her decide what to do.
     const stations = this.ports.near?.() ?? null;
     if (stations && -figure.rootM.z < stations.gateDepthM) this.nearSince ??= now; else this.nearSince = null;
@@ -251,18 +292,29 @@ export class UnboundPull {
     if (this.mode === 'wheel' && this.running && now - this.lastWheelAt > this.stick.wheelIdleMs) this.finish(() => this.session.up(now)); // the wheel stopped: this pull is over
   }
 
+  /** Held still long enough by `at`: the one touch, and the dot goes (also asked before a move or a release, which a busy page may see before a frame). */
+  private touchIfHeld(at: number): boolean {
+    if (this.judge.tick(at) !== 'touch') return false;
+    this.ports.dot?.hide(); this.ports.holdTouch?.();
+    return true;
+  }
+
   /** A press held still on her (past the hold time, inside the dead zone): one touch; the dot goes. Nothing else here is a touch. */
   private holdFrame(): void {
     if (!this.ports.eligible() || this.ports.figure() !== this.figure) { this.cancel(); return; }
     const now = this.ports.clock(), anchor = this.judge.anchor;
-    if (this.judge.tick(now) === 'touch') { this.ports.dot?.hide(); this.ports.holdTouch?.(); }
+    if (this.touchIfHeld(now)) return;
     else if (anchor && this.judge.phase === 'pending' && now - this.pressedAt >= DOT_AFTER_MS) this.showDot(anchor);
   }
 
-  up(): void {
+  up(event: { timeStamp?: number } = {}): void {
+    const at = this.times.at(event);
     if (this.tug) { this.endTug(); return; }
-    if (this.holding) { this.drop(); return; } // a click (the page's ClickReporter reports it) or a touch already made: not a pull, nothing to report
-    this.finish(() => this.session.up(this.ports.clock()));
+    if (this.holding) { // a click (the page's ClickReporter reports it) or a touch: not a pull, nothing to report
+      this.touchIfHeld(at); // held long enough while no frame ran
+      this.drop(); return;
+    }
+    this.finish(() => this.session.up(at));
   }
   /** Esc, hidden, the window stopped taking the mouse, a peek, the model changed. */
   cancel(): void {
@@ -276,8 +328,9 @@ export class UnboundPull {
   private ask(): void {
     if (this.asking || this.answer !== null) return;
     this.asking = true;
-    const hit = this.hit, figure = this.figure;
+    const hit = this.hit, figure = this.figure, press = this.press;
     void Promise.resolve().then(() => this.ports.send({ phase: 'start' })).then(answer => {
+      if (this.press !== press) return; // a press that is over: its answer is nobody's now
       this.asking = false;
       if (this.session.phase !== 'pulling' || this.hit !== hit) return;
       if (!answer || !answer.accepted) { this.answer = false; this.session.drop(); this.release(false); return; }
@@ -286,8 +339,13 @@ export class UnboundPull {
       this.followFrom = this.ports.clock() + (answer.stance?.hesitateMs ?? 0);
       figure?.setPullStance(answer.stance ? { compliance: answer.stance.compliance, pace: answer.stance.pace } : null);
       if (!hit || !figure?.pullStart(hit, this.ports.view())) { this.cancel(); return; }
-      if (this.mode === 'limb' && hit.group === 'leg' && hit.side) figure.setStance(hit.side === 'left' ? 'right' : 'left'); // weight onto the other foot first
-    }, () => { this.asking = false; this.answer = false; this.session.drop(); this.release(false); });
+      if (this.mode === 'limb' && hit.group === 'leg' && hit.side) figure.holdStance(hit.side === 'left' ? 'right' : 'left'); // weight onto the other foot first
+    }, () => {
+      if (this.press !== press) return; // a cancelled press's late failure: the press now in hand is not touched
+      this.asking = false;
+      if (this.session.phase !== 'pulling' || this.hit !== hit) return; // this press already ended (let go, cancelled) without it
+      this.answer = false; this.session.drop(); this.release(false);
+    });
   }
 
   /** Her feet follow: the stick or the wheel (her body or head), or an arm's sideways pull. */
@@ -297,7 +355,8 @@ export class UnboundPull {
     const anchor = this.judge.anchor, last = this.last;
     const offset = this.mode === 'stick' && anchor && last ? { dx: last.x - anchor.x, dy: last.y - anchor.y } : null;
     const notches = this.wheelPending; this.wheelPending = 0;
-    this.drive.frame(figure, offset, notches);
+    if (this.mode === 'wheel' && Number.isFinite(notches) && notches !== 0) this.ports.wheelTaken?.();
+    this.edgeSide = this.drive.frame(figure, offset, notches, now) ?? 0;
   }
 
   /** Holding an arm: past a small share of her height sideways she steps that way (the arm's pull shows it). Up and down only move the arm. */
@@ -348,11 +407,12 @@ export class UnboundPull {
   }
 
   private release(started: boolean): void {
+    this.pressSizePx = null;
     const figure = this.figure, hit = this.hit;
     figure?.softLetGo?.();
     if (started && figure) {
       figure.pullEnd();
-      if (hit?.group === 'leg') figure.setStance('both');
+      if (hit?.group === 'leg') figure.holdStance(null); // the scene's stance again
     }
     this.hit = null; this.figure = null; this.last = null; this.following = false; this.drive.reset(); this.wheelPending = 0;
     this.judge.cancel(); this.dotShown = false; this.ports.dot?.hide();

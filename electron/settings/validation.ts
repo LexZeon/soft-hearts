@@ -4,8 +4,11 @@ import { DEFAULT_TTS_CONFIG } from "../../shared/voice";
 import { validateTtsConfig } from "../voice";
 import { memoryScopeModel, validateUserProfileExpected } from '../../shared/memory';
 import { validPauseTalkCut, validSendWaits } from '../../shared/brain';
+import { DEFAULT_INSTRUMENT_PLAY, cleanInstrumentPlay } from "../../shared/foundation/instrument-voice";
+import { callHangUpMinutes } from "../../shared/foundation/call-hang-up";
 import { appearancePreference, headRhythmLevel, proactiveTalk } from '../../shared/foundation/settings'; // the settings vocabulary (wiring rewrite step 1; was shared/behaviors/inner-rhythm/knobs)
 import { crisisRegionPreference } from '../../shared/safety';
+import { readPastedMarks } from '../../shared/foundation/pasted-marks';
 import type {
   AppSettings,
   AssetSaveBaseline,
@@ -156,6 +159,7 @@ export function validateSettings(
       volume: finite(s.voice?.volume, 0.8, 0, 1),
       moodInfluence: Math.round(finite(s.voice?.moodInfluence, d.voice.moodInfluence ?? 50, 0, 100)),
       firstChunk: s.voice?.firstChunk === 'comma' ? 'comma' : 'sentence', // I-029: anything else is the whole-sentence default
+      ...(cleanInstrumentPlay(s.voice?.instrumentStyle) !== DEFAULT_INSTRUMENT_PLAY ? { instrumentStyle: cleanInstrumentPlay(s.voice?.instrumentStyle) } : {}), // I-299: letters is the default, so it is the absent value
       ...(s.voice?.pauseTalk === true ? { pauseTalk: true } : {}), // F7 停停说说: only an explicit true turns it on; off is absent
     },
     voiceInput: validateVoiceInput(
@@ -172,8 +176,19 @@ export function validateSettings(
     innerLoop: bool(s.innerLoop, d.innerLoop),
     // 她主动找你说话: an older file has none (适中); anything unknown reads as 适中.
     proactiveTalk: proactiveTalk(s.proactiveTalk),
+    // I-298 通话多久没人说话就挂断: an older file has none (永不); anything that is not a known choice reads as 永不 too. Always written (like appearance).
+    callHangUpMin: callHangUpMinutes(s.callHangUpMin),
+    callEarlyThink: s.callEarlyThink === true,
     // I-085 她自己看一眼: an older file has none (on); only an explicit false turns it off.
-    selfLook: s.selfLook !== false,
+    selfLook: s.selfLook === undefined || s.selfLook === true, // absent: on; anything that is not a yes: off
+    // T-956 回看时松笑眼: an older file has none (off); only an explicit true turns it on. Always written.
+    smileEyesOnReturn: s.smileEyesOnReturn === true,
+    // I-292 她站着时松一点: an older file has none (on, the owner's answer of 12-21); only an explicit false turns it off. Always written.
+    easyStand: s.easyStand !== false,
+    groundShadow: s.groundShadow === true,
+    deleteShotsOnShareOff: s.deleteShotsOnShareOff === true,
+    // I-304 她会等你回答: only an explicit true turns it on. Always written.
+    waitForAnswer: s.waitForAnswer === true,
     // 体验记录: off unless the stored file says on (the control window's save never changes it, electron/main.ts).
     experienceJournal: s.experienceJournal === true,
     // I-117 所在地区（求助信息用）: one of the known regions; 'auto', unknown or absent is left out (= guessed from the time zone).
@@ -183,6 +198,10 @@ export function validateSettings(
     appearance: appearancePreference(s.appearance),
     // I-269 「待着时头动得多少」: one of the four; anything else is "not chosen" (the channel's default). A save first goes through savedHeadRhythm (save-form.ts).
     ...(headRhythmLevel(s.headRhythm) ? { headRhythm: headRhythmLevel(s.headRhythm)! } : {}),
+    // I-288: the instrument voice move's record is host-owned: always the stored one (SettingsStore.load), never the value's.
+    ...(previous.instrumentVoiceMigration ? { instrumentVoiceMigration: structuredClone(previous.instrumentVoiceMigration) } : {}),
+    // T-1773/T-1775: the voice choices her cards still owe are host-owned the same way (the card step of a save sets them: electron/settings/card-voice-follow.ts).
+    ...(previous.cardVoiceChoices ? { cardVoiceChoices: structuredClone(previous.cardVoiceChoices) } : {}),
   };
 }
 export function validateAssetBaseline(value: unknown): AssetSaveBaseline {
@@ -289,5 +308,6 @@ export function validateChatRequest(value: unknown): ChatRequest {
   // 2026-11-23: the number of a line from her full-screen box (electron/brain/handed-line-gate.ts admits it); present, it must be a whole number ≥ 1.
   if (r.line !== undefined && !(typeof r.line === 'number' && Number.isSafeInteger(r.line) && r.line >= 1)) throw new Error('消息编号不正确。');
   const line = r.line as number | undefined;
-  return { id: r.id, messages, attachments, ...(profile ? { profile } : {}), ...(sentAt !== undefined ? { sentAt } : {}), ...(waits ? { waits } : {}), ...(pauseCut ? { pauseCut } : {}), ...(line !== undefined ? { line } : {}) };
+  const pasted = readPastedMarks(r.pasted, messages.at(-1)!.content.length); // I-316: what does not fit counts as all pasted, never as none
+  return { id: r.id, messages, attachments, ...(pasted ? { pasted } : {}), ...(profile ? { profile } : {}), ...(sentAt !== undefined ? { sentAt } : {}), ...(waits ? { waits } : {}), ...(pauseCut ? { pauseCut } : {}), ...(line !== undefined ? { line } : {}) };
 }

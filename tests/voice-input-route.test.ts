@@ -115,9 +115,11 @@ test('the control window question says the size, that it runs only here, and wha
   const view = { phase: 'not-installed' as const, prompt: true, downloadBytes: 270_161_561, installedBytes: 0, progress: null, componentVersion: 1, notice: '' as const };
   assert.match(localAsrPromptText(view), /约 270 MB/);
   assert.match(localAsrPromptText(view), /声音不会离开这台电脑/);
-  assert.match(localAsrStatusText({ ...view, phase: 'downloading', progress: 0.42 }), /42%/);
-  assert.match(localAsrStatusText({ ...view, phase: 'downloading', progress: 0.1, fallback: true, downloadBytes: 355_013_368 }), /355 MB/);
-  assert.match(localAsrStatusText({ ...view, phase: 'ready' }), /不保存、不上传/);
+  assert.match(localAsrStatusText({ ...view, phase: 'downloading', progress: 0.42 }, false), /42%/);
+  assert.match(localAsrStatusText({ ...view, phase: 'downloading', progress: 0.1, fallback: true, downloadBytes: 355_013_368 }, false), /355 MB/);
+  assert.match(localAsrStatusText({ ...view, phase: 'ready' }, true), /正在听.*不保存、不上传/);
+  const loaded = localAsrStatusText({ ...view, phase: 'ready' }, false); // the recognizer stays loaded for two minutes after the last word
+  assert.match(loaded, /现在没有在听.*不保存、不上传/); assert.doesNotMatch(loaded, /正在听/);
   assert.match(localAsrDetailsText({ ...view, phase: 'idle', installedBytes: 313_698_939 }), /SenseVoiceSmall.*FunASR/);
 });
 

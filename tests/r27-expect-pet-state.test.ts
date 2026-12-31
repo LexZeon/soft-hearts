@@ -47,13 +47,13 @@ function withPet(run: (fixture: {
   } finally { globalThis.document = originalDocument; globalThis.window = originalWindow; Date.now = originalNow; }
 }
 
-test('R27 expectation is state-only while the exact first prefix stays unread',{timeout:4000},()=>withPet(f=>{
+test('R27 expectation is state-only while the exact first prefix stays unread',{timeout:60_000},()=>withPet(f=>{
  f.ui.beginAnswer('r27');f.ui.showAnswer('第一句。',true,'r27');const writes=f.bodyWrites();f.ui.expectAnswerSpeech('r27');f.ui.expectAnswerSpeech('r27');
  assert.equal(f.bodyWrites(),writes);assert.equal(f.body.textContent,'第一句。');assert.equal(f.deadline(),Infinity);
  f.ui.endAnswerSpeech('r27');const after=f.updates.length;f.ui.expectAnswerSpeech('r27');assert.equal(f.updates.length,after,'ended speech is not expected anew');assert.equal(f.bodyWrites(),writes);
  f.ui.showAnswer('第一句。第二句。',true,'r27');f.ui.finishAnswer('第一句。第二句。','r27',false,true);assert.equal(f.updates.at(-1)?.state,'complete');assert.ok(f.deadline()<Infinity);
 }));
-test('R27 hidden or foreign speech expectation cannot restore a bubble',{timeout:4000},()=>withPet(f=>{
+test('R27 hidden or foreign speech expectation cannot restore a bubble',{timeout:60_000},()=>withPet(f=>{
  f.ui.beginAnswer('new');f.ui.showAnswer('新正文。',true,'new');const writes=f.bodyWrites(),updates=f.updates.length;f.ui.expectAnswerSpeech('old');assert.equal(f.updates.length,updates);
  f.ui.hideAnswer();const hidden=f.updates.length;f.ui.expectAnswerSpeech('new');assert.equal(f.updates.length,hidden);assert.equal(f.bodyWrites(),writes);assert.equal(f.updates.at(-1)?.state,'hidden');
 }));

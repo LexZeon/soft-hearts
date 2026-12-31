@@ -7,7 +7,8 @@
 //     is an argument that names a token, so a later change of the launch line cannot leak one into this file
 //     (tests/agent-channel-setup-file.test.ts, mutations CSF1-CSF2).
 // The Claude edition registers by itself (I-014) and writes no such file.
-import { mkdir } from 'node:fs/promises';
+
+import { makeFolder } from '../../foundation/at-once';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import type { ChannelLinkMode } from './link-slot';
@@ -59,7 +60,7 @@ export function channelSetupDocument(launch: ShimLaunch, name: string, profileDi
 export async function writeChannelSetup(options: { profileDirectory: string; launch: ShimLaunch; name: string; now?: number;
   writeAtomic?: AtomicFileWriter }): Promise<ChannelSetupDocument> {
   const document = channelSetupDocument(options.launch, options.name, options.profileDirectory, options.now);
-  await mkdir(options.profileDirectory, { recursive: true });
+  await makeFolder(options.profileDirectory);
   await (options.writeAtomic ?? atomicWriteFile)(path.join(options.profileDirectory, CHANNEL_SETUP_FILE), JSON.stringify(document, null, 2));
   return document;
 }

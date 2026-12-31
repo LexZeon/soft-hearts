@@ -7,11 +7,16 @@ import { WATCH_TIMELINE_KNOBS, type WatchTimelineKnobs } from './knobs';
 /** What a compaction call was shown. Hand it back to `applySummary` with the summary text. */
 export interface CompactPlan {
   readonly generation: number;
-  /** Everything at or before this time goes into the summary. */
+  /** The time the summary is put in at: the last line that takes part. */
   readonly upTo: number;
+  /** How far the stretch goes, lines left out of it (talk) included: they are not kept longer than the rest. */
+  readonly end: number;
   /** The entries to summarize, oldest first (earlier summaries come first). */
   readonly entries: readonly TimelineEntry[];
 }
+
+/** One heard line as the listen core keeps it. */
+export interface HeardPiece { readonly at: number; readonly text: string }
 
 export interface RenderedTimeline {
   /** The lines for her turn, oldest first. '' when there is nothing. */
@@ -101,27 +106,38 @@ export class WatchTimeline {
     this.entries = this.entries.filter(entry => !entry.pending);
   }
 
+  /** The user cleared the raw text: every heard line goes. What was seen and the summaries (her notes) stay. */
+  dropHeard(): void { this.entries = this.entries.filter(entry => entry.kind !== 'heard'); }
+
+  /** The summary put in at `at` goes: a line in it was not the show's after all. */
+  dropSummary(at: number): void { this.entries = this.entries.filter(entry => entry.kind !== 'summary' || entry.at !== at); }
+
   /** Watch off: everything goes. */
   reset(): void {
     this.gen++;
     this.entries = [];
   }
 
-  /** The stretch old enough to be written up as a summary, or null when there is not enough yet. Stops before the first placeholder. */
-  compactPlan(now: number): CompactPlan | null {
+  /**
+   * The stretch old enough to be written up as a summary, or null when there is not enough yet. Stops before the first placeholder.
+   * `kept`: the heard pieces that may be written up at all (a show's words; the session always gives them). Any other heard line
+   * ("just talk", a call, a meeting) stays on the timeline for the user's own next message until its stretch is written up or leaves the window. Absent: every line.
+   */
+  compactPlan(now: number, kept?: readonly HeardPiece[]): CompactPlan | null {
     this.prune(now);
     const limit = now - this.knobs.compactAfterSeconds * 1000;
     const firstPending = this.entries.find(entry => entry.pending)?.at ?? Infinity;
-    const old = this.entries.filter(entry => entry.at <= limit && entry.at < firstPending);
+    const key = (at: number, text: string) => `${at} ${text}`, may = kept && new Set(kept.map(piece => key(piece.at, clip(piece.text, this.knobs.entryChars))));
+    const stretch = this.entries.filter(entry => entry.at <= limit && entry.at < firstPending), old = stretch.filter(entry => (entry.kind !== 'heard' || !may || may.has(key(entry.at, entry.text))));
     if (old.filter(entry => entry.kind !== 'summary').length < this.knobs.compactMinEntries) return null;
-    return { generation: this.gen, upTo: old[old.length - 1].at, entries: old };
+    return { generation: this.gen, upTo: old[old.length - 1].at, end: stretch[stretch.length - 1].at, entries: old };
   }
 
   /** The summary came back: it replaces the stretch it covers (earlier summaries too). False when the watch changed meanwhile. */
   applySummary(plan: CompactPlan, text: string, now: number): boolean {
     const clean = clip(text, this.knobs.entryChars * 2);
     if (plan.generation !== this.gen || !clean) return false;
-    this.entries = this.entries.filter(entry => entry.pending || entry.at > plan.upTo);
+    this.entries = this.entries.filter(entry => entry.pending || entry.at > plan.end); // a line left out of it (talk) goes with its stretch too: it never stays longer
     this.insert('summary', plan.upTo, clean, false);
     this.prune(now);
     return true;

@@ -358,7 +358,7 @@ test('all eleven real Gene recipes sample only audited face properties without t
       player.stop(); const value = cue(`real-${bindingId}`, bindingId, bindingId === 'face.convinced' ? 'reaction' : 'state');
       if (value.kind === 'reaction') value.semantic = 'cue.motion'; requests.set(value.id, value);
       player.update({ state: value.kind === 'state' ? value : null, reaction: value.kind === 'reaction' ? value : null }, 'gene-only', OPEN);
-      for (let attempt = 0; attempt < 100 && player.getState()[value.kind].pending; attempt++) await new Promise(resolve => setTimeout(resolve, 2));
+      for (const until = Date.now() + 60_000; player.getState()[value.kind].pending && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 2)); // as long as the clip takes to load on a busy machine
       const state = player.frame(0.5)[value.kind]; assert.equal(state.active, true, bindingId); assert.ok(state.samples.some(sample => sample.value > sample.base), bindingId);
       assert.ok(state.propertyIndices.length > 0 && state.propertyIndices.length < 10);
       for (const name of ['あ', 'にっこり', 'まばたき', '赤み', '頬照り', '頬全消し']) assert.equal(mesh.morphTargetInfluences![dictionary[name]], 0, `${bindingId}/${name}`);

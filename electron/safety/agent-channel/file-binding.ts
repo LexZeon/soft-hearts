@@ -6,6 +6,7 @@
 // between that dialog and the OK. That fingerprint was itself a read of the whole file before consent; reading nothing before
 // the user says yes outranks binding to pre-consent bytes the user never saw (docs/claude/2026-11-12-t239-channel-fixes.md).
 import { readFile } from 'node:fs/promises';
+import { TEXT_ENCODING_ERROR, textFromBytes } from '../../foundation/text-bytes';
 import { AgentToolError } from './registry';
 import { assertUnchanged, nodeFileSystem, type FileFacts, type FileSystemPort } from './validate';
 
@@ -32,7 +33,9 @@ export async function readConfirmedBytes(facts: FileFacts, port: FileBytesPort, 
   return bytes;
 }
 
-/** The same, decoded as UTF-8 exactly like readFile(file, 'utf8') (a BOM is kept for the card parser). */
+/** The same as text, read as the control window reads a card file (electron/foundation/text-bytes.ts: UTF-8 with its BOM kept, a GBK card, else refused). */
 export async function readConfirmedText(facts: FileFacts, port: FileBytesPort, fs: FileSystemPort = nodeFileSystem): Promise<string> {
-  return Buffer.from(await readConfirmedBytes(facts, port, fs)).toString('utf8');
+  const text = textFromBytes(await readConfirmedBytes(facts, port, fs));
+  if (text === null) throw new AgentToolError('invalid_input', TEXT_ENCODING_ERROR);
+  return text;
 }

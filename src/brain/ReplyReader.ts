@@ -1,4 +1,5 @@
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { focusBackTo } from '../foundation/focus-back';
 /** A local, plain-text reader. It never sends content or grants a host capability. */
 export class ReplyReader {
   private text = '';
@@ -16,7 +17,12 @@ export class ReplyReader {
     dialog.addEventListener('close', this.closed);
   }
   get opened(): boolean { return this.dialog.open; }
-  private readonly closed = () => this.changed();
+  /** The browser hands the focus back to what had it before; from 「更多」 that button is folded away by now, so it is looked after here. */
+  private readonly closed = () => {
+    const doc = this.dialog.ownerDocument, at = doc?.activeElement;
+    if (at && (at === doc.body || this.dialog.contains(at))) focusBackTo(doc, this.trigger);
+    this.changed();
+  };
   update(text: string, streaming: boolean): void {
     this.text = text;
     this.trigger.disabled = !text.trim();

@@ -2,6 +2,7 @@ import type { CardLanguage } from '../../../shared/foundation/character-card';
 import type { Attachment, ChatMessage } from '../../../shared/foundation/chat';
 import { WATCH_TIMELY_KNOBS, recentExchanges } from '../../../shared/senses/watch-timely';
 import { SENSE_ROUTER_KNOBS, type SenseId, type SenseLineMessage, type SenseOn } from '../../../shared/senses/sense-router';
+import { onHeardCleared } from '../listen-together/heard-cleared';
 import { SenseRouterHost, type SenseRouterLogEntry, type SenseRouterPorts } from './host';
 import { senseAskWithClaude, senseLineWithClaude } from './model';
 import { withheldLook } from '../../../shared/senses/look-request';
@@ -13,15 +14,18 @@ export interface SenseRouterWiring {
   /** Tests and the knob: default SENSE_ROUTER_KNOBS.enabled. */
   enabled?(): boolean;
   on(): SenseOn;
+  elsewhere?: SenseRouterPorts['elsewhere'];
   identity(): string;
   conversation(): string;
   capture: SenseRouterPorts['capture'];
   heard(): string | null;
+  heardRound?(): number;
   character(): { id: string; persona: string; language: string; speech?: CardLanguage } | null;
   mood(): string;
   /** The chat model setting when chat runs on Claude ('' = Opus: I-222), else null. */
   chatModel(): string | null;
   free(): boolean;
+  visitor?: SenseRouterPorts['visitor'];
   petSender(): number | null;
   /** To the companion window, or (she is out in Unbound) into her bubble: 'out' (docs/claude/2026-11-21-unbound-out-look-line.md). */
   send(message: SenseLineMessage): boolean | 'out';
@@ -55,16 +59,16 @@ export function coveredByFrames(frames: readonly Attachment[]): SenseId[] {
 export function createSenseRouter(wiring: SenseRouterWiring) {
   const host = new SenseRouterHost({
     enabled: wiring.enabled ?? (() => SENSE_ROUTER_KNOBS.enabled),
-    on: wiring.on, identity: wiring.identity, conversation: wiring.conversation, capture: wiring.capture, heard: wiring.heard,
+    on: wiring.on, elsewhere: wiring.elsewhere, identity: wiring.identity, conversation: wiring.conversation, capture: wiring.capture, heard: wiring.heard, heardRound: wiring.heardRound,
     ask: (prompt, systemPrompt, images, signal) => senseAskWithClaude(prompt, systemPrompt, images, signal),
     line: (prompt, signal) => { const model = wiring.chatModel(); return model === null ? null : senseLineWithClaude(prompt, model, signal); },
-    watch: wiring.watch, character: wiring.character, mood: wiring.mood, free: wiring.free, publish: wiring.send, speechStyle: wiring.speechStyle, archive: wiring.archive,
+    watch: wiring.watch, character: wiring.character, mood: wiring.mood, free: wiring.free, visitor: wiring.visitor, publish: wiring.send, speechStyle: wiring.speechStyle, archive: wiring.archive,
     // Counts and timings only: never the words, a frame or a summary.
     cameraLook: wiring.cameraLook,
     log: wiring.log ?? (entry => { try { console.info('[soft hearts] sense router', JSON.stringify(entry)); } catch { /* Best effort. */ } }),
     ...wiring.ports,
   });
-  const lookLine = chatLookLine(wiring.lookLine);
+  const lookLine = chatLookLine(wiring.lookLine), off = onHeardCleared(() => host.heardCleared()); // 「清空原文」: what still waits to be sent is not
   const register = (scopedHost: Register) => {
     scopedHost('senseLineDone', (sender, value) => { const fromWindow = sender === wiring.petSender(); return host.done(fromWindow, value) || (wiring.lineDone?.(fromWindow, value) ?? false); }, false);
   };
@@ -87,6 +91,6 @@ export function createSenseRouter(wiring: SenseRouterWiring) {
     firstChar: (id: string) => { try { host.firstChar(id); } catch { /* Never into her chat. */ } },
     replyDone: (id: string, ok: boolean, text: string) => { try { host.replyDone(id, ok, text); } catch { /* Never into her chat. */ } },
     cancel: () => { try { host.cancel(); } catch { /* Best effort. */ } },
-    dispose: () => host.dispose(),
+    dispose: () => { off(); host.dispose(); },
   };
 }

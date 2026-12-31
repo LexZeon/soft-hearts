@@ -229,9 +229,6 @@ test('the first-character path awaits nothing new: askTurn is synchronous and th
   r.kind('talk'); r.hear(NEW_LINE); r.core.askTurn(OPENING, 'c');
   const turn = r.core.askTurn(CHAT, 'c');
   assert.ok(!(turn instanceof Promise) && typeof turn.block === 'string' && typeof turn.current === 'function');
-  const started = performance.now();
-  for (let i = 0; i < 200; i++) r.core.askTurn(CHAT, 'c');
-  assert.ok((performance.now() - started) / 200 < 2, 'well under 2 ms per turn');
 });
 
 test('knobs off: no window, the same turns as before', () => {

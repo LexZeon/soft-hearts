@@ -14,6 +14,7 @@ export interface HerStateSource {
   parameters?: { baseline?: Partial<MoodValues> };
   fatigue?: { phase?: unknown };
   herLife?: { activity?: unknown };
+  touchFace?: { kind?: unknown; part?: unknown } | null;
 }
 
 export interface HerStateWords {
@@ -69,7 +70,8 @@ export function herStateWords(source: HerStateSource | null | undefined, now: nu
   const strength = known && primary !== 'calm' ? moodStrength(source!) : null;
   const phase = source?.fatigue?.phase;
   const sleepiness = typeof phase === 'string' && Object.prototype.hasOwnProperty.call(FATIGUE_WORDS, phase) ? FATIGUE_WORDS[phase as FatiguePhase] : '看不出来';
-  const phaseDoing = typeof source?.snapshot?.phase === 'string' ? PHASE_DOING[source.snapshot.phase] : undefined;
+  const onHair = source?.touchFace?.kind === 'pinch' && source.touchFace.part === 'hair' && source.snapshot?.phase === 'cheek';
+  const phaseDoing = onHair ? '正被你捏着头发' : typeof source?.snapshot?.phase === 'string' ? PHASE_DOING[source.snapshot.phase] : undefined;
   const activity = source?.herLife?.activity;
   const doing = phaseDoing ?? (isHerLifeActivity(activity) && activity !== 'company' ? HER_LIFE_TABLE[activity].chat : '在你旁边待着');
   return { mood: { label, strength }, sleepiness, doing, sinceLastInteraction: sinceWords(source?.snapshot?.lastInteractionAt, now),

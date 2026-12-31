@@ -200,5 +200,6 @@ test('the moments host takes a pose fact only when no other moment is waiting, t
     assert.equal(host.promptLine('gene'), '摄像头本机看到：用户已经连续坐了约 95 分钟没起身。');
     host.done('cue1', true);
     assert.deepEqual(journal.at(-1), { characterId: 'gene', kind: 'sitting', outcome: 'spoke' });
+    await host.flushNight(); // the once-a-minute save arrives before its folder goes
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -5,8 +5,15 @@ import type { HerStateSource } from '../../../../shared/mood';
 import type { AgentToolDefinition } from '../registry';
 import { noArgs } from '../validate';
 import type { LatencyNumbers } from './app-bridge';
+import { stagedModelFacts } from './model-outcome';
+import { devicesNotOpen } from './sense-opened';
 import { title, unavailable, type ToolContext } from './common';
+import { normalizeCharacterVoice } from '../../../../shared/foundation/character-voice';
 import { paidVoice, PROVIDER_LABEL } from './setting-values';
+import { drama3View, voiceNow } from './voice-spend';
+
+/** Her own voice when her card names one; without one she follows the default for new characters. */
+const herOwnVoice = (voice: unknown) => { const own = normalizeCharacterVoice(voice); return own ? { herOwnProvider: own.provider, herOwnProviderLabel: PROVIDER_LABEL[own.provider] } : {}; };
 
 export function statusTools(context: ToolContext): AgentToolDefinition<any, any>[] {
   const { bridge, interconnected } = context;
@@ -16,17 +23,19 @@ export function statusTools(context: ToolContext): AgentToolDefinition<any, any>
       run: () => {
         const settings = bridge.settings(), cards = bridge.characters(), windows = bridge.windows();
         const active = cards.cards.find(item => item.id === cards.activeId);
-        const provider = paidVoice(settings);
+        // 2026-12-25: `provider` is what she is set to (it was the default for new characters, which says nothing about her once her card has a voice).
+        const voice = voiceNow(settings, cards, drama3View(settings, context.readBudget(), context.now())), byDefault = paidVoice(settings);
         return {
           app: 'soft hearts', version: bridge.version(),
           character: active ? { id: active.id, name: active.name } : null,
-          model: settings.model ? { name: settings.model.name } : null,
-          voice: { provider, providerLabel: PROVIDER_LABEL[provider],
+          model: settings.model ? { name: settings.model.name, ...stagedModelFacts(bridge.modelStage?.()) } : null,
+          voice: { ...voice, providerLabel: PROVIDER_LABEL[voice.provider], speaksWithLabel: PROVIDER_LABEL[voice.speaksWith],
+            ...herOwnVoice(active?.voice), newCharacterDefault: byDefault,
             readAloud: settings.voice.enabled, volumePercent: Math.round(settings.voice.volume * 100) },
           windows: { pet: windows.pet, controls: windows.controls, petVisibleSetting: settings.pet.visible },
           // I-014: whether the user keeps Claude, her chat and the settings in step; what is being sensed (on/off only).
           interconnect: interconnected(),
-          ...(interconnected() && bridge.perception ? { perception: (() => { try { return bridge.perception!(); } catch { return null; } })() } : {}),
+          ...(interconnected() && bridge.perception ? { perception: (() => { try { return bridge.perception!(); } catch { return null; } })(), ...devicesNotOpen(bridge) } : {}),
           // Overhaul step 7: which parts are switched off alone (closed `<part>/<unit>` words); empty when all run.
           ...(bridge.partsOff ? { partsOff: (() => { try { return bridge.partsOff!(); } catch { return []; } })() } : {}),
         };

@@ -23,5 +23,5 @@ export function chatFailureEvent(input: {
   if (chat) { try { input.incidents?.record(incidentOf(error)); } catch { /* A log never changes what the user sees. */ } }
   const outage = chat ? input.availability.notice(error) : undefined;
   const text = aborted ? '已停止。' : error instanceof Error ? error.message : '操作失败。';
-  return { id, kind, type: 'error', text, ...(outage ? { outage } : {}) };
+  return { id, kind, type: 'error', text, ...(aborted ? { stopped: true } : {}), ...(outage ? { outage } : {}) };
 }

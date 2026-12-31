@@ -8,7 +8,8 @@
  */
 import type { Bone, AnimationClip, SkinnedMesh } from 'three';
 import { MORPH_ALIASES, MORPH_SLOTS, type MorphSlot } from '../../../shared/actions';
-import { profileDrowsyTargets, resolveDrowsyTargets, selectBlushChannel, type StageModelProfile } from '../../stage';
+import { inTheWay, profileDrowsyTargets, resolveDrowsyTargets, selectBlushChannel, type InTheWay, type StageModelProfile } from '../../stage';
+import { negativeLooksOn } from '../../../shared/mood';
 import type { ModelCapabilities } from '../../../shared/stage';
 import { standardCapabilities } from '../model/standard-face';
 import type { StandardBody } from '../model/standard-body';
@@ -18,6 +19,8 @@ export type SlotIndices = Readonly<Partial<Record<MorphSlot, number>>>;
 export interface WindowFaceRig {
   /** Slot → the model's morph (only the slots it has). */
   readonly slots: SlotIndices;
+  /** The model's own morph names (window-taste.ts looks for its wide-eye and mouth-corner shapes). */
+  readonly morphNames?: readonly string[];
   /** The mood smile's slot (the companion's: smile eyes, else a mouth smile), or null when the model has neither. */
   readonly smile: MorphSlot | null;
   /** Morph → calibration scale (the profile's; empty for the reviewed Gene and for a VRM). */
@@ -38,6 +41,8 @@ export interface WindowFaceRig {
    * what blush, tears, tired lids, the drowsy face and sleep follow on it. Absent for an MMD model (its card comes from the profile).
    */
   readonly card?: ModelCapabilities | null;
+  /** I-314: what she wears that her hands cannot go before her for (src/stage/worn-beside.ts), read once a model. */
+  readonly inTheWay?: () => InTheWay;
 }
 
 /** The mouth-shape slots: they belong to lip-sync while she speaks (speech-face hard rule 1). */
@@ -59,6 +64,11 @@ export function windowFaceRig(mesh: SkinnedMesh, profile: StageModelProfile | nu
     else for (const alias of MORPH_ALIASES[slot]) { const key = keys.find(k => k.toLowerCase() === alias.toLowerCase()); if (key) { index = dictionary[key]; break; } }
     if (usable(index)) slots[slot] = index;
   }
+  // Only a checked pair may stand in for the missing combined slot. Left is its lid-geometry reference.
+  const { blinkLeft: left, blinkRight: right } = slots;
+  if (slots.blink === undefined && left !== undefined && right !== undefined && left !== right
+    && (standard ? standard.has('blinkLeft') && standard.has('blinkRight')
+      : profile?.indices.blink === left && profile.linkedMorphs.includes(right))) slots.blink = left;
   const smile: MorphSlot | null = slots.smileEyes !== undefined ? 'smileEyes' : slots.mouthSmile !== undefined ? 'mouthSmile' : null;
   const legacyMouth = profile?.indices.mouth ?? -1;
   const mouthShapes = [...new Set([legacyMouth, ...MOUTH_SLOTS.map(slot => slots[slot] ?? -1)].filter(index => index >= 0))];
@@ -75,7 +85,8 @@ export function windowFaceRig(mesh: SkinnedMesh, profile: StageModelProfile | nu
   }
   let blushChannel = -1;
   try { blushChannel = selectBlushChannel(mesh.morphTargetDictionary, mesh.geometry)?.index ?? -1; } catch { blushChannel = -1; }
-  return { slots, smile, scales: profile?.scales ?? new Map(), reviewed, drowsy, mouthShapes, shy: slots.shy ?? -1, blushChannel,
+  if (negativeLooksOn()) inTheWay(mesh); // read as she loads (some 40 ms), not in the frame she gets cross
+  return { inTheWay: () => inTheWay(mesh), slots, morphNames: keys, smile, scales: profile?.scales ?? new Map(), reviewed, drowsy, mouthShapes, shy: slots.shy ?? -1, blushChannel,
     profile: profile?.profile ?? null, ...(standard ? { card: standardCapabilities(standard) } : {}) };
 }
 
@@ -123,6 +134,13 @@ export function motionBlocks(clips: { pose: AnimationClip | null; gesture: Anima
 
 /** I-269: a picked motion really holds her head. The bundled default stand moves it a hair too, and is not a pick (the rule her own motions use, window-motions.ts manualHead). */
 export const headPicked = (blocks: Pick<MotionBlocks, 'head' | 'manualPose' | 'manualGesture'>): boolean => blocks.head && (blocks.manualPose || blocks.manualGesture);
+/**
+ * Whether a motion holds her head for her own layers that give way to it (the head rhythm, the performance layer; window and full screen):
+ * a picked motion's head track (headPicked), never her default stand's. Absent (the stage has not worked her motions out): the face's own
+ * block. One rule for every such layer (C-578 follow-up, Codex X-1132: the performance layer read the raw block and gave way all the time
+ * on a default stand).
+ */
+export const headHeld = (faceHead: boolean, picked: boolean | undefined): boolean => picked ?? faceHead;
 
 /** Batch 5 (row 38): what of the 惊喜 / 害羞 show this model can show, from its face slots and the parts the stage has. */
 export function showCapabilitiesOf(rig: WindowFaceRig | null, parts: { head: boolean; upperBody: boolean; eyes: boolean; blush: boolean }) {

@@ -1,7 +1,8 @@
 // Unbound U2, peek-lens in her real body (docs/claude/2026-11-12-unbound-peek.md): the bundled Gene through the real frame loop
 // (MMDLoader, CCD IK, gait and contact owner, intent layer, director, procedural generator), at 60 and 30 fps, with this laptop's
 // screen-camera. Her chosen eye ends on the lens axis a few cm away; nothing jumps (root, head, eye, rotations); her feet stay
-// planted while she leans and stands on her toes; the near plane never cuts her face; a cancel at any beat backs her off smoothly.
+// planted while she leans and stands on her toes (the toe bone does not slide, the shoes neither sink nor float); the near plane
+// never cuts her face; a cancel at any beat backs her off smoothly.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3, type SkinnedMesh } from 'three';
@@ -66,6 +67,33 @@ function visibleDepth(mesh: SkinnedMesh): { bound: number; surface: number; tria
   return { bound, surface, triangles };
 }
 
+/**
+ * Her planted feet through lean and hold. On her toes the heel rolls about the toe bone, which the gait keeps put; the shoe reaches
+ * past the toe bone, so the sole follow (T-761) lifts the whole foot by a commanded amount (PeekFrame.soleLifts) to keep the shoe tip
+ * on the floor. The toe bone's drift counts both horizontal components in full and its vertical move less that commanded lift; the
+ * shoes themselves are measured by their lowest skinned vertex, so a real sink or float is caught however the lift is commanded.
+ */
+function plantedFeet(frames: readonly PeekFrame[]) {
+  let driftCm = 0, liftCm = 0, sinkMm = -Infinity, floatMm = -Infinity, shoeFrames = 0;
+  for (const foot of [0, 1]) {
+    let anchor: { x: number; y: number; z: number; lift: number } | null = null;
+    for (const f of frames.filter(f => f.phase === 'lean' || f.phase === 'hold')) {
+      const toe = f.toes[foot]; if (!toe) { anchor = null; continue; }
+      anchor ??= { ...toe, lift: f.soleLifts[foot] };
+      const commanded = f.soleLifts[foot] - anchor.lift;
+      liftCm = Math.max(liftCm, Math.abs(commanded) * 100);
+      driftCm = Math.max(driftCm, Math.hypot(toe.x - anchor.x, toe.y - anchor.y - commanded, toe.z - anchor.z) * 100);
+      const low = f.shoeLowMm?.[foot];
+      if (low === undefined) continue;
+      shoeFrames += foot === 0 ? 1 : 0;
+      sinkMm = Math.max(sinkMm, -low); floatMm = Math.max(floatMm, low);
+    }
+  }
+  return { driftCm, liftCm, sinkMm, floatMm, shoeFrames };
+}
+/** The shoes on her toes (mm; the same bounds as tests/sole-follow-gene.test.ts): with T-761 they stay within 0.7 mm of the floor; before it the shoe tip sank 10.6 mm. */
+const SHOE_SINK_MM = 1.5, SHOE_FLOAT_MM = 1.5;
+
 const runs = new Map<string, Awaited<ReturnType<typeof runPeek>>>();
 const clipChecks: { case: string; fps: number; nearM: number; boundM: number; surfaceM: number; triangles: number }[] = [];
 /** A few frames in the close-up: how near the parts of her that show are, against the near plane. */
@@ -81,7 +109,7 @@ const closeUpChecks = (name: string, fps: number) => {
 async function peekAt(fps: number, closest = false) {
   const key = `${fps}${closest ? '-closest' : ''}`;
   // closest: the nearest the director ever brings her (her eye asked to fill twice the screen: the 3.5 cm floor).
-  if (!runs.has(key)) runs.set(key, await runPeek(fps, 24, { inspect: closeUpChecks(key, fps), ...(closest ? { planPatch: { eyeFill: 2 } } : {}) }));
+  if (!runs.has(key)) runs.set(key, await runPeek(fps, 24, { inspect: closeUpChecks(key, fps), shoes: !closest, ...(closest ? { planPatch: { eyeFill: 2 } } : {}) }));
   return runs.get(key)!;
 }
 
@@ -120,19 +148,22 @@ for (const fps of [60, 30]) {
     assert.ok(numbers.upperSurpriseDeg < 0.3 * k * k, 'upper body: no jolt');
     assert.ok(numbers.legSurpriseDeg < 4 * k * k, 'legs: within the gait\'s own walking envelope (U1 part 2)');
     assert.ok(directWriteCm > 100, 'the "before" a direct write would have been');
-    // Toes planted through lean and hold (on her toes, the heel rolls about the toe: the toe stays put).
-    let drift = 0;
-    for (const foot of [0, 1]) {
-      let anchor: { x: number; y: number; z: number } | null = null;
-      for (const f of run.frames.filter(f => f.phase === 'lean' || f.phase === 'hold')) {
-        const toe = f.toes[foot]; if (!toe) { anchor = null; continue; }
-        anchor ??= toe; drift = Math.max(drift, Math.hypot(toe.x - anchor.x, toe.y - anchor.y, toe.z - anchor.z) * 100);
-      }
-    }
-    console.log(`[peek ${fps} fps] planted toe drift while leaning ${drift.toFixed(4)} cm; on her toes up to ${max(run.frames.map(f => f.tiptoe)).toFixed(2)}`);
-    assert.ok(drift < 0.05);
+    const feet = plantedFeet(run.frames);
+    console.log(`[peek ${fps} fps] planted toe drift while leaning ${feet.driftCm.toFixed(4)} cm (sole follow's commanded lift up to ${feet.liftCm.toFixed(2)} cm taken out); shoes ${feet.sinkMm.toFixed(2)} mm sunk at most, ${feet.floatMm.toFixed(2)} mm above the floor at most; on her toes up to ${max(run.frames.map(f => f.tiptoe)).toFixed(2)}`);
+    assert.ok(feet.driftCm < 0.05, 'the toe bone neither slides nor moves up or down beyond the commanded sole lift');
+    assert.ok(feet.shoeFrames > 0.5 * fps, 'the shoes were measured while she leaned');
+    assert.ok(feet.sinkMm < SHOE_SINK_MM, `the shoes stay out of the floor (${feet.sinkMm.toFixed(2)} mm)`);
+    assert.ok(feet.floatMm < SHOE_FLOAT_MM, `and on it (${feet.floatMm.toFixed(2)} mm above)`);
   });
 }
+
+test('on her toes the shoe tip stays on the floor because the sole follow lifts the foot: without it the tip sinks about 1 cm while the toe bone stays put (so the shoe check measures something the toe check cannot)', async () => {
+  const off = plantedFeet((await runPeek(30, 14, { shoes: true, setup: f => { Object.assign(f, { soleProbe: undefined }); } })).frames);
+  console.log('[peek 30 fps, sole follow off]', JSON.stringify(off));
+  assert.ok(off.liftCm === 0, 'nothing lifted');
+  assert.ok(off.driftCm < 0.05, 'the toe bone alone looks planted');
+  assert.ok(off.sinkMm > 6, `but the shoe tip is under the floor (${off.sinkMm.toFixed(2)} mm)`);
+});
 
 test('the near plane never cuts her face in the close-up; I-192: at the closest the plan asks, the clip guard stops her before any of her comes into the camera', async () => {
   await peekAt(60); await peekAt(30); await peekAt(60, true);

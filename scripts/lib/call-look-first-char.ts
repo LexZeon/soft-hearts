@@ -188,6 +188,8 @@ export async function runGroup(group: GroupName, deps: GroupDeps): Promise<Group
       await wait(deps.gapMs); // the user listens and speaks; a haiku started during her reply may land now
     }
     await wait(Math.min(deps.gapMs, 1500));
+    // a haiku still on its way (a slow machine) is waited for, not cut off by the dispose below: its end belongs in the counts and the timing
+    for (let k = 0; k < 2000 && inFlight > 0; k++) await wait(5);
   } finally { router.dispose(); reactions.dispose(); host.dispose(); await host.drain(); await service.flush(); await rm(directory, { recursive: true, force: true }); }
 
   const factsLanded: GroupResult['factsLanded'] = {};

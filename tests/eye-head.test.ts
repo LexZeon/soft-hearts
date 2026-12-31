@@ -128,3 +128,21 @@ test('round 8: the limits join along an ellipse — straight across, up and down
   const s = at(held, 1.5), gaze = { yaw: s.out.eyes.yaw + s.headNow.yaw, pitch: s.out.eyes.pitch + s.headNow.pitch };
   assert.ok(Math.hypot(gaze.yaw - 40 * RAD, gaze.pitch - 25 * RAD) * DEG < 1, `on target by 1.5 s (${(Math.hypot(gaze.yaw - 40 * RAD, gaze.pitch - 25 * RAD) * DEG).toFixed(2)}° off)`);
 });
+
+test('steps of no time (c640 #3): nothing piles up, and the head follows exactly as if every one had been kept', () => {
+  const kept = (c: EyeHeadCoordinator) => (c as unknown as { history: { t: number; yaw: number; pitch: number }[] }).history;
+  const c = new EyeHeadCoordinator(), look = (yaw: number) => ({ target: { yaw, pitch: 0.1 }, fallback: { yaw: 0, pitch: 0 }, headNow: { yaw: 0, pitch: 0 } });
+  for (let i = 0; i < 2_000; i++) c.step(i % 2 ? 0 : -1, look(0.1));
+  assert.ok(kept(c).length <= 2, `${kept(c).length} looks kept`);
+  // Against the rule written out in full: every look pushed, the newest one at least headDelayS old read.
+  const all: { t: number; yaw: number }[] = [], mixed = new EyeHeadCoordinator({ recenterShare: 0, headShare: 1, eyeOnlyDeg: 0 });
+  let time = 0;
+  for (let i = 0; i < 600; i++) {
+    const dt = i % 5 < 2 ? 0 : 1 / 60, yaw = 0.3 * Math.sin(i * 0.7); // two frames in five without time, each with its own look
+    time += dt;
+    const out = mixed.step(dt, look(yaw));
+    all.push({ t: time, yaw: out.gaze.yaw });
+    const old = all.filter(s => s.t <= time - mixed.params.headDelayS + 1e-9), delayed = (old.at(-1) ?? all[0]).yaw;
+    assert.ok(Math.abs(kept(mixed)[0].yaw - delayed) < 1e-12, `frame ${i}`);
+  }
+});

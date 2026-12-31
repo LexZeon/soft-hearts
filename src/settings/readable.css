@@ -1,0 +1,93 @@
+/* I-026: the control window's settings pages, readable. Type floor 12px, a darker grey for explanations,
+   the theme's rose on every slider and tick box, the squeezed rows repaired, the developer part of 「模型与动作」 behind one line.
+   Everything here is limited to the settings pages (the ids below): the chat, the home page, the small window and full screen are
+   untouched (docs/claude/2026-12-25-settings-readable.md). Rules of src/settings/style.css that those other places share stay as
+   they are there and are lifted here (the small window has its own #user-profile-panel, so the panel is named through body); tests/settings-type-floor.test.ts holds both halves. */
+
+:is(#tab-memory, #tab-characters, #tab-appearance, #tab-providers, #tab-agent, #tab-privacy, :where(body:not(.pet-mode)) #user-profile-panel) { /* no-pet-ok: the existing class of the companion window */
+  --sh-muted: var(--sh-note);
+  --muted: var(--sh-note);
+
+  /* ---- type: the lift of style.css's shared rules ---- */
+  & :is(small, .hint, .toggle-row small, .field small, .field > span, .range-field > span, .settings-section h3 small, .panel-heading p) { font-size: 12px; line-height: 1.5; }
+  & :is(.field input, .field select, .field textarea, .panel-heading button) { font-size: 12px; }
+  /* the lift of the sense sheets the small window shares (ambient-audio.css, AudioReadingToggles.css, screen-sharing-options.css) */
+  & :is(.ambient-audio-heading button, .ambient-audio-notice, .ambient-audio-actions button, #vision-runtime-status) { font-size: 12px; }
+  & :is(.audio-reading-toggles__cell-status, .audio-reading-toggles__source-status, .audio-reading-toggles__total, .listen-together-switch__status, .listen-together-switch__note) { font-size: 12px; }
+  & :is(.audio-rhythm-controls label, .audio-rhythm-controls legend, .audio-rhythm-controls output, .audio-rhythm-controls p, .audio-rhythm-controls button) { font-size: 12px; }
+  /* the profile panel and what it holds (the small window draws the same ones), and the recycle list the assistant page shares:
+     their own sheets keep 11px */
+  & :is(.user-profile-panel button, .user-profile-entry details, .user-profile-status, .nickname-table-said, .journal-recent h4, .journal-lines, .recently-deleted) { font-size: 12px; }
+  /* 标题和正文按比例跟着走 */
+  & :is(.settings-section h3, .character-response h3, .blush-calibration h3) { font-size: 15px; font-weight: 600; }
+  & :is(.character-response h4, .character-mood-heading strong) { font-size: 13px; font-weight: 600; }
+  & :is(.toggle-row strong, .privacy-card strong, .camera-sharing-text strong) { font-size: 13px; font-weight: 600; }
+  & :is(.field > span, .range-field > span, .character-editor .character-field > span, .toggle-row > span:first-child) { color: var(--sh-text); }
+  & .settings-section .hint { line-height: 1.5; }
+
+  /* ---- one button look: a light fill with a hairline ---- */
+  & button.subtle:not(.link) { background: var(--sh-raise); color: var(--sh-text); border: 1px solid var(--sh-line); }
+
+  /* ---- a number or a word is never glued to its sentence: it sits at the right of its title ---- */
+  & .reaction-dispositions .field, & .character-sleep-habit { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+  & .reaction-dispositions .field > span, & .character-sleep-habit > span { grid-area: 1 / 1; margin-top: 0; margin-bottom: 0; }
+  & .reaction-dispositions .field > output, & .character-sleep-habit > output { grid-area: 1 / 2; align-self: center; font-size: 12px; color: var(--sh-muted); }
+  & .reaction-dispositions .field > :is(input, small), & .character-sleep-habit > :is(input, small) { grid-column: 1 / -1; }
+
+  /* ---- 人设: one column; a tick box on the same line as its name ---- */
+  & .character-editor { grid-template-columns: minmax(0, 1fr); }
+  & .character-editor > * { grid-column: 1 / -1; }
+  & .character-warm-up-toggle { display: flex; align-items: center; justify-content: flex-start; gap: 8px; font-size: 13px; font-weight: 600; }
+  & .character-warm-up-toggle input { width: 16px; height: 16px; flex: none; margin: 0; }
+
+  /* the same fault elsewhere: a camera number's name broke before its 「°」, and the sentence of 「复制诊断信息」 ran into its button */
+  & .number-field { flex-wrap: wrap; row-gap: 4px; }
+  & .number-field > span { white-space: nowrap; }
+  & [data-agent-channel="copy-diagnostics"] + small { display: block; margin-top: 6px; }
+
+  /* the English of 「逐字（默认）」 is longer than the box style.css gives it */
+  & #voice-instrument-style { width: auto; min-width: 165px; max-width: 100%; }
+
+  /* 12px words no longer fit beside what follows them: each takes the next line instead of both folding into a column or a
+     stray button (the model link of 人设, a slider's title and value, 「预览」 and its two buttons) */
+  & .character-model { flex-wrap: wrap; }
+  & .range-field > span { flex-wrap: wrap; column-gap: 8px; }
+  & .range-field output { margin-left: auto; white-space: nowrap; }
+  & .expression-preview .expression-preview-label { flex-basis: 100%; }
+  /* a long path or name leaves its buttons the next line, and the heading beside a long character name stays one line */
+  & .asset-row { flex-wrap: wrap; }
+  & .asset-row > div { flex: 1 1 9em; }
+  & .character-heading h3 { flex-shrink: 0; }
+  & .character-heading .character-active { min-width: 0; }
+  & .character-cards .character-heading { flex-wrap: wrap; }
+  /* the model's folder and whole file name, on as many lines as they need */
+  & #model-path { white-space: normal; overflow-wrap: anywhere; }
+  /* the blush calibration's three columns: name and number on one line, the slider under them */
+  & .blush-calibration-field { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  & .blush-calibration-field > span { grid-area: 1 / 1; }
+  & .blush-calibration-field > output { grid-area: 1 / 2; }
+  & .blush-calibration-field > input { grid-area: 2 / 1 / auto / -1; }
+
+  /* 「认出是不是你」: the tick beside its name, the explanation on its own lines */
+  & label.toggle:has(> #face-check-toggle) { display: flex; align-items: flex-start; gap: 8px; }
+  & #face-check-toggle { flex: none; margin: 3px 0 0; }
+  & #face-check-toggle + span > strong { display: block; margin-bottom: 4px; }
+
+  /* ---- 声音设备: the list and its buttons each get room ---- */
+  & .call-devices-panel div:has(> ol) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0; }
+  & .call-devices-panel div > :is(strong, ol) { flex-basis: 100%; margin: 0; }
+  & .call-devices-panel ol { min-width: 0; overflow-wrap: anywhere; }
+  & .call-devices-panel div > select { flex: 1 1 160px; min-width: 0; }
+
+  /* ---- 模型与动作: the pack without its box, and the developer part behind one line ---- */
+  & .motion-pack-card { border: 0; border-top: 1px solid var(--sh-line); border-radius: 0; background: none; padding: 14px 0 0; }
+  & .motion-track-coverage { margin: 0; }
+  & .motion-dev-tools { border-top: 1px solid var(--sh-line); padding: 12px 0; font-size: 13px; }
+  & .motion-dev-tools > summary { cursor: pointer; font-weight: 600; }
+  & .motion-dev-tools[open] > summary { margin-bottom: 8px; }
+  & .motion-library-section:has(.motion-dev-tools:not([open])) .motion-track-pack { display: none; }
+}
+
+/* one slider and one tick colour, no system blue. :where() keeps this below every rule that names its own colour (a sense that
+   is on stays teal). */
+:where(#tab-memory, #tab-characters, #tab-appearance, #tab-providers, #tab-agent, #tab-privacy, body:not(.pet-mode) #user-profile-panel) input:where([type="range"], [type="checkbox"], [type="radio"]) { accent-color: var(--sh-accent); } /* no-pet-ok: the existing class of the companion window */

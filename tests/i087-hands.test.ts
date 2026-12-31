@@ -1,12 +1,12 @@
 /**
  * I-087 牵手、拉钩、击掌: the pure parts. Her mood's reads (O, N/C, early days, D, A) and the counts; the session state machine of each
  * use (offer, touch, hold, let go, timeout, interruptions) and its emoji hint; the abstract input (a fake pose source drives the
- * session exactly like the mouse); the strict readers; "你说做完了" word check; the host (mood writes, cooldowns, the pinky promise,
+ * session exactly like the mouse); the strict readers; the host (mood writes, cooldowns, the pinky promise,
  * the first-hold keepsake gate, the journal line); the mood moments' table and cooldowns.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyHandsLedger, handsAllowed, handsLean, noteFirstHold, noteHandsEnd, noteHandsOffer, notePromise, forgetPromises, readHandsLedger, saysFinished,
+import { emptyHandsLedger, handsAllowed, handsLean, noteFirstHold, noteHandsEnd, noteHandsOffer, notePromise, forgetPromises, readHandsLedger,
   type HandsMood } from '../shared/behaviors/hands/choose';
 import { HANDS_KNOBS, HAND_EMOJI, NEUTRAL_HAND_STYLE } from '../shared/behaviors/hands/knobs';
 import { readHandsAnswer, readHandsEvent, readHandsRequest, type HandsEvent } from '../shared/behaviors/hands/interface';
@@ -67,7 +67,8 @@ test('counts: her own reaches are few and apart; the resting mouse waits after o
   assert.equal(handsAllowed(many, 'own', new Date(2026, 10, 12, 9, 0).getTime()), true, 'a new day');
   let fives = emptyHandsLedger();
   fives = noteHandsOffer(fives, 'game', t0);
-  assert.equal(handsAllowed(fives, 'finished', t0 + 60_000), false, 'high fives a little apart');
+  assert.equal(handsAllowed(fives, 'game', t0 + 60_000), false, 'high fives a little apart');
+  assert.equal(handsAllowed(fives, 'reply', t0 + 60_000), true, 'one her reply wrote: none of these (I-309)');
   assert.equal(handsAllowed(fives, 'plan', t0 + 60_000), true, 'the pinky has its own count');
 });
 
@@ -89,11 +90,6 @@ test('pinky promises: marked plan ids, bounded, no duplicates; recording off for
   assert.equal(readHandsLedger({ ...ledger, firstHold: 'maybe' }), null);
   assert.equal(readHandsLedger({ ...ledger, promises: [{ planId: '../x', at: 1 }] }), null);
   assert.equal(readHandsLedger({ ...ledger, own: -1 }), null);
-});
-
-test('"你说做完了一件事": a local word check, with "not yet" and questions left out', () => {
-  for (const yes of ['终于做完了！', '论文写完了', '搞定了', '今天的任务完成了', '我把报告交了', 'finally finished it', 'done!']) assert.equal(saysFinished(yes), true, yes);
-  for (const no of ['还没做完', '快写完了', '做完了吗？', '你搞定了没', '明天要完成', '我在写作业', '', 'I am not done', 42]) assert.equal(saysFinished(no), false, String(no));
 });
 
 // ---------------------------------------------------------------- the IPC readers
@@ -219,7 +215,7 @@ function harness(): Harness {
   let stored = emptyHandsLedger();
   const pending: (() => void)[] = [];
   const host = new HandsHost({
-    store: { load: async () => {}, loaded: () => true, ledger: () => stored, set: async (_id, next) => { stored = next; return true; }, known: () => ['gene'] },
+    store: { load: async () => {}, loaded: () => true, ledger: () => stored, set: async (_id, next) => { stored = next; return true; }, eraseRecorded: async () => { stored = forgetPromises(stored); } },
     enabled: () => set.enabled, free: () => set.free, characterId: () => 'gene', mood: () => set.mood,
     send: event => { sent.push(event); return true; }, moment: (kind, _id, key) => { moments.push(`${kind}:${key}`); },
     journal: entry => { journal.push(entry); }, recording: () => set.recording,
@@ -247,6 +243,7 @@ test('host: the resting mouse (pet only) → hold; taken → the held-hands mome
   assert.equal(h.host.current(), null);
   assert.deepEqual(h.moments.length, 1, 'let go: nothing written');
   assert.equal(h.journal.length, 1, 'one line per reach');
+  assert.equal(h.host.answer(true, { id: offer.id, back: true }), true, 'I-279: her page says her hand is back: her body is free');
   // The next hold is not the first one.
   h.set.now += HANDS_KNOBS.rest.gapMs;
   h.host.request(true, { use: 'hold' });
@@ -306,15 +303,15 @@ test('host: a plan just said → her pinky; taken marks the plan as promised (re
   assert.deepEqual(h.ledger().promises.map((p: any) => p.planId), ['plan-1']);
   assert.deepEqual(h.moments, [], 'a pinky promise writes no mood (it goes into her plan memory)');
   assert.equal(h.host.current(), null, 'one touch is the whole thing');
-  h.host.recordingOff();
-  assert.deepEqual(h.ledger().promises, [], 'recording off: the promises go with the plans');
+  h.host.eraseRecorded();
+  assert.deepEqual(h.ledger().promises, [], 'what was recorded is deleted: the promises go with the plans');
   const off = harness();
   off.set.recording = false;
   off.host.planNoted('early');
   assert.equal(off.sent.length, 0, 'recording off: no plans, no pinky');
 });
 
-test('host: a won game or "做完了" → a high five after a moment; taken → the high-five moment; the words are never kept', () => {
+test('host: a won game, or her reply wrote it → a high five after a moment; taken → the high-five moment', () => {
   const h = harness();
   h.host.gameEnded('none');
   h.timers.fire();
@@ -327,17 +324,11 @@ test('host: a won game or "做完了" → a high five after a moment; taken → 
   h.host.answer(true, { id: offer.id, outcome: 'taken' });
   assert.deepEqual(h.moments, [`high-five:${offer.id}`]);
   h.set.now += HANDS_KNOBS.highFive.gapMs;
-  h.host.userSaid('req-1', '还没做完');
-  h.host.chatDone('req-1', true); h.timers.fire();
-  assert.equal(h.sent.filter(e => e.type === 'offer').length, 1, '"not yet": nothing');
-  h.host.userSaid('req-2', '论文终于写完了！');
-  h.host.chatDone('req-2', false); h.timers.fire();
-  assert.equal(h.sent.filter(e => e.type === 'offer').length, 1, 'her reply failed: nothing');
-  h.host.userSaid('req-3', '搞定了');
-  h.host.chatDone('req-3', true); h.timers.fire();
-  assert.deepEqual(lastOffer(h).why, ['finished']);
-  assert.ok(HANDS_AFTER_MS.finished > 0);
-  assert.ok(!JSON.stringify(h.journal).includes('搞定'), 'never the words');
+  h.host.replyDone([], null); h.timers.fire();
+  assert.equal(h.sent.filter(e => e.type === 'offer').length, 1, 'her reply wrote none: nothing');
+  h.host.replyDone(['high-five'], null); h.timers.fire();
+  assert.deepEqual(lastOffer(h).why, ['reply']);
+  assert.ok(HANDS_AFTER_MS.reply > 0);
 });
 
 test('host: one reach at a time; an unanswered reach ends as not taken; cancel answers interrupted and tells the window', () => {
@@ -405,5 +396,51 @@ test('the cursor emoji: waiting hint differs from the taken one; a hold keeps th
     } else s.step({ ...idle, now: 2000 + HANDS_KNOBS.touchMs });
     assert.equal(s.phase, 'back');
     assert.equal(s.emoji(true), null, 'let go / touch over: the normal pointer again');
+  }
+});
+
+test('a cancelled result cannot offer a high five later, even when the old timer fires', () => {
+  const h = harness();
+  h.host.gameEnded('user');
+  h.host.cancel();
+  h.timers.fire(); // this clock deliberately has a no-op clear
+  assert.equal(h.sent.length, 0);
+  h.host.gameEnded('her');
+  h.timers.fire();
+  assert.equal(h.sent.length, 1);
+  assert.equal(lastOffer(h).use, 'high-five');
+  h.host.dispose();
+});
+
+test('a high five after a completed reply is cancelled too, but the next one can start', () => {
+  const h = harness();
+  h.host.replyDone(['high-five'], null);
+  h.host.cancel();
+  h.timers.fire();
+  assert.equal(h.sent.length, 0);
+  h.host.replyDone(['high-five'], null);
+  h.timers.fire();
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(lastOffer(h).why, ['reply']);
+  h.host.dispose();
+});
+
+// 2026-12-21 (the trial of c0b0e19a5): the ledger is read on the first need of each character, and that first need was thrown away, so the
+// first high five after every start never came.
+test('host: the first high five after a start still comes (the ledger is read, then the offer goes); not after a cancel', async () => {
+  for (const cancelled of [false, true]) {
+    let loaded = false, stored = emptyHandsLedger();
+    const sent: HandsEvent[] = [], pending: (() => void)[] = [];
+    const host = new HandsHost({
+      store: { load: async () => { loaded = true; }, loaded: () => loaded, ledger: () => loaded ? stored : null, set: async (_id, next) => { stored = next; return true; }, eraseRecorded: async () => { stored = forgetPromises(stored); } },
+      enabled: () => true, free: () => true, characterId: () => 'gene', mood: () => mood(), send: event => { sent.push(event); return true; },
+      moment: () => {}, journal: () => {}, recording: () => true, clock: () => new Date(2026, 11, 21, 15, 0).getTime(), random: () => 0,
+      timers: { set: callback => { pending.push(callback); return pending.length; }, clear: () => {} },
+    });
+    host.gameEnded('user');
+    pending.splice(0).forEach(run => run());
+    if (cancelled) host.cancel();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(sent.filter(e => e.type === 'offer').map(e => (e as { use: string }).use), cancelled ? [] : ['high-five']);
   }
 });

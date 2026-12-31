@@ -50,7 +50,7 @@ function fixture(t: TestContext) {
   nodes.set(input.id, input); nodes.set(toolbar.id, toolbar);
   const byId = (id: string) => { if (!nodes.has(id)) nodes.set(id, new Element(id)); return nodes.get(id)!; };
   const owner = { documentElement: root, body: { classList: new Classes() }, activeElement: null as Element | null,
-    getElementById: byId, querySelector: (selector: string) => selector === '.pet-chat' ? chat : null, querySelectorAll: () => [] };
+    addEventListener() {}, removeEventListener() {}, getElementById: byId, querySelector: (selector: string) => selector === '.pet-chat' ? chat : null, querySelectorAll: () => [] };
   const view = Object.assign(new EventTarget(), { innerWidth: 400, innerHeight: 560, desktop: {
     openControls: async () => {}, updatePetReply: async () => {}, setPetWindowOperation: async () => {},
   } });

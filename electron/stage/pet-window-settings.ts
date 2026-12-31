@@ -1,6 +1,7 @@
 import { applyPetTopmost, type TopmostOutcome, type TopmostWindow } from './pet-topmost';
 import { clampPetBounds } from './pet-view';
 import type { Bounds } from './pet-view';
+import { minimizedAway, toTray } from '../../shared/foundation/step-away';
 
 /**
  * The companion window's native effects of the saved settings ("显示桌宠", "保持置顶", "穿透模式"), in one function that the
@@ -14,6 +15,8 @@ import type { Bounds } from './pet-view';
 export interface PetSettingsWindow extends TopmostWindow {
   showInactive(): void;
   hide(): void;
+  restore?(): void;
+  on?(event: 'show' | 'restore', back: () => void): unknown;
 }
 export interface PetPointerSync { sync(clickThrough: boolean): void }
 export interface PetWindowSettings { visible: boolean; alwaysOnTop: boolean; clickThrough: boolean }
@@ -41,9 +44,15 @@ export function keepPetInWorkArea(win: PetBoundsWindow, screen: WorkAreaSource):
   return true;
 }
 
-export function applyPetWindowSettings(win: PetSettingsWindow, pet: PetWindowSettings, pointer: PetPointerSync): TopmostOutcome {
-  if (pet.visible) { if (!win.isVisible() && !win.isMinimized()) win.showInactive(); }
-  else if (win.isVisible()) win.hide();
+/** `wanted`: the saved switch itself; out in Unbound she is hidden without it, and a window minimized before she went out stays so. no-pet-ok: the function's existing names */
+export function applyPetWindowSettings(win: PetSettingsWindow, pet: PetWindowSettings, pointer: PetPointerSync, wanted = pet.visible): TopmostOutcome {
+  if (pet.visible) {
+    if (!win.isVisible() && !minimizedAway(win)) {
+      win.showInactive();
+      if (win.isMinimized()) win.restore?.(); // put away from minimized: on Windows showing her brings her back; a Mac leaves her in the Dock
+    }
+  }
+  else if (win.isVisible() || (!wanted && minimizedAway(win))) toTray(win); // a minimized one too: it is not "visible", and stayed in the taskbar, still counted as here (review c630 4)
   const outcome = applyPetTopmost(win, pet.alwaysOnTop);
   pointer.sync(pet.clickThrough);
   return outcome;

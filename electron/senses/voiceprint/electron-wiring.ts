@@ -27,6 +27,8 @@ export interface ElectronVoiceprintOptions {
   profileDirectory: string;
   secret: SecretStorage;
   publish(view: VoiceprintView): void;
+  /** 「允许记录」 now. */
+  recording(): boolean;
   /** Tests / smoke: a component root other than %LOCALAPPDATA%\soft-hearts-claude\components. */
   componentRoot?: string | null;
 }
@@ -49,7 +51,7 @@ export function createVoiceprint(options: ElectronVoiceprintOptions): Voiceprint
     return { postMessage: message => child.postMessage(message), onMessage: listener => { child.on('message', listener); },
       onExit: listener => { child.on('exit', listener); }, kill: () => { child.kill(); } };
   };
-  return new VoiceprintHost({ store, fork, publish: options.publish, threads: 1, data: new VoiceprintDataStore(options.profileDirectory, options.secret),
+  return new VoiceprintHost({ store, fork, publish: options.publish, recording: options.recording, threads: 1, data: new VoiceprintDataStore(options.profileDirectory, options.secret),
     sharedRuntime: () => others.some(dir => existsSync(path.join(dir, 'installed.json'))) });
 }
 

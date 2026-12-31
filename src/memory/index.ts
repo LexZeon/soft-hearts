@@ -8,6 +8,7 @@ export { MemoryPanel } from './MemoryPanel';
 export { JournalPanel } from './JournalPanel';
 export { MovingMemoryPanel } from './MovingMemoryPanel';
 export { OurThingsPanel } from './OurThingsPanel';
+export { HerDayPanel } from './HerDayPanel'; // I-287 她的一天
 export { PeopleThingsPanel } from './PeopleThingsPanel';
 export { SemanticRecallPanel } from './SemanticRecallPanel';
 export { TextMemorialPanel } from './TextMemorialPanel';

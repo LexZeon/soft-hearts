@@ -20,12 +20,15 @@
 import { Quaternion, type AnimationClip, type Bone, type Interpolant, type KeyframeTrack, type SkinnedMesh } from 'three';
 import type { HerBodyMode as HerActionMode } from '../../shared/actions';
 import { RotationPath } from '../stage';
+import { bonesByOwnName } from '../../shared/foundation/hand-ownership';
 
 /**
  * `durationS`: the clip's own length (default clip.duration). `rate` (0.5–1) plays it slower: every sample is taken at elapsed · rate,
  * so its peak angular acceleration scales by rate². `strength` (0–1) scales the whole overlay (for a delta, its amplitude).
  */
-export interface HerActionPlay { id: string; clip: AnimationClip; mode: HerActionMode; durationS?: number; rate?: number; strength?: number }
+export interface HerActionPlay { id: string; clip: AnimationClip; mode: HerActionMode; durationS?: number; rate?: number; strength?: number;
+  /** Which of her actions this is (shared/actions/her-actions.ts id), for the layers keyed by it (body-contact.ts). */
+  action?: string | null }
 export interface HerActionState {
   active: boolean;
   id: string | null;
@@ -39,12 +42,15 @@ export interface HerActionState {
   yieldMs: number;
   trackNames: string[];
   grants: number;
+  /** The action's id as given to play (null when none was), and the clip's source frame now (30 fps, the rate applied). */
+  action: string | null;
+  sourceFrame: number;
 }
 interface SampledTrack { name: string; bone: Bone; interpolant: Interpolant; base: Quaternion; applied: boolean; path: RotationPath }
 interface GrantFollow { child: Bone; parent: SampledTrack; ratio: number; base: Quaternion; applied: boolean }
 interface Playing {
   /** duration and elapsed are playback seconds; the clip is sampled at elapsed · rate. */
-  id: string; mode: HerActionMode; duration: number; elapsed: number; rate: number; strength: number; fadeIn: number; fadeOut: number; sized: boolean;
+  id: string; action: string | null; mode: HerActionMode; duration: number; elapsed: number; rate: number; strength: number; fadeIn: number; fadeOut: number; sized: boolean;
   tracks: SampledTrack[]; grants: GrantFollow[];
   yieldFrom: number | null; yieldElapsed: number; yieldDuration: number;
 }
@@ -82,6 +88,7 @@ export class HerActionPlayer {
   private readonly consumed = new Set<string>();
   private current: Playing | null = null;
   private weight = 0;
+  private wrote: string | null = null;
   private disposed = false;
   private readonly sample = new Quaternion();
   private readonly identity = new Quaternion();
@@ -89,9 +96,12 @@ export class HerActionPlayer {
   private readonly gAfter = new Quaternion();
 
   constructor(mesh: SkinnedMesh) {
-    const ambiguous = new Set<string>();
-    for (const bone of mesh.skeleton.bones) { if (this.bones.has(bone.name)) ambiguous.add(bone.name); else this.bones.set(bone.name, bone); }
-    for (const name of ambiguous) this.bones.delete(name);
+    // Each name to its one bone; a name two bones share is left out. 2026-12-20 (Codex T-1799, T-1802; shared/foundation/hand-ownership.ts): a
+    // finger track drives only the bone of that name in its own hand, one that hangs below that side's wrist: a helper under her chest that
+    // shares a finger's name is never written, a finger whose name a helper elsewhere also has is still bound (to the one in the hand), two of
+    // that hand's bones with the name are neither; round 3, a bone hung alone on the wrist off its finger's chain is none. The same rule as her
+    // daily poses (bonesByOwnName, one copy since finger ownership round 3).
+    for (const [name, bone] of bonesByOwnName(mesh.skeleton.bones)) this.bones.set(name, bone);
     const grants = (mesh.geometry?.userData?.MMD?.grants ?? []) as { index: number; parentIndex: number; ratio: number; affectRotation: boolean; isLocal: boolean }[];
     for (const grant of Array.isArray(grants) ? grants : []) {
       const child = mesh.skeleton.bones[grant?.index], parent = mesh.skeleton.bones[grant?.parentIndex];
@@ -102,7 +112,7 @@ export class HerActionPlayer {
     }
   }
 
-  /** The bone-quaternion track names of `clip` this mesh would play (unique bone names only). */
+  /** The bone-quaternion track names of `clip` this mesh would play (unique bone names only; a finger name only in its own hand). */
   bindable(clip: AnimationClip, durationS = clip.duration): string[] {
     const out: string[] = [];
     for (const track of clip.tracks) {
@@ -140,7 +150,7 @@ export class HerActionPlayer {
     const fade = input.mode === 'delta' ? 0.15 : HER_ACTION_FADE_IN_S.min;
     const rate = Number.isFinite(input.rate) ? clamp(input.rate!, 0.5, 1) : 1, strength = Number.isFinite(input.strength) ? clamp(input.strength!, 0, 1) : 1;
     const playback = duration! / rate;
-    this.current = { id: input.id, mode: input.mode, duration: playback, elapsed: 0, rate, strength, fadeIn: Math.min(fade, playback / 2),
+    this.current = { id: input.id, action: typeof input.action === 'string' ? input.action : null, mode: input.mode, duration: playback, elapsed: 0, rate, strength, fadeIn: Math.min(fade, playback / 2),
       fadeOut: Math.min(input.mode === 'delta' ? 0.15 : HER_ACTION_FADE_OUT_S.min, playback / 2), sized: input.mode === 'delta',
       tracks, grants, yieldFrom: null, yieldElapsed: 0, yieldDuration: HER_ACTION_YIELD_S.min };
     this.weight = 0;
@@ -148,6 +158,8 @@ export class HerActionPlayer {
   }
 
   get active(): boolean { return !!this.current; }
+  /** T-971: the id of the last action that wrote at least one frame onto a bone (a receipt of "played" waits for it). */
+  get wroteId(): string | null { return this.wrote; }
 
   /** Puts back exactly what this player wrote last frame (grant children first, then the tracks). */
   restore(): void {
@@ -167,7 +179,10 @@ export class HerActionPlayer {
     if (gate.cut) { this.stop(); return this.getState(); }
     const playing = this.current;
     if (!playing) return this.getState();
-    const delta = Number.isFinite(deltaSeconds) && deltaSeconds >= 0 ? Math.min(deltaSeconds, 0.25) : 0;
+    // A frame longer than a quarter second is a throttled window coming back, not a slow frame: advancing it by 0.25 s (7.5 source frames)
+    // makes one drawn frame jump 20–35° (and, on the akimbo's contact, 0.5 palm lengths). Advance one source frame instead: the clip resumes
+    // from where it was shown and catches up in real time afterwards; at 10 fps (0.1 s) the whole frame is still taken.
+    const delta = Number.isFinite(deltaSeconds) && deltaSeconds >= 0 ? (deltaSeconds > 0.25 ? 1 / 30 : Math.min(deltaSeconds, 0.25)) : 0;
     playing.elapsed = Math.min(playing.duration, playing.elapsed + delta);
     if (!playing.sized && delta > 0) this.sizeFades(playing);
     // Nothing shown yet: giving way is simply not starting.
@@ -189,7 +204,7 @@ export class HerActionPlayer {
         if (!this.read(track, playing.elapsed * playing.rate) || !finite(track.bone.quaternion)) { track.path.reset(); continue; }
         track.base.copy(track.bone.quaternion);
         this.compose(playing.mode, track, this.weight, track.bone.quaternion);
-        track.applied = true;
+        track.applied = true; this.wrote = playing.id;
       } catch { /* one bad sample never blocks the other bones or the restore */ }
     }
     for (const grant of playing.grants) {
@@ -220,7 +235,8 @@ export class HerActionPlayer {
     return { active: !!playing, id: playing?.id ?? null, mode: playing?.mode ?? null, phase,
       elapsedMs: (playing?.elapsed ?? 0) * 1_000, durationMs: (playing?.duration ?? 0) * 1_000, weight: this.weight,
       fadeInMs: (playing?.fadeIn ?? 0) * 1_000, fadeOutMs: (playing?.fadeOut ?? 0) * 1_000, yieldMs: playing?.yieldFrom != null ? playing.yieldDuration * 1_000 : 0,
-      trackNames: playing?.tracks.map(track => track.name) ?? [], grants: playing?.grants.length ?? 0 };
+      trackNames: playing?.tracks.map(track => track.name) ?? [], grants: playing?.grants.length ?? 0,
+      action: playing?.action ?? null, sourceFrame: playing ? playing.elapsed * playing.rate * 30 : 0 };
   }
 
   dispose(): void {

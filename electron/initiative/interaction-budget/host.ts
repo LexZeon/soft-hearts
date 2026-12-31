@@ -114,6 +114,15 @@ export class InteractionBudgetHost implements InteractionBudget {
     return budgetAgainAfter(after === 'game' ? 'game' : 'invite', entry?.now.weights, this.knobs);
   }
 
+  /** The computer's clock was moved (electron/mood/mood-clock.ts): what was earned and what grows back go on from where they were. */
+  clockMoved(by: number): void {
+    for (const entry of this.characters.values()) {
+      const s = entry.state;
+      entry.state = { ...s, at: s.at + by, startedAt: s.startedAt + by, interactions: s.interactions.map(at => at + by),
+        spends: s.spends.map(one => ({ ...one, at: one.at + by })), log: s.log.map(one => ({ ...one, at: one.at + by })) };
+    }
+  }
+
   view(characterId: string): InteractionBudgetView | null {
     const entry = validId(characterId) ? this.characters.get(characterId) : undefined;
     if (!entry) return null;

@@ -16,7 +16,7 @@ export { HomeView } from './home';
 export { PANEL_PAGES, PANEL_SECTIONS, sectionsOf, sectionById } from './panel-registry';
 export type { PanelPageId, PanelSection } from './panel-registry';
 export type { ControlNavigationLeaf, ControlNavigationNode } from './control-navigation-state';
-export { cameraRefusalAction, conciseFailure, NOTICE_ACTIONS, readingRefusalAction, voiceFailureAction, voiceRefusalAction, voiceUnheardLine } from './notice-policy';
+export { cameraRefusalAction, conciseFailure, NOTICE_ACTIONS, readingRefusalAction, sayUnheard, voiceFailureAction, voiceRefusalAction, voiceUnheardLine } from './notice-policy';
 export type { NoticeAction } from './notice-policy';
 // Keeping edits made while a save is pending.
 export { mergeSettings } from './settings-merge';

@@ -10,8 +10,10 @@
  * names the installed tools, never a number.
  */
 import type { IUniform, Material, WebGLProgramParametersWithUniforms, WebGLRenderer } from 'three';
+import { fitted } from './attribute-room';
+import { giveUniforms } from './layer-uniforms';
 import { STAGE_ORDER, addMaterialStage, removeMaterialStage, type MaterialStage } from './material-hook';
-import { JELLY_BODY } from '../jelly/soft-shader';
+import { JELLY_BODIES } from '../jelly/soft-shader';
 import type { DeformTool } from './tool';
 
 const MARK = '/* soft-hearts deform v1 */';
@@ -82,8 +84,8 @@ ${tierBody(tools, 'always')}${tierBody(tools, 'acted')}${tierBody(tools, 'held')
 `;
   const out = vertexShader.replace(COMMON, () => `${COMMON}\n${declare}`).replace(PAINTED, '$1shDeformBase$2').replace(WORLDPOS, () => `${DEPTH}${WORLDPOS}`);
   // The jelly's body follows skinning when it is on: the base goes before it, the tools after it.
-  const jelly = out.includes(`${SKINNING}\n${JELLY_BODY}`);
-  return jelly ? out.replace(`${SKINNING}\n${JELLY_BODY}`, () => `${SKINNING}${base}\n${JELLY_BODY}${moves}`)
+  const jelly = JELLY_BODIES.find(body => out.includes(`${SKINNING}\n${body}`));
+  return jelly ? out.replace(`${SKINNING}\n${jelly}`, () => `${SKINNING}${base}\n${jelly}${moves}`)
     : out.replace(SKINNING, () => `${SKINNING}${base}${moves}`);
 }
 
@@ -114,13 +116,13 @@ export class DeformMaterialPatch {
       hook: previousHook => function (this: Material, shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) {
         previousHook.call(this, shader, renderer);
         if (!state.live) return;
-        const changed = injectDeform(shader.vertexShader, tools);
+        const changed = fitted(this, shader, renderer, 'the soft layer', injectDeform(shader.vertexShader, tools));
         if (changed === null) { self.unsupported++; return; }
         Object.assign(shader.uniforms, uniforms);
         shader.vertexShader = changed;
       },
       key: previousKey => function (this: Material) {
-        const base = previousKey.call(this);
+        const base = previousKey.call(this); if (state.live) giveUniforms(this, uniforms);
         return state.live ? `${base}${suffix}` : base;
       },
     };

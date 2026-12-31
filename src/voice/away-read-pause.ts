@@ -33,6 +33,8 @@ export class AwayReadPause {
   private paused: { replyId: string; at: number } | null = null;
   private resumeTimer: unknown = null;
   private endTimer: unknown = null;
+  /** The sentence being heard: a later one with nothing to say is reported while this one still sounds (c642 20). */
+  private sounding: { replyId: string; index: unknown } | null = null;
   /** Pauses and how they ended, for tests and the developer line. */
   readonly counts = { paused: 0, resumed: 0, ended: 0, cancelled: 0 };
   constructor(private readonly ports: AwayReadPorts) {}
@@ -41,8 +43,12 @@ export class AwayReadPause {
   get active(): boolean { return this.paused !== null; }
 
   /** A sentence of her reply ended (or had nothing to say) in this window: the place to pause, if you are away now. */
-  segment(fact: { replyId?: unknown; phase?: unknown } | null | undefined): void {
-    if (this.paused || !fact || typeof fact.replyId !== 'string' || (fact.phase !== 'end' && fact.phase !== 'skip')) return;
+  segment(fact: { replyId?: unknown; segmentIndex?: unknown; phase?: unknown } | null | undefined): void {
+    if (!fact || typeof fact.replyId !== 'string') return;
+    if (fact.phase === 'start') { this.sounding = { replyId: fact.replyId, index: fact.segmentIndex }; return; }
+    if (fact.phase === 'end' && this.sounding?.replyId === fact.replyId && this.sounding.index === fact.segmentIndex) this.sounding = null;
+    if (this.paused || (fact.phase !== 'end' && fact.phase !== 'skip')) return;
+    if (fact.phase === 'skip' && this.sounding?.replyId === fact.replyId) return; // not a sentence end: her words are still coming out
     if (!awayForReading(this.read(() => this.ports.attention(), null), this.knobs)) return;
     if (this.read(() => this.ports.reading(), null) !== fact.replyId) return; // that reply is not being read here any more
     this.paused = { replyId: fact.replyId, at: this.ports.now() };
@@ -68,6 +74,7 @@ export class AwayReadPause {
 
   /** Her reading was stopped or replaced (a stop, a new message, a new line): the pause goes with it, nothing more. */
   cancel(): void {
+    this.sounding = null; // a stopped sentence reports no end
     if (!this.paused) return;
     this.counts.cancelled++;
     this.release(null);

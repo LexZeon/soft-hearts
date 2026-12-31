@@ -1,0 +1,12 @@
+[
+ {"id":"kin-dad","lang":"zh","messages":[{"role":"user","content":"爸今天又把阳台的花浇死了"},{"role":"assistant","content":"叔叔也太热情了。"},{"role":"user","content":"外公在旁边笑了半天"}],"want":[["爸","爸爸"],["外公"]],"ok":["阳台","花"]},
+ {"id":"places","lang":"zh","messages":[{"role":"user","content":"下个月回绍兴，想去仓桥直街逛逛"},{"role":"assistant","content":"记得带块臭豆腐回来。"},{"role":"user","content":"臭豆腐带不回来啦"}],"want":[["绍兴"],["仓桥直街"]],"ok":["臭豆腐"]},
+ {"id":"breakfast","lang":"zh","messages":[{"role":"user","content":"早上绕路去阿婆生煎排了二十分钟"},{"role":"assistant","content":"值不值呀？"},{"role":"user","content":"值，汤汁烫到我了"}],"want":[["阿婆生煎"]],"ok":["生煎"]},
+ {"id":"hamster","lang":"zh","messages":[{"role":"user","content":"我那只仓鼠团子最近胖得跑轮都转不动"},{"role":"assistant","content":"团子要减肥了。"},{"role":"user","content":"它还藏瓜子"}],"want":[["团子"]],"ok":["仓鼠","跑轮","瓜子"]},
+ {"id":"driving","lang":"zh","messages":[{"role":"user","content":"明天科目二考试，倒车入库还是压线"},{"role":"assistant","content":"别慌，看准点位就打方向。"},{"role":"user","content":"教练说我手太慢"}],"want":[["科目二","科目二考试"]],"ok":["倒车入库","教练","考试"]},
+ {"id":"car","lang":"zh","messages":[{"role":"user","content":"新车的车机太难用了，导航老卡"},{"role":"assistant","content":"重启一下试试？"},{"role":"user","content":"重启了，明天去4S店问问"}],"want":[["车机"],["4S店"]],"ok":["导航","新车","车"]},
+ {"id":"traditional","lang":"zh","messages":[{"role":"user","content":"週末去順昌找外婆，她包了粽子"},{"role":"assistant","content":"有口福啦。"},{"role":"user","content":"外婆的粽子最好吃"}],"want":[["順昌","顺昌"],["外婆"]],"ok":["粽子"]},
+ {"id":"roommate","lang":"zh","messages":[{"role":"user","content":"室友小鱼把我的充电器拿走了"},{"role":"assistant","content":"让小鱼还回来。"},{"role":"user","content":"小鱼说她以为是自己的"}],"want":[["小鱼"]],"ok":["充电器","室友"]},
+ {"id":"en-kin","lang":"en","messages":[{"role":"user","content":"dad finally fixed the sink and Al from next door took the credit"},{"role":"assistant","content":"Poor dad."},{"role":"user","content":"grandma sided with Al"}],"want":[["dad"],["Al"],["grandma"]],"ok":["sink"]},
+ {"id":"en-places","lang":"en","messages":[{"role":"user","content":"flying to Lisbon on Friday, going to eat at Time Out Market"},{"role":"assistant","content":"Eat one pastry for me."},{"role":"user","content":"pasteis de nata, obviously"}],"want":[["Lisbon"],["Time Out Market"]],"ok":["pasteis de nata","pastry"]}
+]

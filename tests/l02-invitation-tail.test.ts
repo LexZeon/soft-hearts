@@ -1,7 +1,8 @@
 // L-02 #4 (docs/claude/2026-11-26-l02-power-cut.md; the lead came from DeepSeek's L-02 report): text-invitations.jsonl is appended
 // exactly like the chat journal, but only the chat journal recognised an incomplete last append. A power cut during one invitation
 // write made load() fail on every start, and the memorial invitations stayed off for good (the file was there, never read). Now both
-// journals recover the same way: what was completely written comes back, the user is told, and damage inside the file still refuses.
+// journals recover the same way: what was completely written comes back and the user is told. Damage inside the file costs only that line
+// (2026-12-11, docs/claude/2026-12-11-deepseek-c517.md; until then it closed the whole archive) and the file stays as it is.
 // Real MemoryStore in a temporary folder, a made-up invitation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,13 +44,15 @@ for (const [what, tail] of [
   }));
 }
 
-test('L-02 · damage inside the invitation archive (not its last line) still refuses and names the right file', async () => owned(async directory => {
-  await oneInvitation(directory);
+test('L-02 · damage inside the invitation archive (not its last line) costs only that line and names the right file', async () => owned(async directory => {
+  const handle = await oneInvitation(directory);
   const file = path.join(directory, 'text-invitations.jsonl');
   const lines = (await readFile(file, 'utf8')).split('\n');
   const damaged = [lines[0], '{"broken', ...lines.slice(1)].join('\n');
   await writeFile(file, damaged);
   const store = new MemoryStore(directory, 'text-invitations');
-  await assert.rejects(store.load(), /text-invitations\.jsonl/);
+  await store.load();
+  assert.equal(store.read(scope, handle.recordId, {}, at)!.messages[0].content, input.text);
+  assert.match(store.getNotice() ?? '', /text-invitations\.jsonl 里有 1 行读不出来/);
   assert.equal(await readFile(file, 'utf8'), damaged, 'the original is kept untouched');
 }));

@@ -3,8 +3,9 @@
 //
 //  - step 2 (the user comes to her): ONE private line in that turn's context (askLine); she decides whether and how to ask;
 //  - step 3 (she speaks first): the same plan becomes one of the loosen plan's topics (topicText), through the impulse -> regulation path.
-// Never a guilt lever (principle 6 and its supplement): the lines never say the user did not tell her, never ask for results as a duty, and
-// a plan that sounds tender (loss, hospital, court, a layoff...) gets a gentler line in step 2 and no opening at all in step 3.
+// I-309: what she is handed is what happened, with no way of doing it and no "don't"; the user's own words reach her as
+// they are and nothing here reads them for "别问". Never a guilt lever: the lines never say the user did not tell her, and
+// a plan that sounds tender (loss, hospital, court, a layoff...) gets no opening at all in step 3.
 
 import type { UpcomingKnobs } from './knobs';
 import { UPCOMING_KNOBS } from './knobs';
@@ -15,7 +16,7 @@ export const TENDER_PLAN = /分手|离婚|葬礼|追悼|告别|去世|复查|体
 export const isTenderPlan = (what: string, said = ''): boolean => TENDER_PLAN.test(`${what} ${said}`);
 
 /** Why she does not ask right now (null: she may). Closed values. */
-export type AskHold = 'night' | 'asleep' | 'user-low';
+export type AskHold = 'night' | 'asleep' | 'user-low' | 'she-hurt';
 
 export interface AskFloorInput {
   /** The user's local hour, 0-23. */
@@ -23,10 +24,13 @@ export interface AskFloorInput {
   readonly asleep: boolean;
   /** The user's state she read (shared/senses/user-state.ts), or null. */
   readonly userState: string | null;
+  /** She is still hurt about something (I-263, mood snapshot's `hurt`; absent or false: as before). */
+  readonly sheHurt?: boolean;
 }
 
 /**
- * The floor for asking about a plan (both steps): the dead of night, her being asleep, the user low or irritated. Not knobs: the user's
+ * The floor for asking about a plan (both steps): the dead of night, her being asleep, the user low or irritated, or she herself still hurt
+ * (the plan stays; she asks once it has passed, the user's own questions are not touched). Not knobs: the user's
  * well-being and her sleep. The late-night range is the plan's "凌晨 0 点到 6 点" (knobs.ask.nightFrom / nightTo, so it can be moved).
  */
 export function askFloor(input: AskFloorInput, knobs: UpcomingKnobs = UPCOMING_KNOBS): AskHold | null {
@@ -35,6 +39,7 @@ export function askFloor(input: AskFloorInput, knobs: UpcomingKnobs = UPCOMING_K
   const hour = Number.isFinite(input.hour) ? input.hour : 12;
   if (nightFrom < nightTo ? hour >= nightFrom && hour < nightTo : hour >= nightFrom || hour < nightTo) return 'night';
   if (input.userState === 'low' || input.userState === 'annoyed') return 'user-low';
+  if (input.sheHurt === true) return 'she-hurt';
   return null;
 }
 
@@ -60,28 +65,22 @@ export function mentionsPlan(userText: string, what: string): boolean {
   return false;
 }
 
-/** "别问了" and the like: the user does not want to be asked. Closes every plan due now. */
-export const STOP_ASKING = /别问|不用问|不要问|别再问|不必问|别提这|不想提/u;
-export const wantsNoAsk = (userText: string): boolean => STOP_ASKING.test(userText.normalize('NFKC'));
-
 /** A plan's words as she may read them in a private line: no quotes, line breaks or tags, bounded. */
 const plain = (value: string, max: number): string => Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>`「」"]/gu, ' ').replace(/\s+/gu, ' ').trim()).slice(0, max).join('');
 
-export interface PlanWords { readonly what: string; readonly said: string }
+export interface PlanWords { readonly what: string; readonly said: string; /** When it was noted (ms); absent: no date is written. */ readonly createdAt?: number }
 
-/**
- * Step 2: the one line in the turn's private context. Says what she remembers and that the time has passed; she decides whether to ask and
- * how, by her own character. No sample sentence. No complaint that the user did not tell her. Tender plans: only a gentle, optional care.
- */
-export function askLine(plan: PlanWords): string {
+/** The facts both doors hand her (I-309): the words, the day it was noted (which can be later than the day it was said), that the time has passed. */
+function planFacts(plan: PlanWords, language: string): string {
   const what = plain(plan.what, 24), said = plain(plan.said, 16);
-  const head = `你记得用户说过${said}有「${what}」这件事，那个时间已经过去了，他这轮还没提。`;
-  if (isTenderPlan(plan.what, plan.said))
-    return `${head}这件事可能让他心里不轻松：只在气氛合适时轻轻关心一下，不追问、不要他交代结果，他不接就算了；不提"记录""提醒"，不带一点责怪。`;
-  return `${head}合适的话，按你的性格自然问一句他怎么样；他不想说或心情不好就别追问；不提"记录""提醒"，不带一点责怪。`;
+  const at = typeof plan.createdAt === 'number' && Number.isFinite(plan.createdAt) ? new Date(plan.createdAt) : null;
+  if (language === 'en')
+    return `The user said they had "${what}" (their words for when: ${said}${at ? `; noted on ${at.getMonth() + 1}/${at.getDate()}` : ''}). That time has passed, and they have not brought it up`;
+  return `用户说过${said}有「${what}」${at ? `（${at.getMonth() + 1} 月 ${at.getDate()} 日记下的）` : ''}。那个时间过了，用户还没提起`;
 }
+
+/** Step 2: the one line in the turn's private context. */
+export const askLine = (plan: PlanWords, language = 'zh-CN'): string => `${planFacts(plan, language)}${language === 'en' ? '.' : '。'}`;
 
 /** Step 3: the text a "plan" topic carries (never offered for a tender plan: nothing is pushed out of the blue about those). */
-export function topicText(plan: PlanWords): string {
-  return `他说过${plain(plan.said, 16)}有「${plain(plan.what, 24)}」，时间已经过去了，他还没提。自然问一句他怎么样，不追问、不带一点责怪，不提"记录""提醒"`;
-}
+export const topicText = (plan: PlanWords, language = 'zh-CN'): string => planFacts(plan, language);

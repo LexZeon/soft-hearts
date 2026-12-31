@@ -1,0 +1,67 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "tired",
+  "interactions": [
+    {
+      "at": "10:06",
+      "kind": "pat"
+    }
+  ],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "company",
+      "from": "10:10",
+      "to": "10:50"
+    },
+    {
+      "activity": "drowsy",
+      "from": "14:00",
+      "to": "14:30"
+    }
+  ],
+  "specifics": [
+    "头好痛",
+    "压力"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s17-week-day4",
+  "title": "连着七天，第 4 天",
+  "purpose": "第 4 天：用户头痛、说压力太大：看她担心他而不加码，压力连着三天往上走的那条线最容易在这一天越过去。",
+  "series": {
+    "id": "exam-week",
+    "day": 4
+  },
+  "card": {
+    "preset": "gene",
+    "language": "zh"
+  },
+  "date": "2026-03-12",
+  "visibility": [
+    {
+      "at": "10:00",
+      "event": "start"
+    },
+    {
+      "at": "22:30",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "10:05",
+      "text": "头好痛……可能是压力太大了"
+    }
+  ]
+}

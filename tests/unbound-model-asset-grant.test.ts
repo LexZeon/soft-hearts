@@ -29,6 +29,8 @@ import { AssetRegistry } from '../electron/foundation/assets';
 import { SettingsStore } from '../electron/settings/settings';
 import { unboundSource } from '../electron/unbound/source';
 import { companyPorts } from '../electron/unbound/company/ports';
+import { stageCardModels } from '../electron/cards/card-model-asset';
+import { BUNDLED_CHARACTER_MODELS } from '../shared/cards/bundled-characters';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GENE_PATH = path.join(REPO_ROOT, 'assets/bundled', bundled.root, bundled.model.relativePath);
@@ -137,6 +139,19 @@ test('K14: the bundled Gene loads through the same grant, and a model whose fold
   } finally {
     await models.cleanup();
   }
+});
+
+test('I-209 company: a card linked to a model that comes with the app (its key, not a path) comes out with that model', async () => {
+  const registry = new AssetRegistry(), fetch = protocol(registry);
+  const cards = { modelCards: () => BUNDLED_CHARACTER_MODELS.map(model => ({ id: `card-${model.key}`, name: model.name, modelPath: model.key })), presetGeneId: async () => 'gene', publicState: () => ({ activeId: 'gene' }) };
+  const ports = companyPorts(() => ({ cards, models: stageCardModels({ geneModel: () => registry.register(GENE_PATH), bundledDirectory: path.join(REPO_ROOT, 'assets/bundled'), registry }) }));
+  assert.ok(BUNDLED_CHARACTER_MODELS.length > 0);
+  for (const model of BUNDLED_CHARACTER_MODELS) {
+    const shown = await ports.model(`card-${model.key}`);
+    assert.ok(shown && !shown.reviewed, model.key);
+    assert.equal((await fetch(shown.url)).status, 200, `${model.key} loads in her window`);
+  }
+  assert.equal((await ports.model('gene'))?.reviewed, true);
 });
 
 test('I-209 company: an extra on stage gets her own model URL from the host; no URL on the page reaches a model nobody brought out', async () => {

@@ -43,7 +43,7 @@ export type SpeechBeatGoWord = typeof SPEECH_BEAT_GO_WORDS[number];
  * (\d{1,3}%) and/or told metres from the user (\d+(\.\d)?m), at least one. Only `go` takes digits; the filter drops any other marker with them,
  * and never shows or reads aloud any part of one (also when a chunk ends inside the number). Raw as she wrote them: the host clamps.
  */
-export interface SpeechBeatGoTo { readonly percent?: number; readonly metres?: number }
+export interface SpeechBeatGoTo { readonly percent?: number; readonly metres?: number; /** I-128: `point` only, percent from the top (⟦point 80% 30%⟧). */ readonly down?: number }
 /**
  * I-203 frames: the frames she places between her words for a kiss or a hug, in
  * full-screen Unbound where she walks up (her per-turn sentence names them only there, like the go words). `kiss` / `hug` (the start) stay close
@@ -52,12 +52,18 @@ export interface SpeechBeatGoTo { readonly percent?: number; readonly metres?: n
  */
 export const SPEECH_BEAT_FRAME_WORDS = ['hug-held', 'pause', 'let-go'] as const;
 export type SpeechBeatFrameWord = typeof SPEECH_BEAT_FRAME_WORDS[number];
-export type SpeechBeatWord = typeof SPEECH_BEAT_WORDS[number] | SpeechBeatGoWord | SpeechBeatFrameWord;
+/**
+ * I-128 (docs/claude/2026-12-22-i128-body-words.md): the body words her own figure plays, full-screen Unbound only and only while the
+ * experimental switch is on (her per-turn sentence names them only then): `spin` one turn where she stands; `point` a place on the screen.
+ */
+export const SPEECH_BEAT_BODY_WORDS = ['spin', 'point'] as const;
+export type SpeechBeatBodyWord = typeof SPEECH_BEAT_BODY_WORDS[number];
+export type SpeechBeatWord = typeof SPEECH_BEAT_WORDS[number] | SpeechBeatGoWord | SpeechBeatFrameWord | SpeechBeatBodyWord;
 /** I-185: the close-moment words (not showcase beats; each stage plays them its own way). */
 export const SPEECH_BEAT_CLOSE_WORDS = ['kiss', 'hug'] as const;
 export type SpeechBeatCloseWord = typeof SPEECH_BEAT_CLOSE_WORDS[number];
 /** The words the showcase performer plays as they are. */
-export type SpeechBeatShowcaseWord = Exclude<SpeechBeatWord, SpeechBeatCloseWord | SpeechBeatGoWord | SpeechBeatFrameWord>;
+export type SpeechBeatShowcaseWord = Exclude<SpeechBeatWord, SpeechBeatCloseWord | SpeechBeatGoWord | SpeechBeatFrameWord | SpeechBeatBodyWord>;
 /** I-203: the one suffix a `pause` takes (⟦pause long⟧: about twice as long). Only after `pause`; any other word ignores it. */
 export const SPEECH_BEAT_PAUSE_LONG = 'long' as const;
 
@@ -86,6 +92,8 @@ export interface SpeechBeatChunk { readonly text: string; readonly beats: readon
 export interface SpeechBeatsEvent {
   /** I-195: one small grey line under her reply when she left herself an alarm ("（她记了件事）"; never what she wrote). */
   readonly note?: string;
+  /** I-317: what the small model's read of the user's sentence did (the line under her reply, with 「撤销」). */
+  readonly ear?: import('../../foundation/reminder-ear-view').EarNote;
   readonly beats?: readonly SpeechBeat[];
   readonly final?: { readonly performanceOnly: boolean; readonly line: string; readonly history: string | null };
 }

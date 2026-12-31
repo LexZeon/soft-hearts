@@ -30,34 +30,20 @@ import { LIFE_KNOB_DEFAULTS, lifeDrives, lifeRates, patchLifeKnobs, type LifeKno
 import { PresenceTracker, reactionFor, temperDrives, CUE_WORDS, REACTION_TIMING, type LifeCue } from './reactions';
 import { LIFE_ACTIONS, lifeAction } from './registry';
 import { endsAction, isUserEndCause, type ActionKind, type UserEndCause } from '../action-ends'; // the one interruption arbiter
-import { GO_WAIT_MS, GoOutcomes, chosenSpotOpen, chosenSpotUntil, goBlock, goDecide, goStayWhyOfBlock, goStayedRow, goWentRow, metresBetween, parseGoBeatAsk, placeMovedRow, type GoBeatAnswer, type GoOutcome, type GoStayWhy, type GoTarget, type GoWord, type LifeJournalRow } from '../her-position'; // I-193: her reply's "go where" words
+import type { BodyLink } from '../../actions'; // I-279: her body's one ledger
+import { GO_WAIT_MS, GoOutcomes, chosenSpotOpen, chosenSpotUntil, goBlock, goDecide, goStayWhyOfBlock, goStayWhyOfBody, goStayedRow, goWentRow, metresBetween, parseGoBeatAsk, placeMovedRow, type GoBeatAnswer, type GoOutcome, type GoStayWhy, type GoTarget, type GoWord, type LifeJournalRow } from '../her-position'; // I-193: her reply's "go where" words
 import { DOING_WORDS, FOREGROUND_WORDS, lifeSignals, type LifeSignals } from './signals';
 import { WANDER_FASTER } from './actions/place';
+import { FAST_PHASES, ownBody } from './alone';
+import { LIFE_TIMING } from './timing';
+import { WORRIED_WALK, WorriedWalk, worriedSpeed, worriedSpot } from './worried-walk'; // I-313
+import { BACK_STEP_M } from '../camera-view/answer';
 import { noticeable, parseLifeReport, planEnd, type LifeCancelReason, type LifeLevel, type LifePlan } from './types';
 import type { LifeCommand } from './types';
 import type { LifeView } from './view';
 
 export type { LifeView };
-
-/** Fixed rules (not knobs). */
-export const LIFE_TIMING = Object.freeze({
-  /** A click on her counts as you interacting for this long (ms). */
-  clickHoldMs: 8_000,
-  /** Step 5: a pull counts as you interacting from its start until its end report, at most this long without one (ms). */
-  pullLeaseMs: 120_000,
-  /** Her reply counts as still coming out this long after its last word (ms; reading aloud is its own signal). */
-  replyTailMs: 6_000,
-  /** You answered her coming closer: during the walk or this long after it (ms). */
-  answerWindowMs: 25_000,
-  /** The page never reported the end: over after the plan's own length plus this (ms). */
-  reportSlackMs: 20_000,
-  /** The schedule draws each next time this much around the action's interval. */
-  jitter: [0.6, 1.4] as const,
-  /** The first time after she comes out: this part of the interval at most. */
-  firstShare: [0.25, 0.8] as const,
-  /** Fast-forward: schedules and gaps run this many times faster; the scripted day lasts this long (ms). */
-  fastSpeed: 20, fastDayMs: 6 * 60_000,
-});
+export { LIFE_TIMING };
 
 export interface LifeReadings { idleSeconds: unknown; state: unknown; pose: unknown; activity: unknown; talkedAt: unknown; sound: unknown }
 export interface LifePorts {
@@ -83,58 +69,31 @@ export interface LifePorts {
   noticed?(cue: LifeCue): void;
   /** You started talking, not to her (the fact only), or you answered her coming closer: for the interaction history. */
   happened?(kind: 'talked' | 'answered' | 'pulled-along'): void;
-  /** Batch B: a game, an offer or her reach for your hand is on (you are playing with her: whatever she does eases out, a walk brakes). */
-  playing?(): boolean;
+  /**
+   * I-279: her body's ledger (shared/behaviors/body-hold; the app's one, electron/wiring/body-hold-wiring.ts). Her walks hold it; a "go where" word
+   * and her own walk ask it; a game, an offer or her reach on it is you playing with her (whatever she does eases out). Absent: one of her own
+   * (asleep, a pull and a peek read from these ports and link; nothing else holds her).
+   */
+  body?: BodyLink;
   /** A repeating timer (the host's one-second beat when there is no peek); returns a stop function. */
   every(ms: number, run: () => void): () => void;
   /** I-193: one row per "go where" word (went / stayed and why) and one per walk of hers that ended (closed words and metres only). */
   journal?(row: LifeJournalRow): void;
 }
-export interface LifeLink {
-  /** She is out and her window is on screen. */
-  shown(): boolean;
-  fullscreen(): boolean;
-  /** She is out at all (the senses she reads exist only then). */
-  out(): boolean;
-  send(command: LifeCommand): void;
-  /** Where she stands now (null before her world is known), and a spot on her floor. */
-  here(): LifeSpot | null;
-  toWorld(spot: LifeSpot): { xM: number; depthM: number } | null;
-  /** A walk ended: she stands here now (world m). */
-  arrived(at: { xM: number; depthM: number }): void;
-  /** I-193: she would stand over a window that must stay clear (the one you are using) at this spot. Absent today: the app has no reading of your windows. */
-  covers?(spot: LifeSpot): boolean;
-  /** I-193: how near "come-near" walks her (I-212: a size on the screen): the default place's, else a chest-up framing for her height; null: not known. */
-  nearSize?(): number | null;
-  /** I-193: the nearest she walks to by herself, "only the face" (her-position/reach.ts); null: not known. */
-  nearestSize?(): number | null;
-  /** I-193 numbers: ⟦go 30% 1.2m⟧ as a spot on this screen for her height (metres through screen-terms only); null: cannot be converted. */
-  goTarget?(target: GoTarget): { across?: number; size?: number } | null;
-  /** I-193: the display has a taskbar (its work area is smaller than the display): her rough-position line may name it. */
-  taskbar?(): boolean;
-  peekActive(): boolean;
-  /** Something the arbiter says ends a peek or a close moment (today only a game: a new action of hers): it backs off. */
-  interruptPeek(cause: string): void;
-  /** You ended one of her own things directly (a large pull, a click): her next turn hears it once and the journal gets a row. */
-  interrupted?(action: ActionKind, by: UserEndCause): void;
-  changed(): void;
-}
+export type { LifeLink } from './link';
+import type { LifeLink } from './link';
 
 interface Running { id: string; action: string; level: LifeLevel; plan: LifePlan; startedAt: number; trial: boolean; easing: boolean; answerable: boolean; cue: LifeCue | null; deadline: number;
   /** I-193: she chose this walk in her reply (a "go where" word): a call, her reply, her reading aloud or your typing do not end it. */
   chosen?: boolean;
   /** Where the walk began (world m), for the journal's "how many metres she moved". */
-  from?: { xM: number; depthM: number } | null }
+  from?: { xM: number; depthM: number } | null;
+  /** A chosen walk still on: what her next turn reads of it; null once the page says where she stopped. */
+  told?: GoOutcome | null }
 interface Answerable { startedAt: number; endedAt: number | null; answered: boolean }
 interface Reaction { action: string; cue: LifeCue; until: number }
 
 const safe = <T>(read: () => T, fallback: T): T => { try { const value = read(); return value ?? fallback; } catch { return fallback; } };
-const FAST_PHASES = Object.freeze([
-  { words: '快进：你在忙', doing: 'busy' as const, idle: 3, A: null },
-  { words: '快进：你停下来了', doing: 'paused' as const, idle: 120, A: null },
-  { words: '快进：她困了', doing: 'paused' as const, idle: 200, A: 0.85 },
-  { words: '快进：平常', doing: 'unknown' as const, idle: null, A: null },
-]);
 
 export class LifeHost {
   private knobs: LifeKnobs = { ...LIFE_KNOB_DEFAULTS };
@@ -152,6 +111,7 @@ export class LifeHost {
   private peekWasActive = false;
   private streaming = false;
   private replyUntil = 0;
+  private seenAt = -Infinity;
   private clickedAt = -Infinity;
   private pulledUntil = -Infinity;
   /** I-205b: until when the spot she chose in her reply is hers (her-position/keep.ts); a pull ends it. */
@@ -163,10 +123,14 @@ export class LifeHost {
   private lastRates: LifeRates | null = null;
   private lastSituation: LifeSituation | null = null;
   /** I-193: a chosen walk waiting for a small move of hers to ease out (dropped after GO_WAIT_MS). */
-  private pendingGo: { plan: LifePlan; at: number; stayMinutes: number; word: GoWord; metres: number | null; target: GoTarget | null } | null = null;
+  private pendingGo: { plan: LifePlan; at: number; stayMinutes: number; word: GoWord; metres: number | null; target: GoTarget | null; short: boolean } | null = null;
+
+  /** I-279: who has her body (the app's ledger, or her own: asleep, a pull and a peek read here). */
+  private readonly body: BodyLink;
 
   constructor(private readonly ports: LifePorts, private readonly link: LifeLink) {
     this.gaze = new GazeAttention(() => safe(() => ports.random(), 0.5));
+    this.body = ports.body ?? ownBody(() => safe(() => ports.asleep(), false), () => this.pulledNow, () => safe(() => link.peekActive(), false));
   }
 
   get active(): boolean { return !!this.current; }
@@ -216,28 +180,35 @@ export class LifeHost {
     const target: GoTarget | null = word === 'go' ? { ...(ask.percent !== undefined ? { percent: ask.percent } : {}), ...(ask.metres !== undefined ? { metres: ask.metres } : {}) } : null; // I-193 numbers, as she wrote them
     const block = goBlock(this.goGates(situation));
     if (block) return this.goStayed(word, goStayWhyOfBlock(block), target);
+    const body = this.body.ask('walk', 'reply'); // I-279: her body (asleep, a pull, a peek or kiss / hug, a game, an offer, a hand you hold)
+    if (body.verdict === 'refuse') return this.goStayed(word, goStayWhyOfBody(body.why), target);
     const context = this.context(now, situation, false, null);
     if (!context.here) return this.goStayed(word, 'no-place', target);
     const go = goDecide({ word, here: context.here, cursorAcross: ask.cursorAcross ?? null, random: context.random, drives: context.drives,
       nearSize: safe(() => this.link.nearSize?.() ?? null, null), covers: spot => safe(() => this.link.covers?.(spot) ?? false, false),
       nearestLimit: safe(() => this.link.nearestSize?.() ?? null, null), target: target ? safe(() => this.link.goTarget?.(target) ?? null, null) : null });
     if ('why' in go) { if (go.why === 'already-there') this.chosenSpotEnd = chosenSpotUntil(now); return this.goStayed(word, go.why, target); } // she chose to stay where she is: that is a choice too
-    const world = context.toWorld(go.spot);
-    if (!world) return this.goStayed(word, 'no-place', target);
+    const world = safe(() => this.link.stand ? this.link.stand(go.spot, true) : this.link.toWorld(go.spot), null);
+    if (!world) return this.goStayed(word, safe(() => this.link.toWorld(go.spot), null) ? 'no-room' : 'no-place', target); // a spot, but others have it
+    const short = 'short' in world;
     if (this.pendingGo) return this.goStayed(word, 'queued', target);
     const metres = metresBetween(safe(() => this.link.toWorld(context.here!), null), world);
     const plan: LifePlan = { action: 'place', level: 'place', keys: [{ t: 0 }], walk: { xM: world.xM, depthM: world.depthM, speedMps: go.speedMps }, amplitude: context.drives.amplitude, easeS: 1, waitQuickS: 0 };
-    if (this.current) { this.cancel('higher'); this.pendingGo = { plan, at: now, stayMinutes: go.stayMinutes, word, metres, target }; return 'go'; } // its row comes when it starts or is dropped
-    this.launchGo(plan, now, go.stayMinutes, word, metres, target);
+    // I-279: what holds her gives way first (her own reach goes back, her own walk brakes: "手收回，走过来"); the walk starts once it has let go.
+    const claim = this.body.claim('walk', 'reply');
+    if (claim.verdict === 'refuse') return this.goStayed(word, goStayWhyOfBody(claim.why), target);
+    if (this.current || claim.verdict !== 'start') { this.cancel('higher'); this.pendingGo = { plan, at: now, stayMinutes: go.stayMinutes, word, metres, target, short }; return 'go'; } // its row comes when it starts or is dropped
+    this.launchGo(plan, now, go.stayMinutes, word, metres, target, short);
     return 'go';
   }
 
   /** I-193: how her go-markers went since the last turn (fed by their journal rows), told once by her next turn's position line. */
   private readonly goOutcomes = new GoOutcomes();
-  takeGoOutcomes(): GoOutcome[] { return this.goOutcomes.take(this.now()); }
+  takeGoOutcomes(): GoOutcome[] { return this.goOutcomes.take(this.now(), this.current?.told ?? null); }
+  private cutGoWalk(): void { const walk = this.current?.told; if (walk) { this.current!.told = null; this.goOutcomes.cut(walk, this.now()); } }
   /** Every go-word leaves one row (I-193): this is the "she stayed" one. */
   private goStayed(word: GoWord, why: GoStayWhy, target: GoTarget | null = null): 'stay' { this.row(goStayedRow(word, why, target)); return 'stay'; }
-  private row(row: LifeJournalRow | null): void { if (row) { this.goOutcomes.note(row, this.now()); safe(() => { this.ports.journal?.(row); return true; }, false); } }
+  private row(row: LifeJournalRow | null): GoOutcome | null { if (!row) return null; const kept = this.goOutcomes.note(row, this.now()); safe(() => { this.ports.journal?.(row); return true; }, false); return kept; }
   /** A chosen walk that never started (it waited too long, a gate closed, she went in): its word's row says so. */
   private dropPendingGo(): void {
     const go = this.pendingGo;
@@ -248,23 +219,44 @@ export class LifeHost {
   /** Where she stands now in world metres: the start of a walk, for the journal's metres. */
   private startOfWalk(): { xM: number; depthM: number } | null { const here = this.here(); return here ? safe(() => this.link.toWorld(here), null) : null; }
 
-  private goGates(situation: LifeSituation) {
-    return { shown: situation.shown, asleep: situation.asleep, pulled: situation.pulled === true, playing: situation.playing === true, typing: situation.typing, busy: safe(() => this.link.peekActive(), false) };
-  }
+  /** The two facts that are not her body (her body: this.body, the one table). */
+  private goGates(situation: LifeSituation) { return { shown: situation.shown, typing: situation.typing }; }
   private startPendingGo(now: number, situation: LifeSituation): void {
     const go = this.pendingGo;
     if (!go) return;
-    if (now - go.at > GO_WAIT_MS || goBlock(this.goGates(situation))) { this.dropPendingGo(); return; }
-    if (this.current) return;
+    const body = this.body.ask('walk', 'reply');
+    if (now - go.at > GO_WAIT_MS || goBlock(this.goGates(situation)) || body.verdict === 'refuse') { this.dropPendingGo(); return; }
+    if (this.current || body.verdict !== 'start') return; // still giving way (her hand on its way back, a walk braking)
     this.pendingGo = null;
-    this.launchGo(go.plan, now, go.stayMinutes, go.word, go.metres, go.target);
+    this.launchGo(go.plan, now, go.stayMinutes, go.word, go.metres, go.target, go.short);
   }
-  private launchGo(plan: LifePlan, now: number, stayMinutes: number, word: GoWord, metres: number | null, target: GoTarget | null = null): void {
+  private readonly worry = new WorriedWalk();
+  private feels(): unknown { return safe<unknown>(() => this.ports.gazeMood?.(), null); }
+  /** I-313 (worried-walk.ts): her mood view changed, or a second passed: you are in danger, and she comes to you. */
+  worried(): void {
+    const now = this.now(), due = this.worry.due(this.feels(), now); if (!due) return;
+    const situation = this.situation(now), context = this.context(now, situation, false, null), here = context.here;
+    if (!here || !situation.shown || this.body.ask('walk', 'reply').verdict === 'refuse') return; // asked again in a second
+    const spot = worriedSpot({ here, urgent: due.urgent, place: safe(() => this.link.nearSize?.() ?? null, null), limit: safe(() => this.link.nearestSize?.() ?? null, null) });
+    const world = spot && safe(() => this.link.stand ? this.link.stand(spot, true) : this.link.toWorld(spot), null);
+    if (!world) { this.worry.done(); return; } // near enough, or no room: her body leans to you where she is
+    const claim = this.body.claim('walk', 'reply');
+    if (this.current || claim.verdict !== 'start') { this.dropPendingGo(); this.cancel('higher'); return; }
+    this.worry.done();
+    this.launchChosen({ action: 'place', level: 'place', keys: [{ t: 0 }], walk: { xM: world.xM, depthM: world.depthM, speedMps: worriedSpeed(due.urgent, context.drives.energy) }, amplitude: 1, easeS: 1, waitQuickS: 0 }, now, WORRIED_WALK.stayMinutes);
+  }
+  private launchGo(plan: LifePlan, now: number, stayMinutes: number, word: GoWord, metres: number | null, target: GoTarget | null = null, short = false): void {
+    this.launchChosen(plan, now, stayMinutes);
+    this.current!.told = this.row(goWentRow(word, metres, target, short));
+  }
+  private launchChosen(plan: LifePlan, now: number, stayMinutes: number): void {
     const id = `life-${now.toString(36)}-${++this.seq}`;
     this.current = { id, action: 'place', level: 'place', plan, startedAt: now, trial: false, easing: false, answerable: false, cue: null, chosen: true, from: this.startOfWalk(),
       deadline: now + (planEnd(plan) + 30) * 1000 + LIFE_TIMING.reportSlackMs };
-    this.row(goWentRow(word, metres, target));
+    this.body.begin({ id, kind: 'walk', source: 'reply', yield: () => this.cancel('higher') }); // I-279: her walk holds her body until she stands
     this.chosenSpotEnd = chosenSpotUntil(now);
+    this.clickedAt = -Infinity; // the click that opened the box is what she answers with this walk (trial 2026-12-26); one made while she walks still stops her
+    if (plan.walk) { const { xM, depthM } = plan.walk; safe(() => { this.link.heard?.({ xM, depthM }); return true; }, false); } // said again as it starts: a walk broken off for it cleared the stage's note
     this.nextAt.set('place', Math.max(this.nextAt.get('place') ?? 0, now + Math.max(0, stayMinutes) * 60_000));
     this.link.send({ type: 'start', id, plan, trial: false });
     this.link.changed();
@@ -272,6 +264,7 @@ export class LifeHost {
 
   /** The peek is about to start: may it? A lower action running is asked to ease out first (the peek tries again next second). */
   claim(): boolean {
+    if (WorriedWalk.holds(this.feels())) return false; // I-313: nothing playful while you are in danger
     const now = this.now(), situation = this.situation(now), decision = this.decide(now, situation, [{ id: 'peek', level: 'peek' }]);
     if (decision.kind === 'start' && decision.id === 'peek') return true;
     if (decision.kind === 'yield') this.cancel(decision.reason);
@@ -314,10 +307,11 @@ export class LifeHost {
     this.answerWatch(now);
     if (this.current && now > this.current.deadline) this.finish(now, null); // the page went quiet: over
     this.startPendingGo(now, situation);
+    this.worried();
     const decision = this.decide(now, situation, []);
     this.why = decision.kind === 'wait' ? (decision.why === 'user' && interaction ? INTERACTION_WORDS[interaction] : decision.why === 'quiet' ? LIFE_QUIET_WORDS[quietOf(situation)!] : ARBITER_WAIT_WORDS[decision.why]) : null;
     if (decision.kind === 'yield') this.yieldTo(decision.reason, interaction); // the arbiter's row for what runs: typing never ends it
-    else if (decision.kind === 'start') this.start(decision.id, now, situation, false);
+    else if (decision.kind === 'start' && !WorriedWalk.holds(this.feels())) this.start(decision.id, now, situation, false);
     if (this.fast && now - this.fast.startedAt > LIFE_TIMING.fastDayMs) this.fast = null;
     this.link.changed();
   }
@@ -340,11 +334,14 @@ export class LifeHost {
     const report = parseLifeReport(value), current = this.current;
     if (!report || !current || report.id !== current.id) return;
     if (report.at) {
+      const goal = current.plan.walk; // eased out on the way (your pull, your click, her next word): where she stopped is not where she was going
+      if (report.phase === 'easing' && goal && Math.hypot(report.at.xM - goal.xM, report.at.depthM - goal.depthM) > LIFE_TIMING.shortM) this.cutGoWalk();
+      current.told = null;
       safe(() => { this.link.arrived(report.at!); return true; }, false);
       if (!current.trial && current.plan.walk && current.from) { // I-193: one row per walk that ended (the start is spent with it)
         const metres = metresBetween(current.from, report.at);
         current.from = null;
-        this.row(placeMovedRow(current.chosen ? 'go-word' : 'own', this.here(), metres));
+        this.row(placeMovedRow(current.told !== undefined ? 'go-word' : 'own', this.here(), metres));
       }
     }
     if (report.phase === 'easing') current.easing = true;
@@ -354,8 +351,13 @@ export class LifeHost {
 
   /** She went in (or the window went): nothing carries over except the knobs. */
   stop(): void {
+    this.cutGoWalk(); // she went in on the way
+    if (this.current) this.body.end(this.current.id);
     this.current = null; this.dropPendingGo(); this.reactions = []; this.nextAt.clear(); this.tracker.reset(); this.facing = false;
     this.attending = null; this.attendSent = null; this.fast = null; this.peekWasActive = false; this.answerable = null;
+    this.pulledUntil = this.clickedAt = -Infinity; // I-279: a pull you were giving when she left ends with the window (its row is a probe: nothing carries over)
+    this.streaming = false; this.replyUntil = 0; // a reply under way ends unheard here: its 'done' goes to no window
+    this.chosenSpotEnd = this.interactionEndedAt = this.lastNoticeableEndAt = this.lastSituation = this.why = this.lastCue = null;
   }
 
   view(): LifeView {
@@ -378,7 +380,25 @@ export class LifeHost {
 
   // ---- inside ---------------------------------------------------------------------------------------------------------------
 
-  private now(): number { const value = safe(() => this.ports.clock(), Date.now()); return Number.isFinite(value) ? value : Date.now(); }
+  private now(): number {
+    const read = safe(() => this.ports.clock(), Date.now()), value = Number.isFinite(read) ? read : Date.now(), back = this.seenAt - value;
+    this.seenAt = value;
+    if (back > 0) this.comeAlong(back);
+    return value;
+  }
+  /** The clock was set back: every wait of hers that counts from it comes along. What she would compare with the app's saved times is dropped. */
+  private comeAlong(back: number): void {
+    for (const [key, at] of this.nextAt) this.nextAt.set(key, at - back);
+    this.clickedAt -= back; this.pulledUntil -= back; this.replyUntil -= back;
+    if (this.interactionEndedAt !== null) this.interactionEndedAt -= back;
+    if (this.lastNoticeableEndAt !== null) this.lastNoticeableEndAt -= back;
+    if (this.chosenSpotEnd !== null) this.chosenSpotEnd -= back;
+    if (this.current) { this.current.startedAt -= back; this.current.deadline -= back; }
+    if (this.pendingGo) this.pendingGo.at -= back;
+    if (this.fast) this.fast.startedAt -= back;
+    for (const reaction of this.reactions) reaction.until -= back;
+    this.answerable = null; this.tracker.reset();
+  }
   private speed(): number { return this.fast ? LIFE_TIMING.fastSpeed : 1; }
   private fastPhase(now: number) {
     if (!this.fast) return null;
@@ -398,7 +418,7 @@ export class LifeHost {
     return {
       shown: safe(() => this.link.shown(), false), asleep: safe(() => this.ports.asleep(), false), inCall: safe(() => this.ports.inCall(), false),
       typing: safe(() => this.ports.typing(), false), waiting: safe(() => this.ports.waiting(), false), clicked: now - this.clickedAt < LIFE_TIMING.clickHoldMs,
-      pulled: now < this.pulledUntil, playing: safe(() => this.ports.playing?.() === true, false),
+      pulled: now < this.pulledUntil, playing: safe(() => this.body.holds('game', 'give', 'hands'), false), // I-279: you are playing with her (a game, an offer, her reach) as her body's ledger says
       replying: this.streaming || now < this.replyUntil, readingAloud: safe(() => this.ports.readingAloud(), false), signals, mood,
     };
   }
@@ -410,7 +430,7 @@ export class LifeHost {
 
   private context(now: number, situation: LifeSituation, trial: boolean, cue: LifeCue | null): LifeContext {
     const drives = temperDrives(lifeDrives(situation.mood ?? { D: 50, O: 50, E: 50, N: 50, C: 50, A: 0.2, B: 0, M: 0 }), situation.signals);
-    return { now, situation, drives, rates: lifeRates(drives, this.knobs), here: safe(() => this.link.here(), null), toWorld: spot => safe(() => this.link.toWorld(spot), null),
+    return { now, situation, drives, rates: lifeRates(drives, this.knobs), here: safe(() => this.link.here(), null), toWorld: spot => safe(() => (this.link.stand ?? this.link.toWorld)(spot), null),
       random: () => Math.min(1, Math.max(0, safe(() => this.ports.random(), 0.5))), trial, cue, youLeft: this.tracker.away, chosenSpotKept: chosenSpotOpen(this.chosenSpotEnd, now) };
   }
 
@@ -442,19 +462,44 @@ export class LifeHost {
     this.nextAt.set(action, now + interval * 1000 * this.between(LIFE_TIMING.jitter));
   }
 
-  private start(action: string, now: number, situation: LifeSituation, trial: boolean): boolean {
+  /**
+   * I-271: you brought the full-screen camera nearer to look at her, and her mood has her step nearer or back (shared/unbound/camera-view/answer.ts).
+   * Her own walk like any other: only while nothing of hers or yours runs; a step nearer is one you can answer. The small box may be open and you
+   * may just have clicked her (that is how one gets to the presets: your hand is on the camera, not on her). False: not now.
+   */
+  looked(answer: { kind: 'nearer' | 'back'; scale: number; speedMps: number }): boolean {
+    const now = this.now(), situation = this.situation(now), here = this.here();
+    if (!here || !situation.shown || this.current || this.pendingGo || interactionOf({ ...situation, typing: false, clicked: false }) || safe(() => this.link.peekActive(), false)) return false;
+    const nearest = safe(() => this.link.nearestSize?.() ?? null, null), size = here.size * answer.scale;
+    if (answer.kind === 'nearer' && nearest !== null && size > nearest) return false;
+    const from = safe(() => this.link.toWorld(here), null), to = safe(() => this.link.toWorld({ across: here.across, size }), null);
+    if (!from || !to) return false;
+    // A step back stays one step however far away she stands: she keeps facing you.
+    const k = answer.kind === 'back' ? Math.min(1, BACK_STEP_M / Math.max(1e-6, Math.hypot(to.xM - from.xM, to.depthM - from.depthM))) : 1;
+    const world = { xM: from.xM + (to.xM - from.xM) * k, depthM: from.depthM + (to.depthM - from.depthM) * k };
+    safe(() => { this.link.heard?.(world); return true; }, false);
+    return this.start('place', now, situation, false, { plan: { action: 'place', level: 'place', keys: [{ t: 0 }], walk: { xM: world.xM, depthM: world.depthM, speedMps: answer.speedMps }, amplitude: 1, easeS: 1, waitQuickS: 0 },
+      answerable: answer.kind === 'nearer' });
+  }
+  private start(action: string, now: number, situation: LifeSituation, trial: boolean, given: { plan: LifePlan; answerable: boolean } | null = null): boolean {
     const spec = lifeAction(action);
     if (!spec || this.current) return false;
     const reaction = this.reactions.find(r => r.action === action) ?? null;
     const context = this.context(now, situation, trial, reaction?.cue ?? null);
-    const choice = safe(() => spec.plan(context), null);
+    const choice = given ?? safe(() => spec.plan(context), null);
     this.reactions = this.reactions.filter(r => r !== reaction);
     if (!choice) { this.reschedule(action, now, context.rates); return false; }
+    if (choice.plan.walk) { // I-279: a walk of her own asks her body (a hand reach on: it stays due until the hand is done)
+      const body = this.body.claim('walk', 'own');
+      if (body.verdict === 'refuse') this.reschedule(action, now, context.rates);
+      if (body.verdict !== 'start') return false;
+    }
     const id = `life-${now.toString(36)}-${++this.seq}`, plan = choice.plan;
     const walkS = plan.walk && context.here ? 30 : 0;
     this.current = { id, action, level: spec.level, plan, startedAt: now, trial, easing: false, answerable: choice.answerable && !trial && !this.fast,
       cue: reaction?.cue ?? null, deadline: now + (planEnd(plan) + walkS) * 1000 + LIFE_TIMING.reportSlackMs, from: plan.walk ? this.startOfWalk() : null };
     if (this.current.answerable) this.answerable = { startedAt: now, endedAt: null, answered: false };
+    if (plan.walk) this.body.begin({ id, kind: 'walk', source: 'own', yield: () => this.cancel('higher') }); // I-279: until she stands
     this.link.send({ type: 'start', id, plan, trial });
     this.link.changed();
     return true;
@@ -485,9 +530,10 @@ export class LifeHost {
     const current = this.current;
     if (!current) return;
     this.current = null;
+    this.body.end(current.id); // I-279: she stands (the page's done report, or it went quiet): her body is free of it
     if (noticeable(current.level) && how !== 'skipped') this.lastNoticeableEndAt = now;
     if (this.answerable && this.answerable.endedAt === null && current.answerable) this.answerable.endedAt = now;
-    this.reschedule(current.action, now, this.lastRates ?? lifeRates(lifeDrives({ D: 50, O: 50, E: 50, N: 50, C: 50, A: 0.2, B: 0, M: 0 }), this.knobs));
+    if (!current.chosen) this.reschedule(current.action, now, this.lastRates ?? lifeRates(lifeDrives({ D: 50, O: 50, E: 50, N: 50, C: 50, A: 0.2, B: 0, M: 0 }), this.knobs));
   }
 
   /** Cues from the camera: a reaction (an action now) and the facing look; each is told to the interaction history. */

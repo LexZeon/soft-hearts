@@ -21,6 +21,8 @@ export interface ChatLaunch {
   readonly leadingArgs: readonly string[];
   /** Plain variables the block adds to the program's environment (never a key); empty for the Claude Code edition. */
   readonly env?: Readonly<Record<string, string>>;
+  /** Claude Code only: the folder of the mod that leaves its own context lines out (../claude-quiet); unset: started as before. */
+  readonly quietFolder?: string;
 }
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -60,9 +62,9 @@ export function withLaunchEnvironment(base: NodeJS.ProcessEnv, env: Readonly<Rec
   return { ...base, ...env };
 }
 
-/** The launch's own variables as a process option (`launchEnv`), or nothing when there are none (options keep their old shape). */
-export function launchEnvOption(launch: ChatLaunch): { launchEnv?: Readonly<Record<string, string>> } {
-  return launch.env && Object.keys(launch.env).length ? { launchEnv: launch.env } : {};
+/** The launch's own variables (`launchEnv`) and mod folder (`quietFolder`) as process options, or nothing when there are none (options keep their old shape). */
+export function launchEnvOption(launch: ChatLaunch): { launchEnv?: Readonly<Record<string, string>>; quietFolder?: string } {
+  return { ...(launch.env && Object.keys(launch.env).length ? { launchEnv: launch.env } : {}), ...(launch.quietFolder ? { quietFolder: launch.quietFolder } : {}) };
 }
 
 type Launcher = () => Promise<ChatLaunch>;
@@ -74,18 +76,33 @@ export function provideChatLaunch(agent: string, launcher: Launcher): void {
   launchers.set(agent, launcher);
 }
 
+/**
+ * 2026-12-25 (docs/claude/2026-12-25-night-limit.md): a program that updates itself is not there while its new file is being put in place. Found
+ * earlier in this run and not found now: it is looked for again for a few seconds before anyone hears it is missing. Still missing: said, and
+ * the next time at once.
+ */
+const LOOK_AGAIN = { times: 8, everyMs: 500 };
+const foundBefore = new Set<string>();
+async function lookFor(agent: string, launcher: Launcher, wait: (ms: number) => Promise<void>): Promise<ChatLaunch> {
+  for (let left = foundBefore.has(agent) ? LOOK_AGAIN.times : 0; ; left--) {
+    try { const launch = await launcher(); foundBefore.add(agent); return launch; }
+    catch (error) { if (left <= 0) { foundBefore.delete(agent); throw error; } }
+    await wait(LOOK_AGAIN.everyMs);
+  }
+}
+
 /** How the chat slot's program starts in this edition. Throws when its agent has no launcher (that implementation is not in this build). */
-export async function chatLaunch(edition: Edition = EDITION): Promise<ChatLaunch> {
+export async function chatLaunch(edition: Edition = EDITION, wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))): Promise<ChatLaunch> {
   const agent = edition.slots.chat;
   const launcher = launchers.get(agent);
   if (!launcher) throw new Error(`聊天插口接的是 ${agent}，这一版没有它的启动方式。`);
-  const launch = await launcher();
+  const launch = await lookFor(agent, launcher, wait);
   if (!launch || typeof launch.program !== 'string' || !launch.program || !Array.isArray(launch.leadingArgs)
     || !launch.leadingArgs.every(value => typeof value === 'string')) throw new Error('聊天程序的启动方式不完整。');
   const problem = launchEnvironmentProblem(launch.env);
   if (problem) throw new Error(problem);
   const env = launch.env && Object.keys(launch.env).length ? { env: Object.freeze({ ...launch.env }) } : {};
-  return Object.freeze({ program: launch.program, leadingArgs: Object.freeze([...launch.leadingArgs]), ...env });
+  return Object.freeze({ program: launch.program, leadingArgs: Object.freeze([...launch.leadingArgs]), ...env, ...(typeof launch.quietFolder === 'string' && launch.quietFolder ? { quietFolder: launch.quietFolder } : {}) });
 }
 
 /** A caller's own program (a test seam: `binary`) instead of the slot's; otherwise chatLaunch(). */

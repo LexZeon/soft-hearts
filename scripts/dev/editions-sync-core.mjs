@@ -178,6 +178,12 @@ export function renderReport(results, { when, go, candidate, main }) {
   return out.join('\n');
 }
 
+/** The full suite's result: a run that counted no test is not a passed suite. */
+export function suiteVerdict(status, output) {
+  const parsed = parseSuiteOutput(output);
+  return { ok: status === 0 && parsed.fail === 0 && parsed.tests > 0, ...parsed }; // no test counted is not a passed suite
+}
+
 /** Pull the numbers and the failing test names out of the node test runner's text output. */
 export function parseSuiteOutput(text) {
   const num = (key) => { const m = new RegExp(`[ℹ#]\\s*${key}\\s+(\\d+)`, 'u').exec(text); return m ? Number(m[1]) : 0; };

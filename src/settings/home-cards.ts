@@ -2,13 +2,18 @@
 // through the control that already exists (it clicks the same checkbox, sets the same select and fires its change), so a card never has a
 // setting of its own and nothing here changes what a control does. Adding a card: docs/ui/adding-to-the-panel.md.
 import { editionHas, type LackableFeature } from '../../shared/foundation/edition.mjs';
-import { uiText, uiTemplate } from '../foundation/ui-language';
+import type { TakenIn } from '../../shared/senses';
+import { uiText } from '../foundation/ui-language';
 
 export interface HomeContext {
   readonly doc: Document;
   /** Opens a section of the control window (by registry id). */
   open(sectionId: string, target?: string): void;
   herName(): string;
+  /** The voice she really speaks with now (her instrument, a paid voice, the system voice), or null when it is not known yet. */
+  herVoice?(): string | null;
+  /** What is on now (shared/senses/what-is-on.ts), the line that says it (src/senses/what-is-on-words.ts), and all that is listened to turned off, whichever window opened it. */
+  readonly senses: { on(): readonly TakenIn[]; line(): string; soundOff(): void };
 }
 export interface HomeCardView { readonly element: HTMLElement; refresh(): void }
 export interface HomeCard {
@@ -47,10 +52,13 @@ function shell(doc: Document, title: string, id: string) {
   return { root, line, controls };
 }
 
-/** The senses a card can turn off, as the existing switches name them. */
-const SENSE_SWITCHES: readonly { readonly name: string; readonly ids: readonly string[] }[] = [
-  { name: '麦克风', ids: ['runtime-voice'] }, { name: '屏幕', ids: ['runtime-screen'] }, { name: '摄像头', ids: ['runtime-camera-images', 'runtime-camera'] },
-];
+/**
+ * How the card turns each sense off: the existing switch of this window, clicked, and (`sound`) what is listened to through no switch of this window
+ * (「和她一起听」 and 「和她一起看」 are in the small window). Over every sense there is: a new one does not compile without its way off.
+ */
+const WAYS_OFF: Readonly<Record<TakenIn, { readonly box?: string; readonly sound?: true }>> = {
+  microphone: { box: 'runtime-voice', sound: true }, screen: { box: 'runtime-screen' }, cameraImages: { box: 'runtime-camera-images' }, cameraPose: { box: 'runtime-camera' }, systemAudio: { sound: true },
+};
 
 /** A card whose control is the choices of one existing select: its buttons set that select and fire its change, so the select's own handler does the work. */
 function selectCard(context: HomeContext, id: string, title: string, selectId: string): HomeCardView {
@@ -83,7 +91,7 @@ export const HOME_CARDS: readonly HomeCard[] = Object.freeze([
     build(context) {
       const { root, line, controls } = shell(context.doc, '她', 'her');
       controls.append(button(context.doc, uiText('换个角色'), () => context.open('her-characters')), button(context.doc, uiText('换声音'), () => context.open('her-voice')));
-      const voice = () => { const select = context.doc.getElementById('voice-select') as HTMLSelectElement | null; return select?.selectedOptions[0]?.textContent?.trim() || uiText('现在没有选定声音'); };
+      const voice = () => { const real = context.herVoice?.(); if (real) return real; const select = context.doc.getElementById('voice-select') as HTMLSelectElement | null; return select?.selectedOptions[0]?.textContent?.trim() || uiText('现在没有选定声音'); };
       return { element: root, refresh: () => { line.textContent = `${context.herName()} · ${voice()}`; } };
     },
   },
@@ -91,16 +99,16 @@ export const HOME_CARDS: readonly HomeCard[] = Object.freeze([
     id: 'senses', order: 20, title: '感知',
     build(context) {
       const { root, line, controls } = shell(context.doc, '感知', 'senses');
-      const off = button(context.doc, uiText('全部关闭'), () => {
-        for (const sense of SENSE_SWITCHES) for (const id of sense.ids) { const box = input(context.doc, id); if (box?.checked) box.click(); }
+      const off = button(context.doc, uiText('这些全关'), () => {
+        const ways = context.senses.on().map(kind => WAYS_OFF[kind]);
+        for (const way of ways) { const box = way.box ? input(context.doc, way.box) : null; if (box?.checked) box.click(); }
+        if (ways.some(way => way.sound)) context.senses.soundOff();
         view.refresh();
       }, 'subtle home-card-off');
       controls.append(off, button(context.doc, uiText('管理'), () => context.open('senses')));
-      const on = () => SENSE_SWITCHES.filter(sense => sense.ids.some(id => input(context.doc, id)?.checked)).map(sense => uiText(sense.name));
       const view: HomeCardView = { element: root, refresh: () => {
-        const list = on();
-        line.textContent = list.length ? uiTemplate`开着：${list.join(uiText('、'))}` : uiText('全部关着');
-        off.disabled = !list.length;
+        const on = context.senses.on();
+        line.textContent = context.senses.line(); off.disabled = !on.length;
       } };
       return view;
     },

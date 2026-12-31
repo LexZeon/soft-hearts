@@ -15,7 +15,7 @@
 import type { FirstChunkOptions } from '../../../shared/voice/first-speech-chunk';
 import { VOICE_CALL_KNOBS } from '../../../shared/behaviors/voice-call/knobs';
 import type { ReplyPieceParser } from '../completed-reply-speech';
-import type { ReadingCancelBy } from '../../../shared/voice';
+import { isCloudTtsProvider, type ReadingCancelBy } from '../../../shared/voice';
 import { MergeShortPieces } from './merge-short';
 
 /** The slice of CompletedReplySpeech this needs. */
@@ -23,14 +23,15 @@ export interface CallSpeechPlan {
   beginCommit(owner: number, id: string, scope: string, first?: FirstChunkOptions, wrap?: (parser: ReplyPieceParser) => ReplyPieceParser): object;
   append(fence: object, delta: string): void;
   record(owner: number, id: string, scope: string, text: string, options?: { prefix: boolean; fence: object }): boolean;
-  cancelPending(fence: object): void;
+  /** `drop`: talked over, so nothing of it stays; else a sentence already handed out stays stoppable. */
+  cancelPending(fence: object, drop?: boolean): void;
 }
 
 export interface CallStreamingSpeechPorts {
   plan: CallSpeechPlan;
   /** A call is on for this window and she reads aloud. */
   active(owner: string): boolean;
-  /** The voice reading this reply: 'system' is free; anything else bills per call. */
+  /** The voice reading this reply: a cloud one bills per call; the system voice and her instrument voice (I-288 batch 2) are free. */
   voice(): { provider: string; firstChunk?: 'comma' | 'sentence' };
   /** Freezes this turn's voice, pace and the first-piece rule, as typed chat does when it accepts a turn (never throws into the call). */
   freeze(input: { sender: number; replyId: string; scope: string; userText: string }): void;
@@ -39,7 +40,7 @@ export interface CallStreamingSpeechPorts {
   /** Her call reading is audible or queued to play now (a sentence of the plan, or the window's sound), whatever the reply's text is doing. */
   playing?(): boolean;
   /** A reading is being cancelled, and why (the journal's reading-time line says who cut it; closed words only). */
-  cancelled?(by: ReadingCancelBy): void;
+  cancelled?(by: ReadingCancelBy, replyId?: string): void;
   knobs?: { speech: { paidMinChunkChars: number } };
 }
 
@@ -71,15 +72,18 @@ export class CallStreamingSpeech {
   /** Whether this reply is read while it streams (the voice host then sends no whole-reply 'speech' event for it). */
   has(replyId: string): boolean { return this.streams.has(replyId); }
 
+  /** Whether a call turn from this window would be read while it streams (what `begin` will answer). */
+  reads(owner: string): boolean { try { return this.ports.active(owner); } catch { return false; } }
+
   /** A call turn's reply is about to stream. False: not in a call (or she does not read aloud), the old way applies. */
   begin(input: { owner: string; sender: number; replyId: string; scope: string; userText: string }): boolean {
     let on = false;
     try { on = this.ports.active(input.owner); } catch { on = false; }
     if (!on) return false;
     try { this.ports.cancelled?.('new-reply'); } catch { /* journal only */ } // a reading this begin() cuts (one still playing) was cut by this reply
-    this.cancelAll(); // one reply at a time (the plan holds one too)
+    this.cancelAll('new-reply'); // one reply at a time (the plan holds one too)
     this.finished = '';
-    const voice = this.ports.voice(), paid = voice.provider !== 'system';
+    const voice = this.ports.voice(), paid = isCloudTtsProvider(voice.provider);
     const min = Math.max(0, Math.floor((this.ports.knobs ?? VOICE_CALL_KNOBS).speech.paidMinChunkChars));
     let fence: object;
     try {
@@ -114,14 +118,14 @@ export class CallStreamingSpeech {
   }
 
   /** The reply was stopped, merged into the user's next words, failed, or the user talked over it: nothing more of it is read. */
-  cancel(replyId: string): void {
+  cancel(replyId: string, by: ReadingCancelBy = 'superseded'): void {
     const stream = this.streams.get(replyId);
     if (!stream) return;
     this.streams.delete(replyId);
-    try { this.ports.cancelled?.('superseded'); } catch { /* journal only */ }
-    this.ports.plan.cancelPending(stream.fence);
+    try { this.ports.cancelled?.(by, replyId); } catch { /* journal only */ }
+    this.ports.plan.cancelPending(stream.fence, by === 'interrupt');
   }
 
   /** Cancels whatever reply is streaming now (barge-in, hang-up). */
-  cancelAll(): void { for (const id of [...this.streams.keys()]) this.cancel(id); }
+  cancelAll(by?: ReadingCancelBy): void { for (const id of [...this.streams.keys()]) this.cancel(id, by); }
 }

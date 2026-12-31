@@ -9,7 +9,7 @@
 .give-card[hidden] { display: none; }
 .give-card-image { display: block; width: 100%; aspect-ratio: 1; border-radius: 3px; object-fit: cover; }
 .give-card-line { margin: 6px 2px 4px; word-break: break-word; }
-.give-card-actions { display: flex; justify-content: space-between; align-items: center; }
+.give-card-actions { flex-wrap: wrap; display: flex; justify-content: space-between; align-items: center; }
 .give-card-save { padding: 3px 10px; border: 1px solid var(--sh-line-strong); border-radius: var(--sh-radius-m); background: var(--sh-raise); color: var(--sh-text); font-size: 12px; cursor: pointer; }
 .give-card-close { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--sh-muted); font-size: 15px; cursor: pointer; }
 /* I-086 我们的小东西 (src/memory/OurThingsPanel.ts), the control window's memory page. */
@@ -19,7 +19,7 @@
 .our-thing-picture { width: 52px; height: 52px; border-radius: 4px; object-fit: cover; flex: none; }
 .our-thing-text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.45; }
 .our-thing-line { color: var(--sh-muted); word-break: break-word; }
-.our-thing-actions { display: flex; gap: 6px; flex: none; }
+.our-thing-actions { flex-wrap: wrap; max-width: 100%; display: flex; gap: 6px; flex: none; }
 /* I-088 你生活里的人和事 (src/memory/PeopleThingsPanel.ts), the control window's memory page. */
 .people-things-list, .people-things-pending { display: flex; flex-direction: column; gap: 6px; }
 .people-things-heading { margin: 10px 0 2px; font-size: 12px; color: var(--sh-muted); }
@@ -28,4 +28,4 @@
 .people-things-kind, .people-things-meta { color: var(--sh-muted); }
 .people-things-alias { margin-right: 2px; }
 .people-things-aliases button { margin-right: 8px; padding: 0 6px; font-size: 11px; }
-.people-things-actions { display: flex; gap: 6px; flex: none; align-items: center; }
+.people-things-actions { flex-wrap: wrap; max-width: 100%; display: flex; gap: 6px; flex: none; align-items: center; }

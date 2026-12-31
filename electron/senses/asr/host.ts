@@ -98,15 +98,23 @@ export class LocalAsrHost {
     this.clearTimer = deps.clearTimer ?? (handle => clearTimeout(handle as ReturnType<typeof setTimeout>));
   }
 
-  /** Startup: quick installed check + old-version clean-up. */
-  async init(): Promise<void> {
-    await this.deps.store?.refresh().catch(() => false);
-    this.publish();
+  private checking: Promise<void> | null = null;
+  /** Startup: quick installed check + old-version clean-up. Until it is done nobody knows whether the recognizer is there. */
+  init(): Promise<void> {
+    return this.checking = (async () => { await this.deps.store?.refresh().catch(() => false); this.checking = null; this.publish(); })();
   }
+  /** Resolves once the startup check has answered (at once afterwards): a question asked before it waits instead of guessing. */
+  whenKnown(): Promise<void> { return this.checking ?? Promise.resolve(); }
 
   get installed(): boolean { return !!this.deps.store?.installed && !this.deps.store.working; }
   /** Installed and not being downloaded, imported or deleted: recognition can be asked for. */
   get ready(): boolean { return this.installed && !this.job; }
+
+  /** Why the local recognizer cannot be used now, null when it can. Read only: nobody is asked anything. */
+  get voiceRefusal(): VoiceRefusal | null {
+    const store = this.deps.store;
+    return !store ? 'unavailable' : this.ready ? null : this.checking || this.job || store.working ? 'preparing' : 'needs-component';
+  }
 
   /**
    * Turning on something that needs the local recognizer (voice input, or listening/watching transcription): null when
@@ -114,15 +122,14 @@ export class LocalAsrHost {
    * try) and goes back to the window that asked.
    */
   voiceBlocked(owner: MediaOwner): VoiceRefusal | null {
-    const store = this.deps.store;
-    if (!store) return 'unavailable';
-    if (this.installed && !this.job) return null;
+    const refusal = this.voiceRefusal;
+    if (!refusal || refusal === 'unavailable' || this.checking) return refusal; // still checking: no question to download what may be there
     this.prompt = true;
     this.asked++;
     if (this.notice !== 'download-failed' && this.notice !== 'verify-failed') this.notice = '';
     this.publish();
     this.deps.promptRaised(owner);
-    return this.job || store.working ? 'preparing' : 'needs-component';
+    return refusal;
   }
 
   /**

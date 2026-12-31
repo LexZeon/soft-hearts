@@ -165,6 +165,18 @@
   "quit",
   "reset"
  ],
+ "her-checkup": [
+  "体检",
+  "能做什么",
+  "闭眼",
+  "闭眼修整",
+  "眨眼",
+  "试一下",
+  "model check",
+  "capabilities",
+  "blink",
+  "closed eyes"
+ ],
  "her-card": [
   "人设",
   "性格",
@@ -209,6 +221,20 @@
   "quota",
   "own time"
  ],
+ "her-day": [
+  "她的一天",
+  "日记",
+  "她做了什么",
+  "屏幕外",
+  "世界",
+  "她的世界",
+  "重新开始",
+  "her day",
+  "diary",
+  "what she did",
+  "her world",
+  "start over"
+ ],
  "our-things": [
   "喂食",
   "点心",
@@ -250,6 +276,13 @@
   "打字",
   "busy",
   "activity"
+ ],
+ "window-places": [
+  "窗口",
+  "位置",
+  "看窗口",
+  "window",
+  "position"
  ],
  "feed-recognition": [
   "喂食",

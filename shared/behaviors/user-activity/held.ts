@@ -53,6 +53,9 @@ export class HeldIntents {
     return held;
   }
 
+  /** The computer's clock was moved: held as long as before. `cue.at` stays as noted: her mood finds the turn it paid for by it (MoodHost.asOf). */
+  clockMoved(by: number): void { if (this.held) this.held = { ...this.held, since: this.held.since + by }; }
+
   /** Taken to be said now. */
   take(now: number): HeldIntent | null {
     const held = this.peek(now);

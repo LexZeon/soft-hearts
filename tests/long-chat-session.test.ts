@@ -3,6 +3,7 @@
 // shown, or answer again at once with the short window). The real persistent process and per-message process run a scripted fake;
 // the CompanionService part checks that the turn is archived once with what the user saw.
 import test from 'node:test';
+import { sinceAgain } from '../shared/brain/opening-marker';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -12,6 +13,7 @@ import { buildCodexChatPrompt } from '../electron/brain/conversation-context';
 import { CLAUDE_FOLLOW_UP_HEADER, OPENING_NOTE_HEADER, withOpeningNote } from '../electron/brain/claude-session-prompt';
 import { PersistentClaudeChat, type CompanionClaudeTask, type PersistentClaudeOptions, type RefusalFallback } from '../electron/brain/claude-session';
 import { LONG_CHAT_KNOBS, type LongChatKnobs } from '../shared/behaviors/long-chat/knobs';
+import { buildLongChatWindow, type LongChatSourceMessage } from '../electron/brain/long-chat/window';
 import { CompanionService } from '../electron/brain/companion';
 import { ChatAvailability } from '../electron/brain/chat-availability';
 import { sanitizeChatIncident } from '../shared/brain/chat-incident';
@@ -75,7 +77,7 @@ const a = (content: string): ChatMessage => ({ role: 'assistant', content });
 const historyOf = (prompt: string) => JSON.parse(prompt.split('<conversation-data>\n')[1].split('\n</conversation-data>')[0]) as { history: ChatMessage[]; currentUser: string };
 
 function manager(script: string, extra: Partial<PersistentClaudeOptions> = {}) {
-  return new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  return new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, ...extra });
 }
 
@@ -104,6 +106,22 @@ test('knob off: the 12-turn cap (here 2) still retires the session exactly as be
       messages.push(a(events.deltas.join('')));
     }
     assert.equal((await f.spawns()).length, 2);
+  } finally { chat.dispose(); await f.cleanup(); }
+});
+
+test('asked before midnight, answered after it: the next message stays on the warm process and says the new day', async () => {
+  const f = await fake();
+  const chat = manager(f.script, { longChat: LONG_ON });
+  try {
+    const at = (day: number, hour: number, minute: number, second: number) => new Date(2026, 11, day, hour, minute, second).getTime();
+    const said: LongChatSourceMessage[] = [];
+    for (const [text, asked, answered] of [['快睡了', at(25, 23, 50, 0), at(25, 23, 50, 2)], ['最后一句', at(25, 23, 59, 59), at(26, 0, 0, 1)], ['还没睡', at(26, 0, 5, 0), at(26, 0, 5, 2)], ['晚安', at(26, 0, 6, 0), at(26, 0, 6, 2)]] as const) {
+      const window = buildLongChatWindow({ messages: said, current: { content: text, createdAt: asked }, now: asked, knobs: LONG_ON }), events = collect();
+      await chat.stream(task([...window.history, window.current!]), new AbortController().signal, events.emit);
+      said.push({ role: 'user', content: text, createdAt: asked }, { role: 'assistant', content: events.deltas.join(''), createdAt: answered });
+    }
+    assert.equal((await f.spawns()).length, 1, 'one process, no cold start after midnight');
+    assert.deepEqual((await f.inputs()).map(row => historyOf(row.prompt).currentUser), ['快睡了', '最后一句', '【12月26日 00:05】还没睡', '晚安']);
   } finally { chat.dispose(); await f.cleanup(); }
 });
 
@@ -187,7 +205,7 @@ for (const mode of ['persistent', 'per-message'] as const) {
       const outcome = await chat.stream(task(window, { fallback: fallbackFor([u('那件事 #refuse-long')], { visible: () => events.deltas.join('').length > 0 }, noted) }),
         new AbortController().signal, events.emit);
       assert.equal(outcome.output, '短窗口回复。');
-      assert.deepEqual(events.deltas, ['短窗口回复。']);
+      assert.equal(sinceAgain(events.deltas.join('')), '短窗口回复。'); // in front: the app's own "started over" mark, never shown
       assert.deepEqual(noted, ['refusal-fallback']);
       assert.deepEqual([failures.length, quiet.length], [0, 0]);
       const inputs = await f.inputs();

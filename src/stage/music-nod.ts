@@ -13,6 +13,7 @@
  * at strength 1), and the stage writes it on her head itself (window-music.ts), as it writes the dance. Roll and sway keep the engine's.
  */
 import { MusicDance, type MusicEnergySample } from './music-dance';
+import { MUSIC_AUDIBLE_RMS, MUSIC_NEW_SONG_GAP_S } from './music-choice';
 import { dampCritical } from './procedural';
 import { NodBeat, followerLagCycles } from './music-nod-beat';
 import type { DanceShape } from './music-react/director';
@@ -45,6 +46,8 @@ export class MusicNod {
   private readonly engine = new MusicDance();
   private readonly beat = new NodBeat();
   private on = false;
+  private sampleAt = -Infinity;
+  private loudAt = -Infinity;
   private shape: Readonly<DanceShape> | null = null;
   private amount = 0;
   private readonly offsets: MusicNodOffsets = { headX: 0, headZ: 0, bodyZ: 0 };
@@ -64,7 +67,26 @@ export class MusicNod {
   setShape(shape: Parameters<MusicDance['setShape']>[0]): void { this.engine.setShape(shape); this.shape = shape; }
   update(sample: MusicEnergySample): void {
     if (!this.on) return;
+    this.noteCaptureClock(sample);
     if (this.engine.update(sample).pulse) this.beat.kick();
+  }
+
+  /**
+   * T-708 (Codex C-520): the remembered beat belongs to the stretch of sound it was heard in. After a gap of silence (MUSIC_NEW_SONG_GAP_S, the
+   * same gap that makes a new song) or when the capture clock runs backwards (a new capture session), the old period and phase are dropped, so
+   * the first new kick is the beat and no nod follows a stale one. Only the beat is cleared: the pose and its speed ease out as they were
+   * (no cut), and a short pause (under the gap) keeps the rhythm. The sample time is the capture clock, not a transport position.
+   */
+  private noteCaptureClock(sample: MusicEnergySample): void {
+    const t = sample.time, audible = Number.isFinite(t) && sample.rms >= MUSIC_AUDIBLE_RMS;
+    const gap = audible && Number.isFinite(this.loudAt) && t - this.loudAt >= MUSIC_NEW_SONG_GAP_S;
+    if (!Number.isFinite(t) || t < this.sampleAt || gap) {
+      if (gap && t >= this.sampleAt) this.engine.resume(); // clear stale onset inputs before the first new pulse
+      this.beat.reset();
+      this.loudAt = -Infinity;
+    }
+    this.sampleAt = Number.isFinite(t) ? t : -Infinity;
+    if (audible) this.loudAt = t;
   }
 
   /** Still following the beat, or still easing out. When false the offsets are exactly zero. */
@@ -99,7 +121,7 @@ export class MusicNod {
 
   /** Hard cut for hide/dispose/scope changes only: nothing is shown, so nothing is handed off. */
   reset(): void {
-    this.engine.reset(); this.beat.reset();
+    this.engine.reset(); this.beat.reset(); this.sampleAt = this.loudAt = -Infinity;
     this.on = false;
     this.offsets.headX = this.offsets.headZ = this.offsets.bodyZ = 0;
     this.velocity.headX = this.velocity.headZ = this.velocity.bodyZ = 0;

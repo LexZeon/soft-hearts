@@ -12,6 +12,9 @@ import { CompanionService, type CompanionTurn } from '../electron/brain/companio
 import { MoodReplyProtocol } from '../electron/mood/mood-chat';
 import type { SpeakOnlyJudgeOptions } from '../electron/brain/speak-only/judge-host';
 import type { VoiceTextLeg, VoiceTextSettlement } from '../electron/voice/voice-text-continuation';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const provider: ProviderConfig = { kind: 'claude', baseUrl: 'https://first.example/v1', model: 'a' };
 const HEART: EmojiChoice = { id: 'heart', label: '爱心' }, SMILE: EmojiChoice = { id: 'smile', label: '微笑' };

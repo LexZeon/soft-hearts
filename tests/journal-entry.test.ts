@@ -56,9 +56,12 @@ const SAMPLES: JournalInput[] = [
   { type: 'upcoming', characterId: 'gene', event: 'recorded', count: 2 },
   // I-059: closed event, kind of day and who was first (tests/i059-special-day.test.ts has the boundary checks).
   { type: 'special-day', characterId: 'gene', event: 'said', kind: 'birthday', first: 'her' },
+  // I-287: her day, the host's counts: where the entries came from, how many were kept, closed drop reasons (tests/her-day-journal.test.ts has the boundary checks).
+  { type: 'her-day', characterId: 'gene', source: 'return', kept: 2, dropped: { 'note-like': 1, duplicate: 2 }, worldItems: 5 },
   // I-061: link state, failure category, version, who started it (tests/i061-diagnostics.test.ts has the boundary checks).
   { type: 'claude-link', characterId: null, state: 'failed', failure: 'arguments', version: '2.1.319', trigger: 'manual' },
   { type: 'claude-link', characterId: null, state: 'unverified', version: '2.1.316', trigger: 'auto', unreadable: 'repeated-same', rows: 2, headerRepeated: true },
+  { type: 'said-words', characterId: 'gene', event: 'kept', count: 2, ask: true }, // I-309 (tests/said-words-wired.test.ts has the boundary checks)
   // Overhaul step 7: one unit switched off alone (tests/part-units.test.ts has the boundary checks).
   { type: 'part-off', characterId: 'gene', part: 'senses', unit: 'face-check', failure: 'start:TypeError' },
   // I-066: a closed outcome and reason; a screen look's category (tests/i066-presence.test.ts has the boundary checks).
@@ -78,12 +81,14 @@ const SAMPLES: JournalInput[] = [
   // 2026-11-22 嘴型记录 (tests/mouth-reading-journal.test.ts has the boundary checks).
   { type: 'mouth-reading', characterId: 'gene', sentences: [{ word: 'confirm-smile', peak: 0.72, floor: false, ceiling: false }] },
   // 2026-11-22 显卡重置 (tests/gpu-reset-host.test.ts has the boundary checks).
+  { type: 'page-life', characterId: 'gene', window: 'small', event: 'gone', ended: 'crashed', exitCode: 2, recent: 1, ms: null },
   { type: 'gpu-reset', characterId: 'gene', event: 'gone', ended: 'crashed', exitCode: -1073741819, recent: 2, total: 2 },
   { type: 'close-beat-skipped', characterId: 'gene', kind: 'hug', block: 'typing' },
   { type: 'action-interrupted', characterId: 'gene', action: 'kiss', by: 'pull' },
   { type: 'close-beat', characterId: 'gene', kind: 'hug', outcome: 'not-played', why: 'game' }, // 2026-11-25 (tests/close-moments-1626.test.ts has the boundary checks)
   // 2026-11-24 (tests/stage-smooth-journal.test.ts has the boundary checks)
   { type: 'emoji', characterId: 'gene', emoji: 'heart', by: 'reply', where: 'small', outcome: 'missed', why: 'paint', way: null, ms: 2600 }, // 2026-12-01 (tests/emoji-journal.test.ts has the boundary checks)
+  { type: 'body-start', characterId: 'gene', start: 'walk', source: 'reply', verdict: 'yield', why: 'hands' }, // 2026-12-05 I-279 (tests/body-hold-table.test.ts has the boundary checks)
   { type: 'gpu-start', characterId: null, kind: 'hardware', vendor: 'nvidia', secondChip: 'no', asked: true, fellBack: false },
   { type: 'frame-time', characterId: 'gene', tier: 'high', onStage: 3, withYou: false, fps: 30, medianMs: 33.3, p95Ms: 34.9, frames: 1802, idlePct: 97 },
   // 2026-11-23 (tests/i193-walk-log.test.ts has the boundary checks)
@@ -124,17 +129,25 @@ const SAMPLES: JournalInput[] = [
   { type: 'mood-book', characterId: 'gene', by: 'judge', outcome: 'judged', via: 'warm', context: 'positive', delta: { D: 2, E: 1 }, user: true, ms: 900 },
   // I-188 (tests/i188-moments.test.ts): one moment she recognised, closed words only.
   { type: 'moment', characterId: 'gene', kind: 'reminder', outcome: 'spoke' },
+  // I-309 (tests/own-words-gates.test.ts): something the user said that she keeps: a closed word and how many, never one of the words.
+  { type: 'said-words', characterId: 'gene', event: 'kept', count: 2, ask: true },
+  // I-309 (tests/i309-own-words-alarms.test.ts): the old way of taking a reminder away beside her mark, positions only.
+  { type: 'cancel-compare', characterId: 'gene', what: 'reminder', old: [1], hers: [1], same: true },
   // I-189 (tests/i189-pose-uses.test.ts): a local pose use, closed words and seconds.
   { type: 'pose-use', characterId: 'gene', use: 'read-pause', event: 'resumed', seconds: 12 },
   // 2026-11-22 (tests/typed-line-drops.test.ts): a typed line that did not go out, closed words and a number.
   { type: 'send-dropped', characterId: 'gene', why: 'superseded', from: 'unbound', waitMs: 39_392 },
   { type: 'spare-process', characterId: 'gene', why: 'switch' },
+  // 2026-12-23 (tests/reply-again.test.ts): what she wrote was not surely her reply, asked once more: a closed word and ms.
+  { type: 'reply-again', characterId: 'gene', outcome: 'taken', ms: 3_210 },
   // I-202 (tests/claude-start-gate.test.ts): the start gate saw a lost login, one closed word.
   { type: 'claude-gate', characterId: 'gene', event: 'login-lost' },
   // 2026-11-25 (tests/claude-peer-refuse.test.ts): a stream kind the chat reader does not know, names only.
   { type: 'claude-stream-kind', characterId: 'gene', event: 'system', subtype: 'peer_message' },
   // 2026-11-25 (tests/claude-env-from-session.test.ts): started from a Claude Code session, its endpoint and credential variable names left out.
   { type: 'claude-env-dropped', characterId: 'gene', names: ['ANTHROPIC_BASE_URL'] },
+  // 2026-12-23 (tests/refused-reply.test.ts): a reply Claude stopped itself, closed words only.
+  { type: 'reply-refused', characterId: 'gene', outcome: 'answered', shown: true },
   // I-209 step 4 (tests/i209-chime-in.test.ts): one chime-in decision on stage, closed words and ms.
   { type: 'chime-in', characterId: 'gene', step: 'ask', outcome: 'no', ms: 640 },
   // 2026-11-24 每一句话都停 (tests/voice-gaps-journal.test.ts has the boundary checks).

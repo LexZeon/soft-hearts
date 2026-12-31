@@ -31,7 +31,7 @@ function restart(fixture: Fixture) {
     saveSettings: async next => { fixture.settings.current = structuredClone(next); }, modelChoice: () => ({ model: 'sonnet', effort: 'low' }),
     emit: () => {}, register: () => {}, send: async () => null, uiLanguage: () => 'zh-CN' }, fixture.model.current);
 }
-const waitFor = async (check: () => boolean) => { for (let i = 0; i < 400 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(check(), 'timed out'); };
+const waitFor = async (check: () => boolean) => { for (let i = 0; i < 12_000 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(check(), 'timed out'); };
 const convertFolder = (fixture: Fixture, ...parts: string[]) => path.join(fixture.directory, 'character-convert', ...parts);
 const listOf = (folder: string) => readdir(folder).catch(() => [] as string[]);
 

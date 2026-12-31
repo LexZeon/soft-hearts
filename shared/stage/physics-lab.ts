@@ -6,6 +6,7 @@
 import type { ModelPhysicsSettings } from './model-physics';
 import type { ModelPhysicsTuning } from './physics-tuning';
 import type { DeformSettings } from './deform-settings';
+import type { PartPicks } from './part-picks';
 import type { UiLanguage } from '../foundation/ui-language';
 
 export const PHYSICS_LAB_REQUESTS = Object.freeze({
@@ -13,6 +14,7 @@ export const PHYSICS_LAB_REQUESTS = Object.freeze({
   save: 'physics-lab:save',
   clear: 'physics-lab:clear',
   deform: 'physics-lab:deform',
+  parts: 'physics-lab:parts',
 } as const);
 
 export const PHYSICS_LAB_EVENTS = Object.freeze({
@@ -31,17 +33,21 @@ export interface PhysicsLabModel {
   deform?: DeformSettings;
   /** The interface language (the soft layer's section is in the catalog). */
   language?: UiLanguage;
+  /** I-268: the 「部位」 trial is on for this run. */
+  partPicks?: boolean;
 }
 
 export interface PhysicsLabApi {
   getModel(): Promise<PhysicsLabModel>;
   /** "保存为这个模型的设置": validated and clamped on the host; returns what was stored. */
-  save(tuning: ModelPhysicsTuning): Promise<ModelPhysicsTuning>;
+  save(shownModelUrl: string, tuning: ModelPhysicsTuning): Promise<ModelPhysicsTuning>;
   /** "恢复原样": true when a saved tuning was removed. */
-  clear(): Promise<boolean>;
+  clear(shownModelUrl: string): Promise<boolean>;
   /** The soft layer's settings (a part is enough): validated, clamped and stored on the host for the whole app; returns what was stored. */
   setDeform(settings: unknown): Promise<DeformSettings>;
+  /** I-268: keeps what was pointed at on the model shown (null: forgets it); nothing else of its tuning changes. False: another model is in use now, nothing kept. */
+  setParts(shownModelUrl: string, rig: string, picks: PartPicks | null): Promise<boolean>;
   onChanged(callback: () => void): () => void;
 }
 
-export const PHYSICS_LAB_API_KEYS = Object.freeze(['getModel', 'save', 'clear', 'setDeform', 'onChanged'] as const);
+export const PHYSICS_LAB_API_KEYS = Object.freeze(['getModel', 'save', 'clear', 'setDeform', 'setParts', 'onChanged'] as const);

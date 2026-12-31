@@ -30,8 +30,16 @@ export const UNBOUND_REQUESTS = Object.freeze({
   touch: 'unbound:touch',
   /** Step 2: the answer to "where is your head" (the typing shortcut has no click to read it from). */
   anchor: 'unbound:anchor',
+  /** I-297: the stick pushed her against the left (-1) or right (1) edge of this display for a while: hand her to the display beyond it, if there is one. */
+  edge: 'unbound:edge',
+  /** I-297: the page stands on this floor now (UnboundWorld.floor): from here on its places are that screen's metres. */
+  floor: 'unbound:floor',
   /** Read-aloud (docs/claude/2026-11-15-unbound-read-aloud.md): exactly which reply text her bubble has painted (shared/unbound/shown.ts). */
   shown: 'unbound:shown',
+  /** Her bubble was clicked while it waited for her voice: show the whole of what has arrived (docs/claude/2026-12-21-long-reply-pace.md). */
+  showAll: 'unbound:show-all',
+  /** The call beside her: where it stands, or (with `true`) hang up (electron/unbound/call-line.ts). */
+  call: 'unbound:call',
   /** Step 4: where her own action is now (shared/unbound/life/types.ts LifeReport). */
   lifeReport: 'unbound:life-report',
   /** Step 5c: a pull began, or its "still holding" / end report and where she stands (shared/unbound/pull.ts). */
@@ -53,6 +61,8 @@ export const UNBOUND_REQUESTS = Object.freeze({
   resolveBehaviorMotion: 'unbound:resolve-behavior-motion',
   /** Batches D, F: one fact of hers ({ kind, value }, shared/unbound/sense-relay.ts HER_FACT_KINDS), from the shown window only (electron/unbound/sense-bridge.ts). */
   herFact: 'unbound:her-fact',
+  /** I-107: where the things she may look at are (shared/behaviors/real-looking/sights.ts), for the shown window only; null while the feature is off. */
+  sights: 'unbound:sights',
   /** 2026-11-30: whether the standalone emoji it was given showed (shared/unbound/emoji.ts; electron/unbound/emoji-bridge.ts). */
   emojiShown: 'unbound:emoji-shown',
   /** 2026-12-01: what her stage tells the soft layer's settings page (shared/stage/deform-page.ts SoftReport), from the shown window only (electron/unbound/soft-bridge.ts). */
@@ -69,6 +79,8 @@ export const UNBOUND_EVENTS = Object.freeze({
   /** Step 2: the senses in use changed (the small light). Also in the scene, for the first one. */
   senses: 'unbound:senses',
   speaking: 'unbound:speaking',
+  /** The call changed (shared/voice/voice-call.ts CallSays; null: none). */
+  callLine: 'unbound:call-line',
   /** 2026-11-20: one of her short sounds in a call sounds (its mouth scale 0..1) or ended (null): her mouth follows it. */
   fillerMouth: 'unbound:filler-mouth',
   /** Step 4: start or ease out one of her own actions, and whether her gaze is yours (shared/unbound/life/types.ts LifeCommand). */
@@ -108,25 +120,33 @@ export interface UnboundWorld {
   viewerDistanceM: number;
   eyeHeightM: number;
   placement: Placement;
+  /** I-297: which screen's metres these are: +1 each time they start to mean another screen (electron/unbound/her-floor.ts). Absent: 0, the one she came out on. */
+  floor?: number;
 }
+/** `whole` (I-297): brought inside the screen so all of her shows, for how wide she turns out to be (shared/unbound/screen-terms placementOfStart). */
+export type UnboundStart = LookSpot & { whole?: true };
 export interface UnboundScene {
   /** Bumped on every change, so the window can tell an old answer from a new one. */
   revision: number;
   modelUrl: string | null;
   /** The reviewed bundled Gene (motions play as authored); any other model gets the stage's own motion fitting. */
   reviewed: boolean;
+  /** The character card this scene is hers (an opaque id, never a path): a scene naming another one is a switch of her, not a setting. Absent: not known. */
+  characterId?: string;
   motion: UnboundMotion;
   /** The companion's 呼吸 setting (0..1). */
   breath: number;
   physics: ModelPhysicsSettings | null;
   /** I-269 「待着时头动得多少」 (AppSettings.headRhythm, as in force); absent: off. */
   headRhythm?: HeadRhythmLevel;
+  /** 「脚下的影子」 is on (AppSettings.groundShadow); absent: off. */
+  groundShadow?: true;
   world: UnboundWorld;
   /**
    * I-212: an entry's start in screen terms (shared/unbound/screen-terms LookSpot), present until the page has reported her height: the page
-   * places her first frame by it with her measured height (src/unbound/start-place.ts); the host then works out the same placement.
+   * places her first frame by it with her measured height (src/unbound/her-spot.ts); the host then works out the same placement.
    */
-  start?: LookSpot;
+  start?: UnboundStart;
   body: UnboundBody;
   /** Developer overlay: her floor grid and where she stands. */
   debug: boolean;
@@ -139,18 +159,29 @@ export interface UnboundScene {
 }
 /** Her reply as it streams (control window chat): a small bubble near her head. */
 export interface UnboundBubble {
-  id: string; type: 'delta' | 'done' | 'error' | 'beats'; text: string;
+  /** 'waiting': her reply was accepted and has no words yet (electron/unbound/reply-waiting.ts): three dots until its first words or its end. */
+  id: string; type: 'waiting' | 'delta' | 'done' | 'error' | 'beats'; text: string;
   /** Read-aloud: the host's revision of this bubble's text after this event (the page echoes it in its shown report). */
   rev?: number;
   /** On 'done': how long the finished bubble stays (ms, once her voice has read it out), decided by the host (shared/behaviors/reply-linger/); the page does not time it itself. */
   lingerMs?: number;
+  /** On a 'done' or 'error' only: this page has heard nothing of the reply before (begun in a call, ended without a word): a new reply's end. */
+  opens?: true;
   /** I-165: on an empty 'delta' only: her reply's bubble goes up showing "……"; its text follows as her voice reaches it (no revision). */
   hold?: true;
   /** 边说边演 (docs/claude/2026-11-20-speech-beats-2-4.md): on a 'beats' event only; the bubble itself ignores it. */
   speechBeats?: SpeechBeatsEvent;
+  /**
+   * T-1069: on 'done' only: the user interrupted this reply: a sent line (the host's bubble hold knows which one), or in a call the user went on
+   * speaking and it was stopped for the merged reply (the voice host's superseded terminal, electron/unbound/voice-bubble.ts). The bubble keeps its text as on any
+   * 'done'; her beats treat the reply as over (what was handed and not started goes). Absent: the reply ended by itself.
+   */
+  interrupted?: true;
 }
-/** The window has her on screen (model loaded, first frame drawn) or could not. */
-export interface UnboundReady { ok: boolean; error?: string; modelHeightM?: number }
+/** A 'done' that ends a reply the user interrupted (a sent line, or a call's merge; not one that ended by itself). */
+export const bubbleEndsInterrupted = (bubble: Pick<UnboundBubble, 'type' | 'interrupted'>): boolean => bubble.type === 'done' && bubble.interrupted === true;
+/** The window has her on screen (model loaded, first frame drawn) or could not; said again for each other model it has loaded since (her height and width now). */
+export interface UnboundReady { ok: boolean; error?: string; modelHeightM?: number; /** Half her width (m) as she stands. */ halfWidthM?: number; /** Half her outline as she is drawn (m): hair, sleeves, skirt. */ outlineM?: number }
 export interface UnboundInteractiveAck { interactive: boolean }
 export interface LatencySummary { n: number; p50: number; p95: number; max: number }
 /** What the window measured, for the developer view: click-through switch round trips (ms) and frames per second. */
@@ -175,10 +206,14 @@ export interface UnboundControlView {
   error: string | null;
   /** A full-screen program is in front. Information only (I-199): she stays where she is, drawn, above it. */
   fullscreen: boolean;
+  /** Not in front on her display, yet the program did not end: she is on another display than the one it covers, or the watch is blind. */
+  fullscreenUnsure?: boolean;
   /** U2: the director's peek (knobs, beat, why not now, the last one); null when the host has none. */
   peek?: PeekView | null;
   /** E3: the opening beat's experiment switch (this run only). */
   speechBeat?: boolean;
+  /** I-128: her body does spin and point (experimental, this run only). */
+  bodyActs?: boolean;
   /** Step 4: her own life (developer panel only); null when the host has none. */
   life?: LifeView | null;
   /** The normal way in (button, tray item, Ctrl+Alt+U) is on. Off by default in stable until the user switches it on in settings; absent: on. */
@@ -191,6 +226,8 @@ export interface UnboundControlPatch extends LifePatch {
   peekNow?: true; peekIdleSeconds?: number; peekCooldownMinutes?: number; peekPerHour?: number; peekSoftness?: number;
   /** E3: the opening beat's experiment switch. */
   speechBeat?: boolean;
+  /** I-128: the experimental "her body does it" switch. */
+  bodyActs?: boolean;
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -199,7 +236,7 @@ const inRange = (value: unknown, min: number, max: number): value is number => t
 /** The control window's request: known keys only, each the right type and in range. Throws in plain words otherwise. */
 export function parseUnboundControlPatch(value: unknown): UnboundControlPatch {
   if (!record(value)) throw new Error('Unbound 设置格式不正确。');
-  const allowed = ['active', 'viewerDistanceCm', 'depthM', 'debug', 'walkSpeedMps', 'stepLengthM', 'stance', 'peekNow', 'peekIdleSeconds', 'peekCooldownMinutes', 'peekPerHour', 'peekSoftness', 'speechBeat',
+  const allowed = ['active', 'viewerDistanceCm', 'depthM', 'debug', 'walkSpeedMps', 'stepLengthM', 'stance', 'peekNow', 'peekIdleSeconds', 'peekCooldownMinutes', 'peekPerHour', 'peekSoftness', 'speechBeat', 'bodyActs',
     'lifeTry', 'lifeFast', 'lifeKnobs'];
   if (Object.keys(value).some(key => !allowed.includes(key)) || !Object.keys(value).length) throw new Error('Unbound 设置格式不正确。');
   const patch: UnboundControlPatch = { ...parseLifePatch(value, LIFE_ACTION_IDS) }; // step 4: the developer panel's part (shared/unbound/life/view.ts)
@@ -227,6 +264,7 @@ export function parseUnboundControlPatch(value: unknown): UnboundControlPatch {
     patch.stance = value.stance;
   }
   if ('peekNow' in value) { if (value.peekNow !== true) throw new Error('“试一下”格式不正确。'); patch.peekNow = true; }
+  if ('bodyActs' in value) { if (typeof value.bodyActs !== 'boolean') throw new Error('“身体自己做”开关格式不正确。'); patch.bodyActs = value.bodyActs; }
   if ('speechBeat' in value) { if (typeof value.speechBeat !== 'boolean') throw new Error('“开口前先看你”开关格式不正确。'); patch.speechBeat = value.speechBeat; }
   const knob = (key: 'peekIdleSeconds' | 'peekCooldownMinutes' | 'peekPerHour' | 'peekSoftness', range: readonly [number, number], words: string) => {
     if (!(key in value)) return;
@@ -246,6 +284,8 @@ export function parseUnboundReady(value: unknown): UnboundReady {
   const out: UnboundReady = { ok: value.ok };
   if (typeof value.error === 'string') out.error = value.error.slice(0, 300);
   if (inRange(value.modelHeightM, 0.05, 20)) out.modelHeightM = value.modelHeightM;
+  if (inRange(value.halfWidthM, 0.01, 10)) out.halfWidthM = value.halfWidthM;
+  if (inRange(value.outlineM, 0.01, 10)) out.outlineM = value.outlineM;
   return out;
 }
 

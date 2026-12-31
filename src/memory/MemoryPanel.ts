@@ -1,6 +1,7 @@
 import { uiText, uiTemplate, currentUiLanguage } from '../foundation/ui-language';
+import { keptHiddenTags, uiMemoryTag, uiMemoryTags, uiMemoryTitle, uiOriginLabels } from '../foundation/host-line';
 import type { MemoryConfig, MemoryEdit, MemoryListQuery, MemoryPage, MemoryReadQuery, MemoryRecordPage } from '../../shared/memory/memory';
-import { MEMORY_CATEGORIES } from '../../shared/memory/memory';
+import { DEFAULT_MEMORY_CONFIG, MEMORY_CATEGORIES } from '../../shared/memory/memory';
 import { messageStatusLine } from '../../shared/memory/message-status';
 import type { MemoryNoteState } from '../../shared/memory/memory-notes/interface';
 import { RecentlyDeleted, recycleKeepNote, type RecycleApi } from '../foundation/recently-deleted';
@@ -46,6 +47,8 @@ export class MemoryPanel {
   private readonly previous = make('button', uiText('上一页'));
   private readonly next = make('button', uiText('下一页'));
   private readonly configEditor = make('textarea');
+  /** How shallow and how deep a memory can be, as the parameters in force have it. */
+  private depth: Pick<MemoryConfig, 'baseWeight' | 'maxWeight'> = DEFAULT_MEMORY_CONFIG;
   /** I-021: the open memory's note section, and the status it shows (re-drawn only when that changes). */
   private noteBox: HTMLElement | null = null;
   private recentlyDeleted: RecentlyDeleted | null = null;
@@ -80,7 +83,7 @@ export class MemoryPanel {
     const { recycle, currentCharacterId } = actions;
     if (recycle && currentCharacterId) {
       this.recentlyDeleted = new RecentlyDeleted(recycleBox, { api: recycle, kinds: ['chat', 'profile', 'memory-note', 'chat-record'], characterId: currentCharacterId,
-        onRestored: () => { this.selected = ''; this.noteBox = null; this.detail.replaceChildren(); void this.refresh(); }, onError: message => actions.error(message) });
+        onRestored: () => { this.selected = ''; this.noteBox = null; this.detail.replaceChildren(); void this.refresh(); }, onReturned: () => void this.refresh(), onError: message => actions.error(message) });
     } else recycleBox.hidden = true;
   }
   /** 「她写过的回顾和日记里可能还提到这段，可以去那里删。」 Nothing of hers is deleted or marked; "那里" opens her diary and look-backs when the page can. */
@@ -92,9 +95,10 @@ export class MemoryPanel {
     if (where) { link.className = 'link'; (link as HTMLButtonElement).type = 'button'; link.onclick = () => where(); }
     this.residue.append(make('span', uiText('她写过的回顾和日记里可能还提到这段，可以去')), link, make('span', uiText('删。')));
   }
-  private async run(operation: () => Promise<void>): Promise<void> { try { await operation(); } catch (error) { this.actions.error(String(error)); } }
+  /** `wanted`: a read's failure is told only while what it read is still asked for (after another character or memory it says nothing). */
+  private async run(operation: () => Promise<void>, wanted: () => boolean = () => true): Promise<void> { try { await operation(); } catch (error) { if (wanted()) this.actions.error(String(error)); } }
   async init(): Promise<void> { await this.loadConfig(); await this.refresh(); await this.recentlyDeleted?.init(); }
-  private async loadConfig(): Promise<void> { this.configEditor.value = JSON.stringify(await this.actions.config(), null, 2); }
+  private async loadConfig(): Promise<void> { this.depth = await this.actions.config(); this.configEditor.value = JSON.stringify(this.depth, null, 2); }
   reset(): void {
     this.generation++; this.listGeneration++; this.offset = 0; this.selected = ''; this.query.value = ''; this.noteBox = null; this.tellHerWriting(false);
     this.tag.replaceChildren(new Option(uiText('全部标签'), '')); this.status.textContent = '';
@@ -117,19 +121,20 @@ export class MemoryPanel {
       if (generation !== this.listGeneration) return;
       this.list.replaceChildren();
       const selectedTag = this.tag.value;
-      this.tag.replaceChildren(new Option(uiText('全部标签'), ''), ...page.tags.map(tag => new Option(tag, tag)));
+      this.tag.replaceChildren(new Option(uiText('全部标签'), ''), ...uiMemoryTags(page.tags).map(tag => new Option(uiMemoryTag(tag), tag)));
       this.tag.value = selectedTag;
       for (const record of page.records) {
         const button = make('button'); button.type = 'button'; button.className = 'memory-record'; button.dataset.recordId = record.id;
-        button.append(make('strong', record.title), make('small', uiTemplate`${new Date(record.createdAt).toLocaleString(currentUiLanguage())} · ${record.tags.join(' / ')} · 权重 ${record.weight.toFixed(1)}`));
-        if (record.origin) button.append(make('small', uiTemplate`伙伴主动 · ${record.origin.labels.join('、')}`));
+        button.append(make('strong', uiMemoryTitle(record.title, record)), make('small', [new Date(record.createdAt).toLocaleString(currentUiLanguage()), uiMemoryTags(record.tags).map(uiMemoryTag).join(' / ')].filter(Boolean).join(' · ')));
+        if (record.weight > 0) button.title = uiTemplate`她记得有多牢：${record.weight.toFixed(1)}（最浅 ${this.depth.baseWeight}，最深 ${this.depth.maxWeight}；再提起会更牢，久了会淡）`; // a number of the program's own: only for who asks for it
+        if (record.origin) button.append(make('small', uiTemplate`伙伴主动 · ${uiOriginLabels(record.origin.labels)}`));
         button.onclick = () => void this.open(record.id);
         this.list.append(button);
       }
       if (!page.total) this.list.append(make('p', uiText('还没有符合条件的聊天记录。')));
       this.status.textContent = uiTemplate`共 ${page.total} 段 · ${Math.floor(page.offset / 20) + 1} 页${page.notice ? ` · ${page.notice}` : ''}`;
       this.previous.disabled = page.offset === 0; this.next.disabled = page.offset + page.records.length >= page.total;
-    });
+    }, () => generation === this.listGeneration);
     // I-021: a note written (or deleted) meanwhile for the open memory shows up without reopening it.
     if (generation === this.listGeneration && this.selected && this.noteBox) void this.loadNote(this.selected, this.noteBox, this.generation);
   }
@@ -141,11 +146,11 @@ export class MemoryPanel {
       if (generation !== this.generation || this.selected !== id) return;
       this.detail.replaceChildren();
       const title = make('input'); title.id = 'memory-title'; title.value = record.title; title.maxLength = 100; title.setAttribute('aria-label', uiText('记忆标题'));
-      const tags = make('input'); tags.id = 'memory-tags'; tags.value = record.tags.join('，'); tags.setAttribute('aria-label', uiText('记忆标签，逗号分隔'));
+      const tags = make('input'); tags.id = 'memory-tags'; tags.value = uiMemoryTags(record.tags).join(uiText('，')); tags.setAttribute('aria-label', uiText('记忆标签，逗号分隔'));
       const category = make('select'); category.setAttribute('aria-label', uiText('记忆分类'));
       for (const value of MEMORY_CATEGORIES) category.add(new Option(uiText(value), value)); category.value = record.category;
       const save = make('button', uiText('保存标题与标签')); save.type = 'button'; save.id = 'memory-save';
-      save.onclick = () => void this.run(async () => { await this.actions.edit(id, { title: title.value, tags: tags.value.split(/[,，]/).map(v => v.trim()).filter(Boolean), category: category.value as MemoryEdit['category'] }); await this.refresh(); });
+      save.onclick = () => void this.run(async () => { await this.actions.edit(id, { title: title.value, tags: keptHiddenTags(record.tags, tags.value.split(/[,，]/).map(v => v.trim()).filter(Boolean)), category: category.value as MemoryEdit['category'] }); await this.refresh(); });
       const remove = make('button', uiText('删除这段记录')); remove.id = 'memory-delete'; remove.type = 'button';
       const keep = make('p'); keep.className = 'hint'; keep.hidden = true;
       remove.onclick = () => {
@@ -159,7 +164,7 @@ export class MemoryPanel {
         });
       };
       this.detail.append(title, tags, category, save, remove, keep);
-      if (record.origin) this.detail.append(make('p', uiTemplate`伙伴主动发起 · ${record.origin.labels.join('、')} · 这是角色观察，不代表你作出的陈述或承诺。`));
+      if (record.origin) this.detail.append(make('p', uiTemplate`伙伴主动发起 · ${uiOriginLabels(record.origin.labels)} · 这是角色观察，不代表你作出的陈述或承诺。`));
       this.noteBox = null;
       if (this.actions.note && !record.origin) {
         const noteBox = make('section'); noteBox.id = 'memory-note'; noteBox.className = 'memory-note';
@@ -168,7 +173,7 @@ export class MemoryPanel {
       }
       const messages = make('div'); messages.className = 'memory-messages'; this.detail.append(messages);
       this.renderMessages(id, record, messages, generation);
-    });
+    }, () => generation === this.generation);
   }
   /** I-021: her note for this memory, read only; only the note can be deleted here (the original stays). */
   private async loadNote(id: string, box: HTMLElement, generation: number): Promise<void> {
@@ -178,7 +183,7 @@ export class MemoryPanel {
       const state = await read(id);
       if (generation !== this.generation || this.selected !== id || this.noteBox !== box) return;
       this.showNote(id, box, state, generation);
-    });
+    }, () => generation === this.generation);
   }
   private showNote(id: string, box: HTMLElement, state: MemoryNoteState, generation: number): void {
     const progress = state.progress.noted || state.progress.waiting
@@ -194,7 +199,7 @@ export class MemoryPanel {
     const note = state.note;
     if (state.status === 'written' && note) {
       box.append(make('strong', note.title), make('p', note.summary));
-      const line = (label: string, values: readonly string[]) => { if (values.length) box.append(make('p', uiText(label) + values.join('、'))); };
+      const line = (label: string, values: readonly string[]) => { if (values.length) box.append(make('p', uiText(label) + values.join(uiText('、')))); };
       line('提到的人：', note.people);
       line('提到的事：', note.things);
       if (note.mood) box.append(make('p', uiText('你当时的心情：') + note.mood));
@@ -235,7 +240,7 @@ export class MemoryPanel {
           const part = next.messages[0];
           if (part) content.textContent += part.content;
           if (part?.nextTextOffset !== undefined) more.onclick = () => load(part.nextTextOffset!); else more.remove();
-        });
+        }, () => generation === this.generation);
         more.onclick = () => load(message.nextTextOffset!); box.append(more);
       }
       holder.append(box);
@@ -246,7 +251,7 @@ export class MemoryPanel {
         const next = await this.actions.read(id, { messageOffset: page.nextMessageOffset });
         if (generation !== this.generation || this.selected !== id) return;
         more.remove(); this.renderMessages(id, next, holder, generation);
-      });
+      }, () => generation === this.generation);
       holder.append(more);
     }
   }

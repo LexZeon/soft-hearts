@@ -25,7 +25,7 @@ export function settingsSaveCutsReading(previous: InterruptSettingsView, next: I
 }
 
 /** Closed words for the experience journal's 'setting-deferred' row: which change waited until she had finished. */
-export const SETTING_DEFERRALS = ['connection', 'persona', 'sight-off'] as const;
+export const SETTING_DEFERRALS = ['connection', 'persona', 'sight-off', 'recording-off', 'read-gone'] as const;
 export type SettingDeferral = (typeof SETTING_DEFERRALS)[number];
 /** What she was doing while it waited (closed). */
 export const DEFERRED_WHILES = ['replying', 'speaking'] as const;

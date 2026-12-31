@@ -1,16 +1,17 @@
 // I-246 step 4: the small-call socket (electron/brain/small-call/) and the one usage outlet (electron/brain/turn-usage.ts).
 //   - which block is plugged in, and how a block is provided;
-//   - the Claude Code block is streamClaude itself: the same call, the same return value, and its usage reported once (null when the
+//   - the Claude Code block goes through streamClaude: the same call, the same return value, and its usage reported once (null when the
 //     call did not finish cleanly, never zeros);
 //   - the board passes a usage report on only for a turn that finished cleanly, and only the numbers in it;
 //   - the warm reaction line reports its calls' usage too;
 //   - nothing in the app goes around the sockets: no app module calls streamClaude except the small-call block and her chat's own
 //     per-message path, and no wiring file builds the Claude Code chat engine itself (the chat engine comes from the plugged block).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLAUDE_LAUNCH_HOOK } from '../electron/brain/claude-launch';
 import { ClaudeStartGate } from '../electron/brain/claude-start-gate';
 import { streamClaude } from '../electron/brain/claude';
@@ -25,6 +26,7 @@ import { fakeClaudeChildren, fakeClaudeText } from './helpers/fake-claude-child'
 import { directChatBlock } from './helpers/direct-chat-block';
 import type { ClaudeChild } from '../electron/brain/claude-launch';
 import { skipUnlessClaudeCode } from './helpers/edition-skips';
+import { until as waitUntil } from './helpers/until';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const never = { set: () => ({}), clear: () => {} };
@@ -52,9 +54,9 @@ function childrenWithUsage() {
   return { spawn };
 }
 
-test('这一版的小调用插口接的是 Claude Code 那一块，它就是 streamClaude；一个 agent 只能登记一块，一块只能是一种样子', { skip: skipUnlessClaudeCode('smallCalls') }, () => {
+test('这一版的小调用插口接的是 Claude Code 那一块，它走 streamClaude；一个 agent 只能登记一块，一块只能是一种样子', { skip: skipUnlessClaudeCode('smallCalls') }, () => {
   assert.equal(pluggedSmallCalls(), claudeSmallCalls);
-  assert.equal(claudeSmallCalls.run, streamClaude);
+  assert.equal(typeof claudeSmallCalls.run, 'function'); // streamClaude, its text in one piece (2026-12-23: only the last answer, tests/refused-reply.test.ts)
   assert.equal(claudeSmallCalls.pictures, true);
   assert.throws(() => provideSmallCalls({ agent: EDITION.slots.smallCalls, pictures: true, keepsWarm: false, run: streamClaude }), /已经有这块实现/);
   const { slot } = directChatBlock('one-direct');
@@ -125,7 +127,7 @@ test('待命的反应进程：每次调用的用量也交到出口；被停下�
     } });
   try {
     line.want(0); line.check();
-    const ready = async () => { for (let i = 0; i < 200 && !line.ready; i++) await new Promise(resolve => setTimeout(resolve, 2)); assert.ok(line.ready); };
+    const ready = () => waitUntil(() => line.ready);
     await ready();
     assert.equal(await line.ask('一句', new AbortController().signal), '好');
     superseded = true;
@@ -138,6 +140,16 @@ test('待命的反应进程：每次调用的用量也交到出口；被停下�
 });
 
 // ---------------------------------------------------------------- nothing goes around the sockets
+
+test('c650-19: a block with its own runner that cannot see gets no picture either: refused, nothing sent, usage "not known"', () => {
+  const run = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(root, 'tests/helpers/edition-override-hook.mjs')).href, '--import', 'tsx', path.join(root, 'tests/helpers/blind-runner-probe.ts')],
+    { cwd: root, encoding: 'utf8', timeout: 120_000, windowsHide: true, env: { ...process.env, SOFT_HEARTS_TEST_EDITION_FILE: path.join(root, 'tests/fixtures/edition-direct.json') } });
+  assert.equal(run.status, 0, run.stderr.slice(-2000));
+  const seen = JSON.parse(run.stdout);
+  assert.match(seen.refused, /看不了图/);
+  assert.deepEqual(seen.ran, ['只有字'], 'the picture call never reached the runner');
+  assert.deepEqual(seen.known, [true, false]);
+});
 
 function appFiles(top: string): string[] {
   const out: string[] = [];

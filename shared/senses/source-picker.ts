@@ -4,13 +4,15 @@
  * input box's senses panel, docs/claude/2026-11-22-i190-source-pickers.md). Pure: no DOM, no storage, no IPC.
  *
  * - Microphone and camera: "跟着系统默认" first, then the devices plugged in now by their names (owner names already stripped by
- *   shared/voice/call-devices.ts stripDeviceName). The checked one is what the priority list picks now (the first plugged-in entry; none
- *   plugged in or an empty list: the default). Choosing one moves it to the top of the list; "跟着系统默认" empties it.
+ *   shared/voice/call-devices.ts stripDeviceName). The microphone check is the user's preference, even when absent (then it says
+ *   so). The camera checks the first plugged-in entry. Choosing one moves it to the top of the list; "跟着系统默认" empties it.
  * - Screen: "跟着系统默认" (the screen she is on, as before), then each screen and each other program's window, by an opaque id the host
  *   gave (desktopCapturer's "screen:N:M" / "window:N:M"); titles are shown on the user's own screen only.
  * - The computer's sound: Electron 45 on Windows offers only the whole system's loopback (`audio: 'loopback'`), so the menu says so.
  * Choosing a source never turns a sense on or off; the switches stay the user's (tests/i190-source-pickers.test.ts).
  */
+
+import { uiCopy } from '../foundation/ui-language';
 
 export type SourceKind = 'microphone' | 'camera' | 'screen' | 'systemAudio';
 export const SOURCE_KINDS: readonly SourceKind[] = Object.freeze(['microphone', 'camera', 'screen', 'systemAudio']);
@@ -19,12 +21,12 @@ export const FOLLOW_DEFAULT = 'default';
 
 /** `own`: the label is the user's own text (a device or window name), shown as it is; else it is ours and translated. `number`: "屏幕 N". */
 export interface SourceItem { id: string; label: string; checked: boolean; own?: boolean; number?: number }
-export interface SourceMenuModel { kind: SourceKind; title: string; items: SourceItem[]; note?: string }
+export interface SourceMenuModel { kind: SourceKind; title: string; items: SourceItem[]; notes?: readonly string[] }
 
 /** Chinese copy; the English is in shared/foundation/ui-copy.sources.en.ts (rendered through uiText). */
 export const SOURCE_TEXT = Object.freeze({
   followDefault: '跟着系统默认',
-  title: { microphone: '用哪个麦克风', camera: '用哪个摄像头', screen: '她看哪块屏幕', systemAudio: '听哪里的声音' } as Record<SourceKind, string>,
+  title: { microphone: '用哪个麦克风', camera: '用哪个摄像头', screen: '她看哪块屏幕或哪个窗口', systemAudio: '听哪里的声音' } as Record<SourceKind, string>,
   caret: { microphone: '选麦克风', camera: '选摄像头', screen: '选屏幕或窗口', systemAudio: '选声音来源' } as Record<SourceKind, string>,
   namesLater: { microphone: '开过一次麦克风后，这里会列出设备的名字。', camera: '开过一次摄像头后，这里会列出设备的名字。' } as Record<'microphone' | 'camera', string>,
   poseDefault: '「姿势识别」在自己的小窗口里用摄像头，还是跟着系统默认。',
@@ -42,14 +44,19 @@ export const SOURCE_TEXT = Object.freeze({
 const MAX_NAMES = 12;
 const clean = (name: unknown): string => typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80) : '';
 
-/** The device menu for the microphone or the camera. `plugged`: stripped names of the devices plugged in now; `known`: names could be read. */
-export function deviceMenu(kind: 'microphone' | 'camera', order: readonly string[], plugged: readonly string[], known: boolean): SourceMenuModel {
+/** The device menu for the microphone or the camera. `plugged`: stripped names of the devices plugged in now; `known`: names could be read
+ *  here; `listed`: `plugged` was read in this run of the app, maybe by another window. */
+export function deviceMenu(kind: 'microphone' | 'camera', order: readonly string[], plugged: readonly string[], known: boolean, listed = false): SourceMenuModel {
   const names = [...new Set(plugged.map(clean).filter(Boolean))].slice(0, MAX_NAMES);
-  const picked = order.map(clean).find(name => names.includes(name)) ?? null;
+  const picked = kind === 'microphone' ? clean(order[0]) || null : order.map(clean).find(name => names.includes(name)) ?? null;
+  const away = picked !== null && !names.includes(picked);
+  // A window that never gets the microphone lists what another window last saw: that list is read knowledge too.
+  const readable = known || listed && names.length > 0;
+  if (away) { names.unshift(picked); names.splice(MAX_NAMES); }
   const items: SourceItem[] = [{ id: FOLLOW_DEFAULT, label: SOURCE_TEXT.followDefault, checked: picked === null },
-    ...names.map(name => ({ id: deviceItemId(name), label: name, checked: name === picked, own: true }))];
+    ...names.map(name => ({ id: deviceItemId(name), label: away && readable && name === picked ? uiCopy('{0}（未接入）', name) : name, checked: name === picked, own: true }))];
   const notes = [!known && !names.length ? SOURCE_TEXT.namesLater[kind] : '', kind === 'camera' ? SOURCE_TEXT.poseDefault : ''].filter(Boolean);
-  return { kind, title: SOURCE_TEXT.title[kind], items, ...(notes.length ? { note: notes.join(' ') } : {}) };
+  return { kind, title: SOURCE_TEXT.title[kind], items, ...(notes.length ? { notes } : {}) };
 }
 /** Device item ids are the name itself behind a prefix (they never leave the window: shared by the menu and the store only). */
 export const deviceItemId = (name: string): string => `name:${name}`;
@@ -87,12 +94,12 @@ export function screenMenu(view: ScreenSourceMenuView | null): SourceMenuModel {
       ? { id: entry.id, label: '屏幕', checked: entry.id === choice, number: entries.slice(0, index + 1).filter(e => e.kind === 'screen').length }
       : { id: entry.id, label: clean(entry.label) || '没有标题的窗口', checked: entry.id === choice, own: !!clean(entry.label) })];
   const note = !view ? SOURCE_TEXT.screenEmpty : view.note ?? SOURCE_TEXT.screenFollowNote;
-  return { kind: 'screen', title: SOURCE_TEXT.title.screen, items, note };
+  return { kind: 'screen', title: SOURCE_TEXT.title.screen, items, notes: [note] };
 }
 
 /** The one thing Electron offers for the computer's sound on Windows (`audio: 'loopback'`): the whole system, said honestly. */
 export function systemAudioMenu(): SourceMenuModel {
-  return { kind: 'systemAudio', title: SOURCE_TEXT.title.systemAudio, items: [{ id: 'loopback', label: SOURCE_TEXT.wholeSystem, checked: true }], note: SOURCE_TEXT.wholeSystemNote };
+  return { kind: 'systemAudio', title: SOURCE_TEXT.title.systemAudio, items: [{ id: 'loopback', label: SOURCE_TEXT.wholeSystem, checked: true }], notes: [SOURCE_TEXT.wholeSystemNote] };
 }
 
 /** Where a choice goes. Only the screen's opaque id ever goes to the host; device names stay in this window's storage. */

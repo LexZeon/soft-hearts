@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>她的动法（I-302 第一轮）：现在 / 按角色的数</title>
+<style>
+  body { font: 14px/1.6 system-ui, "Microsoft YaHei", sans-serif; margin: 18px 22px; color: #222; background: #fafaf8; max-width: 1240px; }
+  h2 { margin: 0 0 6px; font-size: 20px; }
+  h3 { margin: 18px 0 6px; font-size: 16px; }
+  .note { color: #444; margin: 4px 0 10px; }
+  .box { background: #fff; border: 1px solid #e2e2dc; border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
+  .box b { color: #222; }
+  .bar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  select, button { font: inherit; padding: 2px 8px; }
+  input[type=range] { width: min(760px, 90vw); }
+  .rows { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 8px; align-items: flex-start; flex-wrap: nowrap; overflow-x: auto; }
+  .row .tag { flex: 0 0 84px; font-size: 13px; color: #555; padding-top: 18px; }
+  .row figure { margin: 0; }
+  .row figcaption { font-size: 12px; color: #777; height: 16px; overflow: hidden; white-space: nowrap; }
+  .stack { position: relative; }
+  .stack img { display: block; border: 1px solid #ddd; background: #eee; max-width: 100%; height: auto; }
+  .stack img.ghost { position: absolute; left: 0; top: 0; opacity: 0.5; pointer-events: none; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 8px; }
+  .charts figure { margin: 0; background: #fff; border: 1px solid #ddd; }
+  .charts figcaption { font-size: 12px; color: #555; padding: 2px 6px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #ddd; padding: 3px 8px; text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  tr.sel td { background: #fff6d8; }
+  .same { color: #1e8449; } .up { color: #a04000; } .down { color: #1f618d; } .ok { color: #1e8449; } .bad { color: #c0392b; }
+  .hint { color: #555; font-size: 13px; }
+</style>
+<script src="index.js"></script>
+</head>
+<body>
+<h2>她的动法（I-302 第一轮）：左边是现在，右边是按她自己的数</h2>
+<p class="note">这一轮让角色的六项倾向（角色页的滑条：活泼、克制、情绪起伏、黏人……，50 是中间）决定她的动作<b>爱做多大、多快、多常</b>；<b>能做多大</b>仍由模型决定。每一项都乘在这个模型自己的量上，几项叠起来最多比现在大或小两成（0.8～1.2 倍）。</p>
+<div class="box">
+  <b>先说结论：</b>
+  <br>· <b>活泼 85、克制 85</b>：差别约一成，要用"近看"加"叠影"、在她说话的那几秒（10～16 秒）才看得出：起句时头往你这边送多少、换重心时胯摆多少，还有眨眼和边说边演的拍子勤不勤。
+  <br>· <b>情绪起伏 85、黏人 85</b>：画面上几乎看不出。情绪起伏只让身体跟得快一点、眨眼短一点；黏人只让起句时头多往前送约 4%（0.04°）。
+  <br>· <b>两端</b>（最活泼、最安静，系数 1.2 / 0.8）：约两成，近看能直接看出来，比如 12 秒处头的歪和姿态。
+  <br>· 她安静站着时，头的小动作大半来自随包的待机动作，这一轮还不读她的数，所以安静时头几乎一样；安静时画面上的差别主要是眨眼的时刻错开了。
+</div>
+<div class="box hint">
+  <b>开关：</b>"她的动法开关"（现在默认关）管新补的三处：说话时身体的弹簧快慢和幅度、起句时头往前送、眨眼和边说边演的拍子勤不勤。
+  原来就读角色卡的几层（表情的量、待机时的小动作、头的节奏、聊天手势、待机手势）开关关着也会跟着你拖过的那一段差走；没拖过就和现在一模一样。
+</div>
+<div class="bar">
+  <label>模型 <select id="model"></select></label>
+  <label>情形 <select id="case"></select></label>
+  <button id="play">播放</button>
+  <span id="time"></span>
+</div>
+<div class="bar"><input id="frame" type="range" min="0" value="0"></div>
+<p class="hint" id="factors"></p>
+<div class="bar"><label><input type="checkbox" id="ghost"> 叠影：把右边半透明地叠在左边上（重影越大，差得越多；眨眼的时刻不同也会出重影，那也是这一轮的效果之一）</label></div>
+<div class="rows">
+  <div class="row"><div class="tag">近看<br><small>头和肩</small></div>
+    <figure><figcaption>现在</figcaption><div class="stack"><img id="ln" width="260" height="260"></div></figure>
+    <figure><figcaption class="case"></figcaption><div class="stack"><img id="rn" width="260" height="260"></div></figure></div>
+  <div class="row"><div class="tag">小窗<br><small>桌宠窗口</small></div>
+    <figure><figcaption>现在</figcaption><div class="stack"><img id="lw" width="300" height="460"></div></figure>
+    <figure><figcaption class="case"></figcaption><div class="stack"><img id="rw" width="300" height="460"></div></figure></div>
+  <div class="row"><div class="tag">宽画面<br><small>16:9，小窗的引擎；全屏 Unbound 这一轮没接</small></div>
+    <figure><figcaption>现在</figcaption><div class="stack"><img id="lf" width="480" height="270"></div></figure>
+    <figure><figcaption class="case"></figcaption><div class="stack"><img id="rf" width="480" height="270"></div></figure></div>
+</div>
+<h3>交给身体的目标，随时间（虚线：现在；实线：这个情形；灰底：她在说话）</h3>
+<div class="charts" id="charts"></div>
+<h3>数字（这个模型，60 帧；百分数是和"现在"比）</h3>
+<div class="tablewrap"><table id="numbers"></table></div>
+<p class="hint">读法：头的小动作 = 头偏离自己 1 秒平均朝向的大小（不算她看向哪里），安静是 2.5～9.3 秒、说话是 10～16.2 秒；起句头前送 = 说话时头往前送的最大角度；胯 = 重心左右摆的最大毫米；弹簧 = 说话时身体跟上的快慢；
+瞬移指标 = 一帧的转动和"照上一帧那样继续转"差多少度，越小越平滑，×后面是和现在的比；项目的规定（R29）是不超过现在的 1.25 倍，或者低于 0.15°（60 帧时的下限，约等于一次很轻的起步）；变快的情形加速度本来就大，比值会上去；眨眼和拍子是用这个情形的系数单独跑出来的（眨眼：开心时，安静 · 说话；拍子：字一下子全出来时每分钟几拍）。</p>
+<script>
+const I = window.STYLE_INDEX, C = window.STYLE_CURVES, N = window.STYLE_NUMBERS;
+const LABELS = { today: '现在（没有这一轮）', off: '开关关着，倾向没拖过', neutral: '开关开，倾向全 50', lively: '活泼 85', restrained: '克制 85', volatile: '情绪起伏 85', clingy: '黏人 85',
+  liveliest: '最活泼的一端（系数 1.2）', quietest: '最安静的一端（系数 0.8）', joinOnly: '开关关着，活泼拖到 85' };
+const HINTS = {
+  off: '应该和现在逐帧相同：没拖过倾向时什么都不变。', neutral: '应该和现在逐帧相同：倾向 50 就是现在的样子。',
+  lively: '说话时起句头前送、胯摆、身体弹簧都多一成左右、快一点；眨眼和拍子勤一点。安静时几乎不变。',
+  restrained: '说话时起句头前送、胯摆小一成；眨眼和拍子少一点。快慢不变。安静时几乎不变。',
+  volatile: '只变快：说话时身体跟得快，眨眼短一点。大小、次数不变。', clingy: '只变起句时头往你这边送得多一点，其余不变。',
+  liveliest: '活泼、情绪起伏拉满、克制拉到 0：大、快、多都到 1.2。近看最容易看出来。', quietest: '克制拉满、活泼和情绪起伏拉到 0：大、快、多都到 0.8。',
+  joinOnly: '开关关着：只有原来就读角色卡的几层跟着差走；新补的三处（弹簧、起句头前送、眨眼、拍子）照旧。' };
+const $ = id => document.getElementById(id);
+for (const m of Object.keys(I.models)) $('model').add(new Option(m, m));
+for (const c of I.cases) if (c !== 'today') $('case').add(new Option(LABELS[c], c));
+$('case').value = 'liveliest';
+const pad = i => String(i).padStart(3, '0');
+const TALK = [[10, 12.6], [13.4, 16.2]], SECONDS = 20;
+const PANELS = [['headPitch', '头 低抬', '°'], ['headRoll', '头 歪', '°'], ['chestRoll', '胸 歪', '°'], ['hipsMm', '胯 左右', 'mm'], ['smile', '笑（表情目标）', ''], ['blink', '眨眼（闭眼程度）', '']];
+const fmt = f => f ? `大小 ${f.size.toFixed(2)} · 快慢 ${f.speed.toFixed(2)} · 次数 ${f.often.toFixed(2)} · 靠近 ${f.approach.toFixed(2)}` : '—';
+function panel(key, title, unit, a, b, k) {
+  const W = 290, H = 120, n = a.length, x = i => 34 + (W - 40) * i / (n - 1);
+  let lo = Math.min(...a, ...b), hi = Math.max(...a, ...b); if (hi - lo < 1e-6) { hi += 0.5; lo -= 0.5; }
+  const y = v => H - 14 - (H - 24) * (v - lo) / (hi - lo);
+  let svg = '';
+  for (const [s, e] of TALK) svg += `<rect x="${x(s / SECONDS * (n - 1))}" y="4" width="${x(e / SECONDS * (n - 1)) - x(s / SECONDS * (n - 1))}" height="${H - 18}" fill="#eeeeea"/>`;
+  svg += `<text x="2" y="${y(hi) + 4}" font-size="10" fill="#777">${hi.toFixed(1)}</text><text x="2" y="${y(lo)}" font-size="10" fill="#777">${lo.toFixed(1)}</text>`;
+  for (const [s, dash, color] of [[a, '4 3', '#888'], [b, '', '#c0392b']])
+    svg += `<polyline fill="none" stroke="${color}" stroke-width="${dash ? 1 : 1.4}" stroke-dasharray="${dash}" points="${s.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`;
+  svg += `<line x1="${x(k)}" x2="${x(k)}" y1="4" y2="${H - 14}" stroke="#222" stroke-width="0.6"/>`;
+  for (const t of [0, 5, 10, 15, 20]) svg += `<text x="${x(t / SECONDS * (n - 1)) - 4}" y="${H - 2}" font-size="10" fill="#777">${t}s</text>`;
+  return `<figure><figcaption>${title}${unit ? '（' + unit + '）' : ''}</figcaption><svg viewBox="0 0 ${W} ${H}" width="100%">${svg}</svg></figure>`;
+}
+function charts(m, c, i) {
+  const a = C[`${m}-today`], b = C[`${m}-${c}`];
+  $('charts').innerHTML = PANELS.map(([key, title, unit]) => panel(key, title, unit, a[key], b[key], i)).join('');
+}
+const pct = (v, base) => { if (!(base > 0)) return ''; const d = (v / base - 1) * 100; if (Math.abs(d) < 0.5) return '<span class="same">±0%</span>'; return `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d.toFixed(0)}%</span>`; };
+function table(m, c) {
+  if (!N) { $('numbers').innerHTML = '<tr><td>没有 numbers.json（先跑 scripts/dev/motion-style/measure.ts 再跑 capture.mjs）</td></tr>'; return; }
+  const t = N.results[`${m}@60|today`], tp = N.pure.today;
+  let html = '<tr><th>情形</th><th>和现在逐帧相同</th><th>安静：头的小动作</th><th>说话：头的小动作</th><th>起句头前送</th><th>胯</th><th>身体弹簧</th><th>瞬移指标</th><th>眨眼/分</th><th>拍子/分</th></tr>';
+  for (const id of I.cases) {
+    const r = N.results[`${m}@60|${id}`], p = N.pure[id];
+    if (!r) continue;
+    const ratio = r.surpriseDeg / r.surpriseToday, fine = ratio <= 1.25, floor = r.surpriseDeg <= 0.15;
+    html += `<tr class="${id === c ? 'sel' : ''}"><td>${LABELS[id]}</td><td class="${r.identical ? 'same' : ''}">${r.identical ? '是' : '否'}</td>`
+      + `<td>${r.quietAmpDeg.toFixed(2)}° ${pct(r.quietAmpDeg, t.quietAmpDeg)}</td><td>${r.talkAmpDeg.toFixed(2)}° ${pct(r.talkAmpDeg, t.talkAmpDeg)}</td>`
+      + `<td>${r.headInDeg.toFixed(2)}° ${pct(r.headInDeg, t.headInDeg)}</td><td>${r.lateralMm.toFixed(1)} mm ${pct(r.lateralMm, t.lateralMm)}</td><td>${pct(r.springHz, t.springHz) || '—'}</td>`
+      + `<td class="${fine || floor ? 'ok' : 'bad'}">${r.surpriseDeg.toFixed(3)}° ×${ratio.toFixed(2)}${fine ? '' : floor ? '（过了 1.25 倍，但在 0.15° 下限内）' : '（超了）'}</td>`
+      + `<td>${p.blinks.quiet.toFixed(1)} · ${p.blinks.speaking.toFixed(1)}</td><td>${p.beats.flood.toFixed(0)} ${pct(p.beats.flood, tp.beats.flood)}</td></tr>`;
+  }
+  $('numbers').innerHTML = html;
+}
+function ghost() {
+  for (const [left, right] of [['lw', 'rw'], ['ln', 'rn'], ['lf', 'rf']]) {
+    const box = $(left).parentElement; let g = box.querySelector('img.ghost');
+    if (!$('ghost').checked) { if (g) g.remove(); continue; }
+    if (!g) { g = document.createElement('img'); g.className = 'ghost'; g.width = $(left).width; g.height = $(left).height; box.appendChild(g); }
+    g.src = $(right).src;
+  }
+}
+function update() {
+  const m = $('model').value, c = $('case').value, frames = I.models[m].today.images;
+  $('frame').max = frames.length - 1;
+  const k = Math.min(+$('frame').value, frames.length - 1), i = frames[k];
+  for (const [side, id] of [['l', 'today'], ['r', c]]) for (const [view, tag] of [['win', 'w'], ['full', 'f'], ['near', 'n']]) $(side + tag).src = `frames/${m}-${id}-${view}-${pad(i)}.jpg`;
+  for (const el of document.querySelectorAll('figcaption.case')) el.textContent = LABELS[c];
+  const talking = TALK.some(([a, b]) => i / 60 >= a && i / 60 < b);
+  $('time').textContent = `${(i / 60).toFixed(2)} s${talking ? '（说话中）' : ''}`;
+  const e = I.models[m][c];
+  $('factors').innerHTML = `<b>${LABELS[c]}：</b>${HINTS[c] ?? ''}<br>新补的三处用的系数：${c === 'off' || c === 'joinOnly' ? '开关关着，都是 1' : fmt(e.own)}　｜　原来就读角色卡的几层用的系数（只算拖过的那段差）：${fmt(e.join)}`;
+  ghost(); charts(m, c, i);
+}
+let timer = null;
+$('play').onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; $('play').textContent = '播放'; return; }
+  $('play').textContent = '停';
+  timer = setInterval(() => { const f = $('frame'); f.value = (+f.value + 1) % (+f.max + 1); update(); }, 1000 * I.every / 60);
+};
+$('ghost').oninput = () => update();
+for (const id of ['model', 'case', 'frame']) $(id).oninput = () => { update(); if (id !== 'frame') table($('model').value, $('case').value); };
+// Start where the difference shows: in her first sentence.
+$('frame').max = I.models[$('model').value].today.images.length - 1; $('frame').value = Math.round(12 * 60 / I.every);
+update(); table($('model').value, $('case').value);
+</script>
+</body>
+</html>

@@ -46,15 +46,15 @@ export class ToolbarSources {
   }
 
   get isOpen(): boolean { return this.popup.isOpen; }
-  close(): void { this.popup.close(false); }
+  close(): void { this.popup.close(); }
 
   /** The camera panel's section (src/senses/CameraSharingPanel.ts calls this once when it builds). */
   mountCamera(host: HTMLElement): void { this.cameraHost = host; void this.drawCamera(); }
 
-  dispose(): void { this.disposed = true; this.stopWatching?.(); this.stopWatching = null; this.popup.close(false); }
+  dispose(): void { this.disposed = true; this.stopWatching?.(); this.stopWatching = null; this.popup.close(); }
 
   private async toggle(kind: ToolbarSourceKind, button: HTMLElement): Promise<void> {
-    if (this.popup.openFor === button) { this.popup.close(true); return; }
+    if (this.popup.openFor === button) { this.popup.close(); return; }
     const ports = this.ports, ask = ++this.asking;
     if (!ports) return;
     let model: SourceListModel;

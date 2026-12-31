@@ -10,6 +10,10 @@ export class WatchWindow {
   readonly stats = { opened: 0, renewed: 0, closed: 0, blocks: 0, blockChars: 0, summaries: 0 };
   private state: { characterId: string; scope: string; until: number; summary: { text: string; at: number } | null } | null = null;
   private readonly knobs: Pick<WatchTimelyKnobs, 'windowMs' | 'summaryMaxAgeMs'>;
+  /** Until when the two of them are talking about the show itself (a watched-together window is open for any message). */
+  private talkUntil = -Infinity;
+  /** The user asked not to talk about it: until when, for whom (read only by 「一起看，像坐在旁边」). */
+  private quiet: { characterId: string; scope: string; until: number } | null = null;
 
   constructor(knobs: Partial<WatchTimelyKnobs> = {}) { this.knobs = { ...WATCH_TIMELY_KNOBS, ...knobs }; }
 
@@ -34,9 +38,18 @@ export class WatchWindow {
 
   close(): boolean {
     if (!this.state) return false;
-    this.state = null; this.epoch++; this.stats.closed++;
+    this.state = null; this.talkUntil = -Infinity; this.epoch++; this.stats.closed++;
     return true;
   }
+  /** The user (or haiku's judgment of what the user said) spoke of the show: for the window's length the last words go along (I-047). */
+  talk(now: number): void { this.quiet = null; if (this.state) this.talkUntil = now + Math.max(0, this.knobs.windowMs); }
+  hush(characterId: string, scope: string, now: number): void { this.quiet = { characterId, scope, until: now + Math.max(0, this.knobs.windowMs) }; }
+  /** `scope` null: whatever conversation it was said in. */
+  hushed(characterId: string, scope: string | null, now: number): boolean {
+    const quiet = this.quiet;
+    return !!quiet && quiet.characterId === characterId && (scope === null || quiet.scope === scope) && now <= quiet.until;
+  }
+  talking(now: number): boolean { return !!this.state && now <= this.talkUntil; }
 
   /** haiku's summary of the show (only while the window is open for this turn's character and conversation). */
   setSummary(characterId: string, scope: string, text: string, now: number): boolean {
@@ -46,6 +59,9 @@ export class WatchWindow {
     this.stats.summaries++;
     return true;
   }
+
+  /** Another film came on: the summary was of the one before. */
+  dropSummary(): void { if (this.state) this.state.summary = null; }
 
   /** The summary while it is young enough; null otherwise. */
   summary(characterId: string, scope: string, now: number): string | null {

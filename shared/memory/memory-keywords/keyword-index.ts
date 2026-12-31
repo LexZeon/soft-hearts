@@ -2,6 +2,7 @@
 // against terms and aliases, scored weight x kind x source x recency. The index is its own file next to the note files; the note
 // formats are not touched, so an older build still reads its notes. Pure: the clock is passed in.
 
+import { saidFondly } from '../fond-names';
 import { DEFAULT_MEMORY_CONFIG } from '../memory';
 import { squashText } from '../memory-notes/recall';
 import { KEYWORD_SOURCES, MEMORY_KEYWORDS_KNOBS, type KeywordSource, type MemoryKeywordsKnobs } from './knobs';
@@ -64,17 +65,21 @@ export class KeywordIndex {
   match(lines: readonly string[], now: number, limit: number = this.knobs.match.top): KeywordMatch[] {
     const m = this.knobs.match;
     const queries = lines.slice(0, 1 + Math.max(0, m.previousLines))
-      .map((line, index) => ({ text: squashText(typeof line === 'string' ? line.normalize('NFKC') : ''), share: index === 0 ? 1 : m.previousShare }))
+      .map((line, index) => { const source = typeof line === 'string' ? line.normalize('NFKC') : ''; return { source, text: squashText(source), share: index === 0 ? 1 : m.previousShare }; })
       .filter(query => query.text);
     const cap = Math.max(0, Math.min(limit, DEFAULT_MEMORY_CONFIG.recallRecords));
     if (!queries.length || !cap) return [];
+    // I-111 撒娇称呼: a person said fondly is that person, unless the form is somebody else's own name.
+    const people = new Set<string>();
+    for (const { record, names } of this.compiled.values()) record.keywords.forEach((keyword, index) => { if (keyword.kind === 'person') for (const name of names[index]) people.add(name); });
     const found: KeywordMatch[] = [];
     for (const { record, names } of this.compiled.values()) {
       let sum = 0;
       const terms: string[] = [];
       record.keywords.forEach((keyword, index) => {
         let share = 0;
-        for (const query of queries) if (query.share > share && names[index].some(name => query.text.includes(name))) share = query.share;
+        for (const query of queries) if (query.share > share && names[index].some(name => query.text.includes(name)
+          || (keyword.kind === 'person' && saidFondly(name, query.source, people)))) share = query.share;
         if (!share) return;
         sum += keyword.weight * this.knobs.kinds[keyword.kind] * share;
         terms.push(keyword.term);
@@ -89,6 +94,11 @@ export class KeywordIndex {
   }
 
   toFile(): KeywordIndexFile { return { version: KEYWORD_INDEX_VERSION, records: this.records() }; }
+
+  /** Is this an index this version can read? (false: damaged, or a newer version's; the store never writes over such a file) */
+  static readable(raw: unknown): boolean {
+    return !!raw && typeof raw === 'object' && (raw as KeywordIndexFile).version === KEYWORD_INDEX_VERSION && Array.isArray((raw as KeywordIndexFile).records);
+  }
 
   /** Lenient read: a bad record is skipped, a bad file is an empty index. */
   static fromFile(raw: unknown, knobs: MemoryKeywordsKnobs = MEMORY_KEYWORDS_KNOBS): KeywordIndex {

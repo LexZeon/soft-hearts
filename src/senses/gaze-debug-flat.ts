@@ -20,6 +20,8 @@ export interface FlatGazeInput {
   readonly height: number;
   /** The stage's attention (null while it was never created) as StageGazeAttention.readout() gives it. */
   readonly attention: { chosen: GazeReadout; user: UserGazePoint | null } | null;
+  /** I-107: what she looks at of the real screen just now (it wins over the chooser's); absent or null: as the chooser says. */
+  readonly looked?: GazeReadout | null;
   readonly follow: boolean;
   readonly pointer: Px | null;
   readonly eyes: Px | null;
@@ -32,7 +34,7 @@ export function flatGazeFrame(i: FlatGazeInput): GazeDebugFrame {
   const user = i.attention?.user ?? null;
   const distance = (user ? user.dx : DEFAULT_VIEW_HALF_WIDTHS) * i.width / 2;
   return {
-    dt: i.dt, width: i.width, height: i.height, chosen: i.attention?.chosen ?? null, followMouse: i.follow, head: i.head, eyes: i.eyesTurn, anchor,
+    dt: i.dt, width: i.width, height: i.height, chosen: i.looked ?? i.attention?.chosen ?? null, followMouse: i.follow, head: i.head, eyes: i.eyesTurn, anchor,
     mouse: i.follow && i.pointer ? unitsToPx(i.pointer.x, i.pointer.y, i.width, i.height) : null,
     user: user ? unitsToPx(user.x, user.y, i.width, i.height) : null,
     sight: anchor ? lineOfSight(anchor, i.head.yaw + i.eyesTurn.yaw, i.head.pitch + i.eyesTurn.pitch, distance) : null,

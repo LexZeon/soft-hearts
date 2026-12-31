@@ -21,6 +21,8 @@ export const nativeFeedImageCodec: FeedImageCodec = bytes => {
 
 /** What electron/main.ts supplies: closures read only at the moment they are needed. */
 export interface FeedRecognitionWiring {
+  /** Her clock (electron/mood/mood-clock.ts). Absent: the system's. */
+  clock?(): number;
   directory(): string;
   /** The companion window's webContents id (only it may hand over a picture or report her line), or null. */
   petSender(): number | null;
@@ -41,6 +43,8 @@ export interface FeedRecognitionWiring {
   journal?(characterId: string, entry: FeedJournalEntry): void;
   /** I-086 我们的小东西: a recognised snack (FeedRecognitionHostOptions.keep). */
   keep?: FeedRecognitionHostOptions['keep'];
+  /** 尝出味道的脸 (electron/mood/reactions/wiring.ts `taste`). */
+  face?: FeedRecognitionHostOptions['face'];
 }
 type Register = (method: string, operation: (sender: number, ...args: any[]) => unknown, controlOnly?: boolean) => void;
 
@@ -49,6 +53,7 @@ export function createFeedRecognition(wiring: FeedRecognitionWiring) {
   const store = new FeedRecognitionStore({ file: () => path.join(wiring.directory(), 'feed-recognition.json') });
   const host = new FeedRecognitionHost({
     store,
+    ...(wiring.clock ? { clock: wiring.clock } : {}),
     acceptedFood: () => wiring.mood()?.lastAcceptedFood() ?? null,
     character: wiring.character,
     moodLabel: () => { const view = wiring.mood()?.get(); return view ? MOOD_LABELS[view.snapshot.primary] ?? '' : ''; },
@@ -62,6 +67,7 @@ export function createFeedRecognition(wiring: FeedRecognitionWiring) {
     available: wiring.available, recording: wiring.recording, free: wiring.free,
     publish: wiring.send, speechStyle: wiring.speechStyle, archive: wiring.archive, journal: wiring.journal,
     ...(wiring.keep ? { keep: wiring.keep } : {}),
+    ...(wiring.face ? { face: wiring.face } : {}),
   });
   const view = (): FeedRecognitionView => ({ enabled: store.recognize });
   const register = (scopedHost: Register) => {

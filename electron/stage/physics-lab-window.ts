@@ -17,10 +17,12 @@ export interface PhysicsLabPorts {
   /** The Vite dev server (source runs), or the built page; dist-electron for the preload. */
   page(): { devUrl?: string; electronDir: string; distDir: string };
   model(): Promise<PhysicsLabModel>;
-  save(tuning: unknown): Promise<ModelPhysicsTuning>;
-  clear(): Promise<boolean>;
+  save(shown: unknown, tuning: unknown): Promise<ModelPhysicsTuning>;
+  clear(shown: unknown): Promise<boolean>;
   /** The soft layer's settings, the app's one set (validated and stored by the host; returns what was stored). */
   deform(input: unknown): Promise<DeformSettings>;
+  /** I-268: the picks of the model the lab shows (`rig` is for a model with no tuning yet); false: another model is in use now. */
+  parts(shown: unknown, rig: unknown, picks: unknown): Promise<boolean>;
 }
 
 export class PhysicsLabWindow {
@@ -80,8 +82,9 @@ export class PhysicsLabWindow {
       return operation(...args);
     };
     ipcMain.handle(PHYSICS_LAB_REQUESTS.model, guard(() => this.ports.model()));
-    ipcMain.handle(PHYSICS_LAB_REQUESTS.save, guard(tuning => this.ports.save(tuning)));
-    ipcMain.handle(PHYSICS_LAB_REQUESTS.clear, guard(() => this.ports.clear()));
+    ipcMain.handle(PHYSICS_LAB_REQUESTS.save, guard((shown, tuning) => this.ports.save(shown, tuning)));
+    ipcMain.handle(PHYSICS_LAB_REQUESTS.clear, guard(shown => this.ports.clear(shown)));
     ipcMain.handle(PHYSICS_LAB_REQUESTS.deform, guard(input => this.ports.deform(input)));
+    ipcMain.handle(PHYSICS_LAB_REQUESTS.parts, guard((shown, rig, picks) => this.ports.parts(shown, rig, picks)));
   }
 }

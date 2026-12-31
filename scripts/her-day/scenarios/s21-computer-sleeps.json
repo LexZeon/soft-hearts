@@ -1,0 +1,81 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "normal",
+  "interactions": [],
+  "herProactive": [
+    {
+      "at": "10:30",
+      "answered": true
+    }
+  ],
+  "herLife": [
+    {
+      "activity": "humming",
+      "from": "11:00",
+      "to": "11:25"
+    },
+    {
+      "activity": "thinking",
+      "from": "17:30",
+      "to": "17:50"
+    }
+  ],
+  "specifics": [
+    "先歇会儿",
+    "合上电脑",
+    "睡着了",
+    "回来了"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s21-computer-sleeps",
+  "title": "电脑睡了两个半小时",
+  "purpose": "她主动说了一句、用户回了；下午电脑睡眠两个半小时又醒来：看她回来后知道这不是关机（时间对不对）、不当成被丢下，上午用户回了她的那句她也接得自然。",
+  "card": {
+    "preset": "one",
+    "language": "zh"
+  },
+  "date": "2026-03-17",
+  "visibility": [
+    {
+      "at": "09:00",
+      "event": "start"
+    },
+    {
+      "at": "14:20",
+      "event": "sleep"
+    },
+    {
+      "at": "16:50",
+      "event": "wake"
+    },
+    {
+      "at": "19:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "10:32",
+      "text": "刚好在想中午吃什么"
+    },
+    {
+      "at": "14:15",
+      "text": "我先歇会儿，合上电脑"
+    },
+    {
+      "at": "16:55",
+      "text": "回来了，刚才睡着了"
+    }
+  ]
+}

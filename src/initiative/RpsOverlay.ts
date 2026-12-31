@@ -8,12 +8,13 @@ import { RPS_HANDS, RPS_TIMING, type RpsHand, type RpsHandInput, type RpsRespons
 import { uiText } from '../foundation/ui-language';
 import { RpsSpeech, type RpsSayPorts } from './rps-speech';
 import { RPS_BOX_FALLBACK, rpsClearSpot, type LayoutRect } from './rps-layout';
+import type { RpsHandShown } from './rps-hand';
 export { petSayPorts } from './rps-speech';
 
 registerUiMessages({
   en: { '石头': 'Rock', '剪刀': 'Scissors', '布': 'Paper', '布！': 'Paper!', '来！': "Let's play!", '下次吧': 'Next time', '不玩了': 'Stop playing',
     '你 {0} · 她 {1}': 'You {0} · Her {1}', '猜拳': 'Rock paper scissors', '出石头': 'Throw rock', '出剪刀': 'Throw scissors', '出布': 'Throw paper',
-    '她赢了 {0} : {1}': 'She won {0} : {1}', '你赢了 {0} : {1}': 'You won {0} : {1}' },
+    '她赢了 {0} : {1}': 'She won {0} : {1}', '你赢了 {0} : {1}': 'You won {0} : {1}', '她出了 {0}': 'She played {0}' },
   'zh-CN': {},
 });
 
@@ -33,7 +34,12 @@ export interface RpsOverlayModel {
   quit: boolean;
   score: string | null;
 }
-export function rpsOverlayModel(view: RpsView | null, sinceMs: number): RpsOverlayModel {
+/**
+ * `hand`: which of her hands the game shows on the body shown now (the stage's rpsHand, rps-hand.ts). 'none': no hand of her body can rise
+ * for the game (2026-12-14): at the reveal the call line shows what she played, so the round is still readable with her arms down (her
+ * pretend cheat stays in her words). 'later' (not known yet) shows neither: no line, and no hand is up.
+ */
+export function rpsOverlayModel(view: RpsView | null, sinceMs: number, hand: RpsHandShown = 'right'): RpsOverlayModel {
   const none: RpsOverlayModel = { visible: false, call: null, hands: [], invite: false, quit: false, score: null };
   if (!view) return none;
   if (view.phase === 'invite') return { ...none, visible: true, invite: true };
@@ -44,7 +50,8 @@ export function rpsOverlayModel(view: RpsView | null, sinceMs: number): RpsOverl
   const result = view.phase === 'end' && view.result
     ? (view.result === 'her' ? uiText('她赢了 {0} : {1}', String(view.score.her), String(view.score.user)) : uiText('你赢了 {0} : {1}', String(view.score.user), String(view.score.her)))
     : null;
-  const call = result ?? (view.phase === 'count' ? (t < lead ? null : CALL[Math.min(2, Math.floor((t - lead) / beat))]) : view.phase === 'wait' ? CALL[2] : null);
+  const played = hand === 'none' && view.phase === 'reveal' && view.revealed ? uiText('她出了 {0}', HAND_ICON[view.revealed.hand]) : null;
+  const call = result ?? played ?? (view.phase === 'count' ? (t < lead ? null : CALL[Math.min(2, Math.floor((t - lead) / beat))]) : view.phase === 'wait' ? CALL[2] : null);
   const showHands = view.phase === 'ready' || view.phase === 'count' || view.phase === 'wait' || view.phase === 'reveal';
   return {
     visible: true, call,
@@ -95,10 +102,14 @@ export class RpsOverlay {
   readonly input = new ClickHandInput();
   private readonly speech: RpsSpeech | null;
   private disposed = false;
+  /** The hand the call line was last drawn for (the stage's rpsHand): a change redraws it (place, each anchor report). */
+  private drawnHand: RpsHandShown = 'later';
 
   constructor(parent: HTMLElement, private readonly api: RpsOverlayAPI, private readonly options: {
     /** The stage: her arm, hand and face follow the same view. */
-    stage?: { setRps(view: RpsView | null): void };
+    stage?: { setRps(view: RpsView | null): void;
+      /** Which hand the game shows on her body now, read every time the overlay draws (rps-hand.ts); omitted: her hand shows. */
+      rpsHand?(): RpsHandShown };
     /** Her words: the ordinary chat bubble and voice (rps-speech.ts petSayPorts). Omitted: her lines are only reported done. */
     say?: RpsSayPorts;
     /** The boxes her chat bubble (and the said line) take now, in this window's pixels: the buttons keep clear of them (rps-layout.ts). */
@@ -140,9 +151,11 @@ export class RpsOverlay {
 
   async init(): Promise<void> {
     if (this.unsubscribe || this.disposed) return;
-    this.unsubscribe = this.api.rpsEvents(view => this.show(view));
+    // Any live event (a close, null, included) is newer than the snapshot asked for at start: a late snapshot must not reopen a game that was closed meanwhile (Codex T-742).
+    let live = false;
+    this.unsubscribe = this.api.rpsEvents(view => { live = true; this.show(view); });
     this.stopInput = this.input.start(hand => this.throwHand(hand));
-    try { const view = await this.api.rpsGet(); if (!this.view) this.show(view); } catch { /* No game open. */ }
+    try { const view = await this.api.rpsGet(); if (!live && !this.view) this.show(view); } catch { /* No game open. */ }
   }
 
   /** A newer view from the host (older revisions are ignored). */
@@ -163,6 +176,8 @@ export class RpsOverlay {
    * Clamped into the window. The CSS eases the move between the two.
    */
   place(anchor: RpsOverlayAnchor, width: number, height: number): void {
+    // Her body may have loaded or been swapped since the last view (DeepSeek C-560, 2026-12-14): the call line follows the hand shown now.
+    if (this.view && this.handNow() !== this.drawnHand) this.render();
     const style = this.root.style;
     if (!anchor.visible) { this.placed = null; style.left = '50%'; style.top = ''; style.bottom = '96px'; style.transform = 'translateX(-50%)'; return; }
     const r = anchor.radius ?? 40, hand = anchor.raisedHand;
@@ -197,9 +212,15 @@ export class RpsOverlay {
     void this.api.rpsRespond({ id: view.id, action }).catch(() => {});
   }
 
+  /** The stage's answer now (never one kept from an earlier view): a stage that cannot say yet is 'later'. */
+  private handNow(): RpsHandShown {
+    try { return this.options.stage?.rpsHand?.() ?? 'right'; } catch { return 'later'; }
+  }
+
   private render(): void {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    const model = rpsOverlayModel(this.view, this.now() - this.receivedAt);
+    const hand = this.drawnHand = this.handNow();
+    const model = rpsOverlayModel(this.view, this.now() - this.receivedAt, hand);
     this.root.hidden = !model.visible;
     this.root.dataset.phase = this.view?.phase ?? '';
     this.callEl.textContent = model.call ? uiText(model.call) : ''; this.callEl.hidden = !model.call;

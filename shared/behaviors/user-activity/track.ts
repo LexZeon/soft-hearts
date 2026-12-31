@@ -9,6 +9,7 @@
  *  - 除状态本身（哪一种、专注度、从几点开始、这一段做了几分钟）外什么都不记。
  */
 import { USER_ACTIVITY_KNOBS, type UserActivityKnobs } from './knobs';
+import { moveTimes } from '../../foundation/mood-clock';
 import { UNKNOWN_ACTIVITY, type UserActivityHost, type UserActivityPretend, type UserActivitySample, type UserActivityView } from './interface';
 
 const MINUTE = 60_000;
@@ -83,6 +84,19 @@ export class UserActivityTracker implements UserActivityHost {
   }
 
   pretending(now: number): boolean { return !!this.override && now < this.override.until; }
+
+  /** 电脑的钟被改了：忙了多久、离开了多久照旧。 */
+  clockMoved(by: number): void {
+    this.busySince += by;
+    if (this.stretchSince !== null) this.stretchSince += by;
+    if (this.awaySince !== null) this.awaySince += by;
+    if (this.last !== null) this.last += by;
+    if (this.pause) this.pause = { ...this.pause, since: this.pause.since + by };
+    if (this.override) this.override = { ...this.override, since: this.override.since + by, until: this.override.until + by };
+    const current = { ...this.current };
+    if (current.since) moveTimes(by, current, 'since'); // 0：没有起点
+    this.current = Object.freeze(current);
+  }
 
   reset(): void { this.forget(); this.last = null; this.awaySince = null; this.override = null; this.current = UNKNOWN_ACTIVITY; }
 

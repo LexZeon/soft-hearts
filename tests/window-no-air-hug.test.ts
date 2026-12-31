@@ -65,5 +65,5 @@ test('the test command 「抱抱」 says it is off in the small window, plainly;
   const hug = await run('ACT.hug');
   assert.match(hug, /“抱抱”在小窗里先关着了，没做；全屏的她照常有/u);
   assert.match(hug, /放回来/u);
-  assert.match(await run('ACT.openArms'), /她做了一次“张开双臂”|她做了一次/u, 'open-arms is not the hug gesture');
+  assert.match(await run('ACT.openArms'), /她开始做“张开双臂”了|她开始做/u, 'open-arms is not the hug gesture');
 });

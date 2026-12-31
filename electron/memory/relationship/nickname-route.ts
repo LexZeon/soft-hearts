@@ -11,6 +11,8 @@ export interface NicknameRoutePorts {
   };
   /** The card's own name: a message that merely uses it is not a nickname. */
   cardName?(characterId: string): string | null;
+  /** A name was saved: the pages that are open read again. */
+  changed?(): void;
 }
 
 const same = (a: string, b: string) => a.normalize('NFKC').toLowerCase() === b.normalize('NFKC').toLowerCase();
@@ -22,18 +24,19 @@ const same = (a: string, b: string) => a.normalize('NFKC').toLowerCase() === b.n
  * consent), a nickname for her is saved as hers. Neither name goes anywhere but the relationship file.
  */
 export function createNicknameRoute(ports: NicknameRoutePorts): (requestId: string, characterId: string, userText?: string) => void {
+  const told = (outcome: unknown) => { if (outcome === 'saved' || outcome === 'changed') ports.changed?.(); };
   return (requestId, characterId, userText) => {
     void (async () => {
       const [her, user] = await Promise.all([ports.verdict(requestId, 'nickname-her'), ports.verdict(requestId, 'nickname-user')]);
       const cardName = (() => { try { return ports.cardName?.(characterId) ?? null; } catch { return null; } })();
       if (user.kind === 'called') {
         const name = cleanNickname(user.name);
-        if (name) await ports.relationship.noteUserNickname(characterId, name);
+        if (name) told(await ports.relationship.noteUserNickname(characterId, name));
       }
       if (her.kind === 'called') {
         const name = cleanNickname(her.name);
         // Unbound v1 step 3: a name for her goes into the nickname table only when the user's own words really contain it.
-        if (name && !(cardName && same(name, cardName)) && saidInText(name, userText)) await ports.relationship.noteHerNickname(characterId, name);
+        if (name && !(cardName && same(name, cardName)) && saidInText(name, userText)) told(await ports.relationship.noteHerNickname(characterId, name));
       }
     })().catch(() => { /* A nickname that is not noticed this time simply is not saved. */ });
   };

@@ -14,6 +14,10 @@ import { validateAmbientSpeechObservation, type AmbientSpeechObservation, type M
 import type { MoodView } from '../../../shared/mood';
 import type { ListenNote } from '../../../shared/senses/listen-together';
 import { herVoiceRelaxed } from '../../../shared/voice';
+import { besidePausePrompt } from '../../../shared/behaviors/watch-together/words';
+import { sceneText } from '../../../shared/behaviors/watch-together/scene';
+import { proactiveContextText } from '../../../shared/brain';
+import type { BesidePort } from './beside';
 import { LISTEN_CANDIDATE_MS, LISTEN_SPOKEN_WINDOW_MS, listenSpeakPrompt, listenWillSpeak, type ListenWillInput } from '../../../shared/senses/listen-proactive';
 
 interface Lease { readonly signal: AbortSignal; commit(): boolean; cancel(): void }
@@ -30,6 +34,8 @@ export interface ListenProactiveDeps {
   recentChat?(): string;
   /** The chat model (her voice). */
   generate(prompt: string, signal: AbortSignal): Promise<string>;
+  /** See AmbientComments: someone else sits there now, this cue's turn goes back. Absent: the user. */
+  turnedAway?(cueId: string): boolean;
   offer(comment: AmbientCommentOffer): void;
   /** Her mood label and tendencies right now, for the will to speak. */
   mood(): { primary: MoodLabel; tendencies?: ListenWillInput['tendencies'] } | null;
@@ -38,9 +44,11 @@ export interface ListenProactiveDeps {
   /** The user answered her line about this note. */
   talked(noteId: string, at: number): void;
   /** I-089 item 4: what the system says is playing right now, as a prompt paragraph ('' when unknown or not listening). */
-  nowPlaying?(): string;
+  nowPlaying?(beside?: boolean): string;
   /** I-082: the raw words heard in the last minute for this character (memory only, already capped; null: none). Never archived. */
   heardLately?(characterId: string): string | null;
+  /** 「一起看，像坐在旁边」 (./beside.ts); null / absent: off, the prompt and the will as before. */
+  beside?(): BesidePort | null;
   /** Replaceable as a whole (tests). */
   will?(input: ListenWillInput): boolean;
   /** I-010 互动余额 is wired (the opening choice's roll is the soft cap): the 3-hour count no longer presses her will to speak. */
@@ -52,7 +60,7 @@ export interface ListenProactiveDeps {
 
 /** Observation numbers far above the legacy archive's own sequence numbers, so the two never share an observation id. */
 const OBSERVATION_BASE = 1_000_000;
-type Candidate = { note: ListenNote; pause: 'ended' | 'paused'; session: AmbientCommentSession; source: AmbientSpeechObservation; until: number };
+type Candidate = { key: string; note: ListenNote; pause: 'ended' | 'paused'; session: AmbientCommentSession; source: AmbientSpeechObservation; until: number };
 
 const same = (a: AmbientCommentSession, b: AmbientCommentSession | null) => b !== null && a.owner === b.owner && a.sessionId === b.sessionId
   && a.contextIdentity === b.contextIdentity && a.scope.characterId === b.scope.characterId && a.scope.providerScope === b.scope.providerScope;
@@ -62,8 +70,8 @@ export class ListenProactive {
   private readonly offered = new Set<string>();
   private readonly handled = new Set<string>();
   private serial = 0;
-  private generating: { controller: AbortController; lease: Lease } | null = null;
-  private pending: { offer: AmbientCommentOffer; session: AmbientCommentSession; noteId: string; until: number; lease: Lease } | null = null;
+  private generating: { controller: AbortController; lease: Lease; key: string; pause: Candidate['pause'] } | null = null;
+  private pending: { key: string; pause: Candidate['pause']; offer: AmbientCommentOffer; session: AmbientCommentSession; noteId: string; cueId: string; until: number; lease: Lease } | null = null;
   private lastSpoken: { session: AmbientCommentSession; noteId: string; until: number } | null = null;
   private spoken: number[] = [];
   private revision = 0;
@@ -82,7 +90,7 @@ export class ListenProactive {
     this.spoken = this.spoken.filter(at => now - at <= LISTEN_SPOKEN_WINDOW_MS);
     let mood: ReturnType<ListenProactiveDeps['mood']> = null;
     try { mood = this.deps.mood(); } catch { mood = null; }
-    const will = this.deps.will ?? listenWillSpeak;
+    const beside = this.beside(), will = this.deps.will ?? (beside ? (input: ListenWillInput) => input.mention && input.random < beside.want(input.tendencies) : listenWillSpeak);
     if (!will({ mention: note.mention, mood: mood?.primary ?? null, tendencies: mood?.tendencies, spokenRecently: this.spoken.length, random: (this.deps.random ?? Math.random)(),
       ...(this.deps.budgeted === true ? { budgeted: true } : {}) })) {
       this.counts.declined++; return;
@@ -90,7 +98,7 @@ export class ListenProactive {
     let source: AmbientSpeechObservation;
     try { source = validateAmbientSpeechObservation({ kind: 'ambient', sessionId: session.sessionId, observationId: `${session.sessionId}:${OBSERVATION_BASE + ++this.serial}` }); }
     catch { return; }
-    this.candidateNow = { note: structuredClone(note), pause, session: structuredClone(session), source, until: now + LISTEN_CANDIDATE_MS };
+    this.candidateNow = { key, note: structuredClone(note), pause, session: structuredClone(session), source, until: now + LISTEN_CANDIDATE_MS };
     this.counts.offered++;
   }
 
@@ -137,26 +145,27 @@ export class ListenProactive {
     this.handled.add(cue.id); if (this.handled.size > 256) this.handled.delete(this.handled.values().next().value!);
     this.candidateNow = null; // charged by the mood host already: quiet, cancellation or a busy gate never refunds it
     const session = this.deps.currentSession(), note = this.deps.readNote(c.note.id);
-    if (!session || !same(c.session, session) || !note || this.generating || this.pending || !this.deps.canComment()) return;
+    if (!session || !same(c.session, session) || !note || this.generating || this.pending || !this.deps.canComment() || this.deps.turnedAway?.(cue.id)) return;
     const gateScope = `${session.contextIdentity}:${view.token}`;
     this.deps.gate.setScope(gateScope);
     const lease = this.deps.gate.tryAcquire({ scope: gateScope, opportunityId: cue.id, expiresAt: this.now() + 40_000 }, 'ambient');
     if (!lease) return;
     const revision = this.revision, controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, lease.signal, AbortSignal.timeout(20_000)]);
-    const generation = this.generating = { controller, lease };
+    const generation = this.generating = { controller, lease, key: c.key, pause: c.pause };
     this.counts.generated++;
-    let playing = ''; try { playing = this.deps.nowPlaying?.() ?? ''; } catch { playing = ''; }
+    let playing = ''; try { playing = this.deps.nowPlaying?.(!!this.deps.beside?.()) ?? ''; } catch { playing = ''; }
     let recent: string | null = null; try { recent = this.deps.heardLately?.(note.characterId) ?? null; } catch { recent = null; }
     const language = (() => { try { return this.deps.speechLanguage?.() ?? 'zh-CN'; } catch { return 'zh-CN' as const; } })();
     let chat = ''; try { chat = this.deps.recentChat?.() ?? ''; } catch { chat = ''; } // I-178: what the two of you talked about lately
-    const prompt = withSpeechLanguage(listenSpeakPrompt(this.deps.persona(), this.deps.moodText(), note, c.pause, playing, herVoiceRelaxed(), { now: this.now(), recent }, { chat, language }), language);
+    const line = this.besidePrompt(note, c.pause, playing, recent, chat, language);
+    const prompt = line !== null ? withSpeechLanguage(line, language) : withSpeechLanguage(listenSpeakPrompt(this.deps.persona(), this.deps.moodText(), note, c.pause, playing, herVoiceRelaxed(), { now: this.now(), recent }, { chat, language }), language);
     void this.deps.generate(prompt, signal).then(value => {
       if (signal.aborted || revision !== this.revision || !same(session, this.deps.currentSession()) || !this.deps.canComment() || !this.deps.readNote(note.id)) return;
       const text = parseAmbientComment(value);
-      if (!text) return;
+      if (!text || this.deps.turnedAway?.(cue.id)) return;
       const offer: AmbientCommentOffer = { id: `listen-${(this.deps.createId ?? randomUUID)()}`, sessionId: session.sessionId, text, recordIds: [note.id] };
-      this.pending = { offer, session, noteId: note.id, until: this.now() + 20_000, lease };
+      this.pending = { key: c.key, pause: c.pause, offer, session, noteId: note.id, cueId: cue.id, until: this.now() + 20_000, lease };
       this.deps.offer({ ...offer, recordIds: [...offer.recordIds] });
     }).catch(() => { /* silence over replay */ }).finally(() => {
       if (this.generating === generation) this.generating = null;
@@ -164,12 +173,24 @@ export class ListenProactive {
     });
   }
 
+  private beside(): BesidePort | null { try { return this.deps.beside?.() ?? null; } catch { return null; } }
+  /** The pause line's prompt written from beside the user; null while the switch is off (or it could not be made). */
+  private besidePrompt(note: ListenNote, pause: 'ended' | 'paused', playing: string, recent: string | null, chat: string, language: CardLanguage): string | null {
+    const beside = this.beside();
+    if (!beside) return null;
+    try {
+      const now = this.now(), following = beside.following(), entries = beside.entries(note.characterId);
+      const picture = entries ? sceneText({ now, entries: entries.filter(entry => entry.kind === 'seen'), talking: false, wordsElsewhere: true, following }) : '';
+      return besidePausePrompt({ persona: this.deps.persona(), mood: this.deps.moodText(), note, pause, now, recent, picture, following, playing, around: proactiveContextText(chat, language) });
+    } catch { return null; }
+  }
+
   owns(id: unknown): boolean { return typeof id === 'string' && id.startsWith('listen-'); }
 
   awaitingPresentation(owner: number, id: unknown): { offer: AmbientCommentOffer; signal: AbortSignal } | null {
     const p = this.pending;
     if (!p || typeof id !== 'string' || p.offer.id !== id || owner !== p.session.owner || this.now() >= p.until
-      || !same(p.session, this.deps.currentSession()) || !this.deps.canComment()) return null;
+      || !same(p.session, this.deps.currentSession()) || !this.deps.canComment() || this.deps.turnedAway?.(p.cueId)) return null;
     return { offer: { ...p.offer, recordIds: [...p.offer.recordIds] }, signal: p.lease.signal };
   }
 
@@ -177,7 +198,7 @@ export class ListenProactive {
   async acknowledge(owner: number, id: unknown): Promise<AmbientComment | null> {
     const p = this.pending;
     if (!p || typeof id !== 'string' || p.offer.id !== id || owner !== p.session.owner || this.now() >= p.until
-      || !same(p.session, this.deps.currentSession()) || !this.deps.canComment()) return null;
+      || !same(p.session, this.deps.currentSession()) || !this.deps.canComment() || this.deps.turnedAway?.(p.cueId)) return null;
     this.pending = null;
     if (!p.lease.commit()) return null;
     const at = this.now();
@@ -199,6 +220,17 @@ export class ListenProactive {
     this.pending?.lease.cancel(); this.pending = null;
   }
   clear(): void { this.interrupt(); this.candidateNow = null; this.lastSpoken = null; }
+
+  /**
+   * The film went on (or another came on): a line about it having stopped is taken back wherever it is still unshown. A line already
+   * shown is hers and is read to the end; what waits about something that finished stays. What was taken back may be offered again.
+   */
+  resumed(): void {
+    const gone = (held: { key: string; pause: Candidate['pause'] } | null): boolean => { if (held?.pause !== 'paused') return false; this.offered.delete(held.key); return true; };
+    if (gone(this.candidateNow)) this.candidateNow = null;
+    if (gone(this.generating)) { this.generating!.controller.abort(); this.generating!.lease.cancel(); this.generating = null; }
+    if (gone(this.pending)) { this.pending!.lease.cancel(); this.pending = null; }
+  }
 
   private expire(): void {
     const now = this.now();

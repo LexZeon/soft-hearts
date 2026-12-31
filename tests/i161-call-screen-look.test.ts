@@ -9,6 +9,7 @@ import { harness, SCREEN_FACTS, CAMERA_FACTS, wait } from './helpers/call-look-h
 import { callLookFromTurn, callLookNotTaken, CALL_LOOK_ANSWERS, CALL_LOOK_JUDGES, CALL_LOOK_RESULTS, CALL_LOOK_SENSES, type CallLookTurnEnd } from '../shared/voice/call-look-journal';
 import { buildJournalEntry, describeJournalEntry } from '../shared/memory/journal';
 import { ENGLISH_UI_COPY } from '../shared/foundation/ui-copy.en';
+import { until } from './helpers/until';
 
 const lastLine = (h: { journal: readonly unknown[] }) => h.journal.at(-1) as Record<string, unknown>;
 
@@ -60,7 +61,7 @@ test('a call, camera turned on mid-call: "你猜我手里拿着什么" (no phras
     assert.deepEqual(h.senseCaptures, ['camera']);
     assert.deepEqual({ ...h.journal[1] }, { call: true, rules: 'none', judge: 'reaction', answer: 'camera', camera: true, screen: false, result: 'looked' });
     await h.say('哈哈好的');
-    await wait(30);
+    await wait(30); // pause-ok: nothing more is looked at
     assert.deepEqual(h.senseCaptures, ['camera'], 'a segment that does not ask looks at nothing more');
     assert.equal(lastLine(h).result, 'judge-no');
     assert.equal(lastLine(h).answer, 'none');
@@ -95,7 +96,7 @@ test('no reaction call and nothing on: no judgment is made, and the line says no
   const h = await harness({ quiet: true, ownJudge: false });
   try {
     await h.say('今天天气不错');
-    await wait(30);
+    await until(() => h.journal.length >= 1);
     assert.deepEqual({ ...h.journal[0] }, { call: true, rules: 'none', judge: 'none', answer: 'not-asked', camera: false, screen: false, result: 'not-asked' });
   } finally { await h.dispose(); }
 });

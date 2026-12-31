@@ -16,7 +16,7 @@ import { streamGapsFrom, streamGapsWords, type StreamGaps } from './stream-gaps-
 import { turnUsageFrom, turnUsageReason, turnUsageWords, type TurnUsageRow } from './turn-usage-journal';
 import { modelSwitchFrom, modelSwitchReason, modelSwitchWords, type ModelSwitchRow } from './model-switch-journal';
 import { reportedModelId } from './claude-model';
-import { INTERNAL_WORD_RULES, REPLY_MARKER_STATES, type InternalWordRule, type ReplyMarkerState } from './reply-check';
+import { INTERNAL_WORD_RULES, REPLY_AGAIN_OUTCOMES, REPLY_MARKER_STATES, type InternalWordRule, type ReplyAgainOutcome, type ReplyMarkerState } from './reply-check';
 import { REPLY_RHYTHM_MAX, REPLY_RHYTHM_MIN, RHYTHM_MOODS, USER_PACES, formatRhythmMultiplier, rhythmSourceLabels, type RhythmMood, type RhythmTendency, type UserPace } from './reply-rhythm';
 import { SEND_DROP_FROMS, SEND_DROP_WHYS, SEND_HELD_WORDS, type SendDropFrom, type SendDropWhy, type SendHeld } from './send-drop/drop';
 import { LOOK_TURN_CARRIES, LOOK_TURN_CARRY_WORDS, LOOK_TURN_SENSE_WORDS, LOOK_TURN_WHYS, LOOK_TURN_WHY_WORDS, type LookTurnCarry, type LookTurnWhy } from './text-first';
@@ -76,10 +76,15 @@ const SEND_DROP_LABEL: Readonly<Record<SendDropWhy, string>> = { busy: '她还�
 const SEND_FROM_LABEL: Readonly<Record<SendDropFrom, string>> = { controls: '控制窗口', companion: '小窗', unbound: '全屏输入框' };
 const SEND_HELD_LABEL: Readonly<Record<SendHeld, string>> = { before: '开始发送前（全屏框转交、先停她的回复）', note: '告诉主进程你在打字', save: '保存这个窗口的设置', look: '取这一轮的画面', ipc: '请求送到主进程' };
 const SPARE_WHY_WORDS: Readonly<Record<SpareWhy, string>> = { start: '软件刚打开', switch: '切到了这个角色', visible: '她又出现在屏幕上', fullscreen: '她出去了（全屏）', call: '开始通话', context: '新对话或换了设定' };
-const GESTURE_ANSWER_LABEL: Readonly<Record<GestureAnswer, string>> = { played: '做了', cannot: '这个模型做不了', busy: '舞台正忙', waiting: '等她说完', held: '心情不让做', dropped: '没等到时机，丢掉了', failed: '没能交给舞台', spaced: '刚做过小表情，隔开' };
+// Codex T-1721 (2026-12-20): 'played' is the stage's first written frame of it, so the line says it began, not that she finished it.
+const GESTURE_ANSWER_LABEL: Readonly<Record<GestureAnswer, string>> = { played: '开始做了', cannot: '这个模型做不了', busy: '舞台正忙', waiting: '等她说完', held: '心情不让做', dropped: '没等到时机，丢掉了', failed: '没能交给舞台', spaced: '刚做过小表情，隔开' };
+
+const REPLY_AGAIN_WORDS: Readonly<Record<ReplyAgainOutcome, string>> = { taken: '第二次说好了', none: '第二次也没有', 'no-process': '没有能问的进程，照原样显示' };
 
 /** The journal entry types of this part, in JOURNAL_TYPES order (shared/memory/journal.ts dispatches by it). */
-export const BRAIN_JOURNAL_TYPES = ['reply-rhythm', 'first-char', 'her-gesture', 'draft-filter', 'reply-check', 'look-turn', 'send-dropped', 'spare-process', 'claude-gate', 'stream-gaps', 'chime-in', 'claude-stream-kind', 'claude-env-dropped', 'turn-usage', 'agent-history', 'chat-model-switched'] as const;
+export const BRAIN_JOURNAL_TYPES = ['reply-rhythm', 'first-char', 'her-gesture', 'draft-filter', 'reply-check', 'look-turn', 'send-dropped', 'spare-process', 'reply-again', 'claude-gate', 'stream-gaps', 'chime-in', 'claude-stream-kind', 'claude-env-dropped', 'turn-usage', 'agent-history', 'chat-model-switched', 'reply-refused'] as const;
+/** 2026-12-23 (docs/claude/2026-12-23-refusal.md): how a turn ended in which Claude stopped a reply itself (electron/brain/claude-refused-leg.ts). */
+export const REPLY_REFUSED_OUTCOMES = ['answered', 'refused'] as const;
 
 /** What a caller hands to the writer for this part's types (shared/memory/journal.ts JournalInput joins every part's). */
 export type BrainJournalInput =
@@ -109,6 +114,8 @@ export type BrainJournalInput =
       model?: string;
       /** I-165: her bubble waited for her voice, so `ms` is when the text arrived and this is when the first sentence showed (ms from the send). */
       shownMs?: number;
+      /** 2026-12-23: when her first sentence was whole in the stream (ms from the send). From `ms` to here the words were still coming; from here to `shownMs` is the app's part. */
+      sentenceMs?: number;
       /** 2026-11-24: 'settle-timeout' when the line was written by the settle timer (about 15 s after the reply), not when the first character showed; `ms` is right either way. */
       endedBy?: 'settle-timeout' }
   /** 她选的小动作: the word in the reply tail (or none) and the answer. */
@@ -123,6 +130,8 @@ export type BrainJournalInput =
    */
   | { type: 'reply-check'; characterId: string | null; marker: ReplyMarkerState; before: number; cut: number; rules: InternalWordRule[]; residue: InternalWordRule[];
       whole: boolean; /** F4: nothing of the reply was left and she said a short line of her own instead (absent otherwise). */ filled?: true }
+  /** 2026-12-23: what she wrote was not surely her reply, so she was asked once more (electron/brain/reply-again.ts): how that went and how long it took. Never a word of it. */
+  | { type: 'reply-again'; characterId: string | null; outcome: ReplyAgainOutcome; ms: number }
   /** I-085 第 3 步: one chat turn with 和她一起看 (`screen`) or 「发图片」 (`camera`) on: a picture, text, nothing, or a "别看"; `why` only with a picture. Never what she saw. */
   | { type: 'look-turn'; characterId: string | null; screen?: LookTurnCarry; camera?: LookTurnCarry; why?: LookTurnWhy }
   /** 2026-11-22: a typed line that did not go out: why (closed), where it was typed, ms from the send (the full-screen box's submit) to the drop. Never the line. */
@@ -136,6 +145,11 @@ export type BrainJournalInput =
    * process: its `type` and, for `system`, its `subtype`, each identifier-shaped (shared/brain/stream-kind.ts) or the word "odd". Never a field's text.
    */
   | { type: 'claude-stream-kind'; characterId: string | null; event: string; subtype?: string }
+  /**
+   * 2026-12-23: Claude stopped a reply of this turn itself: it answered when it was asked again (Claude Code does that once), or stayed
+   * refused; whether words of hers were already out; the stop's category word when the stream named one. One row per turn. Never a word of the reply.
+   */
+  | { type: 'reply-refused'; characterId: string | null; outcome: (typeof REPLY_REFUSED_OUTCOMES)[number]; shown: boolean; category?: string }
   /**
    * 2026-11-25 (docs/claude/2026-11-25-claude-env-from-session.md): the app was started from inside a Claude Code session and its endpoint
    * and credential variables were left out of every Claude Code process, once per app run: their names (shared/brain/claude-session-env.ts). Never a value.
@@ -164,8 +178,10 @@ export function brainJournalReason(entry: BrainJournalInput): string {
     case 'draft-filter': return entry.whole ? (entry.filled ? '这条回复整条都是草稿，被拦掉了，她另说了一句' : '这条回复整条都是草稿，被拦掉了') : '这条回复里的草稿被拦掉了一部分';
     case 'reply-check': return REPLY_MARKER_REASON[entry.marker] ?? (entry.residue.length ? '这条回复里还留着内部用的词' : '她在开头标记前写的话没有显示');
     case 'spare-process': return '提前备好了一个聊天进程';
+    case 'reply-again': return '她写的不像回复，又问了她一次';
     case 'claude-gate': return `${ASSISTANT_CLI_NAME} 的登录没了，先停一分钟不再起新进程`;
     case 'claude-stream-kind': return `${ASSISTANT_CLI_NAME} 的输出里有一种聊天没见过的事件（只记名字）`;
+    case 'reply-refused': return entry.outcome === 'answered' ? '她这条说到一半被拦下，重新说完了' : '她这条被拦下了，没接上';
     case 'claude-env-dropped': return `软件是从一个 ${ASSISTANT_CLI_NAME} 会话里打开的：那个会话的连接和登录变量没有交给她的进程（只记名字）`;
     case 'chime-in': return entry.step === 'ask' ? '三人同框：她判断要不要接话（一次 haiku）' : '三人同框：她接话（一次聊天模型）';
     case 'stream-gaps': return '这条回复的文字到达得有多连贯';
@@ -198,8 +214,8 @@ export function buildBrainJournalEntry(type: string, v: Record<string, unknown>,
     case 'first-char':
       if (!finite(v.ms) || v.ms < 0 || v.ms > 600_000 || typeof v.pauseTalk !== 'boolean' || typeof v.carried !== 'boolean') return null;
     {
-      const split: { contentMs?: number; bubbleMs?: number; sendMs?: number; sinceStartMs?: number; sinceLastMs?: number; deltaMs?: number; shownMs?: number } = {};
-      for (const key of ['contentMs', 'bubbleMs', 'sendMs', 'sinceStartMs', 'sinceLastMs', 'deltaMs', 'shownMs'] as const) { const n = ms(v[key]); if (n !== null) split[key] = n; }
+      const split: { contentMs?: number; bubbleMs?: number; sendMs?: number; sinceStartMs?: number; sinceLastMs?: number; deltaMs?: number; shownMs?: number; sentenceMs?: number } = {};
+      for (const key of ['contentMs', 'bubbleMs', 'sendMs', 'sinceStartMs', 'sinceLastMs', 'deltaMs', 'shownMs', 'sentenceMs'] as const) { const n = ms(v[key]); if (n !== null) split[key] = n; }
       const size = (n: unknown, max: number) => finite(n) && (n as number) >= 0 && (n as number) <= max ? Math.round(n as number) : null;
       const turn = size(v.turn, 10_000), inputChars = size(v.inputChars, 10_000_000), sessionChars = size(v.sessionChars, 100_000_000);
       const heldMs = ms(v.heldMs), held = has(SEND_HELD_WORDS, v.held) && heldMs !== null && split.sendMs !== undefined ? { held: v.held, heldMs } : {};
@@ -228,6 +244,12 @@ export function buildBrainJournalEntry(type: string, v: Record<string, unknown>,
       const rules = names(v.rules), residue = names(v.residue);
       if (!has(REPLY_MARKER_STATES, v.marker) || before === undefined || cut === undefined || !rules || !residue) return null;
       body = { type, characterId, marker: v.marker, before, cut, rules, residue, whole: v.whole === true, ...(v.whole === true && v.filled === true ? { filled: true as const } : {}) };
+      break;
+    }
+    case 'reply-again': {
+      const ms = count(v.ms, 3_600_000);
+      if (!has(REPLY_AGAIN_OUTCOMES, v.outcome) || ms === undefined) return null;
+      body = { type, characterId, outcome: v.outcome, ms };
       break;
     }
     case 'spare-process':
@@ -266,6 +288,10 @@ export function buildBrainJournalEntry(type: string, v: Record<string, unknown>,
       // Identifier-shaped names only (a subtype only beside "system"); anything else is not written.
       if (!isStreamKindName(v.event) || (v.subtype !== undefined && (v.event !== 'system' || !isStreamKindName(v.subtype)))) return null;
       body = { type, characterId, event: v.event, ...(v.subtype !== undefined ? { subtype: v.subtype as string } : {}) };
+      break;
+    case 'reply-refused':
+      if (!has(REPLY_REFUSED_OUTCOMES, v.outcome) || typeof v.shown !== 'boolean' || (v.category !== undefined && !isStreamKindName(v.category))) return null;
+      body = { type, characterId, outcome: v.outcome, shown: v.shown, ...(v.category !== undefined ? { category: v.category as string } : {}) };
       break;
     case 'agent-history':
       if (typeof v.agent !== 'string' || !AGENT_ID.test(v.agent) || !has(AGENT_HISTORY_OUTCOMES, v.outcome)) return null;
@@ -315,6 +341,7 @@ export function describeBrainJournalEntry(entry: BrainJournalInput, reason: stri
       if (entry.reuse !== undefined) body += tr('；{0}', entry.reuse === 'warm' ? tr('接着上一轮') : tr('没接上：{0}', entry.reuse)) + (entry.image ? tr('，这轮带了图') : '');
       if (entry.endedBy === 'settle-timeout') body += tr('；这一行是定时器收尾时写的（回复结束约 15 秒后），不是第一个字出现的时刻'); // 2026-11-24
       if (entry.shownMs !== undefined) body += tr('；气泡等她开口，第一句 {0} 秒出现', (entry.shownMs / 1000).toFixed(2)); // I-165
+      if (entry.shownMs !== undefined && entry.sentenceMs !== undefined) body += tr('（这句话 {0} 秒才到齐）', (entry.sentenceMs / 1000).toFixed(2)); // 2026-12-23
       if (entry.sendMs !== undefined) body += tr('；发出后 {0} 秒主进程才收到', (entry.sendMs / 1000).toFixed(2)); // 2026-11-22
       if (entry.sendMs !== undefined && entry.held !== undefined) body += tr('，最久的一段是{0} {1} 秒', tr(SEND_HELD_LABEL[entry.held]), ((entry.heldMs ?? 0) / 1000).toFixed(2)); // typed-line drops
       break;
@@ -342,12 +369,14 @@ export function describeBrainJournalEntry(entry: BrainJournalInput, reason: stri
       body = tr('{0}（{1}，{2}）', reason, tr(SEND_FROM_LABEL[entry.from]), tr(SEND_DROP_LABEL[entry.why]));
       if (entry.waitMs !== undefined) body += tr('：发出后 {0} 秒', (entry.waitMs / 1000).toFixed(2));
       break;
+    case 'reply-again': body = tr('{0}（{1}，{2} 秒）', reason, tr(REPLY_AGAIN_WORDS[entry.outcome]), (entry.ms / 1000).toFixed(1)); break;
     case 'spare-process': body = tr('{0}（{1}）', reason, tr(SPARE_WHY_WORDS[entry.why])); break;
     case 'chime-in': body = tr('{0}：{1}（{2} 秒）', reason, tr((entry.step === 'line' ? CHIME_LINE_WORDS[entry.outcome] : undefined) ?? CHIME_OUTCOME_WORDS[entry.outcome] ?? entry.outcome), (entry.ms / 1000).toFixed(2)); break;
     case 'stream-gaps': body = tr('{0}：{1}', reason, streamGapsWords(entry, tr)); break;
     case 'turn-usage': body = tr('{0}：{1}', reason, turnUsageWords(entry, tr)); break;
     case 'chat-model-switched': body = tr('{0}：{1}', reason, modelSwitchWords(entry, tr)); break;
     case 'claude-stream-kind': body = tr('{0}：{1}', reason, entry.subtype === undefined ? entry.event : `${entry.event}/${entry.subtype}`); break;
+    case 'reply-refused': body = tr('{0}（{1}）', reason, tr(entry.shown ? '前半句已经在屏幕上' : '屏幕上还没有字')) + (entry.category === undefined ? '' : tr('：类别 {0}', entry.category)); break;
     case 'claude-env-dropped': body = tr('{0}：{1}', reason, entry.names.join(', ')); break;
     case 'agent-history': body = tr('{0}（{1}）', reason, entry.agent); break;
     default: body = reason;

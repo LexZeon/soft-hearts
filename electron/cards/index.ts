@@ -5,6 +5,8 @@
 
 // The card store, revision history (also used by the body and visual stores), lint wrapper and in-place update with its backup.
 export { CharacterCardStore } from './character-cards';
+export { readCharacterCardJson } from './character-card-json';
+export { cardExportFileName, importCardAfterCost, readModelPreview } from './card-files'; // the paid-voice question, the export name, the model folder's picture
 export { CharacterRevisionStore } from './character-revision-store';
 export { withCardLint } from './character-card-lint';
 export { backupBeforeUpdate, CharacterCardUpdater } from './character-card-update';
@@ -12,18 +14,19 @@ export { saveCharacterVoice } from './character-voice-save'; // I-162 step 2: th
 export type { CharacterCardUpdateResult } from './character-card-update';
 // Roster, switching, which model a card is bound to, and the preinstalled Gene card.
 export { buildCharacterRoster } from './character-roster';
-export { CharacterSwitchGate, activateCardCommitted, type CardActivationPorts } from './character-switch';
-export { planCardForModel, readModelIdentity, splitCardFromModelAtStartup, stageModelIdentity } from './character-model-link';
+export { CharacterSwitchGate, activateCardCommitted, alreadyWithHer, type CardActivationPorts, type HerPorts } from './character-switch';
+export { planCardForModel, readModelIdentity, replaceCardModel, splitCardFromModelAtStartup, stageModelIdentity } from './character-model-link';
 export { inspectGeneProfile } from './gene-preinstalled-card';
+export { installedPresetKeys, presetInstruments } from './preset-instruments'; // I-288: the preinstalled cards' preset instruments, by installation record
 export { bundledReferenceForPath, relocateBundledModel, resolveBundledCharacterModel } from './bundled-character-models'; // 0.2.0: One and Mumi come with the app
-export { activeCardModel, cardModelAsset, linkedCardModel, type CardModelPorts } from './card-model-asset'; // the model a card brings (switch, start after unreadable settings)
+export { activeCardModel, cardModelAsset, linkedCardModel, stageCardModels, type CardModelPorts } from './card-model-asset'; // the model a card brings (switch, start after unreadable settings)
 // Forgetting one character's memories (used by the recoverable-forget flow and the privacy wiring).
-export { characterProviderScopes, forgetCharacterMemories, forgettableProviderScopes } from './character-forget';
-export type { CharacterForgetRegistry, ForgetClear } from './character-forget';
+export { characterProviderScopes, forgettableProviderScopes } from './character-forget';
 // Avatars and stickers.
 export { avatarBytesFromDataUrl, CharacterAvatarStore } from './character-avatars';
 export { CharacterStickerHost, registerCharacterStickerControls } from './character-sticker-host';
 export { CharacterStickerStore } from './character-sticker-store';
+export type { StickerKeep, SavedSticker } from './character-sticker-store';
 // Response style, understanding a card, and language authoring.
 export { CharacterResponseService, CharacterResponseStore } from './character-response';
 export { characterUnderstandingHandlers, CharacterUnderstandingHost } from './character-understanding';

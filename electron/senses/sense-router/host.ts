@@ -51,6 +51,8 @@ export interface SenseRouterPorts {
   enabled(): boolean;
   /** What the user has on right now (camera: 「发图片」 with its window and no "别看"; screen: sharing and no "别看"; transcript: 一起听 listening). */
   on(): SenseOn;
+  /** 2026-12-26: on, but left out of on() because this route does not judge it (I-166): never said to be off. */
+  elsewhere?(sense: SenseId): boolean;
   /** The speech scope (character, provider, model): a change makes the turn stale. */
   identity(): string;
   /** The conversation (the "sense is off" line comes at most once in one). */
@@ -59,6 +61,8 @@ export interface SenseRouterPorts {
   capture(sense: 'camera' | 'screen', signal: AbortSignal, miss?: (why: CameraLookMiss) => void): Promise<string | null>;
   /** The words heard lately (一起听, memory only), or null. */
   heard(): string | null;
+  /** Moves when the user clears the heard words: facts read from them before it are not said, kept or carried after it. */
+  heardRound?(): number;
   /** haiku once, text and at most one picture (electron/senses/sense-router/model.ts). */
   ask(prompt: string, systemPrompt: string, images: readonly string[], signal: AbortSignal): Promise<string>;
   /** The chat model says her line (null: chat is not on Claude). */
@@ -69,6 +73,8 @@ export interface SenseRouterPorts {
   mood(): string;
   /** She may speak now (companion shown, no chat turn, nothing being read, the user not typing, no game). */
   free(): boolean;
+  /** Someone other than the user clearly sits there now. Absent: the user. */
+  visitor?(): boolean;
   /** To the companion window (desk:sense-line); false when it could not be sent; 'out': she is out in Unbound and it went into her bubble (the journal says so). */
   publish(message: SenseLineMessage): boolean | 'out';
   speechStyle(id: string): void;
@@ -117,6 +123,8 @@ interface Turn {
   answer: readonly SenseId[] | null;
   /** The question reached haiku (the reaction call carried it, or its own call started). */
   asked: boolean;
+  /** Someone else was there when these words came: her line after them is for them. */
+  readonly guest: boolean;
   /** The caller's one-shot report of how this turn ended (voice: the journal line); never throws into the turn. */
   readonly onEnd: ((end: SenseTurnEnd) => void) | null;
   judged: 'waiting' | 'asking' | 'done';
@@ -148,6 +156,8 @@ const POLL_MS = 150;
 /** The companion window reports the line shown (or not) within this. */
 export const SENSE_SHOW_MS = 15_000;
 const NONE_ON: SenseOn = Object.freeze({ camera: false, screen: false, transcript: false });
+/** Does a note still hold? What was sensed only while its sense is on, "it is off" only while it is off. */
+const holds = (note: SenseNote, on: SenseOn): boolean => (note.kind === 'seen') === (on[note.sense] === true);
 
 /** I-084: the camera part of a turn as it ended. A look whose line was not said (or chosen quiet) never reached her: cut short, or failed. */
 function cameraResult(camera: Turn['camera'], outcome: SenseRouterLogEntry['outcome']): SenseCameraResult {
@@ -266,7 +276,7 @@ export class SenseRouterHost {
     if (!options.merged && !anyOn) return false;
     const turn: Turn = { id, text: words.slice(0, 2_000), identity, conversation: this.safe(() => this.ports.conversation(), ''), characterId: character.id, at: this.clock(),
       on, blocked, covered: new Set(options.covered ?? []), context: (options.context ?? []).slice(0, 8), judge: options.merged ? 'merged' : 'own',
-      join: options.join === 'carry' ? 'carry' : 'line', ownJudge: options.ownJudge !== false, scope, answer: null, asked: false, onEnd: typeof options.onEnd === 'function' ? options.onEnd : null, judged: 'waiting', judgedAt: null, firstChar: false, pending: 0,
+      join: options.join === 'carry' ? 'carry' : 'line', guest: this.there(), ownJudge: options.ownJudge !== false, scope, answer: null, asked: false, onEnd: typeof options.onEnd === 'function' ? options.onEnd : null, judged: 'waiting', judgedAt: null, firstChar: false, pending: 0,
       factsAt: null, needed: 0, seen: 0, off: 0, notes: [], camera: !on.camera ? 'off' : options.covered?.includes('camera') ? 'covered' : 'waiting', cameraMiss: null, reply: null, out: false, joining: false, done: false, controller: new AbortController(), deadline: null };
     turn.deadline = this.timers.set(() => { if (!turn.done && !this.isShowing(turn)) this.end(turn, 'late'); }, Math.max(0, this.knobs.joinDeadlineMs));
     this.turn = turn;
@@ -338,7 +348,7 @@ export class SenseRouterHost {
     const valid = this.enabled && !!character;
     const { notes, fresh } = this.carried.read(scope, claim, this.clock(), this.knobs.joinDeadlineMs,
       meta => valid && character!.id === meta.characterId && this.safe(() => this.ports.identity(), '') === meta.identity && this.safe(() => this.ports.conversation(), '') === meta.conversation,
-      note => note.kind === 'seen' ? now[note.sense] === true && !(held && note.sense !== 'transcript') : now[note.sense] !== true);
+      note => this.holds(note, now) && !(note.kind === 'seen' && held && note.sense !== 'transcript'));
     if (fresh) this.stats.taken++;
     return notes;
   }
@@ -378,6 +388,14 @@ export class SenseRouterHost {
       .then(raw => { if (this.current(turn)) this.judged(turn, raw === null ? null : parseSenseJudge(raw)); });
   }
 
+  /** The user cleared what was heard: a request with those words, or with what the small model said of them, is stopped, also one that still waits to be sent. */
+  heardCleared(): void { const stop = this.heard; this.heard = new AbortController(); stop.abort(); }
+  private heard = new AbortController();
+
+  private round(): number { return this.safe(() => this.ports.heardRound?.() ?? 0, -1); }
+  private holds(note: SenseNote, on: SenseOn): boolean { return holds(note, on) && !(note.kind === 'seen' && note.round !== undefined && note.round !== this.round()) && !(note.kind === 'off' && this.elsewhere(note.sense)); }
+  private elsewhere(sense: SenseId): boolean { return this.safe(() => this.ports.elsewhere?.(sense) === true, false); }
+
   private judged(turn: Turn, senses: readonly SenseId[] | null): void {
     if (turn.judged === 'done' || !this.current(turn)) return;
     turn.judged = 'done';
@@ -394,7 +412,7 @@ export class SenseRouterHost {
       turn.needed++;
       this.stats.needed++;
       if (turn.on[sense]) { this.collect(turn, sense); continue; }
-      if (!said?.has(sense) && !turn.notes.some(note => note.sense === sense)) turn.notes.push({ sense, kind: 'off' });
+      if (!this.elsewhere(sense) && !said?.has(sense) && !turn.notes.some(note => note.sense === sense)) turn.notes.push({ sense, kind: 'off' });
     }
     this.tryJoin(turn);
   }
@@ -409,6 +427,7 @@ export class SenseRouterHost {
         if (now[sense] !== true && sense === 'camera' && this.current(turn)) turn.camera = 'off';
         if (now[sense] !== true || !this.current(turn)) return;
         let images: string[] = [], heard = '';
+        const round = sense === 'transcript' ? { round: this.round() } : {};
         if (sense === 'transcript') {
           heard = this.safe(() => this.ports.heard(), null) ?? '';
           if (!heard.trim()) return;
@@ -421,12 +440,16 @@ export class SenseRouterHost {
           images = [frame];
           this.stats.captured++;
         }
-        const raw = await this.within(turn, signal => this.ports.ask(senseSummaryPrompt(sense, turn.text, heard, this.knobs), SENSE_SUMMARY_SYSTEM_PROMPT, images, signal), this.knobs.summaryTimeoutMs);
+        const raw = await this.within(turn, signal => this.ports.ask(senseSummaryPrompt(sense, turn.text, heard, this.knobs), SENSE_SUMMARY_SYSTEM_PROMPT, images, signal), this.knobs.summaryTimeoutMs, sense === 'transcript' ? this.heard.signal : undefined);
         images = []; heard = '';
+        // Turned off while the model wrote: what it said of that sense is dropped, not kept and not said.
+        if (this.safe(() => this.ports.on(), NONE_ON)[sense] !== true) { if (sense === 'camera' && this.current(turn)) turn.camera = 'off'; return; }
         const facts = raw === null ? null : parseSenseSummary(raw, this.knobs);
         if (sense === 'camera' && this.current(turn)) { turn.camera = facts ? 'seen' : 'failed'; if (!facts) turn.cameraMiss = 'no-facts'; }
         if (!facts || !this.current(turn)) return;
-        turn.notes.push({ sense, kind: 'seen', facts });
+        const note: SenseNote = { sense, kind: 'seen', facts, ...round };
+        if (!this.holds(note, this.safe(() => this.ports.on(), NONE_ON))) return; // the heard words were cleared while the model wrote
+        turn.notes.push(note);
         if (sense === 'transcript') this.safe(() => this.ports.watch?.summary(facts, turn.conversation), undefined); // I-047: kept for the window's later turns (memory only)
         turn.factsAt = this.clock();
         turn.seen++;
@@ -477,6 +500,10 @@ export class SenseRouterHost {
   }
 
   private async join(turn: Turn): Promise<void> {
+    // Another sense's facts may have taken longer: what no longer holds is not written about. Nothing left: no line.
+    const before = this.safe(() => this.ports.on(), NONE_ON);
+    turn.notes.splice(0, turn.notes.length, ...turn.notes.filter(note => this.holds(note, before)));
+    if (!turn.notes.length) return this.end(turn, 'nothing');
     const notes = this.ordered(turn);
     try {
       const character = this.safe(() => this.ports.character(), null);
@@ -486,12 +513,17 @@ export class SenseRouterHost {
       // The facts are no longer kept once they are in her prompt.
       turn.notes.length = 0;
       this.stats.lines++;
-      const raw = await this.within(turn, signal => this.ports.line(prompt, signal), this.knobs.lineTimeoutMs);
+      const raw = await this.within(turn, signal => this.ports.line(prompt, signal), this.knobs.lineTimeoutMs, notes.some(note => note.kind === 'seen' && note.round !== undefined) ? this.heard.signal : undefined);
       if (!this.current(turn)) return this.end(turn, 'stale');
       const text = raw === null ? null : parseSenseLine(raw);
       if (text === null) return this.end(turn, 'failed');
       if (text === 'quiet') return this.end(turn, 'quiet');
       if (!await this.untilFree(turn)) return this.end(turn, this.current(turn) ? 'busy' : 'stale');
+      // Until it is shown, a line about a sense that went off (or on again, for "it is off") is not said. Once shown she finishes it (I-174).
+      const now = this.safe(() => this.ports.on(), NONE_ON);
+      if (!notes.every(note => this.holds(note, now))) { if (now.camera !== true && turn.camera === 'seen') turn.camera = 'off'; return this.end(turn, 'stale'); }
+      // A line for the user's words, with someone else there by now: not said in front of them.
+      if (!turn.guest && this.there()) return this.end(turn, 'not-shown');
       const id = `sense-${(this.ports.createId ?? randomUUID)()}`.slice(0, 100), at = Math.floor(this.clock());
       const message: SenseLineMessage = { id, text, origin: senseLineOrigin(id, at, notes) };
       const shown = await this.show(turn, message);
@@ -528,6 +560,8 @@ export class SenseRouterHost {
   }
 
   // ---------------------------------------------------------------- bookkeeping
+
+  private there(): boolean { return this.safe(() => this.ports.visitor?.() === true, false); }
 
   private current(turn: Turn): boolean {
     if (this.disposed || turn.done || (this.turn !== turn && !this.lingering.has(turn)) || turn.controller.signal.aborted || !this.enabled) return false;
@@ -583,11 +617,11 @@ export class SenseRouterHost {
   }
 
   /** The call's text, or null on timeout, abort or failure. */
-  private async within<T>(turn: Turn, call: (signal: AbortSignal) => Promise<T> | null, ms: number): Promise<T | null> {
+  private async within<T>(turn: Turn, call: (signal: AbortSignal) => Promise<T> | null, ms: number, also?: AbortSignal): Promise<T | null> {
     if (turn.controller.signal.aborted) return null;
     const controller = new AbortController();
     const stop = () => controller.abort();
-    turn.controller.signal.addEventListener('abort', stop, { once: true });
+    turn.controller.signal.addEventListener('abort', stop, { once: true }); also?.addEventListener('abort', stop, { once: true });
     const timer = this.timers.set(stop, Math.max(0, ms));
     try {
       const pending = call(controller.signal);
@@ -597,7 +631,7 @@ export class SenseRouterHost {
         void pending.then(value => resolve(controller.signal.aborted ? null : value), () => resolve(null));
       });
     } catch { return null; }
-    finally { this.timers.clear(timer); turn.controller.signal.removeEventListener('abort', stop); }
+    finally { this.timers.clear(timer); turn.controller.signal.removeEventListener('abort', stop); also?.removeEventListener('abort', stop); }
   }
 
   private sleep(turn: Turn, ms: number): Promise<void> {

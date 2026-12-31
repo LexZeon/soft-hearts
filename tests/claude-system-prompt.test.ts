@@ -70,7 +70,7 @@ test('streamClaude sends the same arguments as before unless a system prompt is 
       let text = '';
       const usage = await streamClaude({ kind: 'chat', model: 'haiku', workingDirectory: fake.root, writable: false, prompt: '决定',
         ...(systemPrompt ? { systemPrompt } : {}) }, new AbortController().signal, (type, value) => { if (type === 'delta') text += value; },
-        process.execPath, [fake.script]);
+        process.execPath, [fake.script], { firstResponseTimeoutMs: 180_000 });
       const record = JSON.parse(await readFile(fake.record, 'utf8'));
       assert.deepEqual(record.args, PINNED(systemPrompt ?? CLAUDE_SYSTEM_PROMPT, 'haiku'));
       assert.equal(text, '{"action":"look"}');

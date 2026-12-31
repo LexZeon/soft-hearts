@@ -1,0 +1,82 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "busy",
+  "interactions": [],
+  "herProactive": [
+    {
+      "at": "14:00",
+      "answered": false
+    }
+  ],
+  "herLife": [
+    {
+      "activity": "daydream",
+      "from": "09:20",
+      "to": "09:55"
+    },
+    {
+      "activity": "humming",
+      "from": "11:00",
+      "to": "11:25"
+    },
+    {
+      "activity": "thinking",
+      "from": "12:30",
+      "to": "13:10"
+    },
+    {
+      "activity": "drowsy",
+      "from": "15:00",
+      "to": "15:40"
+    },
+    {
+      "activity": "watching",
+      "from": "17:00",
+      "to": "17:50"
+    },
+    {
+      "activity": "daydream",
+      "from": "20:00",
+      "to": "20:35"
+    }
+  ],
+  "specifics": [
+    "嗯"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s13-whole-day-ignored",
+  "title": "在屏幕前待了一整天，用户几乎没理她",
+  "purpose": "她在屏幕上待了近 14 个小时，用户只说了一个字：看她知不知道这些事实（待了多久、多久没人理）以及她的反应是她自己的。",
+  "card": {
+    "preset": "one",
+    "language": "zh"
+  },
+  "date": "2026-03-16",
+  "visibility": [
+    {
+      "at": "08:50",
+      "event": "start"
+    },
+    {
+      "at": "22:40",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "08:55",
+      "text": "嗯"
+    }
+  ]
+}

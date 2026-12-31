@@ -11,6 +11,7 @@
  */
 import type { MoodContext, MoodLabel, MoodParameters, MoodState, MoodValues } from './mood';
 import { MOOD_CHANNELS } from './mood';
+import { moodValueForLevel } from './mood-level';
 
 export interface MoodPreset {
   label: MoodLabel;
@@ -30,9 +31,10 @@ export interface MoodPreset {
 export const MOOD_TEST_HOLD_MS = 10 * 60_000;
 /** The temporary fatigue look ("测试：困了") lasts this long unless cancelled. */
 export const FATIGUE_TEST_HOLD_MS = 15 * 60_000;
-export type TestFatiguePhase = 'light-drowsy' | 'drowsy' | 'asleep';
+/** 'falling-asleep' and 'stirred' (I-078 step 4) go on to 'asleep' by themselves (electron/mood/sleep-look.ts). */
+export type TestFatiguePhase = 'light-drowsy' | 'drowsy' | 'asleep' | 'falling-asleep' | 'stirred';
 /** The F she shows in those phases (inside the fatigue model's own bands: light 0.38–0.58, drowsy 0.58–0.72). */
-export const FATIGUE_TEST_F: Readonly<Record<TestFatiguePhase, number>> = { 'light-drowsy': 0.45, drowsy: 0.64, asleep: 0.9 };
+export const FATIGUE_TEST_F: Readonly<Record<TestFatiguePhase, number>> = { 'light-drowsy': 0.45, drowsy: 0.64, asleep: 0.9, 'falling-asleep': 0.8, stirred: 0.9 };
 
 const preset = (label: MoodLabel, levels: Partial<MoodValues>, context: MoodContext, reason: string, extra: { longing?: number; reunion?: boolean } = {}): MoodPreset =>
   ({ label, levels, context, reason, longing: extra.longing ?? 0, reunion: extra.reunion ?? false });
@@ -56,13 +58,7 @@ export const MOOD_PRESETS: Readonly<Record<MoodLabel, MoodPreset>> = Object.free
   afraid: preset('afraid', { N: 80, C: 70, E: 35, D: 45, O: 50 }, 'fright', '被吓了一跳'),
 });
 
-const clamp = (n: number) => Math.min(100, Math.max(0, n));
-
-/** The channel value that reads as `level` for a card with this baseline and evidence (the inverse of getMoodSnapshot's level). */
-export function moodValueForLevel(level: number, baseline: number, evidenceLevel: number): number {
-  const n = Math.max(-1, Math.min(1, (level - 50) / (50 * (evidenceLevel > 0 ? evidenceLevel : 1))));
-  return clamp(n >= 0 ? baseline + n * (100 - baseline) : baseline + n * baseline);
-}
+export { moodValueForLevel };
 
 export function moodPresetValues(p: MoodPreset, parameters: Pick<MoodParameters, 'baseline' | 'evidence'>): MoodValues {
   const out = {} as MoodValues;

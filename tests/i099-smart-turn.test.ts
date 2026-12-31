@@ -26,6 +26,7 @@ import { CallTurnStream, TurnEndJudge, toTurnAudio } from '../src/voice/voice-ca
 import { CallTurnClock } from '../src/voice/voice-call/turn-clock';
 import { MediaInput, type CallInputEvent } from '../src/senses/MediaInput';
 import { syntheticSpeech } from './helpers/synthetic-speech';
+import { until } from './helpers/until.js';
 
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 const ROOT = path.resolve('.');
@@ -179,24 +180,24 @@ test('speech process: Smart Turn loads from checked bytes after the recognizer o
   let listener: (event: { data: unknown }) => void = () => {};
   startAsrWorker({ on: (_e, l) => { listener = l; }, postMessage: m => sent.push(m as Record<string, unknown>) }, () => ort, () => {}, () => 0);
   const hash = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
-  const until = async (check: () => boolean) => { for (const end = Date.now() + 3000; !check() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 5)); };
+  const answered = (check: () => boolean) => until(check, `an answer of the speech process (${check})`);
   // the recognizer never became ready in this test (runtime loads, model refuses), so Smart Turn is not offered either
   listener({ data: { type: 'turn-init', model: new Uint8Array([1, 2]).buffer, sha256: hash(new Uint8Array([1, 2])) } });
-  await until(() => sent.some(m => m.type === 'turn-failed'));
+  await answered(() => sent.some(m => m.type === 'turn-failed'));
   assert.ok(sent.some(m => m.type === 'turn-failed'), 'no runtime yet: refused, never fatal');
   listener({ data: { type: 'turn', id: 't0', pcm: new Float32Array(100) } });
-  await until(() => sent.some(m => m.type === 'turn-error'));
+  await answered(() => sent.some(m => m.type === 'turn-error'));
   assert.deepEqual(sent.find(m => m.type === 'turn-error'), { type: 'turn-error', id: 't0' });
   // with a runtime (a started recognizer) the bytes are checked again and then used
   const dirModel = new Uint8Array([7, 7, 7]);
   const worker = startWithRuntime(ort);
   worker.listener({ data: { type: 'turn-init', model: dirModel.buffer.slice(0), sha256: '0'.repeat(64) } });
-  await until(() => worker.sent.some(m => m.type === 'turn-failed'));
+  await answered(() => worker.sent.some(m => m.type === 'turn-failed'));
   assert.ok(worker.sent.some(m => m.type === 'turn-failed'), 'bytes that do not match their hash are refused');
   worker.listener({ data: { type: 'turn-init', model: dirModel.buffer.slice(0), sha256: hash(dirModel) } });
-  await until(() => worker.sent.some(m => m.type === 'turn-ready'));
+  await answered(() => worker.sent.some(m => m.type === 'turn-ready'));
   worker.listener({ data: { type: 'turn', id: 't1', pcm: syntheticSpeech(32_000, 1) } });
-  await until(() => worker.sent.some(m => m.type === 'turn-result'));
+  await answered(() => worker.sent.some(m => m.type === 'turn-result'));
   assert.deepEqual(worker.sent.find(m => m.type === 'turn-result'), { type: 'turn-result', id: 't1', p: 0.83 });
 });
 

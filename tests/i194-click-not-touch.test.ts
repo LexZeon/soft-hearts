@@ -45,7 +45,7 @@ function page() {
   const root = { x: 0, z: -8 };
   const figure: UnboundPullFigure = {
     pullHit: () => ({ part: 'torso', side: null, group: 'torso', heightPx: 400 } as StagePullHit), pullStart: () => true, pullTo: () => {}, pullEnd: () => {},
-    setPullStance: () => {}, pullShownM: () => ({ x: 0, z: 0 }), rootM: root, followTo: () => {}, setStance: () => {}, heightM: 1.5, get report() { return { steps: 0 }; },
+    setPullStance: () => {}, pullShownM: () => ({ x: 0, z: 0 }), rootM: root, followTo: () => {}, holdStance: () => {}, heightM: 1.5, get report() { return { steps: 0 }; },
   };
   const cam = new PerspectiveCamera(30, 1.6, 0.05 * UNITS_PER_M, 100 * UNITS_PER_M); cam.position.set(0, 1.25 * UNITS_PER_M, 0.55 * UNITS_PER_M); cam.updateMatrixWorld(true);
   const clicks = new ClickReporter({ nearest: () => ({ bone: undefined, distance: 0 }), names: () => [], head: () => ({ x: 600, y: 300, r: 60 }), eligible: () => true, send: r => reports.push(r), clock: () => clock });
@@ -55,10 +55,10 @@ function page() {
     holdTouch: () => { holds++; clicks.hold(); },
   });
   const parts = { clicks, pulls, pagePress: (run: () => void) => run(), pressTaken: () => {} };
-  const event = (type: string, x: number, y: number, button = 0) => routePointer({ type, button, clientX: x, clientY: y, target: null } as unknown as MouseEvent, parts);
+  const event = (type: string, x: number, y: number, button = 0, timeStamp = clock) => routePointer({ type, button, clientX: x, clientY: y, timeStamp, target: null } as unknown as MouseEvent, parts);
   return {
     reports, messages, holds: () => holds,
-    down: (x = 500, y = 400) => event('mousedown', x, y), move: (x: number, y: number) => event('mousemove', x, y), up: (x = 500, y = 400) => event('mouseup', x, y),
+    down: (x = 500, y = 400) => event('mousedown', x, y), move: (x: number, y: number) => event('mousemove', x, y), up: (x = 500, y = 400, at = clock) => event('mouseup', x, y, 0, at),
     menu: () => event('mousedown', 500, 400, 2),
     /** Time passes in frames of 50 ms. */
     wait: async (ms: number) => { for (let t = 0; t < ms; t += 50) { clock += 50; pulls.frame(); await flush(); } },
@@ -71,6 +71,12 @@ test('a quick click on her reports once and opens the box (no hold flag): that i
   p.at(1000); p.down(); await p.wait(100); p.up();
   assert.equal(p.reports.length, 1); assert.equal(p.reports[0].hold, undefined); assert.equal(p.holds(), 0);
   assert.equal(p.messages.length, 0, 'and no pull');
+});
+
+test('the page stood still before it saw the release: a quick click is still one', () => {
+  const p = page();
+  p.at(1000); p.down(); p.at(1900); p.up(500, 400, 1090);
+  assert.equal(p.reports.length, 1); assert.equal(p.reports[0].hold, undefined); assert.equal(p.messages.length, 0);
 });
 
 test('a press held still on her for the hold time is one touch (flagged hold); releasing it afterwards reports nothing more', async () => {
@@ -111,11 +117,11 @@ test('a touch already made is the press\'s: moving on afterwards does not start 
   assert.equal(p.messages.length, 0, 'the host is never asked for a pull');
 });
 
-test('a double click is a click and nothing else: the first opens the box, the second is not reported (no touch by itself)', async () => {
+test('a double click is a click and nothing else: the first opens the box, the second goes out marked as such (the host drops it), and neither is a touch', async () => {
   const p = page();
   p.at(2000); p.down(); await p.wait(50); p.up();
   await p.wait(100); p.down(); await p.wait(50); p.up();
-  assert.equal(p.reports.length, 1); assert.equal(p.reports[0].hold, undefined);
+  assert.deepEqual(p.reports.map(report => [report.again, report.hold]), [[undefined, undefined], [true, undefined]]);
 });
 
 test('a right click on her is the senses panel, not a touch', () => {

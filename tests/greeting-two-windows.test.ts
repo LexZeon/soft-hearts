@@ -31,7 +31,7 @@ function windowStart(service: CompanionService, archive: GreetingArchive, compan
   if (shows) presentGreetingLine({
     card: () => ({ id: 'gene', greeting: GREETING }),
     companionBubble: companion ? (text, _id, voiced) => { log.push(`bubble:${text}:${voiced}`); } : null,
-    row: text => { log.push(`row:${text}`); }, mayVoice: () => true, stopSpeech: () => {},
+    row: text => { log.push(`row:${text}`); }, mayVoice: () => true, stopSpeech: () => {}, hostVoice: async () => true, speechTurn: () => 0,
     speak: async text => { log.push(`speak:${text}`); }, ended: () => {}, newId: () => 'greeting-1',
     remember: () => { const mode: GreetingArchiveMode = greetingArchiveMode(companion); archived.push(greetingArchiveWanted(mode, companionAlive) ? archive.remember() : Promise.resolve(false)); },
   }, greeted);

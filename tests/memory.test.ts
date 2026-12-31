@@ -217,7 +217,7 @@ test("bounded list, read and recall pages preserve independent underlying record
   });
 });
 
-test("incomplete trailing append recovers acknowledged text and reports the possible lost tail; interior corruption preserves the source", async () => {
+test("incomplete trailing append recovers acknowledged text and reports the possible lost tail; a damaged line inside costs only itself and preserves the source", async () => {
   await withStore(async (store, directory) => {
     const { recordId } = await store.beginTurn(scope, { id: "tail", userText: "已完整写入", at: now });
     await store.appendAssistant(scope, "tail", "有效片段", now + 1);
@@ -229,8 +229,10 @@ test("incomplete trailing append recovers acknowledged text and reports the poss
     assert.equal(restored.read(scope, recordId, {}, now + 2)?.messages[1].status, "interrupted");
     const invalid = (await readFile(file, "utf8")) + "NOT_JSON\n";
     await writeFile(file, invalid);
-    const broken = new MemoryStore(directory);
-    await assert.rejects(broken.load(), /原文件已保留/);
+    // 2026-12-11 (C-517): one line that does not read used to close the whole archive; now the rest opens and the file stays as it is.
+    const damaged = new MemoryStore(directory); await damaged.load();
+    assert.equal(damaged.read(scope, recordId, {}, now + 2)?.messages[1].content, "有效片段");
+    assert.match(damaged.getNotice() ?? "", /1 行读不出来/);
     assert.equal(await readFile(file, "utf8"), invalid);
   });
 });

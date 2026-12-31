@@ -17,14 +17,13 @@ export const echo = (index: number, low: number, high: number) => chunk(index % 
 export const mix = (a: Float32Array, b: Float32Array) => a.map((value, i) => value + b[i]);
 
 export interface Mic {
-  media: MediaInput; signals: string[]; events: CallInputEvent['type'][]; submits: ArrayBuffer[]; timers: { fn: () => void; ms: number }[];
+  media: MediaInput; statuses: string[]; signals: string[]; /** What was said about words begun as her voice began (`onWay`). */ ways: (boolean | string)[]; events: CallInputEvent['type'][]; submits: ArrayBuffer[]; timers: { fn: () => void; ms: number }[];
   feed(rms: number | Float32Array, count?: number): void; settle(): Promise<void>; runTimers(): Promise<void>;
 }
-export async function mic(run: (m: Mic) => Promise<void>, pushToTalk = true): Promise<void> {
+export async function mic(run: (m: Mic) => Promise<void>, pushToTalk = true, more: Partial<ConstructorParameters<typeof MediaInput>[0]> = {}, /** The host takes what is said about such words (a real call). */ takes = true): Promise<void> {
   const names = ['window', 'performance', 'setTimeout', 'clearTimeout'] as const;
   const original = new Map(names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
-  const realSetTimeout = setTimeout;
-  const signals: string[] = [], events: CallInputEvent['type'][] = [], submits: ArrayBuffer[] = [], timers: { fn: () => void; ms: number }[] = [];
+  const statuses: string[] = [], signals: string[] = [], ways: Mic['ways'] = [], events: CallInputEvent['type'][] = [], submits: ArrayBuffer[] = [], timers: { fn: () => void; ms: number }[] = [];
   let now = 1000, seq = 0;
   const install = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
   install('performance', { now: () => now });
@@ -32,18 +31,18 @@ export async function mic(run: (m: Mic) => Promise<void>, pushToTalk = true): Pr
   install('clearTimeout', (id: number) => { if (timers[id - 1]) timers[id - 1].fn = () => {}; });
   install('window', { desktop: {
     openVoiceCapture: async () => ({ captureSessionId: 'capture', epoch: 'epoch' }),
-    signalVoiceCapture: async (_id: string, signal: string) => { signals.push(signal); return true; },
+    signalVoiceCapture: async (_id: string, signal: string | { onWay: boolean | string }) => { if (typeof signal === 'object' && 'onWay' in signal) { ways.push(signal.onWay); return takes; } signals.push(signal as string); return true; },
     submitVoicePcm: async (value: { wav: ArrayBuffer; captureSeq: number }) => { submits.push(value.wav); return { state: 'queued', groupId: 'g', segmentId: 's' + (++seq), captureSeq: value.captureSeq }; },
     noteJournalFact: async () => true,
   } });
   const media = new MediaInput({ windowKind: 'controls', pushToTalk, onTranscript: () => {}, onError: message => { throw Error(message); },
-    onCallEvent: event => events.push(event.type) });
-  const flush = () => new Promise<void>(resolve => realSetTimeout(resolve, 0));
+    onCallEvent: event => events.push(event.type), onVoiceStatus: text => statuses.push(text), ...more });
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve)); // not a timer: Windows rounds those up to 15 ms
   try {
     await media.applyRuntime({ voiceInput: true, voiceOwner: 'controls', cameraSharing: false, cameraOwner: null, screenSharing: false });
     media.microphoneReady(true);
-    await run({ media, signals, events, submits, timers,
-      feed: (value, count = 1) => { for (let i = 0; i < count; i++) { media.pushVoicePcm(typeof value === 'number' ? chunk(value, i + now) : value, RATE); now += CHUNK / RATE * 1000; } },
+    await run({ media, statuses, signals, ways, events, submits, timers,
+      feed: (value, count = 1) => { for (let i = 0; i < count; i++) { media.pushVoicePcm(typeof value === 'number' ? chunk(value, i + now) : value, RATE); now += (typeof value === 'number' ? CHUNK : value.length) / RATE * 1000; } },
       settle: async () => { for (let i = 0; i < 5; i++) await flush(); },
       runTimers: async () => { const due = timers.splice(0); for (const timer of due) timer.fn(); for (let i = 0; i < 5; i++) await flush(); } });
   } finally {

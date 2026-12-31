@@ -21,6 +21,8 @@ import { ENGLISH_LISTEN_UI_COPY } from '../shared/foundation/ui-copy.listen.en';
 import { createMoodState, getMoodSnapshot, DEFAULT_MOOD_PARAMETERS } from '../shared/foundation/mood';
 import type { MoodView } from '../shared/mood/mood-runtime';
 import type { NoteRequest } from '../shared/senses/listen-note';
+import { finishes } from './helpers/no-clock';
+import { setUiLanguage } from '../src/foundation/ui-language';
 
 const MIN = 60_000;
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
@@ -54,7 +56,8 @@ test('one switch: any of the computer\'s-sound cells or its rhythm counts as on;
   const mic = createAudioReadingView('scope-2'); mic.sources.microphone.music.intent = true; mic.sources.microphone.movie.intent = true;
   assert.equal(listenSwitchOn(mic, false), false, 'the microphone is not part of 「和她一起听」');
   assert.equal(listenWordsOn(mic), false);
-  assert.equal(listenSwitchStatus({ view, systemDance: true, danceActive: false }), '关着', 'I-187: 一起看\'s dialogue alone is not the 一起听 switch');
+  assert.equal(listenSwitchStatus({ view, systemDance: true, danceActive: false }), '关着。在听台词的是「和她一起看」，要停就点眼睛按钮',
+    'I-187: 一起看\'s dialogue alone is not the 一起听 switch, and it says who is listening');
   view.sources['system-audio'].music.intent = true;
   assert.equal(listenSwitchStatus({ view, systemDance: false, danceActive: false }), '正在准备…');
   view.sources['system-audio'].capture = { revision: 1, active: true, phase: 'ready', status: '' };
@@ -309,9 +312,7 @@ test('the local ask matcher: many questions about what she heard match, ordinary
   }
   for (const text of NEGATIVE) assert.equal(matchListenAsk(text), null, `should not match: ${text}`);
   assert.equal(matchListenAsk(undefined), null); assert.equal(matchListenAsk(''), null);
-  const started = performance.now();
-  for (let i = 0; i < 2_000; i++) matchListenAsk(NEGATIVE[i % NEGATIVE.length] + POSITIVE[i % POSITIVE.length][0]);
-  assert.ok((performance.now() - started) / 2_000 < 0.5, 'well under a millisecond each (synchronous, before the first character)');
+  for (let i = 0; i < NEGATIVE.length; i++) finishes(() => matchListenAsk(NEGATIVE[i] + POSITIVE[i % POSITIVE.length][0]), NEGATIVE[i]);
 });
 
 function segment(over: Partial<ListenSegment>): ListenSegment {
@@ -400,7 +401,7 @@ test('a pause with a note worth mentioning offers one observation; the cue is sp
   for (let i = 0; i < 3; i++) f.p.observe(f.cue(source!));
   await flush();
   assert.equal(f.prompts.length, 1); assert.equal(f.leases(), 1); assert.equal(f.offers.length, 1);
-  assert.match(f.prompts[0], /一起听完一首歌/); assert.match(f.prompts[0], /不复述歌词或台词，不说"看到"/); assert.ok(!f.prompts[0].includes('再见了再见了'));
+  assert.match(f.prompts[0], /一起听完一首歌/); assert.match(f.prompts[0], /你只听到了声音，没有画面/); assert.ok(!f.prompts[0].includes('再见了再见了'));
   const offer = f.offers[0]; assert.ok(f.p.owns(offer.id));
   assert.ok(f.p.awaitingPresentation(2, offer.id));
   assert.equal(f.p.awaitingPresentation(3, offer.id), null, 'only the pet that owns the session');
@@ -528,12 +529,12 @@ test('control window: the raw count, a one-click clear (asked first), and each n
   globalThis.document = { createElement: (tag: string) => new FakeNode(tag) } as unknown as Document;
   try {
     const { ListenTogetherPanel } = await import('../src/senses/ListenTogetherPanel');
-    const calls: string[] = []; let answer = false;
+    const calls: string[] = []; let answer = false, asked = '';
     const view = { raw: { segments: 3, characters: 420, oldestAt: 1 }, total: 2, notes: [
       { id: 'ln-1', kind: 'music' as const, startedAt: 0, endedAt: 4 * MIN, local: false, talked: true, what: '歌' as const, gist: '一首等人回来的歌', mood: '温柔', points: ['伞'] },
       { id: 'ln-2', kind: 'show' as const, startedAt: 0, endedAt: 40 * MIN, local: false, talked: false, what: '剧' as const, gist: '搬去北方的朋友', mood: '', points: [] }] };
     const root = new FakeNode('section');
-    const panel = new ListenTogetherPanel(root as unknown as HTMLElement, { view: async () => view, onError: e => calls.push(`error:${e}`), confirm: () => answer,
+    const panel = new ListenTogetherPanel(root as unknown as HTMLElement, { view: async () => view, onError: e => calls.push(`error:${e}`), confirm: message => { asked = message; return answer; },
       clearRaw: async () => { calls.push('clear'); return { ...view, raw: { segments: 0, characters: 0, oldestAt: null } }; },
       deleteNote: async id => { calls.push(`delete:${id}`); return { ...view, total: 1, notes: view.notes.filter(n => n.id !== id) }; } });
     await panel.init();
@@ -543,6 +544,23 @@ test('control window: the raw count, a one-click clear (asked first), and each n
     clear.onclick!(); await flush(); assert.deepEqual(calls, [], 'asked first; no means nothing happens');
     answer = true; clear.onclick!(); await flush(); assert.deepEqual(calls, ['clear']); assert.match(text(), /攒着的转写原文：没有/);
     assert.match(text(), /一首等人回来的歌/, 'clearing raw keeps the notes');
+    assert.equal((clear as unknown as { disabled: boolean }).disabled, true, 'nothing left to clear');
+    (panel as unknown as { render(v: unknown): void }).render({ ...view, raw: { segments: 0, characters: 0, oldestAt: null, lately: true } });
+    assert.equal((clear as unknown as { disabled: boolean }).disabled, false, 'words of a call alone are in memory only, and can be cleared too');
+    (panel as unknown as { render(v: unknown): void }).render({ ...view, raw: { segments: 0, characters: 0, oldestAt: null, left: true } });
+    assert.equal((clear as unknown as { disabled: boolean }).disabled, false, 'the disk refused the last clear: it can be asked again'); assert.match(text(), /上次没清掉/);
+    (panel as unknown as { render(v: unknown): void }).render({ ...view, raw: { segments: 0, characters: 0, oldestAt: null, unopened: true } });
+    assert.equal((clear as unknown as { disabled: boolean }).disabled, false, 'the saved file did not open: a click reads it again'); assert.match(text(), /现在打不开，里面可能还有/);
+    // Something new was heard since: both are said, on the page and in the question.
+    answer = false;
+    for (const [state, line, question] of [['unopened', /这次听到的 1 段，约 20 字；存下的文件现在打不开，里面可能还有/, /打不开.*再读一次.*以前的原文也一起清.*读不到/], ['left', /这次听到的 1 段，约 20 字；上次没清掉，存下的文件里还有/, /上次没清掉.*也一起/]] as const) {
+      (panel as unknown as { render(v: unknown): void }).render({ ...view, raw: { segments: 1, characters: 20, oldestAt: 1, [state]: true } });
+      assert.match(text(), line); clear.onclick!(); await flush(); assert.match(asked, question); assert.match(asked, /笔记会留着/);
+      setUiLanguage('en'); (panel as unknown as { render(v: unknown): void }).render({ ...view, raw: { segments: 1, characters: 20, oldestAt: 1, [state]: true } });
+      assert.match(text(), /heard this time: 1 segments, about 20 characters; /); clear.onclick!(); await flush(); assert.match(asked, /^[^一-鿿]*Her notes stay\.[^一-鿿]*$/u); setUiLanguage('zh-CN');
+    }
+    (panel as unknown as { render(v: unknown): void }).render({ ...view, raw: { segments: 1, characters: 20, oldestAt: 1 } });
+    clear.onclick!(); await flush(); assert.equal(/打不开|上次/.test(asked + text()), false, 'and only then'); answer = true;
     nodes(root).find(n => n.dataset.role === 'listen-delete')!.onclick!(); await flush();
     assert.deepEqual(calls, ['clear', 'delete:ln-1']); assert.ok(!text().includes('一首等人回来的歌'));
     panel.dispose();

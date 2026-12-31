@@ -13,6 +13,7 @@ import { ReplySpeechStyles } from '../electron/mood/speech-emotion';
 import { DEFAULT_TTS_CONFIG } from '../shared/voice/tts';
 import { formatReplyBubbles } from '../shared/voice/reply-segments';
 import { ReplyPresentationState } from '../src/brain/reply-presentation';
+import * as replyReveal from '../src/wiring/reply-reveal-wiring';
 import { appendReplyHistory, trimReplyHistory } from '../src/brain/reply-history';
 import { formatReplySegments } from '../src/brain/reply-segments';
 import { CompletedReplySpeechQueue } from '../src/voice/completed-reply-speech-queue';
@@ -44,7 +45,7 @@ function harness(ready=true,owner=7){
   });},
   isPresentationCurrent(expected:string){return !!proof&&!proof.signal.aborted&&proof.text===expected&&nativeText===expected;},
  };
- const context:any={textMemorialHost:null,windowCancelCause,unbound:null,completedReplySpeech:plans,replySpeechStyles:styles,replyRhythm:new ReplyRhythmHost(),speechRuntime:runtime,store:{current:{voice:{enabled:true}}},pet:{webContents:{id:8},isDestroyed:()=>false,isVisible:()=>true,isMinimized:()=>false},petReply:surface,
+ const context:any={textMemorialHost:null,windowCancelCause,unbound:null,completedReplySpeech:plans,replySpeechStyles:styles,replyRhythm:new ReplyRhythmHost(), voiceCall: { breath: () => null },speechRuntime:runtime,store:{current:{voice:{enabled:true}}},pet:{webContents:{id:8},isDestroyed:()=>false,isVisible:()=>true,isMinimized:()=>false},petReply:surface,
   speechScope:()=>scope,formatReplyBubbles,windows:()=>[1,2].map(window=>({webContents:{send:(channel:string,id:string)=>{if(failStopNotification)throw Error('owned notification unavailable');cancelled.push({window,channel,id});}}})),
   suspendAmbientSpeech:()=>{paused=runtime.busy||plans.busy;events.push('pause:'+paused);},
   // Fatigue observation is outside this native-receipt fixture's scope.
@@ -165,11 +166,11 @@ for (const owner of ['controls','pet']) test(`actual ${owner}-owned completion d
   },()=>true);
   const context:any={windowVisibility:{minimized:false},shown:()=>context.hostVisible&&!context.document?.hidden,activeChat:'reply',activeUser:{role:'user',content:'text'},reply:'',chatOwner:owner,windowKind:isPet?'pet':'controls',isPet,settings:{provider:{kind:'openai'},voice:{enabled:true}},voiceReplyIds:new Set(),hostVisible:true,document:{hidden:false},history:[],assistantNode:{textContent:'',classList:{add(){}}},
    voiceSpeechReady:null,ordinaryReplyPresentation:null,ordinaryVoiceConfig:null,speechPlaybackErrorShown:false,releaseReplySpeech:null,readoutControlTurns:new Map(),
-   replyPresentation:presentation,replySpeechContext:()=> 'scope',
+   replyPresentation:presentation,replySpeechContext:()=> 'scope',...replyReveal,
    replySpeechQueue:{speak:(id:string)=>{queueStarts.push(id);pending=queue.speak(id);return pending;}},window:{desktop:{acknowledgeReplySpeechReady:async(id:string)=>h.acknowledge(8,id),cancelReplySpeech:async(id:string)=>h.cancel(ownerId,id)}},
    petUI:isPet?{flushReplyPublication:()=>drain,refreshAnswerReader:(text:string)=>readers.push(text),finishAnswer:(text:string,_id:string,_s:boolean,_p:boolean,segmented:boolean)=>nativePatches.push({text,segmented}),showAnswer:(text:string,_s:boolean,_id:string,segmented:boolean)=>nativePatches.push({text,segmented}),endAnswerSpeech(){}}:null,
    bubbleFollow:()=>({engage(){},over(){},heard(){},segment(){}}), // I-165: not followed in this fixture (the companion bubble follows nothing here)
-   speechBeats:()=>({shown(){},done(){},cancel(){},begin(){},historyText:(_id:string,reply:string)=>reply,performed:()=>null,showPerformed:()=>false}), // 边说边演: the view (nothing to perform here)
+   speechBeats:()=>({shown(){},done(){},end(){},cancel(){},begin(){},historyText:(_id:string,reply:string)=>reply,performed:()=>null,showPerformed:()=>false}), // 边说边演: the view (nothing to perform here)
    formatReplySegments,appendReplyHistory,trimReplyHistory,renderReplyWaiting(){},syncBodyInputGate(){},setChatBusy(){},text(){},$:()=>({scrollTop:0,scrollHeight:0}),endReplySpeech(){},reportReplySpeechError(error:unknown){throw error;},
   };
   vm.createContext(Object.assign(context, { uiText, uiHtml, uiMarkup, uiTemplate }));for(const name of ['replySurface','herOnScreen','heldLineSpeakable'])context[name]=vm.runInContext(hostFunction(name),context);
@@ -208,7 +209,7 @@ for (const owner of ['controls','pet']) test(`actual ${owner}-owned completion d
 
 function preparationHarness(ready:boolean){
  const rendererFile=new URL('../src/main.ts',import.meta.url),raw=readRendererSource(),tree=ts.createSourceFile(rendererFile.pathname,raw,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
- const helpers:Record<string,string>={};function visit(n:ts.Node){if(ts.isFunctionDeclaration(n)&&['prepareReplySpeechPresentation','finishReplySpeechPresentation'].includes(n.name?.text??''))helpers[n.name!.text]=n.getText(tree);ts.forEachChild(n,visit);}visit(tree);
+ const helpers:Record<string,string>={};function visit(n:ts.Node){if(ts.isFunctionDeclaration(n)&&['prepareReplySpeechPresentation','finishReplySpeechPresentation','kickCompletedReply'].includes(n.name?.text??''))helpers[n.name!.text]=n.getText(tree);ts.forEachChild(n,visit);}visit(tree);
  let resolve!:()=>void,reject!:(reason:unknown)=>void,scope='scope';const drain=new Promise<void>((yes,no)=>{resolve=yes;reject=no;}),acks:string[]=[],cancels:string[]=[],fallbacks:any[]=[],errors:any[]=[];
  const accepted={id:'reply',text:'第一句。第二句。',context:'scope',index:-1};
  const context:any={shown:()=>context.hostVisible&&!context.document?.hidden,bubbleFollow:()=>({over(){}}),ordinaryReplyPresentation:accepted,activeChat:null,settings:{voice:{enabled:true}},hostVisible:true,document:{hidden:false},replySpeechContext:()=>scope,
@@ -216,6 +217,28 @@ function preparationHarness(ready:boolean){
  };vm.createContext(Object.assign(context, { uiText, uiHtml, uiMarkup, uiTemplate }));for(const name of ['replySurface','herOnScreen','heldLineSpeakable'])context[name]=vm.runInContext(hostFunction(name),context);for(const [name,source]of Object.entries(helpers))context[name]=vm.runInContext(ts.transpileModule('('+source+')',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,context);
  return {context,accepted,resolve,reject,acks,cancels,fallbacks,errors,scope:(value:string)=>{scope=value;},start:()=>context.prepareReplySpeechPresentation(accepted)};
 }
+
+test('a streamed reply completion does not restart the already-reading queue', async () => {
+ const {context,accepted} = preparationHarness(true);
+ context.isPet = true; // no-pet-ok: the window flag's own name in src/main.ts
+ const starts: string[] = [], ends: string[] = [];
+ let finish!: () => void;
+ const playback = new Promise<void>(resolve => { finish = resolve; });
+ context.replySpeechQueue = { speak(id: string) { starts.push(id); return playback; } };
+ context.endReplySpeech = (id: string) => ends.push(id);
+ context.activeChat = accepted.id;
+ const streaming = Object.assign(accepted, { streaming: true, kicked: false, ended: false });
+ context.kickCompletedReply(streaming);
+ assert.deepEqual(starts, ['reply'], 'start reading while the reply is still streaming');
+
+ context.activeChat = null;
+ streaming.streaming = false;
+ context.kickCompletedReply(streaming);
+ assert.deepEqual(starts, ['reply'], 'done must leave the original reading in flight');
+ finish();
+ await playback;
+ assert.deepEqual(ends, ['reply']);
+});
 
 test('a drained old preparation cannot acknowledge or restore text after new reply, scope change, hide or voice-off',async()=>{
  for(const mutation of ['new-reply','new-scope','hidden','voice-off']){

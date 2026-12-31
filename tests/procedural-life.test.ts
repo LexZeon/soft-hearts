@@ -10,6 +10,8 @@ import {
 import { StageModelProfile } from '../src/stage/model-profile';
 import { readPmxLite } from './helpers/pmx-lite';
 import { toThreeMesh, toyModel } from './helpers/model-fixtures';
+import { BlinkRhythm } from '../shared/behaviors/blink-rhythm/blink-rhythm';
+import { BLINK_RHYTHM_KNOBS } from '../shared/behaviors/blink-rhythm/knobs';
 
 const DT = 1 / 60;
 const owner = {};
@@ -58,7 +60,7 @@ test('determinism: one seed gives the same motion frame by frame; another seed d
     const life = new ProceduralLife<object>(), out: number[] = [];
     run(life, 30, t => input({ seedKey, pointerX: Math.sin(t * 0.3) * 0.4 }), t => {
       out.push(life.out.headX, life.out.headZ, life.out.gazeX, life.out.gazeBlend, life.out.breath);
-      if (Math.abs((t * 60) % 120) < 1e-6) out.push(life.beginBlink(), life.blinkWeight(0.05));
+      if (Math.abs((t * 60) % 120) < 1e-6) out.push(life.blinkTempo().intervalS, life.blinkTempo().lengthS);
     });
     return out;
   };
@@ -86,7 +88,9 @@ test('bounds: joint limits and the total head clamp hold for extreme cards, mood
     if (o.headZ !== 0) frames++;
   }
   assert.ok(frames > 10_000, 'the head is actually moving');
-  for (let i = 0; i < 200; i++) { const interval = life.beginBlink(); assert.ok(interval >= 1.1 && interval < 12, String(interval)); }
+  const tempo = life.blinkTempo(); // I-301: the tempo the stage's rhythm reads stays in its bounds (the activity's factor is 0.5..2)
+  assert.ok(tempo.intervalS >= BLINK_RHYTHM_KNOBS.fastestS * 0.5 && tempo.intervalS <= BLINK_RHYTHM_KNOBS.slowestS * 2, JSON.stringify(tempo));
+  assert.ok(tempo.lengthS >= 0.16 && tempo.lengthS <= 0.45 && tempo.double >= 0 && tempo.double <= 0.3, JSON.stringify(tempo));
 });
 
 test('yielding: contact silences gaze, tilt and sway with a smooth fade and they return gently', () => {
@@ -175,7 +179,9 @@ test('moods give measurably different parameters and motion', () => {
   assert.ok(excited.amplitude > calm.amplitude && calm.amplitude > sad.amplitude, 'amplitude');
   assert.ok(excited.breathRate > calm.breathRate && calm.breathRate > sad.breathRate, 'breath');
   assert.ok(excited.blinkInterval < calm.blinkInterval, 'blink rate');
-  assert.ok(sad.gazeDown < calm.gazeDown && sad.lookAway > calm.lookAway, 'downcast, averted');
+  const down = lifeParameters(mood('disappointed', { values: { D: 30, O: 40, E: 35, N: 40, C: 55 } }), null);
+  assert.ok(sad.gazeDown < calm.gazeDown && down.gazeDown < calm.gazeDown, 'downcast');
+  assert.ok(down.lookAway > calm.lookAway + 0.2 && sad.lookAway < calm.lookAway + 0.02, 'let down she looks away; sad only ever means missing you, and does not (tests/longing-near.test.ts)');
   assert.ok(excited.smoothness < calm.smoothness, 'excited is less smooth');
   assert.ok(drowsy.blinkDuration > calm.blinkDuration && drowsy.speed < calm.speed && drowsy.drowsy > 0.8, 'drowsy: slow heavy blinks');
   const bigCard = lifeParameters(mood('calm', { intensity: { posture: 100, gaze: 100, expression: 100 } }), null);
@@ -186,8 +192,9 @@ test('moods give measurably different parameters and motion', () => {
   const stats = (m: LifeMood) => {
     const life = new ProceduralLife<object>(), roll: number[] = [];
     run(life, 60, () => input({ mood: m }), () => roll.push(life.out.headZ - 0));
-    let blinks = 0, t = 0; while (t < 120) { t += life.beginBlink(); blinks++; }
-    return { roll: rms(roll), blinks };
+    const seeded = new SeededRandom(5), rhythm = new BlinkRhythm(() => seeded.next()); // I-301: the stage's one rhythm on this tempo
+    for (let i = 0; i < 120 * 60; i++) rhythm.frame(1 / 60, { tempo: life.blinkTempo() });
+    return { roll: rms(roll), blinks: rhythm.counts.blinks };
   };
   const loud = stats(mood('excited', { values: { D: 90, O: 60, E: 60, N: 85, C: 40 } })), quiet = stats(mood('sad', { values: { D: 30, O: 40, E: 35, N: 40, C: 55 } }));
   assert.ok(loud.roll > quiet.roll * 1.3, `head motion (${loud.roll.toFixed(4)} vs ${quiet.roll.toFixed(4)})`);
@@ -201,29 +208,15 @@ test('moods give measurably different parameters and motion', () => {
   assert.ok(after > before && after - before < 0.02, `eased (${before} -> ${after})`);
 });
 
-test('blink rhythm: varied intervals and durations, occasional double blinks, as a pulse only', () => {
+test('blink tempo (I-301): the mood sets it, her own activity slows it, and the state reports what the stage reads', () => {
+  const tempoOf = (m: LifeMood) => { const life = new ProceduralLife<object>(); run(life, 1, () => input({ mood: m })); return { ...life.blinkTempo() }; };
+  const calm = tempoOf(mood('calm')), tense = tempoOf(mood('tense-expectation', { values: { D: 50, O: 50, E: 40, N: 80, C: 80 } }));
+  assert.ok(tense.intervalS < calm.intervalS && tense.double > calm.double, `tense blinks more and doubles more (${JSON.stringify(tense)} vs ${JSON.stringify(calm)})`);
   const life = new ProceduralLife<object>();
-  life.frame(DT, input({ mood: mood('tense-expectation', { values: { D: 50, O: 50, E: 40, N: 80, C: 80 } }) }));
-  const intervals: number[] = [], durations = new Set<number>();
-  let doubles = 0;
-  for (let i = 0; i < 400; i++) {
-    intervals.push(life.beginBlink());
-    const state = life.getState().primitives.blink;
-    durations.add(state.durationS);
-    if (state.double) {
-      doubles++;
-      // Two closures with an opening between them.
-      const samples = Array.from({ length: 60 }, (_, k) => life.blinkWeight(k * 0.008));
-      const peaks = samples.filter((value, k) => k > 0 && k < 59 && value > 0.9 && value >= samples[k - 1] && value >= samples[k + 1]).length;
-      const valley = Math.min(...samples.slice(Math.round(state.durationS / 0.008) - 1, Math.round((state.durationS + 0.05) / 0.008)));
-      assert.ok(peaks >= 2 && valley < 0.2, `double blink shape (${peaks} peaks, valley ${valley})`);
-    }
-  }
-  assert.ok(doubles > 10 && doubles < 200, `occasional double blinks (${doubles}/400)`);
-  assert.ok(durations.size > 50, 'durations vary');
-  const spread = Math.max(...intervals) - Math.min(...intervals);
-  assert.ok(spread > 2, `irregular rhythm (${spread.toFixed(2)} s)`);
-  assert.equal(life.blinkWeight(-0.01), 0); assert.equal(life.blinkWeight(5), 0);
+  run(life, 1, () => input({ mood: mood('calm') }));
+  const state = life.getState().primitives.blink;
+  assert.deepEqual(Object.keys(state).sort(), ['double', 'durationS', 'intervalS']);
+  assert.ok(Math.abs(state.intervalS - life.blinkTempo().intervalS) < 1e-3);
 });
 
 /** Records the stage-port calls on real Three bones, applying them as the stage's rotateBone does. */
@@ -272,13 +265,10 @@ test('rig: Gene, an English-named model and a model without shoulders all resolv
   } finally { gene.geometry.dispose(); english.geometry.dispose(); bare.geometry.dispose(); }
 });
 
-test('cost: a frame is a few microseconds and the generator allocates nothing per frame', () => {
+test('after many frames the diagnostics are cached between refreshes and are plain data', () => {
   const life = new ProceduralLife<object>(), frame = input(), frames = 20_000;
   for (let i = 0; i < 2_000; i++) life.frame(DT, frame);
-  const start = performance.now();
   for (let i = 0; i < frames; i++) { frame.pointerX = Math.sin(i * 0.01) * 0.3; life.frame(DT, frame); }
-  const perFrameUs = (performance.now() - start) * 1000 / frames;
-  assert.ok(perFrameUs < 50, `${perFrameUs.toFixed(2)} us per frame`);
   assert.equal(life.diagnostics(0), life.diagnostics(100), 'diagnostics are cached between refreshes');
   assert.notEqual(life.diagnostics(400), 'null');
   assert.deepEqual(JSON.parse(life.diagnostics(400)), life.getState(), 'plain data');

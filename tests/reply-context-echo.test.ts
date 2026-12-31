@@ -43,7 +43,8 @@ test('ordinary English and stuttered Chinese are untouched', () => {
     for (const size of SIZES) assert.equal(play(raw, size).shown, raw, `${raw} / ${size}`);
 });
 
-test('an English chat is untouched: the context-echo shape is a Chinese-chat rule only', () => {
+test('an English chat: the draft guard leaves the shape alone; only the last gate cuts it, and only for today (2026-12-22, reply-envelope.ts)', () => {
+  // DATE_LINE names another day than the clock's, so it is no value of Claude Code's now; tests/reply-envelope.test.ts has today's.
   assert.equal(play(DATE_LINE, 1000, false).shown, DATE_LINE);
 });
 

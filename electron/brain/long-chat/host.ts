@@ -15,7 +15,7 @@ export interface LongChatMessagesInput {
   scope: MemoryScope;
   /** The turn being answered: left out of the archive part, and given as `current`. */
   turnId?: string;
-  current: { content: string; createdAt?: number | null | (() => number | null | undefined) };
+  current: { content: string; createdAt?: number | null | (() => number | null | undefined); /** I-135: said by someone else (the voice host's utterance). */ speaker?: 'visitor' };
   now?: number;
   /** I-139: the window's labels while the switch is on (electron/brain/long-chat/window.ts LongChatLabels). Absent: as before. */
   labels?: LongChatLabels | null;
@@ -33,7 +33,7 @@ export function longChatMessages(input: LongChatMessagesInput): ChatMessage[] | 
     const now = input.now ?? Date.now();
     const messages = input.archives.flatMap(archive => archive ? archive.chatWindowSource(input.scope, input.turnId) : []);
     const window = buildLongChatWindow({ messages, now, knobs: input.knobs, self: input.scope.characterId, ...(input.labels ? { labels: input.labels } : {}), ...(input.language ? { language: input.language } : {}),
-      current: { content: input.current.content, createdAt: (typeof input.current.createdAt === 'function' ? input.current.createdAt() : input.current.createdAt) ?? now } });
+      current: { content: input.current.content, createdAt: (typeof input.current.createdAt === 'function' ? input.current.createdAt() : input.current.createdAt) ?? now, ...(input.current.speaker ? { speaker: input.current.speaker } : {}) } });
     return window.current ? [...window.history, window.current] : null;
   } catch { return null; }
 }

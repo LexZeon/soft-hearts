@@ -4,11 +4,12 @@
 // right after it made the proactive-speech gate. Both read the camera and screen switches and captureSharedCamera (the 感知 privacy
 // mutations that point at 主动 are here: scripts/dev/mutations/senses.json).
 // No module-level side effects: nothing here runs on import.
-import { judgedSenses, listenWordsOn } from '../../shared/senses';
+import { cameraLocalOnly, judgedSenses, listenWordsOn, SEE_AND_SAY } from '../../shared/senses';
 import { cardLanguageOf, compileCharacterPersona, personalizeLanguageContext } from '../../shared/cards';
 import { createSelfLook } from '../initiative/self-look/wiring';
 import { chatAvailability } from '../brain';
-import { audioReading, createSenseRouter, listenTogether, userActivity, userInputUntil } from './senses-wiring';
+import { audioReading, createSenseRouter, faceCheck, listenTogether, userActivity, userInputUntil } from './senses-wiring';
+import { voiceSpeakerFor } from '../senses';
 import { broadcast, ownerFor, windows } from './shell-wiring';
 import { proactiveSpeechGate, type InitiativeNeeds } from './initiative-wiring';
 import { rps } from './initiative-together-wiring';
@@ -38,16 +39,19 @@ export function wireInitiativeLook(given: InitiativeNeeds): void {
     lookLine: fields => { needs.appJournal.record({ type: 'voice-call', characterId: journalCharacterId(), event: 'look', ...fields }); }, // 2026-11-21: a chat message's look line (closed words)
     // I-166 "不需要haiku": camera and screen leave the haiku look judgment (SEE_AND_SAY.haikuLook off; she decides by her marker); hearing stays.
     on: () => judgedSenses({ camera: needs.media.sharesCameraFrames() && !!needs.media.state.cameraOwner && needs.media.state.cameraHeld !== true, screen: needs.media.state.screenSharing === true && !needs.lookTurns.refusedIn(lookState()), transcript: !!listenTogether && listenWordsOn(audioReading?.getView()) }),
+    // 2026-12-26: what judgedSenses left out while it is on: not this route's to look at, and never "not on".
+    elsewhere: sense => (sense === 'camera' && cameraLocalOnly(needs.media.state, needs.media.sharesCameraFrames())) || !SEE_AND_SAY.haikuLook && (sense === 'camera' ? needs.media.sharesCameraFrames() && !!needs.media.state.cameraOwner : sense === 'screen' && needs.media.state.screenSharing === true),
     capture: async (sense, signal, miss) => { const { media, lookTurns, screenSnapshots, captureSharedCamera } = needs; // read when called
       if (sense === 'screen') return media.state.screenSharing && !lookTurns.refusedIn(lookState()) ? (await screenSnapshots.sampleOnce(signal))?.dataUrl ?? null : null;
       // 2026-11-21: why no frame came (closed words) goes to the camera-look line; the small kept frame below still counts as a look.
       const owner = windows().find(win => ownerFor(win.webContents.id) === media.state.cameraOwner); if (media.sharesCameraFrames() && owner) { const frame = await captureSharedCamera(owner.webContents.id, signal, miss); if (frame) return frame.dataUrl; } else miss?.('no-window'); return media.cameraAttachment()?.dataUrl ?? null; },
-    heard: () => listenTogether?.recentHeard() ?? null, watch: { open: (text, scope) => listenTogether?.watchOpen(text, scope), summary: (facts, scope) => listenTogether?.watchSummary(facts, scope) }, mood: () => needs.companion?.mood.chatContext() ?? '', chatModel: () => needs.store.current.provider.kind === 'claude' ? needs.store.current.provider.model : null,
+    heard: () => listenTogether?.recentHeard() ?? null, heardRound: () => listenTogether?.heardRound() ?? 0, watch: { open: (text, scope) => listenTogether?.watchOpen(text, scope), summary: (facts, scope) => listenTogether?.watchSummary(facts, scope) }, mood: () => needs.companion?.mood.chatContext() ?? '', chatModel: () => needs.store.current.provider.kind === 'claude' ? needs.store.current.provider.model : null,
     character: () => { const card = needs.characterCards.getActive(); return { id: card.id, persona: compileCharacterPersona(card), language: personalizeLanguageContext(needs.personalizeLanguage?.effectiveProfile(card.id)), speech: cardLanguageOf(card) }; },
     // 2026-11-21: free means she can be seen and heard now (herOnScreen: the companion window shown, or out with her Unbound bubble able to show), not the companion window itself.
     free: () => { const { petWindowDrag, ambientSpeakingOwners, pending, herOnScreen } = needs; // read when called (AppPorts.senseRouterFree, with herOnScreen)
       return senseLineFree({ herOnScreen: herOnScreen(), dragging: !!petWindowDrag?.active, replySpeechBusy: replySpeechBusy(), ambientSpeaking: ambientSpeakingOwners.size > 0,
         proactiveBusy: proactiveSpeechGate.busy, chatPending: [...pending.values()].some(task => task.kind === 'chat'), gameActive: rps.host.active, userInputUntil, now: Date.now() }); },
+    visitor: () => !!voiceSpeakerFor(faceCheck),
     petSender: () => needs.pet && !needs.pet.isDestroyed() ? needs.pet.webContents.id : null,
     // Out in full-screen Unbound the line goes into her bubble once (the companion window only remembers and reads it, never shows it); at home as before.
     send: message => deliverSenseLine({ homeShown: () => { const { pet } = needs; /* read when called */ return !!pet && !pet.isDestroyed() && pet.isVisible() && !pet.isMinimized(); },

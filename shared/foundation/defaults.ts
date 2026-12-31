@@ -32,9 +32,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
   innerLoop: true,
   // 她主动找你说话: 适中 = today's rhythm.
   proactiveTalk: 'normal',
+  callEarlyThink: false, // I-257: thinks at a pause in a call only when the user turns it on
+  callHangUpMin: 0, // I-298: 永不 (a call never hangs up for silence unless the user picks a time)
   appearance: 'system', // I-264 外观
   // I-085 她自己看一眼: on; it only ever uses the camera the user turned on (「发图片」).
   selfLook: true,
+  // T-956 回看时松笑眼: off (a trial look; the owner turns it on).
+  smileEyesOnReturn: false,
+  // I-292 她站着时松一点: on (the owner's answer of 12-21), a switch to go back.
+  easyStand: true,
+  groundShadow: false,
+  deleteShotsOnShareOff: false,
+  // I-304 她会等你回答: off until the user turns it on.
+  waitForAnswer: false,
   // 体验记录 (E2): off until the user turns it on.
   experienceJournal: false,
 };

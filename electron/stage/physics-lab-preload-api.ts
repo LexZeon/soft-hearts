@@ -16,9 +16,10 @@ export interface PhysicsLabIpc {
 export function createPhysicsLabApi(ipc: PhysicsLabIpc): PhysicsLabApi {
   const api: PhysicsLabApi = {
     getModel: () => ipc.invoke(PHYSICS_LAB_REQUESTS.model) as Promise<PhysicsLabModel>,
-    save: tuning => ipc.invoke(PHYSICS_LAB_REQUESTS.save, tuning) as Promise<ModelPhysicsTuning>,
-    clear: () => ipc.invoke(PHYSICS_LAB_REQUESTS.clear) as Promise<boolean>,
+    save: (shown, tuning) => ipc.invoke(PHYSICS_LAB_REQUESTS.save, shown, tuning) as Promise<ModelPhysicsTuning>,
+    clear: shown => ipc.invoke(PHYSICS_LAB_REQUESTS.clear, shown) as Promise<boolean>,
     setDeform: settings => ipc.invoke(PHYSICS_LAB_REQUESTS.deform, settings) as Promise<DeformSettings>,
+    setParts: (shown, rig, picks) => ipc.invoke(PHYSICS_LAB_REQUESTS.parts, shown, rig, picks) as Promise<boolean>,
     onChanged: callback => {
       if (typeof callback !== 'function') throw new TypeError('callback must be a function');
       const listener = () => callback();

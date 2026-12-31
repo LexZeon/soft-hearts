@@ -1,8 +1,9 @@
 // I-195: the one switch for her own alarms ("让她自己留心（闹钟）", on the user profile page), default OFF everywhere.
-// A small sidecar in the profile (`her-alarms.json`, one boolean), read once the first time somebody asks; a missing or damaged file is "off". Only the
-// user's own click on the page writes it (the agent channel has no entry for it: it changes how much of the user's Claude usage a chat turn takes).
+// A small sidecar in the profile (`her-alarms.json`, one boolean), read once the first time somebody asks; a missing or damaged file is "off". It is
+// written by the user's own click (this page, or the row 「让她自己留心（闹钟）」 of the early features) and, in the edition the user lives with, once by
+// that register (I-307). The agent channel cannot switch it on: it changes how much of the user's Claude usage a chat turn takes.
 // `override` is for a throw-away test profile (the real-chat acceptance sets it): it only ever turns the switch on and writes nothing.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 
 export class AlarmSwitch {
@@ -20,6 +21,9 @@ export class AlarmSwitch {
     }
     return this.value;
   }
+
+  /** Somebody chose already, on or off: the file is there (also one that cannot be read). */
+  get chosen(): boolean { const file = this.file(); return !!file && existsSync(file); }
 
   /** The user's click. Resolves to the new value; a failed write keeps the old one. */
   set(on: boolean): Promise<boolean> {

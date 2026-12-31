@@ -3,6 +3,7 @@ import type { AppSettings } from '../../shared/foundation/settings';
 import type { PetReplyAnchor, PetReplyUpdate } from '../../shared/foundation/pet-reply';
 import type { RuntimePatch, RuntimeState, SystemAudioState } from '../../shared/foundation/runtime-state';
 import type { PetWindowOperation } from '../../shared/stage/desktop-api';
+import type { ListenButtonLook } from '../../shared/senses';
 import { icon } from '../foundation/icons';
 import { HoverVisibility, nearHoverZone } from './HoverVisibility';
 import { CompanionToolbar } from './companion-toolbar';
@@ -18,7 +19,7 @@ import { PetPopups, type PetPopupHandle, type PetPopupKey } from './pet-popups';
 import { CameraSharingPanel } from '../senses';
 import { mountFaceCheckLight } from '../senses';
 import { WatchTogetherButton } from './watch-together-button';
-import { SENSE_DOTS_MARKUP, morePanelMarkup, toolbarInnerMarkup } from './window-controls/registry';
+import { CALL_DOT_MARKUP, SENSE_DOTS_MARKUP, morePanelMarkup, toolbarInnerMarkup } from './window-controls/registry';
 
 /** I-028: the popups whose panels are made outside PetUI; it wires the others. */
 export type PetHostedPopupKey = Exclude<PetPopupKey, 'system-audio' | 'user-profile' | 'reply-reader' | 'notice-detail' | 'camera-sharing' | 'source-menu'>;
@@ -49,7 +50,7 @@ interface PetActions {
 export function renderPet(app: HTMLElement): void {
   // The toolbar, the sense dots and the 「更多」 panel are all drawn from the controls table (window-controls/registry.ts).
   const toolbar = uiMarkup(toolbarInnerMarkup());
-  const beside = uiMarkup(SENSE_DOTS_MARKUP) + uiMarkup(morePanelMarkup());
+  const beside = uiMarkup(SENSE_DOTS_MARKUP) + uiMarkup(morePanelMarkup()) + uiMarkup(CALL_DOT_MARKUP);
   app.innerHTML = uiHtml`<div id="stage" class="pet-stage"></div>
     <div id="pet-toolbar" class="pet-toolbar" role="toolbar" aria-label="桌宠功能">${toolbar}</div>${beside}
     <div id="ambient-audio-controls"></div><section id="pet-camera-panel" class="pet-camera-panel" data-mood-ui aria-label="摄像头共享" hidden></section><section id="user-profile-panel" class="user-profile-panel" data-mood-ui aria-label="用户画像" hidden></section>
@@ -64,7 +65,7 @@ export function renderPet(app: HTMLElement): void {
     <output id="pet-media-indicator" class="pet-media-indicator hidden"></output><div id="pet-edit-help" class="pet-edit-help hidden">左键原地转向 · 右键平移<br />WASD 移动 · Space 上升 · Z 下降<br />Shift ¼ 微调 · Tab 重新取景 · Esc 完成</div>
     <section id="pet-answer" class="hidden" aria-hidden="true"><div id="pet-answer-body"></div></section>
     <dialog id="pet-reply-reader" class="pet-reply-reader" data-mood-ui aria-labelledby="pet-reply-reader-title"><header><strong id="pet-reply-reader-title">完整回复</strong><button id="pet-reply-reader-close" type="button" aria-label="关闭完整回复">关闭</button></header><p id="pet-reply-reader-status" role="status"></p><div id="pet-reply-reader-body" tabindex="0" aria-label="完整回复正文"></div></dialog>
-    <div class="pet-chat"><div id="attachments" class="attachments"></div><form id="chat-form"><textarea id="chat-input" rows="1" placeholder="和我说点什么…" aria-label="聊天消息"></textarea><button id="send-chat" type="submit" aria-label="发送消息">${icon('send')}</button><button id="stop-chat" type="button" class="hidden" aria-label="停止回复">${icon('stop')}</button></form><div id="voice-action-slot" class="voice-action-slot"></div><span id="chat-state">Enter 发送 · Shift + Enter 换行</span></div>
+    <div class="pet-chat"><div id="attachments" class="attachments"></div><div id="voice-action-slot" class="voice-action-slot"></div><form id="chat-form"><textarea id="chat-input" rows="1" placeholder="和我说点什么…" aria-label="聊天消息"></textarea><button id="send-chat" type="submit" aria-label="发送消息">${icon('send')}</button><button id="stop-chat" type="button" class="hidden" aria-label="停止回复">${icon('stop')}</button></form><span id="chat-state">Enter 发送 · Shift + Enter 换行</span></div>
     <output id="pet-voice-state" class="pet-voice-state hidden" role="status"></output><div id="messages" class="hidden"></div><div id="pet-empty">还没有载入模型<br /><small>点击设置，选择你的 PMX / PMD / VRM</small></div><div id="pet-status" class="pet-caption"></div><div id="toast" class="toast" role="status"></div><section id="notice-detail-panel" class="notice-detail-panel" data-mood-ui aria-label="问题详情" hidden><strong>问题详情</strong><button id="notice-detail-close" type="button">关闭</button><pre id="notice-detail-text"></pre></section>`;
 }
 
@@ -100,7 +101,8 @@ export class PetUI {
   /** I-165: the bubble follows her voice (src/stage/reply-voice-cap.ts); `held`: it shows "……" for a reply whose text waits for her voice. */
   private voiceCapState?: ReplyVoiceCap;
   private get voiceCap(): ReplyVoiceCap { return this.voiceCapState ??= new ReplyVoiceCap(); }
-  private voiceShown?: { id: string; text: string; segmented: boolean; sentenceEnds?: readonly number[] };
+  private voiceShown?: { id: string; text: string; segmented: boolean; sentenceEnds?: readonly number[]; more?: boolean };
+  private moreSent?: boolean;
   private held = false;
   private interacting = false;
   private interactionProgress = 0;
@@ -235,6 +237,8 @@ export class PetUI {
   /** P4: the toolbar's reach for framing (src/stage/companion-toolbar.ts reach). */
   toolbarReach(): number { return this.bar.reach(); }
   expandedToolbarBottom(): number { return this.bar.expandedBottom(); }
+  /** You are dragging her window by its move handle now (not resizing it). */
+  get windowCarried(): boolean { return this.drag?.handle === this.dragHandle; }
   get windowInteractionBlocked(): boolean { return Boolean(this.windowAdjusting || this.drag || this.replyReader?.opened); }
   private syncInteractionBlock(): void {
     const blocked = this.windowInteractionBlocked;
@@ -259,6 +263,7 @@ export class PetUI {
   }
   setSystemAudioState(state: SystemAudioState, status?: string): void { this.bar.setSystemAudio(state.active, status); }
   setAudioDanceState(active: boolean, status: string): void { this.bar.setDance(active, status); }
+  setListenState(look: ListenButtonLook): void { this.bar.setListen(look); }
   setSystemAudioExpanded(expanded: boolean): void { this.bar.setSystemAudioExpanded(expanded); }
   setEditing(enabled: boolean): void {
     this.endDrag();
@@ -324,6 +329,8 @@ export class PetUI {
   get bubbleShown(): boolean { return this.replyState !== 'hidden'; }
   /** Her face point as the bubble's host accepts it (the last one the stage reported). */
   get headPoint() { return this.anchor; }
+  /** Her reply was asked for in the other window: the bubble that still holds some of it back is opened before the words come. */
+  openAnswer(id: string): void { if (this.moreSent && this.replySpeech.matches(id) && this.replyState !== 'hidden') this.publishReply({ opened: true }); }
   beginAnswer(id: string): void { if (!this.replySpeech.matches(id)) { this.replyReader?.clear(); this.replyPreviewText = undefined; } this.replySpeech.begin(id); }
   /** Explicit reader access after restore does not replay the native bubble. */
   refreshAnswerReader(text: string, streaming: boolean): void { this.replyReader?.update(text, streaming); }
@@ -349,7 +356,7 @@ export class PetUI {
     const shown = this.replySpeech.matches(id) && (this.replyState === 'streaming' || this.replyState === 'complete') && !this.held;
     if (!this.voiceCap.set(id, cap, shown)) return;
     const last = this.voiceShown;
-    if (last?.id === id && this.replySpeech.matches(id) && this.replyState !== 'hidden') this.showAnswer(last.text, this.replyStreaming, id, last.segmented, last.sentenceEnds);
+    if (last?.id === id && this.replySpeech.matches(id) && this.replyState !== 'hidden') this.showAnswer(last.text, this.replyStreaming, id, last.segmented, last.sentenceEnds, last.more);
   }
   endAnswerSpeech(id: string): void {
     const wasPending = this.replySpeech.pending;
@@ -360,7 +367,7 @@ export class PetUI {
     this.publishReply({ state: 'complete' });
   }
   /** `sentenceEnds` opts an ordinary streamed chat reply into R27 bubble pieces. */
-  showAnswer(text: string, streaming = false, replyId?: string, segmented = false, sentenceEnds?: readonly number[]): HTMLElement {
+  showAnswer(text: string, streaming = false, replyId?: string, segmented = false, sentenceEnds?: readonly number[], more = false): HTMLElement {
     const sameReply = !!replyId && this.replySpeech.matches(replyId);
     if (!sameReply) { this.replyReader?.clear(); this.replyPreviewText = undefined; this.piecesReplyId = undefined; }
     if (replyId) this.replySpeech.begin(replyId); else this.replySpeech.clear();
@@ -372,8 +379,9 @@ export class PetUI {
     this.replyReader?.update(text, streaming);
     // I-165: what her voice has reached of this reply (the whole text when it does not follow); the reader above keeps everything.
     const fullText = text, cap = this.voiceCap.limit(replyId, text);
-    if (replyId && cap !== null) this.voiceShown = { id: replyId, text, segmented, sentenceEnds };
+    if (replyId && cap !== null) this.voiceShown = { id: replyId, text, segmented, sentenceEnds, more };
     if (cap !== null) text = text.slice(0, cap);
+    const unshown = !!fullText.trim() && (more || text.length < fullText.length); // arrived, not on screen: a click on the bubble shows it
     if (!fullText.trim()) {
       this.replyState = 'hidden'; this.replyExpiresAt = 0;
       this.publishReply({ state: 'hidden' });
@@ -382,7 +390,8 @@ export class PetUI {
       // Nothing heard yet: "……" (she is about to speak), held without a deadline (the dots already up from showWaiting stay as they are).
       const dots = this.replyState === 'waiting';
       this.replyStreaming = streaming; this.replyState = 'waiting'; this.replyExpiresAt = Infinity;
-      if (!this.held) { this.held = true; if (!dots) this.publishReply({ text: '', state: 'waiting', anchor: this.anchor }); }
+      if (!this.held) { this.held = true; if (!dots) this.publishReply({ text: '', state: 'waiting', anchor: this.anchor, ...this.moreChange(unshown) }); }
+      if (unshown !== !!this.moreSent) this.publishReply({ more: unshown });
     }
     else {
       this.held = false;
@@ -424,7 +433,7 @@ export class PetUI {
       const pieces = !segmented && replyId && replyId === this.piecesReplyId && (displayText === text || cut > 0)
         ? replyPieces(displayText, cut > 0 ? sentenceEnds?.filter(end => end > cut).map(end => end + shift) : sentenceEnds,
           this.bubblePolicy ?? REPLY_BUBBLE_POLICY) : null;
-      this.publishReply({ text: displayText.slice(0, 32000), state: this.replyState, anchor: this.anchor, segmented, ...(pieces ? { pieces } : {}) });
+      this.publishReply({ text: displayText.slice(0, 32000), state: this.replyState, anchor: this.anchor, segmented, ...(pieces ? { pieces } : {}), ...this.moreChange(unshown) });
     }
     return body;
   }
@@ -472,6 +481,8 @@ export class PetUI {
   }
   /** Wait only for the latest already-invoked content/state update, not ongoing anchor traffic. */
   flushReplyPublication(): Promise<void> { return this.replyPublication.then(() => undefined); }
+  /** Told only when it changes; the bubble's host forgets it at a new reply or a hidden bubble, and so does this. */
+  private moreChange(more: boolean): { more?: boolean } { return more === !!this.moreSent ? {} : { more }; }
   private publishReply(update: PetReplyUpdate): void {
     // I-165: while the bubble holds "……" for her voice, a state change without text (speech expected, readout finished) must not empty it.
     if (this.held && update.text === undefined && update.state !== undefined && update.state !== 'hidden') {
@@ -479,6 +490,7 @@ export class PetUI {
       if (!Object.keys(rest).length) return;
       update = rest;
     }
+    if (update.more !== undefined) this.moreSent = update.more; else if (update.state === 'waiting' || update.state === 'hidden') this.moreSent = false;
     const patch = update.state === 'hidden' || this.interactionProgress === 0
       ? update : { ...update, interactionOpacity: 1 - this.interactionProgress };
     const sentAt = Date.now(), publication = window.desktop.updatePetReply(patch);
@@ -509,7 +521,7 @@ export class PetUI {
     event.preventDefault();
     handle.focus({ preventScroll: true });
     const pointer = this.drag = { id: event.pointerId, handle };
-    this.bar.visibility.hold(true);
+    this.bar.visibility.hold(true, 'drag');
     handle.classList.add('dragging');
     this.bar.hideTooltip(); this.syncInteractionBlock();
     handle.setPointerCapture(event.pointerId);
@@ -522,7 +534,7 @@ export class PetUI {
   private endDrag(): void {
     const pointer = this.drag; this.drag = null;
     if (!pointer) return;
-    this.bar.visibility.hold(this.windowAdjusting || this.bar.sources.isOpen);
+    this.bar.visibility.hold(false, 'drag');
     pointer.handle.classList.remove('dragging');
     this.syncInteractionBlock();
     void window.desktop.setPetWindowOperation(null).catch(error => this.actions.error(String(error)));

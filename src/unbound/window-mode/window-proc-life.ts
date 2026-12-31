@@ -4,7 +4,7 @@
  *
  * The same layer, the same inputs and the same owners (gates): her gaze drifts and makes small saccades, now and then looks at you or
  * away; her head tilts a little, sometimes in a curious moment; her upper body sways with her weight; her continuous face (smiling
- * eyes, a closed smile, troubled brows, jitome when drowsy, a blush); the blink rhythm (her intervals). Each primitive fades out (0.3 s)
+ * eyes, a closed smile, troubled brows, jitome when drowsy, a blush); her blink tempo (I-301: the window's one rhythm reads it). Each primitive fades out (0.3 s)
  * while a higher owner holds its part and back in (0.8 s): the layer's own rule.
  *
  * What is different, on purpose: nothing here writes a bone or a morph. Its `out` becomes offsets to the window's goals (head, upper body,
@@ -17,10 +17,12 @@
  */
 import { composeBrows, type LifeActivity, type LifeParameters, type LifeRig, type LivelinessLib, type ProceduralLife } from '../../stage';
 import type { MoodView } from '../../../shared/mood';
+import type { BlinkTempo } from '../../../shared/stage';
 import type { MorphSlot } from '../../../shared/actions';
 import type { Rot } from '../motion/generator';
 import type { WindowFaceFrame } from './window-face';
 import type { WindowFaceRig } from './window-face-rig';
+import { faceMood } from '../../mood';
 
 export interface WindowLifeGates {
   /** A pat, a hover, a snack, a pinch (with its easing back), or a mood phase that is not idle: the companion's direct contact. */
@@ -99,7 +101,7 @@ export class WindowProceduralLife {
     if (!owner || !life || !lib) { this.rig = null; return NO_LIFE; }
     if (this.rig?.owner !== owner || this.rig.face !== input.rig) this.rig = { owner, face: input.rig, life: windowLifeRig(lib, owner, input.rig) };
     const view = input.view, g = input.gates, s = view?.snapshot;
-    life.frame(dt, { enabled: this.enabled, owner, seedKey: view?.characterId ?? '', rig: this.rig.life, mood: s, fatigue: view?.fatigue,
+    life.frame(dt, { enabled: this.enabled, owner, seedKey: view?.characterId ?? '', rig: this.rig.life, mood: view && faceMood(view), fatigue: view?.fatigue,
       pointerX: input.pointer.x, pointerY: input.pointer.y, breathStrength: input.breath, hasEyes: input.hasEyes, blush: view?.parameters.blush,
       previewClip: input.show?.clip ?? null, previewElapsedMs: input.show?.elapsedMs, previewStrength: input.show?.strength,
       previewBlocked: input.show ? input.showBlocked === true : true, activity: input.activity ?? null, beat: input.beat ?? null, accent: null, // batch 4: the games' faces; batch 6: the music nod
@@ -124,28 +126,32 @@ export class WindowProceduralLife {
     };
   }
 
-  /** A natural blink starts: her own interval (s) to the next one while the layer shows, else null (the window's rhythm). */
-  nextBlink(): number | null { return this.life?.active ? this.life.beginBlink() : null; }
+  /** I-301: her blink tempo (mood, drowsiness, her activity) while the layer shows, else null (the rhythm's calm tempo). */
+  blinkTempo(): Readonly<BlinkTempo> | null { return this.life?.active ? this.life.blinkTempo() : null; }
 }
 
 /**
  * Her procedural life added to the window face's goals (head, upper body, the look, expression slots by max, soft lids). `user`: where
  * pose sensing says you are (cursor units), for her look-at-you moments; without it they look straight ahead, as on the old stage.
+ * `taken`: how much of her brows, eyes and mouth a playing taste face owns (window-taste.ts): her life's shapes go under it by that.
  */
-export function withLife(face: WindowFaceFrame, life: WindowLifeOut, user: { x: number; y: number } | null = null, own = 0): WindowFaceFrame {
+export function withLife(face: WindowFaceFrame, life: WindowLifeOut, user: { x: number; y: number } | null = null, own = 0, taken = 0): WindowFaceFrame {
   if (!life.active) return face;
   const glance = life.gaze.toUser * (1 - own); // I-269: while she picks where to look herself (head-rhythm.ts), she also picks when to look at you
   const expr = { ...face.expr };
-  for (const [slot, value] of Object.entries(life.expr) as [MorphSlot, number][]) expr[slot] = Math.max(expr[slot] ?? 0, value);
+  const calm = 1 - (face.notCalm ?? 0), hush = (1 - (face.moodShow?.hush ?? 0)) * calm; // a heavy heart hums without a smile (window-mood-show.ts)
+  for (const [slot, value] of Object.entries(life.expr) as [MorphSlot, number][]) expr[slot] = Math.max(expr[slot] ?? 0, value * (1 - taken) * (slot === 'smileEyes' || slot === 'mouthSmile' ? hush : slot === 'jitome' ? calm : 1));
   return {
     ...face, expr,
     // The soft layer's box reads how strongly a surprised face shows, the 惊喜 show's too (it comes through this layer).
     ...(face.softFace && (life.expr.surprise ?? 0) > face.softFace.surprise ? { softFace: { ...face.softFace, surprise: Math.min(1, life.expr.surprise ?? 0) } } : {}),
     head: { pitch: face.head.pitch + life.head.pitch + life.show.head.pitch, yaw: face.head.yaw + life.head.yaw + life.show.head.yaw,
       roll: face.head.roll + life.head.roll + life.show.head.roll },
+    // Her drift and small tilts are ambient (they stack with the idle's sway); the 惊喜 / 害羞 show is a deliberate move and holds her head.
+    lifeHead: { pitch: (face.lifeHead?.pitch ?? 0) + life.head.pitch, yaw: (face.lifeHead?.yaw ?? 0) + life.head.yaw, roll: (face.lifeHead?.roll ?? 0) + life.head.roll },
     torso: { pitch: face.torso.pitch + life.torso.pitch + life.show.torso.pitch, yaw: face.torso.yaw + life.torso.yaw, roll: face.torso.roll + life.torso.roll + life.show.torso.roll },
     gaze: { ...face.gaze, pull: face.gaze.pull * life.gaze.follow, eyeYaw: face.gaze.eyeYaw + life.show.eyeYaw, eyePitch: face.gaze.eyePitch + life.show.eyePitch,
       x: face.gaze.x + life.gaze.x + (user?.x ?? 0) * glance, y: face.gaze.y + life.gaze.y + (user?.y ?? 0) * glance },
-    softLids: Math.max(face.softLids, life.softLids),
+    softLids: Math.max(face.softLids, life.softLids * calm),
   };
 }

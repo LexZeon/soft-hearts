@@ -30,8 +30,8 @@ export interface VisionContextParts {
   scope: string;
   /** Her companion window is on screen, or held by Unbound. */
   visible: boolean;
-  /** The display the screen frames come from (null: not on screen). */
-  display: number | null;
+  /** Where the screen frames come from: the source the user chose, else the display her window is on (null: not on screen; electron/senses/screen-from.ts). */
+  display: number | string | null;
   screen: boolean;
   camera: boolean;
   cameraOwner: string | null;
@@ -60,14 +60,18 @@ function partsOf(key: string): [unknown, unknown, unknown, unknown] | null {
  * 2026-11-25 (only the user cutting in interrupts her): two more answers. 'grew': a source was turned on or added (nothing she was shown is stale: nothing is
  * cleared, so the conversation and her voice go on). 'off': the same conversation and window, but a source went off or moved (what she was shown must go, but not
  * in the middle of her reply: the caller waits for it). 'seeing' is what is left: another conversation or window, which is a switch.
+ *
+ * 2026-12-23: 'settled': the new conversation is ready (the identity in between has no speech scope). The pages started it when the old one
+ * ended; what she was shown goes once more, and the page stays: it already shows the new conversation, her greeting among it.
  */
-export type VisionContextChange = 'none' | 'mood' | 'grew' | 'off' | 'seeing';
+export type VisionContextChange = 'none' | 'mood' | 'grew' | 'off' | 'seeing' | 'settled';
 export function visionContextChange(previous: string, next: string): VisionContextChange {
   if (!previous || previous === next) return 'none';
   if (next && seeingOf(previous) === seeingOf(next)) return 'mood';
   const before = partsOf(previous), after = next ? partsOf(next) : null;
   if (!before || (next && !after)) return 'seeing';
   if (!after) return 'off'; // every source went off
+  if (before[0] === '' && after[0] !== '' && before[1] === after[1]) return 'settled';
   if (before[0] !== after[0] || before[1] !== after[1]) return 'seeing';
   return (before[2] === null || before[2] === after[2]) && (before[3] === null || before[3] === after[3]) ? 'grew' : 'off';
 }

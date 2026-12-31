@@ -36,3 +36,12 @@ export function explicitWakeRequest(text: unknown): boolean {
   }
   return false;
 }
+
+/**
+ * Which of her phases "醒醒" can wake: asleep, micro-awake and falling asleep; and a drowsy one only when she is "held back" (she was
+ * falling asleep and the voice or reply that carried these very words sent her back to drowsy before the words were read:
+ * electron/mood/fatigue-host.ts). An ordinary drowsy her is awake enough and is not "woken" (docs/claude/2026-11-11-i078-sleep-step2-3.md).
+ */
+export function wakeWordsApply(phase: string | undefined, heldBack: boolean): boolean {
+  return phase === 'asleep' || phase === 'micro-awake' || phase === 'falling-asleep' || (phase === 'drowsy' && heldBack);
+}

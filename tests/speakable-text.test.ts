@@ -58,9 +58,16 @@ test('the cloud voice gets the words without the stage direction; a direction-on
 
 test('perception: the old candidate line is gone; a turn with a frame now gets the 细看 line (tests/image-depth-step1.test.ts)', () => {
   const look = perceptionTurnLine({ screen: true, camera: 'off', attached: { screen: true, camera: false }, asked: 'screen' });
-  assert.match(look, /^【此刻的感知】用户叫你看屏幕，本轮附了画面。/u);
+  assert.match(look, /^【此刻的感知】本轮附了屏幕画面。/u);
   assert.doesNotMatch(look, /你看得到|此刻你能看到/u, 'never the wording that made her talk about the screen in 10 of 10 replies');
   // The fixed rule's second half is what the turn line fulfils: content only counts as seen when a turn carries the frame
   // (I-017 kept it unchanged after two slower rewordings; hearing itself is the turn line's).
   assert.match(PERCEPTION_RULE, /只有某一轮明确附上了画面或声音资料，才算你看到、听到了/u);
+});
+
+// 2026-12-26: stars around brackets ("*（笑）*") were left behind once the brackets went, and handed to the voice.
+test('what is read: stars around a bracketed direction go with it', () => {
+  for (const [text, spoken] of [['*（笑）*好呀', '好呀'], ['好呀 *(smiles)*', '好呀'], ['**（笑）**好呀', '好呀'], ['*（笑）（点头）*嗯', '嗯'],
+    ['*（笑） 点头*嗯', '嗯'], ['*点头*（笑）*摇头*不是', '不是'], ['*（笑）*', ''], ['（笑）1）先吃饭', '1）先吃饭']]) assert.equal(speakableText(text).replace(/ /g, ''), spoken.replace(/ /g, ''), text);
+  assert.equal(speakableText('2 * 3 * 4'), '2 * 3 * 4');
 });

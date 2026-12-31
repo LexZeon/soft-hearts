@@ -67,9 +67,11 @@ const LONGING_ORDER: readonly LongingLevel[] = ['none', 'longing', 'sad', 'cry']
 interface ViewState { label: MoodLabel; candidate: MoodLabel | null; since: number; boredom: BoredomLevel; longing: LongingLevel; sleeping: boolean | null }
 interface PendingTouch { characterId: string; before: MoodValues; after: MoodValues; labelBefore: MoodLabel; labelAfter: MoodLabel; count: number; durationMs: number; lastAt: number; aux?: MoodAux }
 
-/** A run of pats keeps B and M from its first stroke's before and its last stroke's after. */
+/** A run of pats keeps B, M and H from its first stroke's before and its last stroke's after. */
 const mergeAux = (first: MoodAux | undefined, last: MoodAux | undefined): MoodAux | undefined => !last ? first : !first ? last
-  : { ...last, ...(first.B && last.B ? { B: { before: first.B.before, after: last.B.after } } : {}), ...(first.M && last.M ? { M: { before: first.M.before, after: last.M.after } } : {}) };
+  : { ...last, ...(first.B && last.B ? { B: { before: first.B.before, after: last.B.after } } : {}), ...(first.M && last.M ? { M: { before: first.M.before, after: last.M.after } } : {}),
+    ...(first.H || last.H ? { H: { before: first.H?.before ?? 0, after: last.H?.after ?? 0, kind: (last.H ?? first.H)!.kind } } : {}),
+    ...(first.W || last.W ? { W: { before: first.W?.before ?? 0, after: last.W?.after ?? 0, kind: (last.W ?? first.W)!.kind } } : {}) };
 
 /**
  * The mood side: accepted events (a run of pats becomes one line), and from the views the label, the boredom and longing

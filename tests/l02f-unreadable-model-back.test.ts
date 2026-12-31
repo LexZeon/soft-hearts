@@ -51,7 +51,7 @@ async function start(directory: string, first = false) {
 async function profile(directory: string) {
   const app = await start(directory, true);
   const defaults = await app.bundled.getDefaultAssets();
-  await app.store.persist({ ...app.store.current, ...defaults }); // the first start's own write (electron/main.ts, initialGeneModel)
+  await app.store.update(() => ({ ...app.store.current, ...defaults })); // the first start's own write (electron/main.ts, initialGeneModel)
   await app.store.save({ ...app.store.current, voice: { ...DEFAULT_SETTINGS.voice, rate: 1.25 } });
   assert.ok(app.store.current.model?.path, 'sanity: the first start loaded her model');
   return app;
@@ -125,7 +125,7 @@ test('L-02 follow-up · kept in place (saves refused this run): she still appear
   assert.deepEqual(app.store.unreadable, { kind: 'kept-in-place' });
   assert.equal(await restoreModelAfterUnreadable(app.store, app.cardModel), 'held');
   assert.equal(app.store.current.model?.path, geneModel, 'her model for this run');
-  await assert.rejects(app.store.persist(app.store.current), new RegExp(UNREADABLE_SETTINGS_SAVE_REFUSED.slice(0, 12)));
+  await assert.rejects(app.store.update(() => app.store.current), new RegExp(UNREADABLE_SETTINGS_SAVE_REFUSED.slice(0, 12)));
   assert.equal(await readFile(path.join(settingsFile(directory), 'inside.txt'), 'utf8'), 'untouched');
   assert.deepEqual(await asideFiles(directory), []);
 });

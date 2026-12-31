@@ -37,14 +37,14 @@ function fixture() {
   const log: string[] = [];
   const note = (label: string) => (...args: unknown[]) => { log.push([label, ...args.filter(a => typeof a !== 'object' && typeof a !== 'function')].join(' ')); };
   const controls = new FakeWindow(CONTROLS), pet = new FakeWindow(PET);
-  const her = { on: false }; // I-171: she is on screen (herOnScreen)
+  const her = { on: false }; // I-171: she is here (herHereNow)
   const task = (id: string, owner: number, source: string) => [id, { owner, kind: 'chat', source, controller: { abort: () => log.push(`task.abort ${id}`) } }] as const;
   const pending = new Map([task('chat-controls', CONTROLS, 'chat'), task('research-controls', CONTROLS, 'language-authoring'), task('chat-pet', PET, 'chat')]);
   let camera: () => boolean = () => true;
   const env: Record<string, unknown> = {
     controls, pet, pending, store: { current: { pet: { visible: true } } },
     motionWeights: { dropOwner: note('motion-weights.drop') }, motionDownloadOwner: CONTROLS, motionLibrary: { cancel: note('motion-download.cancel') },
-    ambientSpeakingOwners: { delete: note('ambient-speaking.delete') }, ambientAudio: { dropOwner: note('ambient-audio.drop') },
+    ambientSpeakingOwners: { gone: note('ambient-speaking.delete') }, ambientAudio: { dropOwner: note('ambient-audio.drop') },
     ambientComments: { clear: note('ambient-comments.clear') }, suspendAmbientSpeech: note('ambient.suspend'), queueMicrotask: (fn: () => void) => fn(),
     audioCapture: { dropOwner: note('capture.drop'), revokeOwner: note('capture.revoke') },
     clearVisionContext: note('vision.clear'), refreshVisionContext: note('vision.refresh'),
@@ -54,9 +54,9 @@ function fixture() {
     onScreen: (win: FakeWindow) => win.visible && !win.minimized,
     codexTasks: { list: async () => { log.push('tasks.list'); return [{ id: 'run', status: 'running' }, { id: 'done', status: 'done' }]; }, interrupt: async (id: string) => { log.push(`tasks.interrupt ${id}`); } },
     surprisePreviewHost: { stop: note('surprise.stop') }, speechRuntime: { dropOwner: note('speech.drop') }, dropReplySpeechOwner: note('reply-speech.drop'),
-    voiceCall: { check: note('call.check') }, bumpBodyModelGeneration: note('body.generation'),
+    voiceCall: { check: note('call.check'), pageGone: note('call.page-gone') }, bumpBodyModelGeneration: note('body.generation'),
     companion: { mood: { cancelBodyPresentation: note('mood.cancel-body'), setBodyVisible: note('mood.body-visible'), invalidate: note('mood.invalidate') } },
-    companionHiddenStep, leaveClearsVision, abortsWithClosedWindow, herOnScreen: () => her.on, cancelCompletedReply: note('reply.cancel'), petWindowDrag: { cancel: note('drag.cancel') }, petPointerInput: { reset: note('pointer.reset') },
+    companionHiddenStep, leaveClearsVision, abortsWithClosedWindow, herHereNow: () => her.on, readingLeavesHome: () => false, cancelCompletedReply: note('reply.cancel'), petWindowDrag: { cancel: note('drag.cancel') }, petPointerInput: { reset: note('pointer.reset') },
     visualAuthoring: { close: note('visual-authoring.close') }, bodyAuthoring: { close: note('body-authoring.close') }, characterStickerHost: { cancel: note('stickers.cancel') },
     nativeVisibility: (win: FakeWindow) => ({ visible: win.visible }), languageAuthoring: { close: note('language-authoring.close') },
     companionCommands: { refresh: note('commands.refresh'), invalidate: note('commands.invalidate') }, textMemorialHost: { cancel: note('memorial.cancel') },
@@ -95,7 +95,7 @@ test('the control window closes: its tasks in flight are aborted (authoring keep
     // releaseAmbientOwner (感知)
     'capture.drop controls', 'ambient-speaking.delete 1', 'ambient-audio.drop 1', 'ambient.suspend',
     // the destroyed step list
-    'surprise.stop 1', 'language-authoring.close 1', 'visual-authoring.close 1', 'body-authoring.close 1', 'vision.clear', 'speech.drop 1', 'reply-speech.drop 1',
+    'surprise.stop 1', 'language-authoring.close 1', 'visual-authoring.close 1', 'body-authoring.close 1', 'vision.clear', 'speech.drop 1', 'reply-speech.drop 1', 'call.page-gone controls',
     'tasks.list', 'motion-download.cancel', 'task.abort chat-controls', 'task.abort research-controls', 'media.drop controls camera=false', 'media.changed',
   ]);
   assert.deepEqual([...f.pending.keys()], ['research-controls', 'chat-pet'], 'the chat entry goes now; authoring keeps the shared lease until it settles; the pet window\'s task stays');
@@ -109,8 +109,8 @@ test('the pet window closes: her mood view and reply end, the computer\'s sound 
   f.pet.webContents.emit('destroyed');
   assert.deepEqual(f.take(), [
     'capture.drop pet', 'ambient-speaking.delete 2', 'ambient-audio.drop 2', 'ambient-comments.clear', 'ambient.suspend',
-    'language-authoring.close 2', 'visual-authoring.close 2', 'body-authoring.close 2', 'vision.clear', 'speech.drop 2', 'reply-speech.drop 2',
-    'mood.invalidate', 'reply.cancel window', 'system-audio.stop', 'task.abort chat-pet', 'media.drop pet camera=true', 'media.changed',
+    'language-authoring.close 2', 'visual-authoring.close 2', 'body-authoring.close 2', 'vision.clear', 'speech.drop 2', 'reply-speech.drop 2', 'call.page-gone pet', // no-pet-ok: the window owner's existing id
+    'mood.invalidate', 'system-audio.stop', 'task.abort chat-pet', 'media.drop pet camera=true', 'media.changed',
   ]);
   assert.deepEqual([...f.pending.keys()], ['chat-controls', 'research-controls']);
   assert.equal(f.api.camera(), true);
@@ -122,14 +122,15 @@ test('a page gone: each listener in registration order, each step in list order'
   assert.deepEqual(f.take(), [
     'motion-weights.drop 2',
     'capture.drop pet', 'ambient-speaking.delete 2', 'ambient-audio.drop 2', 'ambient-comments.clear', 'ambient.suspend',
-    'vision.clear', 'media.drop pet camera=true', 'media.changed', 'speech.drop 2', 'reply-speech.drop 2',
-    'body.generation', 'mood.cancel-body', 'drag.cancel', 'pointer.reset', 'system-audio.stop', 'reply.cancel window',
+    'vision.clear false true', 'media.drop pet camera=true', 'media.changed', 'speech.drop 2', 'reply-speech.drop 2', 'call.page-gone pet', // no-pet-ok: the window owner's existing id
+    'body.generation', 'mood.cancel-body', 'drag.cancel', 'pointer.reset', 'system-audio.stop',
     'commands.invalidate', 'memorial.cancel',
   ]);
   f.controls.webContents.emit('render-process-gone');
   assert.deepEqual(f.take(), [
-    'motion-weights.drop 1', 'capture.drop controls', 'ambient-speaking.delete 1', 'ambient-audio.drop 1', 'ambient.suspend', 'tasks.list',
-    'surprise.stop 1', 'voice.revoke scope-change', 'vision.clear', 'media.drop controls camera=true', 'media.changed', 'speech.drop 1', 'reply-speech.drop 1',
+    'motion-weights.drop 1', 'voice.revoke voice-off false page-gone', // first: the capture going away would end a call as "voice off" (2026-12-21)
+    'capture.drop controls', 'ambient-speaking.delete 1', 'ambient-audio.drop 1', 'ambient.suspend', 'tasks.list',
+    'surprise.stop 1', 'vision.clear false true', 'media.drop controls camera=true', 'media.changed', 'speech.drop 1', 'reply-speech.drop 1', 'call.page-gone controls',
     'commands.invalidate',
   ]);
 });
@@ -142,8 +143,8 @@ test('a new main-frame document runs the navigation steps; an in-page one only e
   assert.deepEqual(f.take(), ['commands.invalidate']);
   f.pet.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
   assert.deepEqual(f.take(), [
-    'vision.clear', 'media.drop pet camera=true', 'media.changed', 'body.generation', 'mood.cancel-body', 'reply.cancel window', 'drag.cancel',
-    'speech.drop 2', 'reply-speech.drop 2', 'capture.revoke pet', 'ambient-speaking.delete 2', 'ambient-audio.drop 2', 'ambient-comments.clear', 'ambient.suspend',
+    'vision.clear false true', 'media.drop pet camera=true', 'media.changed', 'body.generation', 'mood.cancel-body', 'drag.cancel',
+    'speech.drop 2', 'reply-speech.drop 2', 'call.page-gone pet', 'capture.revoke pet', 'ambient-speaking.delete 2', 'ambient-audio.drop 2', 'ambient-comments.clear', 'ambient.suspend', // no-pet-ok: the window owner's existing id
     'system-audio.stop', 'commands.invalidate',
   ]);
 });

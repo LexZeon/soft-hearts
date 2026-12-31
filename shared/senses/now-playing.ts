@@ -126,6 +126,12 @@ export function describeNowPlaying(np: NowPlaying): string {
   return `${np.title}${who}（${np.app}，${np.status === 'playing' ? '正在放' : '暂停着'}）`;
 }
 
+/** How far along it is now, carried forward from the reading while it plays; null when the player did not say. */
+export function nowPlayingPosition(snapshot: NowPlayingSnapshot, now: number): number | null {
+  if (snapshot.positionSec === null || snapshot.durationSec === null) return null;
+  return Math.min(snapshot.durationSec, snapshot.positionSec + (snapshot.status === 'playing' ? Math.round((now - snapshot.readAt) / 1000) : 0));
+}
+
 /** The data she gets: only fields that carry something. Position is carried forward from the reading while it is playing. */
 function dataFor(snapshot: NowPlayingSnapshot, now: number): Record<string, unknown> {
   const data: Record<string, unknown> = { 标题: snapshot.title };
@@ -133,10 +139,8 @@ function dataFor(snapshot: NowPlayingSnapshot, now: number): Record<string, unkn
   data.来自 = snapshot.app;
   data.状态 = snapshot.status === 'playing' ? '正在放' : '暂停着';
   data.这一个是从 = agoWords(now - snapshot.since);
-  if (snapshot.positionSec !== null && snapshot.durationSec !== null) {
-    const pos = Math.min(snapshot.durationSec, snapshot.positionSec + (snapshot.status === 'playing' ? Math.round((now - snapshot.readAt) / 1000) : 0));
-    data.放到 = `${mmss(pos)} / ${mmss(snapshot.durationSec)}`;
-  }
+  const pos = nowPlayingPosition(snapshot, now);
+  if (pos !== null && snapshot.durationSec !== null) data.放到 = `${mmss(pos)} / ${mmss(snapshot.durationSec)}`;
   if (snapshot.previous) data.上一个 = snapshot.previous.artist ? `${snapshot.previous.title} — ${snapshot.previous.artist}` : snapshot.previous.title;
   return data;
 }

@@ -50,11 +50,15 @@ export interface CharacterArchiveView {
    * the page in `title` or '', the local date in `date`) are the items of the 'object' section. null when this card declares none (the page then has no such section).
    */
   readonly object: { readonly name: string } | null;
+  /** 「允许记录」 is off: her plans are kept and not shown, and whether there are any is not said. */
+  readonly plansOff?: true;
 }
 
 export interface ParsedArchiveRequest { characterId: string; query: string; kind: ArchiveKind | null; offset: number; limit: number }
 
 /** The host's check of whatever arrived: anything that is not exactly the shape above throws a fixed message. */
+/** `characterId` for "whoever is on stage now": the profile page hears of a switch before the window's cards do, so it does not name her itself. */
+export const ARCHIVE_SHOWN_CHARACTER = '@shown';
 export function parseArchiveRequest(value: unknown): ParsedArchiveRequest {
   const fail = (): never => { throw new Error('档案的请求格式不正确。'); };
   if (!value || typeof value !== 'object' || Array.isArray(value)) return fail();

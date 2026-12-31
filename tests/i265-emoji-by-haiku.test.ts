@@ -13,6 +13,9 @@ import { parseSpeakOnlyJudgment, speakOnlyEmojiRule, speakOnlyJudgePrompt, type 
 import { judgeBookInput } from '../electron/brain/speak-only/book-journal';
 import { speakOnlyAppJudge } from '../electron/brain/speak-only/wiring';
 import { SingleEmojiCues } from '../electron/stage/single-emoji-cues';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const provider: ProviderConfig = { kind: 'claude', baseUrl: 'https://first.example/v1', model: 'a' };
 const answer = (extra: Record<string, unknown> = {}) => JSON.stringify({ context: 'support', delta: { O: 4 }, reason: '被关心', confidence: 0.9, gesture: 'none', ...extra });
@@ -84,7 +87,8 @@ test('none may be sent now: she is not asked; a broken port never costs the mood
     await withService(async service => {
       const prompts: string[] = [];
       service.setSpeakOnly({ ask: async prompt => { prompts.push(prompt); return answer(); }, ...(emoji ? { emoji } : {}) });
-      assert.equal((await (await say(service, 'r', '你好')).speakOnlyJudged!())?.kind, 'judged');
+      // Said as an assertion: a port's error that gets out is this test failing, not the test breaking.
+      await assert.doesNotReject(async () => assert.equal((await (await say(service, 'r', '你好')).speakOnlyJudged!())?.kind, 'judged'));
       assert.ok(!prompts[0].includes('emoji'));
     });
   await withService(async service => {

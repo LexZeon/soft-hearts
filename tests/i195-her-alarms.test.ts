@@ -10,7 +10,7 @@ import path from 'node:path';
 import { ALARM_MARK_CLOSE, ALARM_MARK_OPEN, isAlarmEvent, ALARM_EVENTS, ALARM_GREY_LINE } from '../shared/behaviors/alarms/interface';
 import { ALARM_KNOBS } from '../shared/behaviors/alarms/knobs';
 import { parseAlarmMarker } from '../shared/behaviors/alarms/parse';
-import { alarmListLine, alarmSentence, alarmWokeLine, parseAlarmCancel, USER_SLEEP } from '../shared/behaviors/alarms/prompt';
+import { alarmListLine, alarmSentence, alarmWokeLine, parseAlarmCancel } from '../shared/behaviors/alarms/prompt';
 import { momentPromptLine } from '../shared/behaviors/moments/prompt';
 import { SpeechBeatFilter, filterSpeechBeats } from '../shared/behaviors/speech-beats/choose';
 import { SpeechBeatTurn } from '../electron/brain/speech-beats/turn';
@@ -151,15 +151,13 @@ test('the user\'s words that take her alarms away; going to sleep; the prompt pi
   assert.equal(parseAlarmCancel('不用提醒了'), null, 'that one is the user\'s own reminder');
   assert.equal(parseAlarmCancel('今天的闹钟好吵'), null);
   assert.equal(parseAlarmCancel(undefined), null);
-  for (const line of ['晚安', '我先睡了', '要睡了', '去睡觉了', 'good night', 'going to bed']) assert.ok(USER_SLEEP.test(line), line);
-  assert.ok(!USER_SLEEP.test('睡眠质量怎么样'));
   assert.ok(isAlarmEvent('back') && !isAlarmEvent('bogus'));
   const list = alarmListLine([{ id: 'a', at: NOW + 20 * MIN, on: null, talk: null, note: '看看汤', createdAt: NOW }, { id: 'b', at: null, on: 'back', talk: null, note: '问今天', createdAt: NOW },
     { id: 'c', at: null, on: null, talk: '考试', note: '问结果', createdAt: NOW }], NOW);
-  assert.match(list, /1）今天14:20「看看汤」/u); assert.match(list, /2）他回到座位时「问今天」/u); assert.match(list, /3）他说到「考试」时「问结果」/u);
+  assert.match(list, /1）今天14:20「看看汤」/u); assert.match(list, /2）用户回到座位时「问今天」/u); assert.match(list, /3）用户说到「考试」时「问结果」/u);
   assert.equal(alarmListLine([], NOW), '');
   assert.match(alarmWokeLine('看看汤', 'time', 3), /你自己写的备注：「看看汤」.*到点了/u);
-  assert.match(alarmWokeLine('问今天', 'back'), /他回到座位时已经到了/u);
+  assert.match(alarmWokeLine('问今天', 'back'), /用户回到座位时已经到了/u);
   assert.match(alarmWokeLine('x', 'time', 30), /约 30 分钟/u);
 });
 
@@ -206,7 +204,7 @@ test('store: at most five waiting per character; each one fires at most once; ex
   assert.equal(talk.views('gene', NOW + 3.01 * 86_400_000).length, 0);
 });
 
-test('store: an event arms only its own alarm, only when its window is open; it survives a restart; a word or "going to sleep" wakes in chat once', async () => {
+test('store: an event arms only its own alarm, only when its window is open; it survives a restart; a word of hers wakes in chat once, "going to sleep" is not read', async () => {
   const dir = temp();
   const store = makeStore(dir); await store.load();
   store.addHer('gene', { ...SPEC, on: 'back' }, NOW);
@@ -227,7 +225,8 @@ test('store: an event arms only its own alarm, only when its window is open; it 
   const hits = again.textHits('gene', '我明天要考试了好紧张', NOW);
   assert.equal(hits.length, 1); assert.equal(hits[0]!.why, 'talk'); assert.equal(hits[0]!.item.what, '问考试');
   assert.deepEqual(again.textHits('gene', '考试考试', NOW), [], 'once');
-  assert.equal(again.textHits('gene', '我去睡觉了，晚安', NOW)[0]?.why, 'user-sleep');
+  // I-309: no word list reads that they are going to sleep; she judges it from her list.
+  assert.deepEqual(again.textHits('gene', '我去睡觉了，晚安', NOW), []);
   assert.equal(again.textHits('other', '考试', NOW).length, 0, 'never another character\'s');
 });
 
@@ -283,7 +282,7 @@ test('switch on: the chat turn adds the sentence always, her list only when she 
   assert.equal(r.alarms.takeMarkers(['alarm|in=20m|note=看汤', 'alarm|talk=考试|note=问结果', 'alarm|on=back|note=三', 'junk']), true, 'two per reply: the third is not kept');
   assert.equal(r.store.views('gene', NOW).length, 2);
   const withList = r.alarms.chatTurn('你好');
-  assert.match(withList, /^你给自己留着的心（还没到，备注是你自己写的）：1）今天14:20「看汤」；2）他说到「考试」时「问结果」/u);
+  assert.match(withList, /^你给自己留着的心（备注是你自己写的）：1）今天14:20「看汤」；2）用户说到「考试」时「问结果」/u);
   assert.ok(withList.endsWith(alarmSentence()));
   const woken = r.alarms.chatTurn('我下周要考试了');
   assert.match(woken, /你之前给自己留了个心（你自己写的备注：「问结果」），现在用户说到了你等的那个词/u);
@@ -292,7 +291,7 @@ test('switch on: the chat turn adds the sentence always, her list only when she 
   assert.equal(r.store.views('gene', NOW).length, 0);
   assert.match(r.alarms.chatTurn('取消她的闹钟'), /现在没有留着的/u);
   r.alarms.takeMarkers(['alarm|in=20m|note=一']); r.alarms.takeMarkers(['alarm|in=30m|note=二']);
-  assert.match(r.alarms.chatTurn('取消她的闹钟'), /留着 2 个，没说是哪一个/u);
+  assert.match(r.alarms.chatTurn('取消她的闹钟'), /没说是哪一个；应用没有取消，下面单子上现在还有 2 个/u);
   assert.equal(r.store.views('gene', NOW).length, 2, 'unclear: nothing taken');
   assert.match(r.alarms.chatTurn('取消第一个闹钟'), /已经取消了 1 个/u);
   assert.match(r.alarms.chatTurn('把她的闹钟都取消'), /已经取消了 1 个/u);
@@ -399,7 +398,7 @@ test('an event alarm waits for its event: a return arms it, a kiss arms another;
   r.state.presence = { presence: 'back', awayMinutes: 20, interrupt: 'no', source: 'input' } as PresenceView;
   r.state.now += 15_000; r.host.tick();
   assert.equal(r.host.view()?.kind, 'her-alarm');
-  assert.match(r.host.promptLine('gene'), /问今天.*他回到座位时已经到了/u);
+  assert.match(r.host.promptLine('gene'), /问今天.*用户回到座位时已经到了/u);
   r.host.done('cue1', true);
   // A hug before the window opens (15:00) does not count; after it does. The first look only takes stock of older ones.
   r.state.recent = [{ kind: 'hug' }];
@@ -428,7 +427,7 @@ test('"sitting too long" and a screen event are events her alarms can wait for; 
   r.state.watching = true; r.state.idle = 5;
   for (let t = 0; t < ALARM_KNOBS.sittingMinutes + 2; t++) { r.state.now += MIN; r.host.tick(); }
   assert.equal(r.host.view()?.kind, 'her-alarm');
-  assert.match(r.host.promptLine('gene'), /歇一歇.*他坐很久时已经到了/u);
+  assert.match(r.host.promptLine('gene'), /歇一歇.*用户坐很久时已经到了/u);
   // Cancel while it waits for an opportunity: it ends, never speaks.
   r.alarms.cancel('all');
   r.state.now += 15_000 * 2; r.host.tick();
@@ -447,7 +446,37 @@ test('a screen event word arms "video-end"', async () => {
 
 test('prompt size: the per-turn addition is short, and only with the switch on', () => {
   const sentence = alarmSentence();
-  assert.ok(Array.from(sentence).length <= 340, `the marker sentence is ${Array.from(sentence).length} characters`);
+  assert.ok(Array.from(sentence).length <= 350, `the marker sentence is ${Array.from(sentence).length} characters`);
   const list = alarmListLine([{ id: 'a', at: NOW + 20 * MIN, on: null, talk: null, note: '字'.repeat(60), createdAt: NOW }], NOW);
   assert.ok(Array.from(list).length <= 120, `one listed alarm is ${Array.from(list).length} characters`);
+});
+
+test('I-309: how to write a mark is a fact with its limit, and the user is named one way: 用户 in what she reads, 你 on the user\'s own page', async () => {
+  const { alarmSentence, describeTrigger } = await import('../shared/behaviors/alarms/prompt'), { ALARM_EVENTS } = await import('../shared/behaviors/alarms/interface');
+  assert.match(alarmSentence(), /同时最多留 5 个/u); assert.doesNotMatch(alarmSentence(), /可以|很少|他/u);
+  for (const on of ALARM_EVENTS) assert.doesNotMatch(describeTrigger({ at: null, on, talk: null } as never), /他|你/u, on);
+  assert.equal(describeTrigger({ at: null, on: 'back', talk: null } as never, 0, '你'), '你回到座位时');
+  assert.equal(describeTrigger({ at: null, on: null, talk: '用户手册' } as never, 0, '你'), '你说到「用户手册」时');
+});
+
+// C6 (2026-12-26): the English profile page listed her alarms in the Chinese of her own prompt.
+test('the page words her alarms in the interface language; her prompt list is the same in both', async () => {
+  const { describeTrigger } = await import('../shared/behaviors/alarms/prompt'), { ALARM_EVENTS } = await import('../shared/behaviors/alarms/interface');
+  const { setUiLanguage } = await import('../shared/foundation/ui-language');
+  const at = local(2026, 11, 26, 8, 0), now = local(2026, 11, 26, 7, 0), later = local(2026, 11, 27, 9, 30);
+  const line = () => alarmListLine([{ id: 'a', at: later, on: 'back', talk: null, note: 'note', createdAt: now }], now);
+  const asked = line(), chinese = describeTrigger({ at, on: null, talk: null }, later, '你');
+  setUiLanguage('en');
+  try {
+    assert.equal(describeTrigger({ at, on: null, talk: null }, later, '你'), 'Sat, Dec 26, 08:00');
+    assert.equal(describeTrigger({ at, on: null, talk: null }, now, '你'), 'Today 08:00');
+    assert.equal(describeTrigger({ at: null, on: 'back', talk: null }, now, '你'), 'When you are back at your seat');
+    assert.equal(describeTrigger({ at, on: 'back', talk: null }, now, '你'), 'After today 08:00, when you are back at your seat');
+    assert.equal(describeTrigger({ at: null, on: null, talk: 'exam' }, now, '你'), 'When you say "exam"');
+    assert.equal(describeTrigger({ at, on: null, talk: 'exam' }, later, '你'), 'After Sat, Dec 26, 08:00, when you say "exam"');
+    for (const on of ALARM_EVENTS) assert.doesNotMatch(describeTrigger({ at: null, on, talk: null }, now, '你'), /[\u3000-\u9fff\uff00-\uffef]|that happens/u, on);
+    assert.equal(line(), asked, 'what she reads does not follow the interface language');
+  } finally { setUiLanguage('zh-CN'); }
+  assert.equal(chinese, '12月26日周六 08:00');
+  assert.equal(describeTrigger({ at, on: null, talk: null }, later, '你'), chinese);
 });

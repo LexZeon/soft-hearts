@@ -14,7 +14,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
+import { Matrix4, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { UNITS_PER_M } from '../src/unbound/figure';
 import { applyWorldCamera } from '../src/unbound/camera';
 import { UnboundIdleLayer, idleWanted } from '../src/unbound/motion/unbound-idle';
@@ -52,10 +52,15 @@ function laptopCamera(home: Place['home']): PerspectiveCamera {
   return camera;
 }
 
+/** I-271: the user's camera on her upper body (rig.ts): the same eye, a smaller part of the glass, the floor below the screen. */
+function broughtNear(camera: PerspectiveCamera): PerspectiveCamera {
+  camera.projectionMatrix.premultiply(new Matrix4().makeScale(3, 3, 1).setPosition(0, -1.2, 0)); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert(); return camera;
+}
+
 interface Run { times: number[]; frames: Quaternion[][]; root: Vector3[]; feet: FootShown[][]; held: boolean[]; head: number[]; seeking: boolean[]; progress: number[]; props: number[];
   propFrom: number; choice: string | null; murmurs: number }
 
-async function run(fps: number, place: Place, withSleep_: boolean, control: { at: number; xM: number; depthM: number } | null = null): Promise<Run> {
+async function run(fps: number, place: Place, withSleep_: boolean, control: { at: number; xM: number; depthM: number } | null = null, near = false): Promise<Run> {
   const home = place.home, { fixture, figure } = await geneFigure({ xM: home.xM, depthM: home.depthM });
   const mesh = fixture.mesh, measured = measureWindowModel(mesh, null, true);
   figure.faceToward({ x: 0, z: 0.55 });
@@ -64,7 +69,7 @@ async function run(fps: number, place: Place, withSleep_: boolean, control: { at
   idle.attach(figure, figure.heightM);
   await new Promise(resolve => setImmediate(resolve));
   let seed = 7; const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const camera = laptopCamera(home), lens = laptopLens(), world = new Scene();
+  const worldCamera = laptopCamera(home), camera = near ? broughtNear(laptopCamera(home)) : worldCamera, lens = laptopLens(), world = new Scene();
   world.add(mesh);
   const life = new LifePlayer(LIFE_ACTION_IDS, () => {}, () => idle.quickBusy);
   const SLEEP_CARD = card(['closeEyes', 'blush', 'mouth', 'sleepPose', 'drowsyFace']);
@@ -74,7 +79,7 @@ async function run(fps: number, place: Place, withSleep_: boolean, control: { at
   const face = withSleep_ ? null : new HerOutFace(random);
   face?.attach({ body: figure, mesh, profile: measured.profile, painter: measured.painter, reviewed: true, standard: false, url: 'gene' });
   face?.setCard(SLEEP_CARD);
-  const her = withSleep_ ? new HerOut({} as HTMLElement, null, { camera, pixels: () => 0, canTouch: () => true, scene: world, home: () => home,
+  const her = withSleep_ ? new HerOut({} as HTMLElement, null, { camera, ...(near ? { worldCamera } : {}), pixels: () => 0, canTouch: () => true, scene: world, home: () => home,
     bubble: { shown: false, receive: value => { if (value.type === 'delta' && value.id.startsWith('sleep-murmur:')) murmurs++; } } }, random) : null;
   if (her) {
     her.attach(figure, measured, { reviewed: true, url: 'gene' }, null);
@@ -173,3 +178,9 @@ for (const fps of [60, 30]) {
     });
   }
 }
+
+test('the user brings the camera near while she sleeps, or before (I-271): she sleeps where she would have; her body does not get up and walk back for the picture', async () => {
+  const own = await run(30, FAR, true), near = await run(30, FAR, true, null, true);
+  assert.ok(near.held.some(Boolean), 'she lies down'); assert.ok(!near.seeking.some(Boolean), 'no walk to another place'); assert.equal(near.choice, own.choice);
+  for (let i = 0; i < own.root.length; i += 15) assert.ok(own.root[i].distanceTo(near.root[i]) < 1e-6, `${own.times[i]} s`);
+});

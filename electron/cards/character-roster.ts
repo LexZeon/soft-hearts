@@ -14,6 +14,8 @@ export interface CharacterRosterPorts {
   activeId(): string;
   revision(): number;
   presetGeneId(): Promise<string | null>;
+  /** The English Gene: the same preinstalled Gene, no other model for her either (her tile's buttons; CharacterCardStore.bindModel). */
+  englishGeneId?(): Promise<string | null>;
   /** The saved half-body picture, or null. */
   avatar(id: string): Promise<string | null>;
   /** A model-folder picture file as a small data URL (main.ts resizes it with nativeImage), or null. */
@@ -31,7 +33,7 @@ export interface CharacterRosterPorts {
 const exists = async (file: string) => { try { return (await stat(file)).isFile(); } catch { return false; } };
 
 export async function buildCharacterRoster(ports: CharacterRosterPorts): Promise<CharacterRosterView> {
-  const presetGeneId = await ports.presetGeneId(), activeId = ports.activeId();
+  const presetGeneId = await ports.presetGeneId(), englishGeneId = await ports.englishGeneId?.(), activeId = ports.activeId();
   const entries: CharacterRosterEntry[] = [];
   for (const card of ports.cards()) {
     const linked = effectiveCardModel(card, presetGeneId);
@@ -50,7 +52,7 @@ export async function buildCharacterRoster(ports: CharacterRosterPorts): Promise
     try { knownDay = await ports.knownDay(card.id); } catch { knownDay = null; }
     let lastChatAt: number | null = null;
     try { lastChatAt = ports.lastChatAt(card.id); } catch { lastChatAt = null; }
-    entries.push({ id: card.id, name: card.name, tagline: characterTagline(card), active: card.id === activeId, preset: card.id === presetGeneId,
+    entries.push({ id: card.id, name: card.name, tagline: characterTagline(card), active: card.id === activeId, preset: card.id === presetGeneId || (card.id === englishGeneId && card.modelPath === 'bundled:gene'),
       model: { state, name: state === 'bundled' ? bundledModelName(linked!) : state === 'none' ? null : card.modelName ?? null }, avatar, knownDay, lastChatAt,
       language: cardLanguageOf(card) }); // I-071 v2: the tile offers 「转成英文版 / 中文版」 by it
   }

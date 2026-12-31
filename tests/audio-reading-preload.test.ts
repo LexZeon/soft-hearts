@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import ts from 'typescript';
 import { desktopApiSource } from './helpers/desktop-api-source';
+import { activityApi, profileApi } from '../electron/safety/preload-activity';
+import { createSubscriber } from '../electron/safety/preload-subscribe';
 
 const names = [
   'getAudioReadingView', 'setAudioReadingIntent', 'onAudioReadingView', 'getAudioCaptureState',
@@ -23,11 +25,10 @@ const apiStatement = variable('api');
 const apiDeclaration = apiStatement.declarationList.declarations.find(value => ts.isIdentifier(value.name) && value.name.text === 'api')!;
 assert.ok(apiDeclaration.initializer && ts.isObjectLiteralExpression(apiDeclaration.initializer));
 const apiObject = apiDeclaration.initializer;
-const subscribe = preload.statements.filter((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'subscribe');
-assert.equal(subscribe.length, 1);
+assert.match(variable('subscribe').getText(preload), /= createSubscriber\(ipcRenderer\)/);
 // Execute the checked-in helpers and complete API object against only an IPC
 // boundary fixture. No Electron import, contextBridge, device or service runs.
-const code = ts.transpileModule([variable('invoke'), subscribe[0], apiStatement].map(node => node.getText(preload)).join('\n'), {
+const code = ts.transpileModule([variable('invoke'), apiStatement].map(node => node.getText(preload)).join('\n'), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText;
 
@@ -66,8 +67,8 @@ test('actual finite audio preload ports keep exact payloads and individually rel
     invoke(channel: string, ...args: unknown[]) { calls.push({ channel, args }); return Promise.resolve(replies.get(channel)); },
     on: events.on.bind(events), removeListener: events.removeListener.bind(events),
   };
-  const create = new Function('ipcRenderer', code + '\nreturn api;') as (value: typeof ipc) => Record<string, (...args: unknown[]) => unknown>;
-  const api = create(ipc);
+  const create = new Function('ipcRenderer', 'subscribe', 'activityApi', 'profileApi', code + '\nreturn api;') as (value: typeof ipc, subscribe: unknown, activityApi: unknown, profileApi: unknown) => Record<string, (...args: unknown[]) => unknown>;
+  const api = create(ipc, createSubscriber(ipc), activityApi, profileApi);
   for (const capability of ['invoke', 'subscribe', 'ipcRenderer', 'send', 'shell', 'execute', 'enumerateDevices'])
     assert.equal(Object.hasOwn(api, capability), false, 'no generic IPC/device capability: ' + capability);
   const intent = { source: 'microphone', purpose: 'movie', enabled: false };

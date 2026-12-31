@@ -82,7 +82,7 @@ test('fileOrderRenderer sets the opaque sort and returns the renderer', () => {
 });
 
 // The old stage (src/stage/MmdStage.ts) was left out of this list on purpose until it was deleted (I-176 step 3): nothing is excepted now.
-test('every WebGLRenderer in src/ is made through fileOrderRenderer', () => {
+test('every WebGLRenderer in src/ is made through fileOrderRenderer and wholeRenderer (draw-whole.ts)', () => {
   const files: string[] = [];
   const walk = (dir: string) => { for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
@@ -92,5 +92,5 @@ test('every WebGLRenderer in src/ is made through fileOrderRenderer', () => {
   const made = files.flatMap(file => readFileSync(file, 'utf8').split('\n').filter(line => line.includes('new WebGLRenderer(')).map(line => ({ file, line })));
   assert.ok(made.length >= 4, `found ${made.length}`);
   assert.ok(made.some(({ file }) => file.replace(/\\/g, '/') === 'src/unbound/window-mode/window-stage.ts'), 'the companion window\'s Unbound engine');
-  for (const { file, line } of made) assert.match(line, /fileOrderRenderer\(new WebGLRenderer\(/, `${file}: ${line.trim()}`);
+  for (const { file, line } of made) assert.match(line, /wholeRenderer\(fileOrderRenderer\(new WebGLRenderer\(/, `${file}: ${line.trim()}`);
 });

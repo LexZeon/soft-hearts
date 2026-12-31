@@ -7,9 +7,16 @@ import type { UnboundMotion } from '../../shared/unbound/scene';
 
 export interface UnboundSource { modelUrl: string | null; motion: UnboundMotion; breath: number; physics: ModelPhysicsSettings | null;
   /** I-269 「待着时头动得多少」, as in force; absent: off. */
-  headRhythm?: HeadRhythmLevel }
+  headRhythm?: HeadRhythmLevel;
+  /** 「脚下的影子」 is on; absent: off. */
+  groundShadow?: true }
 
-export function unboundSource(settings: Pick<AppSettings, 'model' | 'motion' | 'motionLayers' | 'pet' | 'headRhythm'>, physics: ModelPhysicsSettings | null | undefined): UnboundSource {
+/** The settings of hers a scene carries as they are (the host's scene, and every other character's on stage). */
+export const sourceExtras = (source: UnboundSource): Pick<UnboundSource, 'headRhythm' | 'groundShadow'> => ({
+  ...(source.headRhythm ? { headRhythm: source.headRhythm } : {}), ...(source.groundShadow ? { groundShadow: true as const } : {}),
+});
+
+export function unboundSource(settings: Pick<AppSettings, 'model' | 'motion' | 'motionLayers' | 'pet' | 'headRhythm' | 'groundShadow'>, physics: ModelPhysicsSettings | null | undefined): UnboundSource {
   const layers = getMotionLayerAssets(settings);
   const breath = Number(settings.pet?.breath);
   return {
@@ -18,6 +25,7 @@ export function unboundSource(settings: Pick<AppSettings, 'model' | 'motion' | '
     breath: Number.isFinite(breath) ? Math.min(1, Math.max(0, breath)) : 0.5,
     physics: physics ?? null,
     headRhythm: headRhythmOf(settings),
+    ...(settings.groundShadow ? { groundShadow: true as const } : {}),
   };
 }
 

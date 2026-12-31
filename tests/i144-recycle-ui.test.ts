@@ -47,6 +47,7 @@ function fakeBin(initial: RecycleBinView) {
     deleteRecycleEntryForGood: async (id: string) => { calls.push(`delete:${id}`); current = { ...current, entries: current.entries.filter(e => e.id !== id) }; return structuredClone(current); },
     setRecycleBinDays: async (days: number) => { calls.push(`days:${days}`); current = { ...current, days }; return structuredClone(current); },
     onRecycleBin: (listener: (v: RecycleBinView) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    onCharacterCards: () => () => undefined, // followed in tests/c517-recently-deleted-follows-her.test.ts
   };
   return { api, calls, publish, setRestore: (fn: typeof restore) => { restore = fn; }, listeners };
 }
@@ -204,6 +205,25 @@ test('角色页: the bin button says what it does now, and a successful 找回 s
   assert.doesNotMatch(recycleRestored({ failed: true, replaced: false }), /已经找回了/, 'no success sentence when it failed');
 }));
 
+test('C-821: retained expired items stop promising a day only after the host deadline', () => {
+  const item = entry('held', 'a', 'chat', { expiresAt: NOW });
+  registerUiMessages({ en: ENGLISH_RECYCLE_UI_COPY, 'zh-CN': {} });
+  try {
+    for (const withName of [true, false]) {
+      setUiLanguage('zh-CN');
+      assert.match(recycleEntryLine(item, withName, NOW), /还能留 1 天$/);
+      const late = recycleEntryLine(item, withName, NOW + 1);
+      assert.match(late, /删除于 .+ · 已到期，尚未清理$/);
+      assert.doesNotMatch(late, /还能留/);
+      setUiLanguage('en');
+      assert.match(recycleEntryLine(item, withName, NOW), /days left to bring back: 1$/);
+      const expired = recycleEntryLine(item, withName, NOW + 1);
+      assert.match(expired, /deleted .+ · expired, not yet cleared$/);
+      assert.doesNotMatch(expired, /days left|已到期/);
+    }
+  } finally { setUiLanguage('zh-CN'); }
+});
+
 test('找回 success sentence and the toggle word exist in English', () => {
   registerUiMessages({ en: ENGLISH_RECYCLE_UI_COPY, 'zh-CN': {} });
   setUiLanguage('en');
@@ -222,7 +242,7 @@ test('角色页: the delete question names the days and the recycle bin; the box
   f.find('characterAction', 'delete');
   const confirm = all(tile).find(node => node.className === 'character-tile-confirm')!;
   const question = all(confirm).find(node => node.tagName === 'p')!;
-  assert.equal(question.textContent, '删除「Alice」？会先放进回收站，留 9 天，期间可以完整找回；到期才真正删除。默认只删这张角色卡和模型关联，她的聊天记忆、日记和画像都会留着。');
+  assert.equal(question.textContent, '删除「Alice」？会先放进回收站，留 9 天，期间可以完整找回；到期才真正删除。默认只删这张角色卡和模型关联，她的聊天记忆、日记和画像都会留着。等这张卡到期真正删除以后，留下的这些就打不开了，再导入她的卡也接不上。');
   const box = all(confirm).find(node => node.dataset.characterAction === 'forget-memories')!;
   const label = all(confirm).find(node => node.className === 'character-tile-forget')!;
   assert.equal(all(label).find(node => node.tagName === 'span')!.textContent,
@@ -255,4 +275,55 @@ test('角色页 without the bin methods shows no 回收站 tile; in English no C
     assert.deepEqual(texts.filter(text => /[㐀-鿿]/u.test(text.replace(/「?(Gene|Alice)」?|小桃/g, ''))), []);
     f.page.dispose();
   } finally { setUiLanguage('zh-CN'); }
+}));
+
+// E2 was said about the list as it then was; it went on standing under something deleted afterwards.
+test('「最近删除的」: what was said about a 「找回」 goes once something new is in this list, and only then', async () => withDom(async () => {
+  const bin = fakeBin(view([entry('a1', 'a', 'chat'), entry('a2', 'a', 'chat')]));
+  const root = new Node('div');
+  const list = new RecentlyDeleted(root as unknown as HTMLElement, { api: bin.api as unknown as RecycleApi, kinds: ['chat'], characterId: () => 'a',
+    onError: () => {}, doc: doc as unknown as Document });
+  await list.init();
+  const said = () => all(root).find(node => node.tagName === 'output')!.textContent;
+  all(root).find(node => node.dataset.recycle === 'restore')!.onclick!(); await flush();
+  assert.equal(said(), '已经找回了，放回原来的地方。');
+  const left = list.entries();
+  bin.publish(view(left)); await list.refresh();
+  assert.equal(said(), '已经找回了，放回原来的地方。', 'the same entries again say nothing new');
+  bin.publish(view([...left, entry('b1', 'b', 'chat'), entry('n', 'a', 'listen-note')]));
+  assert.equal(said(), '已经找回了，放回原来的地方。', 'another character, or a kind this place does not list');
+  bin.publish(view([...left, entry('a3', 'a', 'chat')]));
+  assert.equal(said(), '');
+  list.dispose();
+}));
+
+test('「最近删除的」: the note of the answer itself stays, though its broadcast (with what was swapped out) came first', async () => withDom(async () => {
+  const bin = fakeBin(view([entry('a1', 'a', 'chat')]));
+  const swapped = view([entry('swapped', 'a', 'chat')]);
+  bin.api.restoreRecycleEntry = async () => { bin.publish(swapped); return { view: structuredClone(swapped), failed: false, replaced: true }; };
+  const root = new Node('div');
+  const list = new RecentlyDeleted(root as unknown as HTMLElement, { api: bin.api as unknown as RecycleApi, kinds: ['chat'], characterId: () => 'a',
+    onError: () => {}, doc: doc as unknown as Document });
+  await list.init();
+  all(root).find(node => node.dataset.recycle === 'restore')!.onclick!(); await flush();
+  bin.publish(swapped);
+  assert.equal(all(root).find(node => node.tagName === 'output')!.textContent, '之后新记下的已经换进回收站，没有丢。');
+  list.dispose();
+}));
+
+test('角色页 回收站: what was said about a 「找回」 goes once something new is in the bin', async () => withDom(async () => {
+  const bin = fakeBin(view([entry('c1', 'a', 'chat'), entry('c2', 'b', 'chat')]));
+  const f = pageFixture(bin);
+  await f.page.init();
+  f.find('recycle', 'open').onclick!();
+  const panel = all(f.root).find(node => node.id === 'character-recycle-panel')!;
+  const said = () => all(panel).find(node => node.className === 'hint' && node.attributes.role === 'status')?.textContent ?? '';
+  all(all(panel).find(node => node.dataset.recycleEntry === 'c1')!).find(node => node.dataset.recycle === 'restore')!.onclick!(); await flush();
+  assert.equal(said(), '已经找回了，放回原来的地方。');
+  const c2 = entry('c2', 'b', 'chat');
+  bin.publish(view([c2]));
+  assert.equal(said(), '已经找回了，放回原来的地方。');
+  bin.publish(view([c2, entry('c3', 'a', 'chat')]));
+  assert.equal(said(), '');
+  f.page.dispose();
 }));

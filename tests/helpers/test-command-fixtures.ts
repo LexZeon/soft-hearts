@@ -81,6 +81,8 @@ export function fakeTestDeps(over: Partial<TestCommandDeps> = {}) {
     userState: { set: (value: ActiveUserState | null) => { calls.push(`userState.set:${value}`); return state.userStateSet; } },
     needs: { start: (id: HerNeedId) => { calls.push(`needs.start:${id}`); return state.need; } },
     music: { rejudge: () => { calls.push('music.rejudge'); } },
+    idle: { hold: on => { calls.push(`idle.hold:${on}`); }, look: () => { calls.push('idle.look'); } },
+    instrument: { say: kind => { calls.push(`instrument.say:${kind}`); } },
     expression: { play: (recipe: ExpressionRecipe) => { calls.push(`expression.play:${recipe}`); return state.expressionShown ?? true; } },
     mood: {
       set: (label: MoodLabel | null) => { calls.push(`mood.set:${label}`); return state.moodNoCharacter ? null : (state.moodShown ?? label ?? 'calm'); },

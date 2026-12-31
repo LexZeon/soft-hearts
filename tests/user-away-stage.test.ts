@@ -37,11 +37,11 @@ test('two minutes without input: away once; input again: back once; nothing told
 test('a locked screen or a sleeping computer is away at once (next second), whatever the idle time', () => {
   const w = world();
   w.power('lock-screen'); w.ua.tick();
-  assert.deepEqual(w.told.at(-1), { enabled: true, away: true });
+  assert.deepEqual(w.told.at(-1), { enabled: true, away: true, gone: true });
   w.power('unlock-screen'); w.ua.tick();
   assert.deepEqual(w.told.at(-1), { enabled: true });
   w.power('suspend'); w.ua.tick();
-  assert.deepEqual(w.told.at(-1), { enabled: true, away: true });
+  assert.deepEqual(w.told.at(-1), { enabled: true, away: true, gone: true });
   w.power('resume'); w.ua.tick();
   assert.deepEqual(w.told.at(-1), { enabled: true });
 });

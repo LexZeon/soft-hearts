@@ -16,11 +16,12 @@ export function wireSources(): void {
   const choices = sourceChoices = createSourceChoices(window.desktop);
   setCameraChooser(() => choices.devices.cameraDeviceId());
   let camera: Promise<string | null> = choices.devices.cameraDeviceId();
+  choices.devices.observeMicrophone(() => ambientAudioController?.activeMicrophone);
+  choices.devices.followMicrophone(failed => ambientAudioController?.reselectMicrophone(failed), line => notify(line));
   choices.devices.onChange(() => {
-    void ambientAudioController?.reselectMicrophone().catch(() => false); // only an open microphone moves
     const before = camera;
     camera = choices.devices.cameraDeviceId();
-    void Promise.all([before, camera]).then(([was, now]) => { if (was !== now) mediaInput?.switchCamera(); }, () => {}); // only an open stream reopens
+    void Promise.all([before, camera]).then(([was, now]) => { if (was !== now) mediaInput?.switchCamera(); }, () => {}); // only a stream that is open or opening reopens
   });
   if (isPet) { // no-pet-ok: shell-wiring's flag; I-252: the shared window is gone and the share was turned off: one plain line beside her (the picker's note says it too)
     let seen = '';

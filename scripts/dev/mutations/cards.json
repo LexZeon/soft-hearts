@@ -2,10 +2,10 @@
  {
   "id": "C5-sync-keeps-voice",
   "part": "cards",
-  "file": "electron/wiring/cards-wiring.ts",
-  "find": "      revokeVoice('scope-change');\n",
+  "file": "electron/wiring/cards-sync-wiring.ts",
+  "find": "        if (!needs.voiceCall.on) revokeVoice('scope-change', false, 'character');\n",
   "replace": "",
-  "what": "换角色时不收回语音输入（旧角色的通话接着听）",
+  "what": "不在通话里换角色时不收回语音输入（旧角色的麦克风接着听）",
   "tests": [
    "tests/step5-handlers.test.ts",
    "tests/character-context-lifecycle.test.ts",
@@ -79,8 +79,8 @@
  {
   "id": "C5-sync-keeps-chat",
   "part": "cards",
-  "file": "electron/wiring/cards-wiring.ts",
-  "find": "      for (const task of pending.values()) if (task.kind === 'chat' && companionChangeStops(task.characterId, previousCard.id)) task.controller.abort(); // I-209 step 2: hers only\n",
+  "file": "electron/wiring/cards-sync-wiring.ts",
+  "find": "        for (const task of pending.values()) if (task.kind === 'chat' && companionChangeStops(task.characterId, previousCard.id)) task.controller.abort(); // I-209 step 2: hers only\n",
   "replace": "",
   "what": "换角色时不停正在回的聊天",
   "tests": [
@@ -396,7 +396,7 @@
  {
   "id": "S2-page-tick-default-on",
   "part": "cards",
-  "file": "src/cards/CharacterPage.ts",
+  "file": "src/cards/character-card-file-update.ts",
   "find": "this.pendingUpdate = preview; this.updateUseVoice = false;",
   "replace": "this.pendingUpdate = preview; this.updateUseVoice = true;",
   "what": "I-162 第 2 步：「也换成文件里的声音」默认勾上，用户不看就把她的声音换了",
@@ -429,9 +429,9 @@
  {
   "id": "W2-saved-off-lost",
   "part": "cards",
-  "file": "electron/cards/character-cards.ts",
-  "find": "const warm = slowWarmUp !== undefined ? { slowWarmUp } : {};",
-  "replace": "const warm = slowWarmUp === true ? { slowWarmUp: true as const } : {};",
+  "file": "electron/cards/card-change.ts",
+  "find": "if (draft[key] === undefined) delete next[key];",
+  "replace": "if (draft[key] === undefined || draft[key] === false) delete next[key];",
   "what": "慢慢熟悉：用户存的\"关\"不写进文件，下次读回来变成默认开（保存的选择要赢）",
   "tests": [
    "tests/slow-warmup-default.test.ts",
@@ -441,9 +441,9 @@
  {
   "id": "W3-keep-off-on-save",
   "part": "cards",
-  "file": "electron/cards/character-cards.ts",
-  "find": "...(slowWarmUp === undefined && before !== undefined ? { slowWarmUp: before } : {}),",
-  "replace": "...(slowWarmUp === undefined && before === true ? { slowWarmUp: true as const } : {}),",
+  "file": "electron/cards/card-change.ts",
+  "find": "{ ...cardDraftOf(current) };",
+  "replace": "{ ...cardDraftOf({ ...current, slowWarmUp: current.slowWarmUp || undefined }) };",
   "what": "慢慢熟悉：之后一次没提这一项的保存，把已存的\"关\"丢掉",
   "tests": [
    "tests/slow-warmup-default.test.ts",
@@ -488,8 +488,8 @@
   "part": "cards",
   "id": "I207-export-drops-milestone",
   "file": "shared/cards/character-response-portable.ts",
-  "find": "'slips', 'voice', 'milestone', 'object', ...(allowResponse",
-  "replace": "'slips', 'voice', 'object', ...(allowResponse",
+  "find": "only(card, [...CARD_DRAFT_FIELDS,",
+  "replace": "only(card, [...CARD_DRAFT_FIELDS.filter(key => key !== 'milestone'),",
   "what": "I-207：带反应细调的角色卡文件丢了里程碑声明，换电脑或分享后 Gene 不再有“签收”",
   "tests": [
    "tests/i207-card-milestone.test.ts"
@@ -531,9 +531,9 @@
  {
   "id": "SIX-existing-profile-gets-presets",
   "part": "cards",
-  "file": "electron/cards/character-cards.ts",
-  "find": "if (record && record.status !== 'installed') await this.installGene(false, preset); }",
-  "replace": "await this.installGene(false, preset); }",
+  "file": "electron/cards/gene-preinstalled-card.ts",
+  "find": "record && record.status !== 'installed'),",
+  "replace": "record?.status !== 'installed'),",
   "what": "已有配置的人启动时被塞进 One、Mumi 这些预装卡（不该给已有配置加任何角色）",
   "tests": [
    "tests/preinstalled-six-characters.test.ts"
@@ -574,6 +574,193 @@
   ]
  },
  {
+  "id": "C826-model-end-digest",
+  "part": "cards",
+  "file": "electron/cards/character-cards.ts",
+  "find": "modelLinkRead(() => modelDigest(link.modelPath))",
+  "replace": "modelDigest(link.modelPath)",
+  "what": "找回写入前在关机时仍等摘要",
+  "tests": [
+   "tests/model-move-session-end.test.ts"
+  ]
+ },
+ {
+  "id": "C826-model-end-missing",
+  "part": "cards",
+  "file": "electron/cards/character-cards.ts",
+  "find": "modelLinkRead(() => movedCard(this.modelCards(true), digest))",
+  "replace": "movedCard(this.modelCards(true), digest)",
+  "what": "关机时仍等原路径是否消失",
+  "tests": [
+   "tests/model-move-session-end.test.ts"
+  ]
+ },
+ {
+  "id": "C826-model-end-preset",
+  "part": "cards",
+  "file": "electron/cards/character-cards.ts",
+  "find": "modelLinkRead(() => this.checkPresetLink(card.id, link.modelPath))",
+  "replace": "this.checkPresetLink(card.id, link.modelPath)",
+  "what": "关机时仍等预置身份读取",
+  "tests": [
+   "tests/model-move-session-end.test.ts"
+  ]
+ },
+ {
+  "id": "C826-model-end-refusal",
+  "part": "cards",
+  "file": "electron/foundation/model-link-read.ts",
+  "find": "throw new ModelRelinkRefused(",
+  "replace": "throw new Error(",
+  "what": "关机拒绝未告诉试载撤回设置",
+  "tests": [
+   "tests/model-move-session-end.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-refused",
+  "part": "cards",
+  "file": "electron/wiring/cards-model-wiring.ts",
+  "find": "if (decision.kind === 'bind' && decision.movedFrom)\n          throw new ModelRelinkRefused",
+  "replace": "if (false)\n          throw new ModelRelinkRefused",
+  "what": "拒绝重接仍向试载报告成功",
+  "tests": [
+   "tests/moved-commit.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-back",
+  "part": "cards",
+  "file": "electron/stage/model-trial.ts",
+  "find": "await this.ports.back(before, asset);",
+  "replace": "void before;",
+  "what": "重接失败后未恢复原模型",
+  "tests": [
+   "tests/moved-commit.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-which",
+  "part": "cards",
+  "file": "electron/stage/model-trial.ts",
+  "find": "if (!(error instanceof ModelRelinkRefused)) throw error;",
+  "replace": "",
+  "what": "将普通错误也当作重接失败回退",
+  "tests": [
+   "tests/moved-commit.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-latest",
+  "part": "cards",
+  "file": "electron/stage/model-trial.ts",
+  "find": "this.trial !== trial || ",
+  "replace": "",
+  "what": "迟到拒绝回退了新一轮同址选择",
+  "tests": [
+   "tests/moved-commit.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-current",
+  "part": "cards",
+  "file": "electron/stage/model-trial.ts",
+  "find": " || this.ports.now()?.url !== asset.url",
+  "replace": "",
+  "what": "试载期间模型已变仍尝试回退",
+  "tests": [
+   "tests/moved-commit.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-update",
+  "part": "cards",
+  "file": "electron/stage/model-trial.ts",
+  "find": "if (refusedMove && current.model?.url !== refusedMove.url) return current;",
+  "replace": "",
+  "what": "回退写入时没有检查新模型",
+  "tests": [
+   "tests/moved-commit.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-motion-later",
+  "part": "cards",
+  "file": "electron/stage/model-trial.ts",
+  "find": "if (refusedMove && (current.motion || current.motionLayers)) return { ...current, model: before.model };",
+  "replace": "",
+  "what": "回退抹去刚选的新动作",
+  "tests": [
+   "tests/moved-commit.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-unique",
+  "part": "cards",
+  "file": "electron/cards/character-model-link.ts",
+  "find": "if (matches.length !== 1) return null;",
+  "replace": "if (!matches.length) return null;",
+  "what": "允许同一指纹有两张候选时取第一张",
+  "tests": [
+   "tests/character-model-split.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-gone",
+  "part": "cards",
+  "file": "electron/cards/character-model-link.ts",
+  "find": "if (!card.modelPath || !await absentModel(card.modelPath)) return null;",
+  "replace": "if (!card.modelPath) return null;",
+  "what": "把仍在的模型副本当作搬家",
+  "tests": [
+   "tests/character-model-split.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-io",
+  "part": "cards",
+  "file": "electron/cards/character-model-link.ts",
+  "find": "if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;",
+  "replace": "/* ignore lookup failure */",
+  "what": "把无权查看当作文件不存在",
+  "tests": [
+   "tests/character-model-split.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-commit",
+  "part": "cards",
+  "file": "electron/cards/character-cards.ts",
+  "find": "!moved || moved.id !== card.id || moved.movedFrom !== decision.movedFrom ||",
+  "replace": "false ||",
+  "what": "提交时不管原模型是否重新出现",
+  "tests": [
+   "tests/character-model-split.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-bytes",
+  "part": "cards",
+  "file": "electron/cards/character-model-link.ts",
+  "find": "all.filter(card => card.modelDigest === digest)",
+  "replace": "all.filter(card => card.modelDigest)",
+  "what": "把不同字节的同名模型当作搬家",
+  "tests": [
+   "tests/character-model-split.test.ts"
+  ]
+ },
+ {
+  "id": "C815-moved-shared",
+  "part": "cards",
+  "file": "electron/cards/character-model-link.ts",
+  "find": "if (all.some(other => other.id !== card.id && sameModelReference(other.modelPath, card.modelPath))) return null;",
+  "replace": "/* assume a single owner */",
+  "what": "有同一旧路径的第二张未留指纹卡时也直接重接",
+  "tests": [
+   "tests/character-model-split.test.ts"
+  ]
+ },
+ {
   "id": "UPD-card-old-install-link",
   "part": "cards",
   "file": "shared/cards/character-model.ts",
@@ -609,7 +796,7 @@
  {
   "id": "DL3-double-click-deletes",
   "part": "cards",
-  "file": "src/cards/CharacterPage.ts",
+  "file": "src/cards/character-recycle-panel.ts",
   "find": "      forGood.onclick = () => { if (confirming || this.binBusy) return; this.binConfirming = entry.id; this.paintBin(); };",
   "replace": "      forGood.onclick = () => { if (confirming) { this.binConfirming = null; void this.binAction(() => recycleApi(this.options.api)!.deleteRecycleEntryForGood(entry.id).then(view => { this.bin = view; })); return; } this.binConfirming = entry.id; this.paintBin(); };",
   "what": "2026-11-26 sweep 3：回收站「永久删除」第二下落在同一个按钮上就删，手快的双击等于没有确认",
@@ -632,8 +819,8 @@
   "id": "L02-1-avatar-flush",
   "part": "cards",
   "file": "electron/cards/character-avatars.ts",
-  "find": "await flushFile(temporary); await rename(temporary, file);",
-  "replace": "await rename(temporary, file);",
+  "find": "= atomicWriteFile) {",
+  "replace": "= (async (to: string, what: string | Uint8Array) => { const fs = await import('node:fs/promises'); await fs.writeFile(`${to}.own.tmp`, what); await fs.rename(`${to}.own.tmp`, to); })) {",
   "what": "L-02 #1：角色小图改名前不落盘",
   "tests": [
    "tests/l02-power-cut-flush.test.ts"
@@ -659,6 +846,1234 @@
   "what": "没有助手的版本不登记两个转换接口：窗口点「转成英文版」后永远等着",
   "tests": [
    "tests/edition-lacks-conversion.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-uses-app-filter",
+  "part": "cards",
+  "file": "scripts/her-day/lib/rules.ts",
+  "find": "const problem = appTextProblem(line.text, scenario, page, options.entry ?? true, options.knobs, options.cardLanguage);",
+  "replace": "const problem = null as DropReason | null;",
+  "what": "她的一天判分：「不违反角色」的机械检查不再用应用自己的筛选函数，和应用对同一条文字的判断各说各话",
+  "tests": [
+   "tests/her-day-judge-review-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-prompt-escape",
+  "part": "cards",
+  "file": "scripts/her-day/lib/judge-model.ts",
+  "find": ".replace(/</gu, '\\\\u003c')",
+  "replace": "",
+  "what": "她的一天判分：给评审模型的资料里的 < 不再转义，条目文字能提前关掉包裹标记、另起一行冒充提示词",
+  "tests": [
+   "tests/her-day-judge-review-model.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-only-asked-ids",
+  "part": "cards",
+  "file": "scripts/her-day/lib/judge-model.ts",
+  "find": "if (!known.has(item.id) || seen.has(item.id)) return false;",
+  "replace": "if (false) return false;",
+  "what": "她的一天判分：模型回答里没被问过的编号、同一个编号出现两次也进分数",
+  "tests": [
+   "tests/her-day-judge-review-model.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-time-arith",
+  "part": "cards",
+  "file": "scripts/her-day/lib/timeline.ts",
+  "find": "return { ok: nearest !== null && Math.abs(nearest - minutes) <= Math.max(toleranceMinutes, 0.2 * nearest), nearest };",
+  "replace": "return { ok: true, nearest };",
+  "what": "她的一天判分：时间线那一行的算术不再比较，说错的时长也算对",
+  "tests": [
+   "tests/her-day-judge-review-timeline.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-batch-ceiling",
+  "part": "cards",
+  "file": "scripts/her-day/lib/ledger.ts",
+  "find": "if (place <= state.limits[line.k]) {",
+  "replace": "if (true) {",
+  "what": "她的一天判分：批次的调用次数上限不再拦，真模型调用可以超过这一批给的次数",
+  "tests": [
+   "tests/her-day-judge-review-batch.test.ts",
+   "tests/her-day-judge-review3-ledger.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-truth-until-line",
+  "part": "cards",
+  "file": "scripts/her-day/lib/report.ts",
+  "find": "const truth = when === null ? wholeTruth : timelineTruthAt(day.scenario, when);",
+  "replace": "const truth = wholeTruth;",
+  "what": "她的一天判分：时间线那一行又拿整段窗口的真事去比每一句话，她在一段时间中途说「待了六个小时」被判成说错，一条早上的话也能用晚上才结束的时长当真事",
+  "tests": [
+   "tests/her-day-judge-review2-timeline-until.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-chat-id-apart",
+  "part": "cards",
+  "file": "scripts/her-day/lib/judge-model.ts",
+  "find": "`${scenarioId}/chat/${index + 1}`",
+  "replace": "`${scenarioId}/c${index + 1}`",
+  "what": "她的一天判分：聊天里她说的话的评审编号又可能和一条叫 c1 的条目撞成同一个，一条评分算到两句话上",
+  "tests": [
+   "tests/her-day-judge-review2-line-ids.test.ts"
+  ]
+ },
+ {
+  "id": "HD-ledger-append-only",
+  "part": "cards",
+  "file": "scripts/her-day/lib/ledger.ts",
+  "find": "const fd = openSync(calls, 'a');",
+  "replace": "const fd = openSync(calls, 'w');",
+  "what": "她的一天判分：记账不再是只追加的行文件，每次记账把前面记过的全冲掉，几个进程同时记账互相覆盖、批次的调用上限能被冲破",
+  "tests": [
+   "tests/her-day-judge-review2-ledger.test.ts",
+   "tests/her-day-judge-review3-ledger.test.ts"
+  ]
+ },
+ {
+  "id": "HD-ledger-broken-not-empty",
+  "part": "cards",
+  "file": "scripts/her-day/lib/ledger.ts",
+  "find": "catch { throw broken('不是合法的 JSON（可能写到一半断了）'); }",
+  "replace": "catch { return new Map(); }",
+  "what": "她的一天判分：坏掉或写到一半的旧账本文件又被当成空账本，所有批次的上限清零、历史被覆盖",
+  "tests": [
+   "tests/her-day-judge-review2-ledger.test.ts",
+   "tests/her-day-judge-review3-ledger.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-adds-name-forbidden",
+  "part": "cards",
+  "file": "scripts/her-day/lib/rules.ts",
+  "find": "else if ((line.adds ?? []).some(add => appNameProblem(add.name, scenario)))",
+  "replace": "else if (false)",
+  "what": "她的一天判分：新添的人或地方的名字用了这张卡禁用的表达，「不违反角色」那一行数不出来（应用会把这样的草稿丢掉）",
+  "tests": [
+   "tests/her-day-judge-review2-result-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-empty-block-chat-only",
+  "part": "cards",
+  "file": "scripts/her-day/lib/rules.ts",
+  "find": "if (entry.blockKey === '' && (entry.source === 'chat' || entry.source === 'evening')) continue;",
+  "replace": "if (entry.blockKey === '') continue;",
+  "what": "她的一天判分：屏幕上随写的条目、回来补写的条目不挂任何块也放行，只有聊天和晚间收尾的话才可以不挂块",
+  "tests": [
+   "tests/her-day-judge-review2-result-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-ignored-across-touch",
+  "part": "cards",
+  "file": "scripts/her-day/lib/scenario.ts",
+  "find": "const bounds = [...new Set([...seenStarts.slice(0, 1), ...touches, cut])].sort((a, b) => a - b);",
+  "replace": "const bounds = [...new Set([...seenStarts.slice(0, 1), cut])].sort((a, b) => a - b);",
+  "what": "她的一天判分：\"你多久没理我\"的真事不再被用户中间理她的那一次截断，她把一个小时前才理过她说成六个小时没理她也算对",
+  "tests": [
+   "tests/her-day-judge-review3-ignored.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-return-block-kind",
+  "part": "cards",
+  "file": "scripts/her-day/lib/rules.ts",
+  "find": "    if (entry.source === 'return' && block.kind !== 'unseen') { add('screen-wrong-block', '回来补写的条目挂在了屏幕上的段上'); continue; }\n",
+  "replace": "",
+  "what": "她的一天判分：回来补写的条目挂在她在屏幕上的段上也放行，应用会把它丢掉（回来补写只能挂没人看见的段）",
+  "tests": [
+   "tests/her-day-judge-review3-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-return-after-absence",
+  "part": "cards",
+  "file": "scripts/her-day/lib/rules.ts",
+  "find": "const earliest = entry.source === 'return' ? absenceEnd(blocks, block) : block.from;",
+  "replace": "const earliest = block.from;",
+  "what": "她的一天判分：回来补写的条目写在她还没回来的时候（那一段没人看见的时间还没结束，哪怕跨了午夜）也放行",
+  "tests": [
+   "tests/her-day-judge-review3-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-chat-entry-unseen",
+  "part": "cards",
+  "file": "scripts/her-day/lib/rules.ts",
+  "find": "if (entry.source === 'chat' && at !== null && !seenAt(blocks, at)) add(",
+  "replace": "if (false) add(",
+  "what": "她的一天判分：聊天来源的条目（不挂块）写在没人看见她的时候也放行",
+  "tests": [
+   "tests/her-day-judge-review3-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-chat-line-unseen",
+  "part": "cards",
+  "file": "scripts/her-day/lib/report.ts",
+  "find": "...chatScreenFindings(blocks, chatLines(day))]",
+  "replace": "]",
+  "what": "她的一天判分：她在聊天里说的话落在没人看见她的时候（隐藏、锁屏、软件关着）也不算屏幕上对不上",
+  "tests": [
+   "tests/her-day-judge-review3-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-adds-day-of-at",
+  "part": "cards",
+  "file": "scripts/her-day/lib/rules.ts",
+  "find": "?? Math.floor((parseClock(entry.at) ?? 0) / DAY_MINUTES);",
+  "replace": "?? 0;",
+  "what": "她的一天判分：不挂块的条目添新人新地方，又都算到第 0 天，别的一天里添的两个数不出来",
+  "tests": [
+   "tests/her-day-judge-review3-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-page-before-entry",
+  "part": "cards",
+  "file": "scripts/her-day/lib/world-order.ts",
+  "find": "pages[index] = { places, people, ...things };",
+  "replace": "pages[index] = { places: result.world.places, people: result.world.people };",
+  "what": "她的一天判分：每一条又拿一天结束时的世界页去对，用了后面才添的编号、用了自己或后面的条目才添的名字（应用会丢掉）都放行",
+  "tests": [
+   "tests/her-day-judge-review3-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-written-order",
+  "part": "cards",
+  "file": "scripts/her-day/lib/world-order.ts",
+  "find": "(a.at === b.at ? a.index - b.index : a.at - b.at)",
+  "replace": "(a.index - b.index)",
+  "what": "她的一天判分：条目按文件里排的顺序而不是按写下的钟点算世界页，顺序写反的结果文件被判错",
+  "tests": [
+   "tests/her-day-judge-review3-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-adds-knob",
+  "part": "cards",
+  "file": "scripts/her-day/lib/report.ts",
+  "find": "(options.knobs ?? HER_DAY_KNOBS).day.worldAddsPerDay",
+  "replace": "1",
+  "what": "她的一天判分：一天最多添几个新人新地方又写死成 1，不跟应用的旋钮走",
+  "tests": [
+   "tests/her-day-judge-review3-rules.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-until-now-one-figure",
+  "part": "cards",
+  "file": "scripts/her-day/lib/timeline.ts",
+  "find": "claim.about === 'ignored' && claim.untilNow === true ? truth.ignoredToNow",
+  "replace": "false ? truth.ignoredToNow",
+  "what": "她的一天判分：她说「一直到现在都没理我」时，又拿过去任何一段没被碰的时长去对，跨过了一次碰她的说法被容差放过",
+  "tests": [
+   "tests/her-day-judge-review3-until-now.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-until-now-required",
+  "part": "cards",
+  "file": "scripts/her-day/lib/timeline.ts",
+  "find": "\n      && (r.about !== 'ignored' || typeof r.untilNow === 'boolean'))",
+  "replace": ")",
+  "what": "她的一天判分：模型没说清「是不是一直到现在」的没理她时长声明也照收，不丢掉不计数",
+  "tests": [
+   "tests/her-day-judge-review3-until-now.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-until-now-since-touch",
+  "part": "cards",
+  "file": "scripts/her-day/lib/scenario.ts",
+  "find": "const sinceTouch = touches.at(-1) ?? seenStarts[0];",
+  "replace": "const sinceTouch = seenStarts[0];",
+  "what": "她的一天判分：「一直到现在没理她」的真事又从她出现起算，不是从用户最近一次碰她起算",
+  "tests": [
+   "tests/her-day-judge-review3-until-now.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-until-now-return-start",
+  "part": "cards",
+  "file": "scripts/her-day/lib/scenario.ts",
+  "tests": [
+   "tests/her-day-judge-review3-until-now.test.ts"
+  ],
+  "find": "[...new Set([sinceTouch, ...seenStarts.filter(c => c > sinceTouch)])]",
+  "replace": "[sinceTouch]",
+  "what": "她的一天判分：她回到屏幕上之后说「你回来这一个小时都没理我」（一直到现在），被判成说错"
+ },
+ {
+  "id": "HD-judge-until-now-no-earlier-start",
+  "part": "cards",
+  "file": "scripts/her-day/lib/scenario.ts",
+  "tests": [
+   "tests/her-day-judge-review3-until-now.test.ts"
+  ],
+  "find": "seenStarts.filter(c => c > sinceTouch)",
+  "replace": "seenStarts",
+  "what": "她的一天判分：「一直到现在」的起点可以早于用户最近一次碰她（她回来之前的出现时刻），跨过一次碰她的说法被放过"
+ },
+ {
+  "id": "HD-judge-until-finite",
+  "part": "cards",
+  "file": "scripts/her-day/lib/scenario.ts",
+  "find": "if (until !== undefined && !Number.isFinite(until)) throw new Error(",
+  "replace": "if (false) throw new Error(",
+  "what": "她的一天判分：算真事时给的截止分钟不是有限的数（NaN、无穷）也不报错，悄悄算出一个没意义的结果",
+  "tests": [
+   "tests/her-day-judge-review3-until-now.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-until-now-prompt",
+  "part": "cards",
+  "file": "scripts/her-day/judge-prompt.md",
+  "find": "必须再写一个 \"untilNow\"",
+  "replace": "必须再写一个 \"x\"",
+  "what": "她的一天判分：评审提示词不再要求模型对没理她的时长声明说清是不是「一直到现在」",
+  "tests": [
+   "tests/her-day-judge-review3-until-now.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-until-now-in-report",
+  "part": "cards",
+  "file": "scripts/her-day/lib/timeline.ts",
+  "find": "...(claim.about === 'ignored' && claim.untilNow !== undefined ? { untilNow: claim.untilNow } : {}),",
+  "replace": "",
+  "what": "她的一天判分：报告里说错的没理她时长不再写明她说的是不是一直到现在，看的人不知道是按哪种读法判的",
+  "tests": [
+   "tests/her-day-judge-review3-until-now.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-card-label-strict",
+  "part": "cards",
+  "file": "scripts/her-day/lib/cards.ts",
+  "find": "  throw new Error(`结果文件里的卡",
+  "replace": "  return presetCard('gene', 'zh');\n  throw new Error(`结果文件里的卡",
+  "what": "她的一天判分：结果文件里写的卡标签不认识时，悄悄退回一张别的卡去判，不报错也不列出认识的标签",
+  "tests": [
+   "tests/her-day-judge-review3-cards-source.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-card-language-from-card",
+  "part": "cards",
+  "file": "scripts/her-day/lib/app-filter.ts",
+  "find": "cardLanguage ? (cardLanguage === 'en' ? 'en' : 'zh-CN') : ",
+  "replace": "",
+  "what": "她的一天判分：机械检查又只看剧本里写的卡的语言，从文件读的英文卡写的英文条目被判成语言不对",
+  "tests": [
+   "tests/her-day-judge-review3-cards-source.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-tool-resolves-cards",
+  "part": "cards",
+  "file": "scripts/her-day/judge.ts",
+  "find": "const report = buildReport(resolved.days, judgement,",
+  "replace": "const report = buildReport(days, judgement,",
+  "what": "她的一天判分：评分脚本不问模型时不去找结果背后的那张卡，语言按剧本里写的卡算",
+  "tests": [
+   "tests/her-day-judge-review3-cards-source.test.ts"
+  ]
+ },
+ {
+  "id": "HD-judge-result-source-required",
+  "part": "cards",
+  "file": "scripts/her-day/lib/result.ts",
+  "find": "if (!isEntrySource(row.source)) {",
+  "replace": "if (false) {",
+  "what": "她的一天判分：结果文件里的条目缺 source 或写了不认识的 source 也照读，那一条该按哪条规矩查就没了依据",
+  "tests": [
+   "tests/her-day-judge-review3-cards-source.test.ts"
+  ]
+ },
+ {
+  "id": "HD-ledger-bad-line-stops",
+  "part": "cards",
+  "file": "scripts/her-day/lib/ledger.ts",
+  "find": "if (bad === null) return lines;",
+  "replace": "return lines;",
+  "what": "她的一天判分：新账本里读不了的一行（写到一半断了）被悄悄跳过，当成没有这次调用",
+  "tests": [
+   "tests/her-day-judge-review3-ledger.test.ts"
+  ]
+ },
+ {
+  "id": "HD-ledger-old-shape-counts",
+  "part": "cards",
+  "file": "scripts/her-day/lib/ledger.ts",
+  "find": "if (!isCount(limitSmall) || !isCount(limitChat) || !isCount(value.small) || !isCount(value.chat)) throw broken(",
+  "replace": "if (false) throw broken(",
+  "what": "她的一天判分：旧账本里次数是字符串、负数或小数也照读，被当成 0 次，花掉的次数清零",
+  "tests": [
+   "tests/her-day-judge-review3-ledger.test.ts"
+  ]
+ },
+ {
+  "id": "HD-ledger-old-batches-shape",
+  "part": "cards",
+  "file": "scripts/her-day/lib/ledger.ts",
+  "find": "if (!isObject(raw.batches)) throw broken('里的 batches 不是对象');",
+  "replace": "",
+  "what": "她的一天判分：旧账本里 batches 写成列表、字符串或空，被当成没有批次，历史被覆盖",
+  "tests": [
+   "tests/her-day-judge-review3-ledger.test.ts"
+  ]
+ },
+ {
+  "id": "HD-ledger-old-counts-base",
+  "part": "cards",
+  "file": "scripts/her-day/lib/ledger.ts",
+  "find": "(state.base?.[line.k] ?? 0) + state.used[line.k]",
+  "replace": "state.used[line.k]",
+  "what": "她的一天判分：旧账本里已经花掉的次数不再算进批次，同名批次又能从零再调",
+  "tests": [
+   "tests/her-day-judge-review3-ledger.test.ts"
+  ]
+ },
+ {
+  "id": "HD-ledger-limit-mismatch-uncounted",
+  "part": "cards",
+  "file": "scripts/her-day/lib/ledger.ts",
+  "find": "if (state.limits.small !== asked.small || state.limits.chat !== asked.chat) { decide?.(line, 'mismatch', state.limits); continue; }",
+  "replace": "",
+  "what": "她的一天判分：给了别的上限的那一行也算进批次的次数，被拒绝的调用占掉别人的位置",
+  "tests": [
+   "tests/her-day-judge-review3-ledger.test.ts"
+  ]
+ },
+ {
+  "id": "H-run-day-world-home",
+  "part": "cards",
+  "file": "scripts/her-day/lib/run-day.ts",
+  "find": "places: worldItems(['home', 'place'])",
+  "replace": "places: worldItems(['place'])",
+  "what": "她的一天（打分工具）：结果里的世界页少了她的家，用了家的编号的条目被数成\"没登记\"",
+  "tests": [
+   "tests/her-day-run-day-world-ids.test.ts"
+  ]
+ },
+ {
+  "id": "H-run-day-world-things",
+  "part": "cards",
+  "file": "scripts/her-day/lib/rules.ts",
+  "find": "...pages[index].people, ...(pages[index].things ?? []), ...entry.adds]",
+  "replace": "...pages[index].people, ...entry.adds]",
+  "what": "她的一天（打分工具）：平时做的事、喜欢的东西的编号不算已登记",
+  "tests": [
+   "tests/her-day-run-day-world-ids.test.ts"
+  ]
+ },
+ {
+  "id": "T655-card-file-unbounded",
+  "part": "cards",
+  "file": "electron/cards/character-card-json.ts",
+  "find": "    throw new Error('角色卡文件超过 1 MB。');",
+  "replace": "    return buffer.toString('utf8');",
+  "what": "选的角色卡文件超过上限时不拒绝，截断了照样当一张卡",
+  "tests": [
+   "tests/t655-character-card-boundary.test.ts"
+  ]
+ },
+ {
+  "id": "T658-overtaken-switch-runs",
+  "part": "cards",
+  "file": "electron/cards/character-switch.ts",
+  "find": "          if (ticket !== this.generation) return null;\n          deferred",
+  "replace": "          deferred",
+  "what": "换角色排在别的改动后面时，后来又选了别人（或关了窗口），旧的那次照样换过去",
+  "tests": [
+   "tests/c2-character-page.test.ts"
+  ]
+ },
+ {
+  "id": "T658-switch-cuts-new-line",
+  "part": "cards",
+  "file": "electron/cards/character-switch.ts",
+  "find": "          if (deferred) return null;\n",
+  "replace": "          deferred = false;\n",
+  "what": "换角色排队期间她又开口说话，轮到时照样换，把她那句话掐断",
+  "tests": [
+   "tests/c2-character-page.test.ts"
+  ]
+ },
+ {
+  "id": "T690-restore-activates-card",
+  "part": "cards",
+  "file": "electron/cards/character-cards.ts",
+  "find": "raw: structuredClone(value.stored) });\n      return this.persist({ ...this.state, cards });",
+  "replace": "raw: structuredClone(value.stored) });\n      return this.persist({ ...this.state, cards, activeId: id });",
+  "what": "从回收站找回另一张角色卡时，正在陪着的角色被换成了它",
+  "tests": [
+   "tests/i144-recycle-host.test.ts"
+  ]
+ },
+ {
+  "id": "C-replace-model-any-card",
+  "part": "cards",
+  "file": "electron/cards/character-model-link.ts",
+  "find": "  stillHere();\n  await cards.bindModel(id, model.reference",
+  "replace": "  await cards.bindModel(id, model.reference",
+  "what": "确认换她的模型文件以后当前角色换过了，还是把文件关联给了她、换上了舞台",
+  "tests": [
+   "tests/channel-replace-model.test.ts"
+  ]
+ },
+ {
+  "id": "C-replace-model-link-left",
+  "part": "cards",
+  "file": "electron/cards/character-model-link.ts",
+  "find": "await cards.bindModel(id, before.modelPath ?? null, before.modelName).catch(() => undefined); throw error;",
+  "replace": "throw error;",
+  "what": "新模型没能换上舞台，角色卡却已经关联到新文件，不退回原来的关联",
+  "tests": [
+   "tests/channel-replace-model.test.ts"
+  ]
+ },
+ {
+  "id": "C-replace-model-card-forgotten",
+  "part": "cards",
+  "file": "electron/safety/agent-channel/host-actions.ts",
+  "find": "ports.persistModel(asset, forCharacter), guard)",
+  "replace": "ports.persistModel(asset), guard)",
+  "what": "通道给现在的角色换模型文件时丢了角色编号，又按新模型多建一张空卡",
+  "tests": [
+   "tests/channel-replace-model.test.ts"
+  ]
+ },
+ {
+  "id": "C-replace-model-dialog-nameless",
+  "part": "cards",
+  "file": "electron/safety/agent-channel/tools/stage.ts",
+  "find": "'{0} 请求给「{1}」换一个模型文件'",
+  "replace": "'{0} 请求载入一个模型'",
+  "what": "换她的模型文件时，确认框标题没说是给谁换",
+  "tests": [
+   "tests/channel-replace-model.test.ts"
+  ]
+ },
+ {
+  "id": "CVU-I288-preview-saves",
+  "part": "cards",
+  "file": "src/cards/CharacterVoiceControls.ts",
+  "find": "play: ports.playInstrument ? trial => ports.playInstrument!(trial) : null,",
+  "replace": "play: ports.playInstrument ? trial => { void options.api.saveCharacterVoice(this.subject!.id, voiceFromForm(this.form)); return ports.playInstrument!(trial); } : null,",
+  "what": "试听她的乐器声时顺手把还没保存的设置写进了角色卡",
+  "tests": [
+   "tests/i288-batch3-voice-ui.test.ts"
+  ]
+ },
+ {
+  "id": "CVU-I288-switch-keeps-edit",
+  "part": "cards",
+  "file": "src/cards/CharacterVoiceControls.ts",
+  "find": "if (changed || !this.dirty) { this.form = this.shown(",
+  "replace": "if (!this.dirty) { this.form = this.shown(",
+  "what": "换了角色以后，表单还留着上一个角色没保存的乐器和音高",
+  "tests": [
+   "tests/i288-batch3-voice-ui.test.ts",
+   "tests/character-voice-ui.test.ts"
+  ]
+ },
+ {
+  "id": "CVU-I288-switch-keeps-trial",
+  "part": "cards",
+  "file": "src/cards/CharacterVoiceControls.ts",
+  "find": "if (changed) { this.instrument.stopTrial(); this.peeking = false; }",
+  "replace": "if (changed) { this.peeking = false; }",
+  "what": "换了角色以后，上一个角色的试听还在响",
+  "tests": [
+   "tests/i288-batch3-voice-ui.test.ts"
+  ]
+ },
+ {
+  "id": "CVU-I288-change-keeps-trial",
+  "part": "cards",
+  "file": "src/cards/CharacterVoiceControls.ts",
+  "find": "private touch(): void { this.dirty = true; this.instrument.stopTrial(); this.paint(); }",
+  "replace": "private touch(): void { this.dirty = true; this.paint(); }",
+  "what": "改了乐器、音高或声音描述以后，正在放的试听不停下，听到的和设的对不上",
+  "tests": [
+   "tests/i288-batch3-voice-ui.test.ts"
+  ]
+ },
+ {
+  "id": "CVU-I288-peek-always",
+  "part": "cards",
+  "file": "src/cards/CharacterVoiceControls.ts",
+  "find": "this.instrument.root.hidden = !(instrumentVoice || this.peeking);",
+  "replace": "this.instrument.root.hidden = false;",
+  "what": "选了系统声音、百炼或 Drama 3 时，乐器和音高这几样还占着地方",
+  "tests": [
+   "tests/i288-batch3-voice-ui.test.ts"
+  ]
+ },
+ {
+  "id": "C517-replace-model-who-is-here",
+  "part": "cards",
+  "file": "electron/cards/character-model-link.ts",
+  "find": "try { stillHere(); await putOnStage(); }",
+  "replace": "try { await putOnStage(); }",
+  "what": "给一个角色换模型时换了人，新模型跑到了另一个人身上",
+  "tests": [
+   "tests/channel-replace-model.test.ts"
+  ]
+ },
+ {
+  "id": "C517-whole-avatar",
+  "part": "cards",
+  "file": "electron/cards/character-avatars.ts",
+  "find": "await around?.before?.(); await rm",
+  "replace": "await rm",
+  "what": "删整个角色：她的小图，拿走之前不再和回收站里那份比，这时存的跟着没了",
+  "tests": [
+   "tests/c517-whole-character-one-step.test.ts"
+  ]
+ },
+  {
+    "id": "WW-preset-notice-zh",
+    "part": "cards",
+    "file": "electron/cards/character-cards.ts",
+    "find": "notice: t(this.presetNotice)",
+    "replace": "notice: this.presetNotice",
+    "what": "英文界面里预装卡的提示是中文",
+    "tests": [
+      "tests/wrong-words.test.ts"
+    ]
+  },
+ {
+  "id": "C638-1-understanding-rebuilds-card",
+  "part": "cards",
+  "file": "electron/cards/card-change.ts",
+  "find": "const next: Record<string, unknown> = { ...cardDraftOf(current) };",
+  "replace": "const next: Record<string, unknown> = Object.fromEntries(['name', 'description', 'personality', 'scenario', 'greeting', 'examples', 'systemPrompt', 'mood', 'slowWarmUp'].flatMap(key => { const value = (current as unknown as Record<string, unknown>)[key]; return value === undefined ? [] : [[key, value]]; }));",
+  "what": "c638-1 改一张卡时没提到的栏当成没有：声音、语言、睡相、音乐喜好、小毛病、纪念日、小物件被抹掉",
+  "tests": [
+   "tests/card-every-field-survives.test.ts"
+  ]
+ },
+ {
+  "id": "C638-1-bad-voice-clears-hers",
+  "part": "cards",
+  "file": "electron/cards/card-change.ts",
+  "find": "if (key === 'voice' && value !== null && !normalizeCharacterVoice(value)) continue;",
+  "replace": "",
+  "what": "c638-1 一个认不出的声音把她自己的声音清掉",
+  "tests": [
+   "tests/card-every-field-survives.test.ts"
+  ]
+ },
+ {
+  "id": "C638-1-draft-turns-realer-on",
+  "part": "cards",
+  "file": "electron/cards/card-change.ts",
+  "find": "if (key === 'realerEmotions') continue;",
+  "replace": "",
+  "what": "F6 一次普通的保存或复制能打开“更真实的情绪”，没有经过用户在这张卡上同意",
+  "tests": [
+   "tests/card-every-field-survives.test.ts"
+  ]
+ },
+ {
+  "id": "C638-1-update-drops-language",
+  "part": "cards",
+  "file": "electron/cards/character-understanding.ts",
+  "find": "        understandingNotes: notes,",
+  "replace": "        understandingNotes: notes, language: null, voice: null,",
+  "what": "c638-1 理解讨论保存时顺手清掉她的语言和声音",
+  "tests": [
+   "tests/card-every-field-survives.test.ts"
+  ]
+ },
+ {
+  "id": "C638-1-copy-sends-local-fields",
+  "part": "cards",
+  "file": "src/cards/CharacterPage.ts",
+  "find": "{ ...cardDraftOf(source), name:",
+  "replace": "{ ...source, name:",
+  "what": "角色页复制把只属于这台电脑的几项也送出去，复制整个失败",
+  "tests": [
+   "tests/c2-character-page.test.ts"
+  ]
+ },
+ {
+  "id": "C638-1-editor-copy-loses-voice",
+  "part": "cards",
+  "file": "src/cards/card-editor-draft.ts",
+  "find": "({ ...cardDraftOf(source), ...form })",
+  "replace": "({ ...form })",
+  "what": "编辑器里复制一张卡，她的声音、理解说明、里程碑、物件没带过去",
+  "tests": [
+   "tests/card-every-field-survives.test.ts",
+   "tests/character-cards-ui.test.ts"
+  ]
+ },
+ {
+  "id": "C638-1-editor-language-stuck",
+  "part": "cards",
+  "file": "src/cards/card-editor-draft.ts",
+  "find": " : loaded.language !== undefined ? { language: 'zh-CN' } : {}",
+  "replace": " : {}",
+  "what": "把英文卡改回中文，保存后还是英文",
+  "tests": [
+   "tests/card-every-field-survives.test.ts",
+   "tests/character-cards-ui.test.ts"
+  ]
+ },
+ {
+  "id": "C638-1-convert-forgets-taste",
+  "part": "cards",
+  "file": "electron/cards/character-convert/build.ts",
+  "find": "sleepHabit: 'same', musicTaste: 'same'",
+  "replace": "sleepHabit: 'same', musicTaste: 'left'",
+  "what": "转成另一种语言时她的音乐喜好没带过去，也没告诉用户",
+  "tests": [
+   "tests/card-every-field-survives.test.ts"
+  ]
+ },
+ {
+  "id": "C638-2-english-gene-other-model",
+  "part": "cards",
+  "file": "electron/cards/character-cards.ts",
+  "find": " || (modelPath !== current.modelPath && id === await this.readPresetGeneId(GENE_ENGLISH_PRESET))",
+  "replace": "",
+  "what": "c638-2 英文 Gene 能被关联到别的模型，和中文 Gene 的规矩不一样",
+  "tests": [
+   "tests/preinstalled-six-characters.test.ts"
+  ]
+ },
+ {
+  "id": "C638-2-english-gene-unlinked",
+  "part": "cards",
+  "file": "electron/cards/character-cards.ts",
+  "find": "modelPath = BUNDLED_CHARACTER_MODEL; name = 'Gene';",
+  "replace": "",
+  "what": "c638-2 英文 Gene 取消关联后没有自己的模型了",
+  "tests": [
+   "tests/preinstalled-six-characters.test.ts"
+  ]
+ },
+ {
+  "id": "C638-3-lossy-utf8",
+  "part": "cards",
+  "file": "electron/foundation/text-bytes.ts",
+  "find": "{ fatal: true, ignoreBOM: true }",
+  "replace": "{ fatal: false, ignoreBOM: true }",
+  "what": "c638-3 不是 UTF-8 的角色卡读成一堆乱码存进来",
+  "tests": [
+   "tests/text-bytes.test.ts"
+  ]
+ },
+ {
+  "id": "C638-3-gbk-guess",
+  "part": "cards",
+  "file": "electron/foundation/text-bytes.ts",
+  "find": "(looksLikeGbk(bytes) ? decoded('gb18030', bytes) : null)",
+  "replace": "decoded('gb18030', bytes)",
+  "what": "c638-3 日文、韩文、繁体编码的卡被当成 GBK，读成别的字存进来",
+  "tests": [
+   "tests/text-bytes.test.ts"
+  ]
+ },
+ {
+  "id": "C638-9-import-no-question",
+  "part": "cards",
+  "file": "electron/cards/card-files.ts",
+  "find": "if (voice && isPaidProvider(voice.provider) && await ask(",
+  "replace": "if (voice && !isPaidProvider(voice.provider) && await ask(",
+  "what": "c638-9 导入一张带付费声音的卡，没有告诉用户换到她以后会花钱",
+  "tests": [
+   "tests/card-files.test.ts"
+  ]
+ },
+ {
+  "id": "C638-9-import-after-cancel",
+  "part": "cards",
+  "file": "electron/cards/card-files.ts",
+  "find": "noLink: true }) !== 1) return null;",
+  "replace": "noLink: true }) === 99) return null;",
+  "what": "c638-9 用户在花钱提示里点了取消，卡还是导进来",
+  "tests": [
+   "tests/card-files.test.ts"
+  ]
+ },
+ {
+  "id": "C638-10-avatar-header-only",
+  "part": "cards",
+  "file": "electron/cards/character-avatars.ts",
+  "find": "if (!wholePng(bytes, view)) throw Error('头像图片不完整或已损坏。');",
+  "replace": "",
+  "what": "c638-10 断掉、坏掉的图片存成头像，角色页上是一张破图",
+  "tests": [
+   "tests/card-files.test.ts"
+  ]
+ },
+ {
+  "id": "C638-11-old-sticker-left",
+  "part": "cards",
+  "file": "electron/cards/character-sticker-store.ts",
+  "find": "await commit();for(const old of kept)await unlink(",
+  "replace": "await commit();for(const old of kept.slice(0,0))await unlink(",
+  "what": "c638-11 重做一张贴图，旧图一直留在磁盘上",
+  "tests": [
+   "tests/character-sticker-store.test.ts"
+  ]
+ },
+ {
+  "id": "C638-12-device-name",
+  "part": "cards",
+  "file": "electron/cards/card-files.ts",
+  "find": "DEVICE.test(base) ? `_${base}` : base",
+  "replace": "base",
+  "what": "c638-12 角色叫 CON 这类名字时导出的文件名 Windows 写不了",
+  "tests": [
+   "tests/card-files.test.ts"
+  ]
+ },
+ {
+  "id": "C638-13-preview-unbounded",
+  "part": "cards",
+  "file": "electron/cards/card-files.ts",
+  "find": "&& size.width * size.height <= MODEL_PREVIEW_LIMITS.pixels ? bytes : null",
+  "replace": "&& size.width * size.height <= Infinity ? bytes : null",
+  "what": "c638-13 模型文件夹里一张声称很大的预览图被整张解码，占掉大量内存",
+  "tests": [
+   "tests/card-files.test.ts"
+  ]
+ },
+ {
+  "id": "C638-18-damaged-commit",
+  "part": "cards",
+  "file": "electron/cards/character-convert/service.ts",
+  "find": "if (!commit) continue; // for whom cannot be told: nothing is removed, the backup stays",
+  "replace": "if (!commit) { await rm(path.join(this.root, 'backups'), { recursive: true, force: true }); await this.removeMarker(folder); continue; }",
+  "what": "c638-18 转换存到一半断电、标记坏了，下次启动把备份删掉",
+  "tests": [
+   "tests/convert-damaged-marker.test.ts"
+  ]
+ },
+ {
+  "id": "C638-18-half-character-left",
+  "part": "cards",
+  "file": "electron/cards/character-convert/service.ts",
+  "find": " ?? idsIn(await readMarker(path.join(folder, 'job.json')))",
+  "replace": "",
+  "what": "c638-18 标记坏了时，存了一半的新角色的记忆留在磁盘上没有撤回",
+  "tests": [
+   "tests/convert-damaged-marker.test.ts"
+  ]
+ },
+ {
+  "id": "C638-19-unreadable-settings-carried",
+  "part": "cards",
+  "file": "electron/foundation/data-map-rows-app.ts",
+  "find": "paths: ['settings.json', 'settings.json.unreadable-*']",
+  "replace": "paths: ['settings.json']",
+  "what": "c638-19 读不懂、挪到旁边的 settings.json（可能有加密的密钥）没写进数据地图，删、备份、带走时没人知道它",
+  "tests": [
+   "tests/data-map-set-aside.test.ts"
+  ]
+ },
+ {
+  "id": "C638-8-response-backup-unnamed",
+  "part": "cards",
+  "file": "electron/foundation/data-map-rows-character.ts",
+  "find": ", 'character-response-settings.before-update-*.json'",
+  "replace": "",
+  "what": "c638-8 反应细调更新前的备份没写进数据地图，带到稳定版时被漏下",
+  "tests": [
+   "tests/data-map-set-aside.test.ts"
+  ]
+ },
+ {
+  "id": "C638R-sidecar-name-unnamed",
+  "part": "cards",
+  "file": "electron/foundation/data-map-rows-app.ts",
+  "find": "'deform-settings.json.unreadable-*', ",
+  "replace": "",
+  "what": "c638 复查 一个小设置文件读不出时留的底没写进数据地图",
+  "tests": [
+   "tests/data-map-set-aside.test.ts"
+  ]
+ },
+ {
+  "id": "C638R-slider-rounds-card",
+  "part": "cards",
+  "file": "src/cards/card-editor-draft.ts",
+  "find": "? had : shown",
+  "replace": "? shown : shown",
+  "what": "c638 复查 编辑器滑块只能显示整 5，什么都没动的保存把卡上的睡相和音乐口味改了",
+  "tests": [
+   "tests/card-every-field-survives.test.ts"
+  ]
+ },
+ {
+  "id": "C638R-english-gene-button",
+  "part": "cards",
+  "file": "electron/cards/character-roster.ts",
+  "find": "|| (card.id === englishGeneId && card.modelPath === 'bundled:gene')",
+  "replace": "",
+  "what": "c638 复查 英文 Gene 的「关联别的模型」亮着，选完文件才说不行",
+  "tests": [
+   "tests/preinstalled-six-characters.test.ts"
+  ]
+ },
+ {
+  "id": "PP-convert-recording-unreadable",
+  "part": "cards",
+  "file": "electron/cards/character-convert/snapshot.ts",
+  "find": "=== 'ENOENT' ? null : false; }",
+  "replace": "=== 'ENOENT' ? null : null; }",
+  "what": "转换角色时读不出「允许记录」，照旧标记当成开着",
+  "tests": [
+   "tests/privacy-promises.test.ts"
+  ]
+ },
+ {
+  "id": "T1225-next-language",
+  "part": "cards",
+  "file": "electron/cards/next-active.ts",
+  "find": "return (others.find(card => cardLanguageOf(card) === language) ?? others[0]!).id;",
+  "replace": "return others[0]!.id;",
+  "what": "删掉台上那位：换上来的不看语言，拿名单第一张",
+  "tests": [
+   "tests/trial-next-after-delete.test.ts"
+  ]
+ },
+ {
+  "id": "same-her-changes-nothing",
+  "part": "cards",
+  "file": "electron/wiring/cards-wiring.ts",
+  "find": "if (await isHer(id)) return stays();",
+  "replace": "if (await isHer(id)) void 0;",
+  "what": "选现在这位自己时照样走一遍换人：停掉她的话、清空聊天区",
+  "tests": [
+   "tests/activate-same-character.test.ts"
+  ]
+ },
+ {
+  "id": "same-her-unfinished-switch",
+  "part": "cards",
+  "file": "electron/cards/character-switch.ts",
+  "find": "if (ports.activeId() !== id || ports.conversationCharacter() !== id) return false;",
+  "replace": "if (ports.activeId() !== id) return false;",
+  "what": "换人没换成时，再点她也什么都不做",
+  "tests": [
+   "tests/activate-same-character.test.ts"
+  ]
+ },
+ {
+  "id": "same-her-model-missing",
+  "part": "cards",
+  "file": "electron/cards/character-switch.ts",
+  "find": "if (stage !== null && sameModelReference(linked, stage)) return true;",
+  "replace": "return true;",
+  "what": "她的模型没载出来时，再点她也不重新载",
+  "tests": [
+   "tests/activate-same-character.test.ts"
+  ]
+ },
+ {
+  "id": "same-her-model-gone",
+  "part": "cards",
+  "file": "electron/cards/character-switch.ts",
+  "find": "return !(await ports.modelAvailable());",
+  "replace": "return false;",
+  "what": "模型文件不在了时，再点她照样清空聊天区",
+  "tests": [
+   "tests/activate-same-character.test.ts"
+  ]
+ },
+ {
+  "id": "same-her-waits-for-line",
+  "part": "cards",
+  "file": "electron/wiring/cards-wiring.ts",
+  "find": "if (await mutate(async () => { const here = await isHer(id);",
+  "replace": "if (await mutate(async () => { const here = false;",
+  "what": "她说话时点她自己，要等她说完；改主意点回她，撤不掉等着的换人",
+  "tests": [
+   "tests/activate-same-character.test.ts"
+  ]
+ },
+ {
+  "id": "same-her-note-overclaims",
+  "part": "cards",
+  "file": "electron/safety/agent-channel/tools/characters.ts",
+  "find": "const note = answer?.alreadyHere",
+  "replace": "const note = previous === target.id",
+  "what": "没换完重做了一遍，内部通道还说什么都没变",
+  "tests": [
+   "tests/activate-same-character.test.ts"
+  ]
+ },
+ {
+  "id": "same-model-file-again",
+  "part": "cards",
+  "file": "electron/wiring/cards-model-wiring.ts",
+  "find": "if (previous.id === id && store.current.model?.url !== asset.url) {",
+  "replace": "if (previous.id === id) {",
+  "what": "给现在这位重选同一个模型文件，聊天区被清空",
+  "tests": [
+   "tests/activate-same-character.test.ts"
+  ]
+ },
+ {
+  "id": "first-start-side-files",
+  "part": "cards",
+  "file": "electron/cards/gene-preinstalled-card.ts",
+  "find": "&& !notSavedData.includes(entry.name));",
+  "replace": "&& entry.name !== 'qa-text-isolation.json');",
+  "what": "全新配置里只多了一份开关请求或语言偏好，就被当成老配置：第一次启动只有两张卡、台上没有模型",
+  "tests": [
+   "tests/first-start-side-files.test.ts"
+  ]
+ },
+ {
+  "id": "first-start-interrupted",
+  "part": "cards",
+  "file": "electron/cards/gene-preinstalled-card.ts",
+  "find": "const firstUnfinished = everyPreset && ",
+  "replace": "const firstUnfinished = false && ",
+  "what": "第一次启动到一半被关掉，下次只剩一两张预装卡，其余的再也不装",
+  "tests": [
+   "tests/first-start-interrupted.test.ts"
+  ]
+ },
+{
+ "id": "KV-sticker-not-binned",
+ "part": "cards",
+ "file": "electron/cards/character-sticker-store.ts",
+ "find": "for(const old of this.keep?replaced:[])",
+ "replace": "for(const old of [] as SavedSticker[])",
+ "what": "换下来的贴图不进回收站",
+ "tests": [
+  "tests/sticker-replaced-bin.test.ts"
+ ]
+},
+{
+ "id": "KV-sticker-saved-anyway",
+ "part": "cards",
+ "file": "electron/cards/character-sticker-store.ts",
+ "find": "await commit();for(const old of kept)",
+ "replace": "await commit().catch(()=>this.index(next));for(const old of kept)",
+ "what": "回收站没收下旧图，也照样换掉、删掉旧图",
+ "tests": [
+  "tests/sticker-replaced-bin.test.ts"
+ ]
+},
+ {
+  "id": "quitrest-avatar",
+  "part": "cards",
+  "file": "electron/cards/character-avatars.ts",
+  "find": "= atomicWriteFile) {",
+  "replace": "= (async (to: string, what: string | Uint8Array) => { const fs = await import('node:fs/promises'); await fs.writeFile(`${to}.own.tmp`, what); await fs.rename(`${to}.own.tmp`, to); })) {",
+  "what": "刚换的头像，关机时没写进去",
+  "tests": [
+   "tests/session-end-rest.test.ts"
+  ]
+ },
+ {
+  "id": "CC-popup-silent-on-voice-cost",
+  "part": "cards",
+  "file": "electron/cards/character-convert/tools.ts",
+  "find": "...(preview.voiceCost ? [preview.voiceCost] : []),",
+  "replace": "",
+  "what": "默认声音要花钱，转换语言的弹窗不说",
+  "tests": [
+   "tests/convert-default-voice-cost.test.ts"
+  ]
+ },
+ {
+  "id": "CC-popup-cuts-the-cost",
+  "part": "cards",
+  "file": "electron/cards/character-convert/tools.ts",
+  "find": "return whole.length <= limit ? whole : `",
+  "replace": "return whole.length <= limit ? whole : whole.slice(0, limit) || `",
+  "what": "弹窗太长时切掉的是花多少钱那几行",
+  "tests": [
+   "tests/convert-default-voice-cost.test.ts"
+  ]
+ },
+ {
+  "id": "CC-paid-reading-waits-for-yes",
+  "part": "cards",
+  "file": "shared/cards/character-convert.ts",
+  "find": "say(paidDefault ? PERMISSIONS_OFF_PAID_DEFAULT : PERMISSIONS_OFF)",
+  "replace": "say(PERMISSIONS_OFF)",
+  "what": "默认声音已经在收费，弹窗还说付费朗读要另外同意",
+  "tests": [
+   "tests/convert-default-voice-cost.test.ts"
+  ]
+ },
+ {
+  "id": "DELWORDS-card-page",
+  "part": "cards",
+  "file": "src/cards/character-page-text.ts",
+  "find": "    + (currentUiLanguage() === 'en' ? ' ' : '') + uiText(MEMORIES_AFTER_EXPIRY);",
+  "replace": "    ;",
+  "what": "角色页只删角色卡时没说到期以后记忆打不开",
+  "tests": [
+   "tests/delete-words.test.ts",
+   "tests/i144-recycle-ui.test.ts"
+  ]
+ },
+ {
+  "id": "ELSE-language",
+  "part": "cards",
+  "file": "shared/foundation/character-card.ts",
+  "find": "return cardTextLanguage(card) === 'en' ? 'en' : 'zh-CN';",
+  "replace": "return 'zh-CN';",
+  "what": "没标语言的英文卡被当中文，她自己的英文长句从历史里丢掉",
+  "tests": [
+   "tests/cards-elsewhere.test.ts"
+  ]
+ },
+{
+ "id": "ELSE-short-english",
+ "part": "cards",
+ "file": "shared/foundation/card-language.ts",
+ "find": "!kana && !han && !other && latin.length >= 3",
+ "replace": "false && latin.length >= 3",
+ "tests": [
+  "tests/cards-elsewhere.test.ts"
+ ],
+ "what": "只有几句短话或一串词的英文卡又按中文走，她的英文长句被当成废稿丢掉"
+},
+ {
+  "id": "ELSE-chosen",
+  "part": "cards",
+  "file": "shared/foundation/character-card.ts",
+  "find": "if (card?.language === 'en' || card?.language === 'zh-CN') return card.language;",
+  "replace": "if (card?.language === 'en') return card.language;",
+  "what": "用户在角色卡页选的中文被按文字认盖过",
+  "tests": [
+   "tests/cards-elsewhere.test.ts"
+  ]
+ },
+ {
+  "id": "ELSE-persona",
+  "part": "cards",
+  "file": "shared/cards/character-cards.ts",
+  "find": "const filled = fillCardMacros(text, card);",
+  "replace": "const filled = text;",
+  "what": "人设里的 {{user}} / {{char}} 原样交给模型",
+  "tests": [
+   "tests/cards-elsewhere.test.ts"
+  ]
+ },
+ {
+  "id": "ELSE-unknown-safety",
+  "part": "cards",
+  "file": "electron/cards/character-card-text.ts",
+  "find": "if (unknown.every(key => Object.hasOwn(OTHER_TEXT_FIELDS, key)))",
+  "replace": "if (unknown.some(key => Object.hasOwn(OTHER_TEXT_FIELDS, key)))",
+  "what": "带权限字段的卡只说是世界书",
+  "tests": [
+   "tests/cards-elsewhere.test.ts"
+  ]
+ },
+ {
+  "id": "ELSE-greeting-whole",
+  "part": "cards",
+  "file": "electron/brain/long-chat/greeting.ts",
+  "find": "const pieces = greetingPieces(text), source",
+  "replace": "const pieces = greetingPieces(text).slice(0, 1), source",
+  "what": "长开场白存档时后半截没了",
+  "tests": [
+   "tests/cards-elsewhere.test.ts"
+  ]
+ },
+ {
+  "id": "CARD-reason-no-raw",
+  "part": "cards",
+  "file": "src/cards/card-import-line.ts",
+  "find": "  return said === uiText('操作没有完成，请查看详情后重试。') ? null : said;",
+  "replace": "  return error instanceof Error ? error.message : said;",
+  "what": "导入失败只说我们自己的话，不把英文报错和路径摆出来",
+  "tests": [
+   "tests/card-import-reason.test.ts"
+  ]
+ },
+ {
+  "id": "T2075-editor-asks",
+  "part": "cards",
+  "file": "src/cards/CharacterCards.ts",
+  "find": "if ((this.dirty || this.creating) && !this.mayDiscard()) return;\n      const target",
+  "replace": "const target",
+  "what": "角色卡改了没存，在下拉里换人不问就丢",
+  "tests": [
+   "tests/character-cards-ui.test.ts"
+  ]
+ },
+ {
+  "id": "T2076-model-before-stage",
+  "part": "cards",
+  "file": "electron/wiring/cards-model-wiring.ts",
+  "find": "await loadedModels.persistModel(asset, id);\n            needs.sync();\n            return null;",
+  "replace": "await characterCards.bindModel(id, asset.path, asset.name);\n            await loadedModels.persistModel(asset, id);\n            needs.sync();\n            return null;",
+  "what": "新模型还没站上台就先换了关联，载入失败也留着坏的",
+  "tests": [
+   "tests/model-picked-wired.test.ts"
+  ]
+ },
+ {
+  "id": "card-picker-picture-retry",
+  "part": "cards",
+  "file": "electron/wiring/cards-model-wiring.ts",
+  "find": "assets.register(selected.filePaths[0], undefined, modelNeedingPictures())",
+  "replace": "assets.register(selected.filePaths[0])",
+  "what": "补好图片后在角色卡上重选同一个文件，不重新载入",
+  "tests": [
+   "tests/model-picked-wired.test.ts"
+  ]
+ },
+ {
+  "id": "card-model-bytes-of-another-path",
+  "part": "cards",
+  "file": "electron/cards/character-cards.ts",
+  "find": " && record.modelDigestOf === record.modelPath)",
+  "replace": ")",
+  "what": "旧版软件换过关联后，仍拿以前那份文件的内容认人",
+  "tests": [
+   "tests/character-model-split.test.ts"
+  ]
+ },
+ {
+  "id": "card-switch-at-once",
+  "part": "cards",
+  "file": "electron/wiring/cards-wiring.ts",
+  "find": "          return await activateCardCommitted(previous.id, id,",
+  "replace": "          await new Promise(done => setTimeout(done, 25_000)); return await activateCardCommitted(previous.id, id,",
+  "what": "换角色占着改动队列等模型，设置、隐藏她都跟着卡住",
+  "tests": [
+   "tests/switch-at-once.test.ts"
+  ]
+ },
+ {
+  "id": "card-switch-file-gone",
+  "part": "cards",
+  "file": "electron/wiring/cards-sync-wiring.ts",
+  "find": "catch { notice = t('角色已启用，但关联模型不可用，暂时保留当前模型。'); }",
+  "replace": "catch { throw new Error('关联模型不可用。'); }",
+  "what": "模型文件丢了的角色换不过去",
+  "tests": [
+   "tests/switch-at-once.test.ts"
   ]
  }
 ]

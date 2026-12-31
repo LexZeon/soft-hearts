@@ -18,5 +18,5 @@ export const SMOKE_POSE = Object.freeze({
   /** electron/senses/pose/bundle-files.ts POSE_BUNDLE: next to main.cjs inside app.asar. */
   bundle: Object.freeze({ worker: 'pose-worker.cjs', sensorPreload: 'pose-sensor-preload.cjs', sensorPage: 'pose-sensor.html', licenses: 'pose-licenses' }),
   /** src/settings/notice-policy.ts NOTICE_ACTIONS['camera-needs-component']: what the companion says when its 「姿势识别」 switch is refused (I-036). */
-  refusedLine: '姿势识别要先下载本地识别组件（只在这台电脑上运行），在控制窗口的「隐私」页点「下载」就好。「发图片」不用下载。',
+  refusedLine: '姿势识别要先下载本地识别组件（只在这台电脑上运行），在控制窗口的「声音与感知 → 姿态与视线感知」点「下载」就好。「发图片」不用下载。',
 });

@@ -26,6 +26,7 @@ import { NOTICE_ACTIONS, readingRefusalAction, type NoticeAction } from '../src/
 import { uiText } from '../src/foundation/ui-language';
 import { encodeWav } from '../src/senses/MediaInput';
 import { onnxWithMetadata, senseVoiceMetadata } from './helpers/onnx-proto';
+import { until } from './helpers/until.js';
 
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 
@@ -311,7 +312,7 @@ test('the inference process sends the tags back only when asked', async t => {
   let listener: (event: { data: unknown }) => void = () => {};
   startAsrWorker({ on: (_e, l) => { listener = l; }, postMessage: m => sent.push(m as Record<string, unknown>) }, () => ort, () => {}, () => 0);
   const hash = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex');
-  const answered = async (count: number) => { for (const end = Date.now() + 3000; sent.length <= count && Date.now() < end; ) await new Promise(r => setTimeout(r, 5)); };
+  const answered = (count: number) => until(() => sent.length > count, `answer ${count + 1} of the speech process`);
   listener({ data: { type: 'init', runtimeEntry: path.join(dir, 'ort'), model: path.join(dir, 'model.onnx'), modelSize: model.length, modelSha256: hash(model),
     tokens: path.join(dir, 'tokens.txt'), tokensSha256: hash(tokens), threads: 2 } });
   await answered(0);

@@ -18,6 +18,11 @@
 // the real name is known to be this launch (a successful add, or a fresh list showing it); while the old entry cannot be
 // removed, the real name cannot be added or is taken, or cannot be read, the spare and the mark stay.
 //
+// 2026-12-21: "this profile registered it" is known from the profile's memory (interconnect.json) or from the app's own mark on the entry
+// (setup-text.ts REGISTERED_BY_APP, read with `claude mcp get`): the memory is lost when the profile folder is replaced, the mark is not.
+// The mark never stands alone: the entry must still carry this profile's fingerprint, read exactly. An entry of this profile with neither
+// is not changed by itself; the control window says so with one button (shared/safety/channel-link-attention.ts).
+//
 // Claude Code specific (docs/claude/brain-interface.md): the command lines and the list format live here only.
 // Only the two real desktop profiles do this; test profiles (smoke, pretrial, unit tests) never touch the user's
 // Claude Code configuration. No Electron import: tests pass a fake `claude`.
@@ -26,7 +31,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { AgentClaudeCodeLink } from '../../../shared/safety/agent-channel';
 import { claudeVersionOf, type LinkUnreadable, type LinkUnreadableFacts } from '../../../shared/safety/claude-link-diag';
-import { agentServerName, registrationArguments, setupSnippets, type ShimLaunch } from './setup-text';
+import { agentServerName, ownRegistrationArguments, REGISTERED_BY_APP, setupSnippets, type ShimLaunch } from './setup-text';
 import type { ChannelLink, ChannelLinkRequest } from './link-slot';
 import { SLOT_AGENTS } from '../../../shared/foundation/edition.mjs';
 import { DEVELOPMENT_PROFILE_FOLDER, STABLE_PROFILE_FOLDER } from '../../../scripts/lib/app-identity.mjs';
@@ -126,6 +131,17 @@ export function claudeCodeGetCommand(stdout: string): string | null {
   return [command[0], args[0] ?? ''].join(' ').trim();
 }
 
+/** `claude mcp get` shows the app's own mark: a line of its own under "  Environment:" ("    KEY=value", one per variable). */
+export function claudeCodeGetMarked(stdout: string): boolean {
+  const lines = plain(stdout).split(/\r?\n/u), at = lines.indexOf('  Environment:');
+  if (at < 0) return false;
+  for (const line of lines.slice(at + 1)) {
+    if (!line.startsWith('    ')) return false;
+    if (line.trimEnd() === `    ${REGISTERED_BY_APP.key}=${REGISTERED_BY_APP.value}`) return true;
+  }
+  return false;
+}
+
 /** Case, slash direction and quotes do not matter; white space does (it is part of a folder's name). */
 const normal = (text: string) => text.replace(/"/g, '').replace(/\\/g, '/').toLowerCase();
 const identity = (text: string) => normal(text).trim();
@@ -192,11 +208,12 @@ export const CLAUDE_CODE_TEXT = Object.freeze({
   failed: (why: string) => `没能自动接上你的 ${SLOT_AGENTS.channel.program}（${why}）。可以复制下面的命令自己运行一次。`,
   updated: (name: string) => `已接上你的 ${SLOT_AGENTS.channel.program}：${name} 原来指向别的版本，刚改成了这个版本，新开的 ${SLOT_AGENTS.channel.program} 会话里就能用。`,
   updatedLeftover: (name: string, spare: string) => `已接上你的 ${SLOT_AGENTS.channel.program}：${name} 刚改成了这个版本；多出来的临时登记 ${spare} 没能删掉，下次打开 soft hearts 会再清理。`,
-  stale: (name: string) => `你的 ${SLOT_AGENTS.channel.program} 里的 ${name} 指向的不是这个版本。它不是自动登记的，所以没有改；要改成这个版本，点「重新接上」。`,
+  stale: (name: string) => `你的 ${SLOT_AGENTS.channel.program} 里的 ${name} 指向的不是这个版本。没有它是自动登记的记录，所以没有改；要改成这个版本，点「重新接上」。`,
   unverified: (name: string) => `你的 ${SLOT_AGENTS.channel.program} 里有 ${name}，但没能读出它指向哪个程序，没有核对是不是这个版本。用不了时点「重新接上」。`,
   keptOld: (name: string, why: string) => `没能把 ${name} 改成这个版本（${why}）。原来的登记没动，原来的程序还在时照样能用；可以点「重新接上」再试。`,
   temporary: (name: string, spare: string, why: string) => `${name} 暂时没能改好（${why}），现在先用临时名字 ${spare} 接着这个版本。下次打开 soft hearts 会自动改回 ${name}，也可以点「重新接上」。`,
   uncertain: (name: string, why: string) => `没能确认 ${name} 改好了没有（${why}）。下次打开 soft hearts 会自动再检查一次；用不了时点「重新接上」。`,
+  spareUnread: (spare: string) => `临时名字 ${spare} 没能读出来`,
   unjournaled: (name: string) => `没能在配置目录里记下改动进度，为了不弄丢登记，这次没有改 ${name}。可以点「重新接上」再试。`,
   spareTaken: (name: string, spare: string) => `你的 ${SLOT_AGENTS.channel.program} 里的 ${name} 指向的不是这个版本；要用来过渡的名字 ${spare} 已经被占用（不是自动加的），所以没有改。`,
   otherProfile: (name: string) => `你的 ${SLOT_AGENTS.channel.program} 里的 ${name} 指向另一个配置目录里的 soft hearts，不是这个配置自动登记的，所以没有改；要改成这个版本，点「重新接上」。`,
@@ -218,7 +235,7 @@ export async function linkClaudeCode(options: ClaudeCodeLinkOptions): Promise<Ag
   /** Never throws: a runner that throws is a command whose outcome is unknown. */
   const run = (args: readonly string[]): Promise<ClaudeRun> => runner(args, timeoutMs)
     .catch(error => ({ code: null, stdout: '', stderr: '', error: thrown(error) }));
-  const add = (target: string) => run(registrationArguments(launch, target));
+  const add = (target: string) => run(ownRegistrationArguments(launch, target));
   const remove = (target: string) => run(['mcp', 'remove', target, '--scope', 'user']);
   const exists = (result: ClaudeRun) => /already exists/i.test(plain(`${result.stderr}\n${result.stdout}`));
   const journal = async (value: boolean) => { try { return await options.journal!(value); } catch { return false; } };
@@ -301,17 +318,22 @@ export async function linkClaudeCode(options: ClaudeCodeLinkOptions): Promise<Ag
   // A pending re-point is tidied (our spare removed) only on an exact reading; otherwise the spare and the mark stay for the next start.
   if (current(entry)) return pending && exact(entry) ? tidy(view('linked', CLAUDE_CODE_TEXT.linked(name))) : view('linked', CLAUDE_CODE_TEXT.linked(name));
   const readable = command !== null && appLaunchLine(command) && !wrappedLine(command);
+  /** The entry itself says the app made it, whatever happened to the profile's memory: the mark, on this profile's own line, read exactly. */
+  const markedOurs = async () => {
+    const got = await run(['mcp', 'get', name]), read = got.code === 0 ? claudeCodeGetCommand(got.stdout) : null;
+    return read !== null && ownLaunchLine(read, launch) && claudeCodeGetMarked(got.stdout);
+  };
   // Without a journal (older callers) nothing is ever re-pointed, as before.
   if (!options.journal) return view('linked', CLAUDE_CODE_TEXT.linked(name));
-  if (!options.force && !((options.registeredBefore || pending) && mine(entry))) {
+  if (!options.force && !(mine(entry) && (options.registeredBefore || pending || await markedOurs()))) {
     // Not ours to change. A spare of ours stays (it may be the only one that works), and its mark with it.
     if (pending && !spareOurs && !spareUnknown) await journal(false);
     const shown = !readable ? { ...view('unverified', CLAUDE_CODE_TEXT.unverified(name)), unreadable: unreadableFacts(listText, name, list.code !== 0) }
-      : mine(entry) ? view('stale', CLAUDE_CODE_TEXT.stale(name)) : view('stale', CLAUDE_CODE_TEXT.otherProfile(name));
+      : mine(entry) ? { ...view('stale', CLAUDE_CODE_TEXT.stale(name)), ownOtherVersion: true as const } : view('stale', CLAUDE_CODE_TEXT.otherProfile(name));
     return spareOurs ? { ...shown, message: `${shown.message}${CLAUDE_CODE_TEXT.spareKept(spare, spareCurrent)}` } : shown;
   }
   // A spare-named entry that cannot be read exactly during a pending re-point: nothing is changed, the mark stays.
-  if (spareUnknown) return view('failed', CLAUDE_CODE_TEXT.uncertain(name, `临时名字 ${spare} 没能读出来`));
+  if (spareUnknown) return view('failed', CLAUDE_CODE_TEXT.uncertain(name, CLAUDE_CODE_TEXT.spareUnread(spare)));
   // A spare-named entry that is not a leftover of ours is someone else's: nothing is changed.
   if (spareEntry.listed && !spareOurs) {
     if (pending) await journal(false);

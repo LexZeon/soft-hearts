@@ -40,7 +40,7 @@ export function cameraImagesRevoked(previous: RuntimeState, next: RuntimeState):
  */
 export function callGlancesRevoked(previous: RuntimeState, next: RuntimeState): boolean {
   return (previous.screenSharing && !next.screenSharing) || (previous.cameraSharing && !next.cameraSharing)
-    || cameraImagesRevoked(previous, next) || (previous.cameraHeld !== true && next.cameraHeld === true);
+    || cameraImagesRevoked(previous, next) || (previous.cameraHeld !== true && next.cameraHeld === true) || (previous.locked !== true && next.locked === true);
 }
 
 /** 2026-11-24: screen sharing belongs to the companion window (the media owner id of it); no other window going away ends it. */
@@ -59,7 +59,10 @@ export class MediaRuntime {
   readonly openings = { screen: 0, camera: 0 };
   /** The latest small frame of 「发图片」 (in memory only, never written anywhere). */
   private camera: { dataUrl: string; at: number } | null = null;
+  private cameraSeen = false;
   clearCamera(): void { this.camera = null; }
+  /** Set by 感知's wiring: this window's page can draw frames. Its stream is what 「发图片」 sends, so a dead one turns nothing on. */
+  pageRunning?: (owner: MediaOwner) => boolean;
   update(value: unknown, owner: MediaOwner, resolveVoiceOwner?: (requested: MediaOwner) => MediaOwner): RuntimeState {
     if (!value || typeof value !== "object" || Array.isArray(value))
       throw new Error("媒体开关格式不正确。");
@@ -93,6 +96,8 @@ export class MediaRuntime {
         refused = (mode === "blocked" ? this.cameraPolicy?.blocked?.(owner) : undefined) || "unavailable";
       }
     }
+    if (images && this.state.cameraImages !== true && this.pageRunning?.(owner) === false)
+      throw new Error("这个窗口的页面没在运行，摄像头没有打开。");
     const turnedOn = (images && this.state.cameraImages !== true) || (pose && this.state.cameraLocal !== true);
     next.cameraSharing = images || pose;
     if (images) next.cameraImages = true; else delete next.cameraImages;
@@ -116,7 +121,7 @@ export class MediaRuntime {
     // A "别看" holds only within this opening of 「发图片」 in this window.
     if (!next.cameraImages || next.cameraOwner !== this.state.cameraOwner) delete next.cameraHeld;
     if (!next.cameraImages || next.cameraOwner !== this.state.cameraOwner)
-      this.camera = null;
+      this.camera = null, this.cameraSeen = false;
     if (next.screenSharing !== this.state.screenSharing) this.openings.screen++;
     if (this.state.screenSharing && !next.screenSharing && !this.dropping) noteWatchOffCause("user");
     if (next.cameraSharing !== this.state.cameraSharing || next.cameraOwner !== this.state.cameraOwner
@@ -124,7 +129,7 @@ export class MediaRuntime {
     this.state = next;
     this.revision++;
     this.changed?.({ ...next });
-    return { ...next, ...(refused ? { cameraRefused: refused } : {}), ...(voiceRefused ? { voiceRefused } : {}) };
+    return { ...this.state, ...(refused ? { cameraRefused: refused } : {}), ...(voiceRefused ? { voiceRefused } : {}) };
   }
   /**
    * I-036: the user said not to look (true) or asked her to look again (false) while 「发图片」 is on. Held, no small frame is
@@ -139,10 +144,24 @@ export class MediaRuntime {
     this.changed?.({ ...next });
     return true;
   }
+  /**
+   * The user locked the screen (true) or unlocked it (false): electron/senses/locked-screen.ts. No switch moves and a "别看" stays; while it is
+   * locked no window may open or keep a camera, no frame is taken or kept, and one from before is of another opening. True when it changed.
+   */
+  holdForLock(locked: boolean): boolean {
+    if ((this.state.locked === true) === locked) return false;
+    const next: RuntimeState = { ...this.state };
+    if (locked) next.locked = true; else delete next.locked;
+    this.camera = null; this.cameraSeen = false;
+    this.openings.camera++;
+    this.state = next;
+    this.changed?.({ ...next });
+    return true;
+  }
   reset(): RuntimeState {
     noteWatchOffCause("reset");
-    this.state = { ...EMPTY_RUNTIME };
-    this.camera = null;
+    this.state = { ...EMPTY_RUNTIME, ...(this.state.locked ? { locked: true } : {}) }; // the screen is still locked
+    this.camera = null; this.cameraSeen = false;
     this.openings.screen++;
     this.openings.camera++;
     this.revision++;
@@ -161,12 +180,16 @@ export class MediaRuntime {
     this.dropping = true;
     try { return this.update(patch, owner); } finally { this.dropping = false; }
   }
-  /** 「发图片」 is on: its owner window holds the camera stream and may hand frames to the host (never for 「姿势识别」 alone). */
-  sharesCameraFrames(): boolean { return this.state.cameraSharing && this.state.cameraImages === true; }
-  /** The owner window's latest small frame (I-036): only while 「发图片」 is on and not held, a JPEG of at most GLANCE_MAX_CHARS. */
+  /** 「发图片」 is on: its owner window holds the camera stream and may hand frames to the host (never for 「姿势识别」 alone, nor behind a screen the user locked). */
+  sharesCameraFrames(): boolean { return this.state.cameraSharing && this.state.cameraImages === true && this.state.locked !== true; }
+  /**
+   * The owner window's latest small frame (I-036): only while 「发图片」 is on and not held, a JPEG of at most GLANCE_MAX_CHARS.
+   * null: that window moved to another camera: the old one's frames are of another opening, gone here and from a warm process.
+   */
   publishCamera(owner: MediaOwner, value: unknown): void {
     if (!this.sharesCameraFrames() || this.state.cameraOwner !== owner)
       throw new Error("此窗口未开启摄像头共享。");
+    if (value === null) { this.camera = null; this.cameraSeen = false; this.openings.camera++; return; }
     if (this.state.cameraHeld) throw new Error("你说了先别看，摄像头画面暂不发送。");
     if (
       typeof value !== "string" ||
@@ -175,7 +198,10 @@ export class MediaRuntime {
     )
       throw new Error("摄像头画面格式不正确或过大。");
     this.camera = { dataUrl: value, at: this.clock() };
+    this.cameraSeen = true;
   }
+  /** 「发图片」 is on and its window has not sent a first frame yet, so the camera is not known to be open (the panel says 正在打开). */
+  cameraOpening(): boolean { return this.sharesCameraFrames() && !this.state.cameraHeld && !this.cameraSeen; }
   /** The kept small frame, if it is fresh (GLANCE_MAX_AGE_MS) and 「发图片」 is on and not held; nothing is captured here. */
   cameraAttachment(now = this.clock()): Attachment | null {
     return this.sharesCameraFrames() && !this.state.cameraHeld &&
@@ -192,6 +218,6 @@ export class MediaRuntime {
     return type === "audio"
       ? this.state.voiceInput && this.state.voiceOwner === owner
       : (this.sharesCameraFrames() && this.state.cameraOwner === owner) ||
-          (owner === "controls" && manualCamera);
+          (owner === "controls" && manualCamera && this.state.locked !== true);
   }
 }

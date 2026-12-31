@@ -3,11 +3,286 @@
   "id": "L02-1-motion-tags-flush",
   "part": "actions",
   "file": "electron/actions/motion-weights.ts",
-  "find": "        await flushFile(temporary); // L-02\n",
-  "replace": "",
+  "find": "await flushFile(file); await verify();",
+  "replace": "await verify();",
   "what": "L-02 #1：动作标签改名前不落盘",
   "tests": [
    "tests/l02-power-cut-flush.test.ts"
+  ]
+ },
+ {
+  "id": "I279-table-walk-reply-own-reach",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/table.ts",
+  "find": "'hands.own': 'refuse', 'game.user': 'yield', 'give.own': 'refuse' })",
+  "replace": "'hands.own': 'start', 'game.user': 'yield', 'give.own': 'refuse' })",
+  "what": "I-279 表：她回复里写的走在路上，她自己想伸手也开始（决定 3）",
+  "tests": [
+   "tests/body-hold-paths.test.ts",
+   "tests/body-hold-table.test.ts"
+  ]
+ },
+ {
+  "id": "I279-table-walk-own-own-reach",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/table.ts",
+  "find": "'walk-own': row('yield', { 'walk.own': 'wait', 'hands.user': 'wait', 'hands.own': 'refuse' })",
+  "replace": "'walk-own': row('yield', { 'walk.own': 'wait', 'hands.user': 'wait', 'hands.own': 'start' })",
+  "what": "I-279 表：她自己换地方走在路上，她自己想伸手也开始（决定 3）",
+  "tests": [
+   "tests/body-hold-paths.test.ts",
+   "tests/body-hold-table.test.ts"
+  ]
+ },
+ {
+  "id": "I279-table-walk-reply-rest-starts",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/table.ts",
+  "find": "'walk-reply': row('wait', { 'walk.reply': 'yield',",
+  "replace": "'walk-reply': row('start', { 'walk.reply': 'yield',",
+  "what": "I-279 表：她回复里写的走在路上，你的鼠标停着时她立刻伸手（决定 2：要等站稳）",
+  "tests": [
+   "tests/body-hold-paths.test.ts",
+   "tests/body-hold-table.test.ts"
+  ]
+ },
+ {
+  "id": "I279-table-hands-own-walk",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/table.ts",
+  "find": "hands: row('refuse', { 'walk.own': 'wait',",
+  "replace": "hands: row('refuse', { 'walk.own': 'yield',",
+  "what": "I-279 表：牵着手时她自己想走，手被松开先走（决定 4：等手的事做完）",
+  "tests": [
+   "tests/body-hold-paths.test.ts",
+   "tests/body-hold-table.test.ts"
+  ]
+ },
+ {
+  "id": "I279-table-precedence",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/table.ts",
+  "find": "if (RANK[cell] > RANK[verdict]) {",
+  "replace": "if (cell !== 'start') {",
+  "what": "I-279 表：几行同时占着她时，不再是最严的那格说了算（后一行覆盖前一行）",
+  "tests": [
+   "tests/body-hold-table.test.ts",
+   "tests/body-hold-paths.test.ts",
+   "tests/body-hold-entries.test.ts"
+  ]
+ },
+ {
+  "id": "I279-ledger-probes-ignored",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/ledger.ts",
+  "find": "    for (const p of this.probes) if (safe(p.read, false)) on.add(p.kind);\n",
+  "replace": "",
+  "what": "I-279 账本：睡着、被拉、被摸、猜拳、递东西这些原地读的状态不再算占着她",
+  "tests": [
+   "tests/body-hold-table.test.ts",
+   "tests/body-hold-paths.test.ts",
+   "tests/body-hold-entries.test.ts"
+  ]
+ },
+ {
+  "id": "I279-ledger-yield-not-asked",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/ledger.ts",
+  "find": "        safe(() => { h.yield!(); return true; }, false);\n",
+  "replace": "",
+  "what": "I-279 账本：答\"让开\"时不再请正在做的那个让开（手不收回，走也不开始）",
+  "tests": [
+   "tests/body-hold-paths.test.ts",
+   "tests/body-hold-table.test.ts"
+  ]
+ },
+ {
+  "id": "I279-ledger-holds-releasing",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/ledger.ts",
+  "find": "if (!h.releasing && kinds.includes(h.kind)) return true;",
+  "replace": "if (kinds.includes(h.kind)) return true;",
+  "what": "I-279 账本：正在收回的手仍被当成\"在玩\"，会打断接手的凑近和亲抱",
+  "tests": [
+   "tests/body-hold-table.test.ts",
+   "tests/body-hold-paths.test.ts",
+   "tests/body-hold-entries.test.ts"
+  ]
+ },
+ {
+  "id": "I279-entry-unregistered",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/entries.ts",
+  "find": "  { host: 'HandsHost', method: 'claimCue', start: 'hands', source: 'own' },\n",
+  "replace": "",
+  "what": "I-279 入口登记：一个会开始伸手的公开方法没登记",
+  "tests": [
+   "tests/body-hold-entries.test.ts"
+  ]
+ },
+ {
+  "id": "I279-window-game-not-read",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/window.ts",
+  "find": "  if (on.game) rows.add('game');\n",
+  "replace": "",
+  "what": "I-279 小窗：猜拳时她自己的伸手不再被挡",
+  "tests": [
+   "tests/body-hold-table.test.ts"
+  ]
+ },
+ {
+  "id": "I279-probe-yield-not-asked",
+  "part": "actions",
+  "file": "shared/behaviors/body-hold/ledger.ts",
+  "find": "        safe(() => { p.yield!(); return true; }, false);\n",
+  "replace": "",
+  "what": "I-279 账本：答\"让开\"时不再请原地读的状态让开（她举着要递的东西时你开猜拳，东西不收回）",
+  "tests": [
+   "tests/i279-give-yields-to-game.test.ts"
+  ]
+ },
+ {
+  "id": "T1682-ordered-thumb",
+  "part": "actions",
+  "file": "shared/actions/motion-retarget.ts",
+  "find": "  const unorderedThumbs = orderedThumbSlots(bones, profile, slots, fingers);\n",
+  "replace": "  const unorderedThumbs: ('Left' | 'Right')[] = [];\n",
+  "what": "动作文件的拇指轨不再按目标的第一、二、三节接（编号为１２３的拇指丢了源的第 0 节，同名轨落到错的关节；Codex T-1682）",
+  "tests": [
+   "tests/thumb-track-order.test.ts"
+  ]
+ },
+ {
+  "id": "T1682-thumb-shared-name",
+  "part": "actions",
+  "file": "shared/actions/retarget-ordered-thumb.ts",
+  "find": "    if (named.length !== joints.length) continue;\n",
+  "replace": "",
+  "what": "拇指有同名骨时仍按顺序接，会把后面的节错位（Codex T-1682）",
+  "tests": [
+   "tests/thumb-track-order.test.ts"
+  ]
+ },
+ {
+  "id": "cue-turn-unchecked",
+  "part": "actions",
+  "file": "shared/actions/her-actions.ts",
+  "find": "    && (cue.turn === undefined || (typeof cue.turn === 'string' && CUE_ID.test(cue.turn)))\n",
+  "replace": "",
+  "what": "窗口收下格式不对的回复编号（主进程到窗口的提示只收封闭的格式）",
+  "tests": [
+   "tests/one-wrist-one-owner-carry.test.ts"
+  ]
+ },
+ {
+  "id": "cue-turn-malformed-kept",
+  "part": "actions",
+  "file": "electron/actions/her-action-host.ts",
+  "find": "if (turn !== undefined && isHerActionCue({ ...cue, turn })) cue.turn = turn;",
+  "replace": "if (turn !== undefined) cue.turn = turn;",
+  "what": "格式不对的回复编号也带上提示：窗口整条拒收，动作没了",
+  "tests": [
+   "tests/one-wrist-one-owner-carry.test.ts"
+  ]
+ },
+ {
+  "id": "retarget-finger-name-in-hand",
+  "part": "actions",
+  "file": "shared/actions/retarget-owned-finger.ts",
+  "find": "return fingerPartOfName(name) ? ownedFingerIndex(rig, name) !== undefined : count === 1;",
+  "replace": "return count === 1;",
+  "what": "动作重定向把只有胸下辅助骨才叫的手指名当成能按名字绑上，真手指（英文名）不再被驱动（Codex T-1799）",
+  "tests": [
+   "tests/finger-ownership-clips.test.ts"
+  ]
+ },
+ {
+  "id": "retarget-thumb-in-hand",
+  "part": "actions",
+  "file": "shared/actions/retarget-ordered-thumb.ts",
+  "find": "const named = hands.fingerBones(hand).filter(",
+  "replace": "const named = hands.bones.filter(",
+  "what": "手指第四轮：动作文件的拇指按顺序接时又把腕上的孤骨、手外的同名骨算进拇指，整根拇指不接（Codex T-1950）",
+  "tests": [
+   "tests/finger-ownership-thumb-third.test.ts"
+  ]
+ },
+ {
+  "id": "retarget-thumb-shift-reported",
+  "part": "actions",
+  "file": "shared/actions/motion-retarget.ts",
+  "find": "const named = shifted ? undefined : part ? ownedFingerIndex(target, name) : targetByName.get(name);",
+  "replace": "const named = part ? ownedFingerIndex(target, name) : targetByName.get(name);",
+  "what": "手指第四轮：编号和源错开、又排不出顺序的拇指，动作文件的拇指轨照名字接上，整根错一节（根 23°、中 37°、末 0°，应为 11°、23°、37°），体检还说没丢（Codex T-1950、T-1953）",
+  "tests": [
+   "tests/finger-ownership-thumb-third.test.ts"
+  ]
+ },
+ {
+  "id": "wave-left-only-when-left-whole",
+  "part": "actions",
+  "file": "shared/actions/her-action-side.ts",
+  "find": "  if (whole(RIGHT_ARM) || !whole(LEFT_ARM)) return { spec, mirrored: false };\n",
+  "replace": "  if (whole(RIGHT_ARM)) return { spec, mirrored: false };\n",
+  "what": "手指第四轮：两只手臂都不齐时，挥手也换到左手（左手同样动不了）",
+  "tests": [
+   "tests/her-action-side.test.ts"
+  ]
+ },
+ {
+  "id": "wave-mirror-rotation",
+  "part": "actions",
+  "file": "shared/actions/her-action-side.ts",
+  "find": "rotation: [r[0], -r[1], -r[2], r[3]]",
+  "replace": "rotation: [r[0], r[1], r[2], r[3]]",
+  "what": "手指第四轮：左手挥手只换了骨名、没把转角镜像（左手按右手的方向转）",
+  "tests": [
+   "tests/her-action-side.test.ts"
+  ]
+ },
+ {
+  "id": "wave-mirrored-stays-mirrored",
+  "part": "actions",
+  "file": "shared/actions/her-action-side.ts",
+  "find": "  if (MIRRORED.has(spec)) return { spec, mirrored: true };\n",
+  "replace": "",
+  "what": "手指第四轮：左手挥手等手空出来再开始时，第二次判断把已选的左手当成原样，载入没镜像的右手片段",
+  "tests": [
+   "tests/her-action-side.test.ts"
+  ]
+ },
+ {
+  "id": "wave-offer-left",
+  "part": "actions",
+  "file": "shared/actions/her-actions.ts",
+  "find": "herActionMissing(herActionOnBody(spec, has).spec, has, undefined, fingers);",
+  "replace": "herActionMissing(spec, has, undefined, fingers);",
+  "what": "手指第四轮：舞台能用左手挥手，角色页和聊天提供的动作里却仍说挥手缺右手腕（Codex T-1946）",
+  "tests": [
+   "tests/finger-ownership-greeting-left.test.ts"
+  ]
+ },
+ {
+  "id": "quitrest-tags-at-once",
+  "part": "actions",
+  "file": "electron/actions/motion-weights.ts",
+  "find": "const operation = () => lastWrites.run(save, saveAtOnce);",
+  "replace": "const operation = save;",
+  "what": "刚存的动作标签，关机时还在核对动作文件，没写进去",
+  "tests": [
+   "tests/session-end-rest.test.ts"
+  ]
+ },
+ {
+  "id": "quitrest-tags-called-off",
+  "part": "actions",
+  "file": "electron/actions/motion-weights.ts",
+  "find": "createAtomicFileWriter({ stillWanted: () => false, flush",
+  "replace": "createAtomicFileWriter({ flush",
+  "what": "已经换到别的动作、作废了的那次保存，关机时又写了进去",
+  "tests": [
+   "tests/session-end-rest.test.ts"
   ]
  }
 ]

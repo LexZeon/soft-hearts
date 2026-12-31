@@ -6,7 +6,8 @@
 // brain's page, which loads slot.ts.
 import { ClaudeSessionPool } from '../../session-pool/pool';
 import type { ChatEngine, ChatEngineOptions } from '../engine';
+import { CLAUDE_LEAD_ON } from '../../claude-lead';
 
 export function claudeChatEngine(options: ChatEngineOptions): ChatEngine {
-  return new ClaudeSessionPool(options);
+  return new ClaudeSessionPool(CLAUDE_LEAD_ON ? { ...options, lead: true } : options);
 }

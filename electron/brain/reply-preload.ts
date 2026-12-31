@@ -3,16 +3,21 @@ import type { ReplyLayout } from './reply-layout';
 import { renderReplyWaiting } from '../../shared/brain/reply-waiting-presentation';
 import type { PetReplyPieces } from '../../shared/foundation/pet-reply';
 import { renderReplyPieces, replyPiecesKey } from './reply-pieces-dom';
-import { settleScroll, wasFollowing } from './reply-scroll';
+import { openedReadFrom, settleScroll, wasFollowing } from './reply-scroll';
+import { wireReplyClick } from './reply-click';
 
 // No contextBridge API, Node access or inbound host capability is exposed to this surface.
-let pending: { text: string; waiting: boolean; segmented: boolean; pieces: PetReplyPieces | null; layout: ReplyLayout; interactionOpacity: number; presentationToken: string | null } | undefined;
+let pending: { text: string; waiting: boolean; segmented: boolean; pieces: PetReplyPieces | null; layout: ReplyLayout; interactionOpacity: number; presentationToken: string | null; catch: boolean; opened: boolean } | undefined;
 let paintToken: string | null = null;
 let presentedToken: string | null = null;
 let paintFrame: number | undefined;
 let renderedBody = false;
 let renderedSegmented = false;
 let renderedPieces = '';
+const click = wireReplyClick({ document, window, over: on => ipcRenderer.send('desk:reply-pointer', on), open: () => ipcRenderer.send('desk:reply-open') });
+/** Where to read on from once the clicked bubble's full text arrives (null: not opened, or done). */
+let readFrom: number | null = null;
+let wasOpened = false;
 function renderReplyText(body: HTMLElement, text: string, segmented: boolean, pieces: PetReplyPieces | null): void {
   if (!segmented && pieces) { renderReplyPieces(body, text, pieces); return; }
   if (!segmented) { body.textContent = text; return; }
@@ -83,6 +88,11 @@ function render(): void {
   svg.dataset.layoutWidth = String(layout.bounds.width); svg.dataset.layoutHeight = String(layout.bounds.height);
   const hadBody = renderedBody;
   const following = wasFollowing(body, hadBody);
+  const { opened } = pending, scrolledTo = body.scrollTop;
+  if (opened && !wasOpened) readFrom = openedReadFrom(body);
+  wasOpened = opened;
+  click.set(pending.catch);
+  body.dataset.opened = String(opened);
   renderedBody = !waiting && !!text.trim();
   renderReplyWaiting(body, waiting);
   const changedText = !waiting && body.textContent !== text;
@@ -96,7 +106,9 @@ function render(): void {
   body.style.bottom = layout.above ? `${layout.bounds.height - layout.body.y - layout.body.height}px` : 'auto';
   // This auxiliary window is mouse-transparent. Follow arriving text here; the
   // owner's full reader keeps every character and a user's own scroll position.
-  settleScroll(body, { hadBody, changedText, following });
+  if (!opened) settleScroll(body, { hadBody, changedText, following });
+  else if (changedText && readFrom !== null) { body.scrollTop = readFrom; readFrom = null; } // from where she had got to
+  else body.scrollTop = scrolledTo; // the reader's own place stays
   const rect = body.getBoundingClientRect();
   // A bounded corner triangle indicates direction without reaching the mouth.
   const base = layout.side === 'right' ? rect.left + 11 : rect.right - 11;
@@ -105,10 +117,10 @@ function render(): void {
   tail.setAttribute('d', `M ${base} ${y} L ${layout.tip.x} ${layout.tip.y} L ${base + inward} ${y} Z`);
   queuePresentation(body);
 }
-ipcRenderer.on('desk:reply-render', (_event, value: { text?: string; waiting?: boolean; segmented?: boolean; pieces?: PetReplyPieces | null; layout: ReplyLayout; interactionOpacity?: number; presentationToken?: string | null }) => {
+ipcRenderer.on('desk:reply-render', (_event, value: { text?: string; waiting?: boolean; segmented?: boolean; pieces?: PetReplyPieces | null; layout: ReplyLayout; interactionOpacity?: number; presentationToken?: string | null; catch?: boolean; opened?: boolean }) => {
   const token = typeof value.presentationToken === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{15,127}$/.test(value.presentationToken) ? value.presentationToken : null;
   pending = { text: value.text ?? pending?.text ?? '', waiting: value.waiting ?? pending?.waiting ?? false, segmented: value.segmented === true, pieces: value.pieces ?? null, layout: value.layout,
-    interactionOpacity: value.interactionOpacity ?? 1, presentationToken: token }; render();
+    interactionOpacity: value.interactionOpacity ?? 1, presentationToken: token, catch: value.catch === true, opened: value.opened === true }; render();
 });
 window.addEventListener('DOMContentLoaded', render, { once: true });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); else cancelPaint(); });

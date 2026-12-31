@@ -12,10 +12,13 @@
  *    already: the hot case, where this does nothing else);
  *  - DEVICE_STUCK_MS after `begin` with the clock still standing, `onStuck(replyId)` fires once: her bubble stops waiting for the voice
  *    (shared/voice/bubble-follow/follow.ts `slow`). The voice itself is untouched and sounds when the device is ready.
- * Numbers only; never audio, never text. A watch never outlives MAX_WATCH_MS (a reply whose end was never reported).
+ *  - LATE_VOICE_LIMIT_MS after `begin` with the clock still standing, `onAsleep(id)` fires once and the watch is over (2026-12-22,
+ *    docs/claude/2026-12-22-sound-device-wait.md): the line is not read any more. One rule for all she says: the newest line is read from its
+ *    beginning as soon as the device wakes, unless its words have been on the screen for that long; then only the words stay, with that reason.
+ * Numbers only; never audio, never text.
  * Pure: the clock, the timers and the probe are injected (tests drive it with a fake clock and a fake context).
  */
-import { DEVICE_STUCK_MS } from './output-wake/knobs';
+import { DEVICE_STUCK_MS, LATE_VOICE_LIMIT_MS } from './output-wake/knobs';
 
 /** What the watch reads of the window's audio context. */
 export interface ClockProbe { readonly running: boolean; readonly time: number }
@@ -33,13 +36,15 @@ export interface DeviceWatchPorts {
   probe(): ClockProbe | null;
   /** The device did not run for `replyId` in DEVICE_STUCK_MS. */
   onStuck(replyId: string): void;
+  /** The device did not run for `replyId` in LATE_VOICE_LIMIT_MS: too late to read it. */
+  onAsleep?(replyId: string): void;
   stuckMs?: number;
+  asleepMs?: number;
   /** After this long without a first sound the voice counts as overdue ('synth' when the device ran): the bubble's first-sentence limit. */
   overdueMs?: number;
 }
 
 export const DEVICE_WATCH_POLL_MS = 100;
-export const DEVICE_WATCH_MAX_MS = 120_000;
 /** The clock must have gone up by this many seconds between two samples to count as running (a healthy clock goes up by about POLL_MS). */
 const MOVED_S = 0.02;
 
@@ -116,8 +121,10 @@ export class DeviceClockWatch {
     this.keep(w, now);
   }
 
-  /** Keep sampling until the clock is seen going; give up at MAX_WATCH_MS (a reply whose first sound or end was never reported). */
+  /** Keep sampling until the clock is seen going, or it is too late for this line. */
   private keep(w: Watching, now: number): void {
-    if (now - w.began >= DEVICE_WATCH_MAX_MS) this.finish(w); else this.schedule(w);
+    if (now - w.began < (this.ports.asleepMs ?? LATE_VOICE_LIMIT_MS)) { this.schedule(w); return; }
+    this.finish(w); // before the word goes out: the record of the reading that ends now asks for its note
+    try { this.ports.onAsleep?.(w.id); } catch { /* the words stand either way */ }
   }
 }

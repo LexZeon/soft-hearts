@@ -1,0 +1,137 @@
+{
+ "a": [
+  "Fcl_MTH_A",
+  "Fcl_MTH_A",
+  "Fcl_MTH_A",
+  "Fcl_MTH_A",
+  "Fcl_MTH_A",
+  "Fcl_MTH_A"
+ ],
+ "i": [
+  "Fcl_MTH_I",
+  "Fcl_MTH_I",
+  "Fcl_MTH_I",
+  "Fcl_MTH_I",
+  "Fcl_MTH_I",
+  "Fcl_MTH_I"
+ ],
+ "u": [
+  "Fcl_MTH_U",
+  "Fcl_MTH_U",
+  "Fcl_MTH_U",
+  "Fcl_MTH_U",
+  "Fcl_MTH_U",
+  "Fcl_MTH_U"
+ ],
+ "e": [
+  "Fcl_MTH_E",
+  "Fcl_MTH_E",
+  "Fcl_MTH_E",
+  "Fcl_MTH_E",
+  "Fcl_MTH_E",
+  "Fcl_MTH_E"
+ ],
+ "o": [
+  "Fcl_MTH_O",
+  "Fcl_MTH_O",
+  "Fcl_MTH_O",
+  "Fcl_MTH_O",
+  "Fcl_MTH_O",
+  "Fcl_MTH_O"
+ ],
+ "blink": [
+  "Fcl_EYE_Close",
+  "Fcl_EYE_Close",
+  "Fcl_EYE_Close",
+  "Fcl_EYE_Close",
+  "Fcl_EYE_Close",
+  "Fcl_EYE_Close"
+ ],
+ "blinkLeft": [
+  "Fcl_EYE_Close_L",
+  "Fcl_EYE_Close_L",
+  "Fcl_EYE_Close_L",
+  "Fcl_EYE_Close_L",
+  "Fcl_EYE_Close_L",
+  "Fcl_EYE_Close_L"
+ ],
+ "blinkRight": [
+  "Fcl_EYE_Close_R",
+  "Fcl_EYE_Close_R",
+  "Fcl_EYE_Close_R",
+  "Fcl_EYE_Close_R",
+  "Fcl_EYE_Close_R",
+  "Fcl_EYE_Close_R"
+ ],
+ "smileEyes": [
+  "Fcl_EYE_Joy",
+  "Fcl_EYE_Joy",
+  "Fcl_EYE_Joy",
+  "Fcl_EYE_Joy",
+  "Fcl_EYE_Joy",
+  "Fcl_EYE_Joy"
+ ],
+ "mouthSmile": [
+  "Fcl_MTH_Fun",
+  "Fcl_MTH_Fun",
+  "Fcl_MTH_Fun",
+  "Fcl_MTH_Fun",
+  "Fcl_MTH_Fun",
+  "Fcl_MTH_Fun"
+ ],
+ "sad": [
+  "Fcl_BRW_Sorrow",
+  "Fcl_BRW_Sorrow",
+  "Fcl_BRW_Sorrow",
+  "Fcl_BRW_Sorrow",
+  "Fcl_BRW_Sorrow",
+  "Fcl_BRW_Sorrow"
+ ],
+ "angry": [
+  "Fcl_BRW_Angry",
+  "Fcl_BRW_Angry",
+  "Fcl_BRW_Angry",
+  "Fcl_BRW_Angry",
+  "Fcl_BRW_Angry",
+  "Fcl_BRW_Angry"
+ ],
+ "surprise": [
+  "Fcl_EYE_Surprised",
+  "Fcl_EYE_Surprised",
+  "Fcl_EYE_Surprised",
+  "Fcl_EYE_Surprised",
+  "Fcl_EYE_Surprised",
+  "Fcl_EYE_Surprised"
+ ],
+ "shy": [],
+ "jitome": [
+  "Fcl_EYE_Close",
+  "Fcl_EYE_Close",
+  "Fcl_EYE_Close",
+  "Fcl_EYE_Close",
+  "Fcl_EYE_Close",
+  "Fcl_EYE_Close"
+ ],
+ "browUp": [
+  "Fcl_BRW_Surprised",
+  "Fcl_BRW_Surprised",
+  "Fcl_BRW_Surprised",
+  "Fcl_BRW_Surprised",
+  "Fcl_BRW_Surprised",
+  "Fcl_BRW_Surprised"
+ ],
+ "mouthPucker": [
+  "Fcl_MTH_U",
+  "Fcl_MTH_U",
+  "Fcl_MTH_U",
+  "Fcl_MTH_U",
+  "Fcl_MTH_U",
+  "Fcl_MTH_U",
+  "Fcl_MTH_Small",
+  "Fcl_MTH_Small",
+  "Fcl_MTH_Small",
+  "Fcl_MTH_Small",
+  "Fcl_MTH_Small",
+  "Fcl_MTH_Small"
+ ]
+}

@@ -13,6 +13,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MToonMaterial } from '@pixiv/three-vrm-materials-mtoon';
+import { TangentSpaceNormalMap } from 'three';
 import { Texture, Vector3, type Bone, type Material, type SkinnedMesh } from 'three';
 import { DISPLAY_ARM_DOWN_DEG, VRM_UNITS_PER_METER, parseVrmModel } from '../src/stage/model-adapter/vrm';
 import { glbWithJson, readGlbJson } from '../shared/foundation/glb-json';
@@ -94,7 +96,37 @@ for (const version of ['1.0', '0.x'] as const) {
     assert.ok(Array.isArray(body.material) && (body.material as Material[]).some(material => (material as { isOutline?: boolean }).isOutline), 'the body has its outline pass');
     model.dispose();
   });
+
+  test(`VRM ${version}: normal-mapped MToon surface and outline keep their map without binding imported tangents`, async () => {
+    const bytes = syntheticVrm({ version, tangents: true }), json = readGlbJson(bytes)!;
+    if (version === '0.x') {
+      const ext = json.extensions as { VRM: { materialProperties: { textureProperties?: Record<string, number> }[] } };
+      ext.VRM.materialProperties[0].textureProperties = { _BumpMap: 0 };
+    } else {
+      (json.materials as Record<string, unknown>[])[0].normalTexture = { index: 0 };
+    }
+    const model = await parseVrmModel(glbWithJson(bytes, json), { textureLoader: inertTextures });
+    try {
+      const body = model.meshes.find(mesh => mesh.name.startsWith('Body'))!;
+      assert.deepEqual(Object.keys(body.geometry.attributes).filter(key => /tangent/i.test(key)), []);
+      const passes = Array.isArray(body.material) ? body.material : [body.material];
+      assert.equal(passes.length, 2);
+      for (const mat of passes) {
+        assert.ok(mat instanceof MToonMaterial);
+        assert.ok(!!mat.normalMap);
+        assert.equal(mat.normalMapType, TangentSpaceNormalMap);
+      }
+    } finally { model.dispose(); }
+  });
 }
+
+test('what a texture cuts out of a cloth or a lock of hair is not drawn: the material gives its cut-off to the shader (it was black)', async () => {
+  for (const version of ['1.0', '0.x'] as const) {
+    const model = await load(version), cut = model.meshes.flatMap(mesh => [mesh.material].flat() as (Material & { uniforms?: { alphaTest?: { value: number } } })[]).filter(m => m.uniforms?.alphaTest && m.alphaTest > 0);
+    if (version === '1.0') assert.ok(cut.length >= 2, `the fixture's cut-out materials (${cut.length})`);
+    for (const m of cut) assert.equal(m.uniforms!.alphaTest!.value, m.alphaTest, `${version} ${m.name}`);
+  }
+});
 
 test('VRM 0.x materials are translated to the 1.0 MToon extension before loading (outline, alpha, colours); the bytes of the file are not changed', () => {
   const bytes = syntheticVrm({ version: '0.x' }), before = Uint8Array.from(bytes);
@@ -109,6 +141,40 @@ test('VRM 0.x materials are translated to the 1.0 MToon extension before loading
   assert.ok((json.extensionsUsed as string[]).includes('VRMC_materials_mtoon'));
   assert.deepEqual(bytes, before, 'translation works on a copy of the JSON');
   assert.notDeepEqual(glbWithJson(bytes, json), bytes);
+});
+
+// 2026-12-26: a real 0.x file writes `_MainTex: [0, 0, 1, 1]` (offset first, then scale, as VRoid Studio exports it). Read the other way round every
+// texture was one point of itself: black clothes, a face without eyes, on every 0.x model with that row.
+test('VRM 0.x: where a texture sits is read offset first, then scale; the plain [0, 0, 1, 1] leaves the texture as it is', () => {
+  const at = (row: number[] | null) => {
+    const json = { extensions: { VRM: { materialProperties: [{ name: 'coat', shader: 'VRM/MToon', vectorProperties: row ? { _MainTex: row } : {}, textureProperties: { _MainTex: 0 } }] } }, materials: [{ name: 'coat' }], textures: [{}] } as Record<string, any>;
+    assert.equal(translateVrm0Materials(json).translated, 1); return json.materials[0].pbrMetallicRoughness.baseColorTexture;
+  };
+  assert.deepEqual(at([0, 0, 1, 1]), { index: 0 }); assert.deepEqual(at(null), { index: 0 });
+  // Unity counts v from the bottom, glTF from the top: the upper half there (offset 0.5) is this file's first half.
+  assert.deepEqual(at([0.25, 0.5, 0.5, 0.5]).extensions.KHR_texture_transform, { offset: [0.25, 0], scale: [0.5, 0.5] });
+});
+
+// 2026-12-28: MToon's shader has no place for a file's tangents; with a normal map the graphics card refused it and that part of her was not drawn.
+test('a VRM that brings tangents: its MToon parts are read as if it had none, what is not MToon keeps them', async () => {
+  const seen: Record<string, boolean> = {};
+  const model = await withJson(json => { const parts = json.meshes.flatMap((m: any) => m.primitives); for (const p of parts) p.attributes.TANGENT = p.attributes.JOINTS_0; delete json.materials[parts[0].material].extensions; });
+  for (const mesh of model.meshes) for (const m of [mesh.material].flat()) seen[(m as { isMToonMaterial?: boolean }).isMToonMaterial ? 'mtoon' : 'other'] = !!mesh.geometry.getAttribute('tangent');
+  assert.deepEqual(seen, { other: true, mtoon: false }); model.dispose();
+});
+// Both read by Codex, 2026-12-28.
+test('two outlined parts that differ only in their tangents stay two: each is drawn once, not with the other\'s surface and outline on top', async () => {
+  const model = await withJson(json => {
+    const body = json.meshes.flatMap((m: any) => m.primitives).find((p: any) => json.materials[p.material].extensions.VRMC_materials_mtoon.outlineWidthMode === 'worldCoordinates'), mesh = json.meshes.find((m: any) => m.primitives.includes(body)), tangents = json.accessors.push(structuredClone(json.accessors[body.attributes.JOINTS_0])) - 1;
+    json.materials.push({ ...structuredClone(json.materials[body.material]), name: 'second' }); mesh.primitives.push({ ...structuredClone(body), material: json.materials.length - 1 }); body.attributes.TANGENT = body.attributes.JOINTS_0; mesh.primitives.at(-1).attributes.TANGENT = tangents;
+  });
+  const outlined = model.meshes.filter(mesh => Array.isArray(mesh.material)); assert.ok(outlined.length >= 2);
+  for (const mesh of outlined) { assert.equal(mesh.geometry.groups.length, 2); assert.deepEqual(Object.keys(mesh.geometry.attributes).filter(name => /tangent/i.test(name)), []); }
+  model.dispose();
+});
+test('an MToon of a version the shader package does not take is a plain material: it keeps the tangents it came with', async () => {
+  const model = await withJson(json => { const p = json.meshes[0].primitives[0]; p.attributes.TANGENT = p.attributes.JOINTS_0; json.materials[p.material].extensions.VRMC_materials_mtoon.specVersion = '2.0'; });
+  const plain = model.meshes.filter(mesh => ![mesh.material].flat().some(m => (m as { isMToonMaterial?: boolean }).isMToonMaterial)); assert.ok(plain.length); assert.ok(plain.some(mesh => mesh.geometry.getAttribute('tangent'))); model.dispose();
 });
 
 // ("这个摸头不对劲", Mumi.vrm): VRoid's happy preset is the whole face (Fcl_ALL_Joy: arched eyes AND an open mouth), so a

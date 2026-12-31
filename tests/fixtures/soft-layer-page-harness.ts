@@ -9,7 +9,7 @@ import { defaultDeformSettings, normalizeDeformSettings, type DeformSettings } f
 import { DEFORM_TOOLS } from '../../shared/stage/deform-tuning';
 import type { DeformPatch, SoftReport, SoftTryResult } from '../../shared/stage/deform-page';
 
-export const usableReport = (over: Partial<SoftReport> = {}): SoftReport => ({ model: true, looked: true, supported: true, where: 'window',
+export const usableReport = (over: Partial<SoftReport> = {}): SoftReport => ({ model: true, looked: true, supported: true, where: 'window', scene: 1,
   status: DEFORM_TOOLS.map(tool => ({ tool, usable: true, reason: null, ms: 0 })), ...over });
 
 interface Options { settings?: DeformSettings; report?: SoftReport; developer?: boolean; tryResult?: SoftTryResult; failSave?: boolean }
@@ -23,13 +23,23 @@ function mount(options: Options = {}) {
   const shell = document.createElement('div'); shell.className = 'scroll-panel'; shell.style.maxWidth = '520px';
   shell.append(root, touch);
   document.body.replaceChildren(shell);
+  let pendingTry: ((failed: boolean) => void) | null = null;
+  let held = false;
+  const samples: number[] = []; // the grab amount the stage would read at each 试一下
+  let paused = false, finish: ((fail: boolean) => void) | undefined;
   const page = new SoftLayerPage(root, {
     get: async () => structuredClone(state.settings),
-    save: async patch => { log.saved.push(structuredClone(patch)); if (state.failSave) throw new Error('disk full'); state.settings = normalizeDeformSettings(patch, state.settings); return structuredClone(state.settings); },
+    save: async patch => { log.saved.push(structuredClone(patch)); if (state.failSave || (paused && await new Promise<boolean>(done => { finish = done; }))) throw new Error('disk full'); state.settings = normalizeDeformSettings(patch, state.settings); return structuredClone(state.settings); },
     changed: callback => { changed.push(callback); return () => {}; },
     report: async () => { log.asked++; return structuredClone(state.report); },
     reportChanged: callback => { reported.push(callback); return () => {}; },
-    tryOut: async tool => { log.tried.push(tool); return state.tryResult; },
+    tryOut: async tool => {
+      samples.push(state.settings.tools.grab.amount); log.tried.push(tool);
+      if (held) await new Promise<void>((resolve, reject) => {
+        pendingTry = failed => failed ? reject(new Error('trial unavailable')) : resolve();
+      });
+      return state.tryResult;
+    },
     lab: { open: async () => { log.labOpened++; }, developerMode: async () => state.developer, developerModeChanged: callback => { developers.push(callback); return () => {}; } },
     error: message => { log.errors.push(message); },
   }, { every: run => { ticks.push(run); return () => {}; } });
@@ -37,6 +47,14 @@ function mount(options: Options = {}) {
   new SoftTouchGate(touch, { get: async () => gate.view, set: async (id, on) => { gate.calls.push([id, on]); gate.view = channelGatesView({ [id]: on }, 'stable'); return gate.view; }, error: message => { log.errors.push(message); } });
   return {
     log, state, gate, page, usableReport, normalize: normalizeDeformSettings,
+    samples,
+    pauseSaves: () => { paused = true; },
+    finishSave: (fail: boolean) => { const done = finish; finish = undefined; if (!done) throw new Error('no pending save'); done(fail); },
+    holdTrial: () => { held = true; },
+    finishTrial: (failed: boolean) => {
+      if (!pendingTry) throw new Error('no trial in progress');
+      held = false; pendingTry(failed); pendingTry = null;
+    },
     pushSettings: (settings: DeformSettings) => { state.settings = settings; for (const callback of changed) callback(structuredClone(settings)); },
     pushReport: (report: SoftReport) => { state.report = report; for (const callback of reported) callback(structuredClone(report)); },
     pushDeveloper: (on: boolean) => { state.developer = on; for (const callback of developers) callback(on); },

@@ -94,7 +94,7 @@ export interface HerStateSources {
   capture(): AudioCaptureState | null;
   legacy(): Pick<AmbientRuntimeState, 'active' | 'mode'> | null;
   /** MoodHost.recentContacts(). */
-  contacts(): readonly { kind: HerContact; at: number }[];
+  contacts(): readonly { kind: HerContact; at: number; owed?: boolean }[];
   /** The conversation (CompanionService.currentSpeechScope): the full hearing sentence is told once per conversation and per change. */
   scope?(): string;
   /** I-016: what the sound is (electron/senses/listen-kind-source.ts heardKind); a change of it is a change worth the full sentence. */
@@ -156,8 +156,8 @@ export function createHerState(sources: HerStateSources) {
   // I-006: "用户在专心做事 / 刚歇下来" is said on the turn the state changed and not again until it changes (per conversation); the
   // other states (说不准, 不在) say nothing and forget, so the next time she hears it again.
   const activityTold = new Map<string, string>();
-  const activityNow = (): string => safely(() => {
-    const view = sources.activity?.() ?? null, key = userActivityKey(view), scope = safely(() => sources.scope?.() ?? '', '');
+  const activityNow = (scope: string): string => safely(() => {
+    const view = sources.activity?.() ?? null, key = userActivityKey(view);
     if (!key) { activityTold.delete(scope); return ''; }
     if (activityTold.get(scope) === key) return '';
     activityTold.delete(scope); activityTold.set(scope, key);
@@ -168,21 +168,25 @@ export function createHerState(sources: HerStateSources) {
     /**
      * What goes into this chat turn's perception line. `persona` is the turn's private context so far (mood note, transcript),
      * `text` the user's message. Full once per conversation and per change of the switch (or of a transcript being there), brief
-     * on a message about it, nothing otherwise (R28).
+     * on a message about it, nothing otherwise (R28). `turn.other`: someone else on stage answers (her conversation): the sound is everyone's;
+     * the touches and the body are the desktop companion's and are neither said nor used up. `turn.visitor`: nor are the touches, or what
+     * the user is doing, on a visitor's turn.
      */
-    chatTurn(persona: string, text?: unknown): HerStateNow {
+    chatTurn(persona: string, text?: unknown, turn: { readonly other?: string; readonly visitor?: boolean } = {}): HerStateNow {
+      const { other, visitor } = turn, scope = other ?? safely(() => sources.scope?.() ?? '', '');
       const heard = hearing(carriesTranscript(persona));
+      if (other !== undefined) heard.stage = null;
       // I-016: what the sound is counts as a change too, once the host has settled on it (music / show / talk are smoothed over
       // 30–60 s, so they change rarely); the stage's own "rhythm / sound" guess before that is not a change.
       const settled = heard.source && heard.kind && SETTLED_KINDS.includes(heard.kind) ? `|${heard.kind}` : '';
       // 2026-11-07: words arriving while the kind has not settled is news once (the stage said "静", now she hears someone talking); sticky until the switch goes off, so pauses in speech do not repeat it.
       sawSpeech = heard.source ? sawSpeech || heard.speaking === true : false;
       const speech = sawSpeech && !settled ? '|speech' : '';
-      const repeat = told.repeat(safely(() => sources.scope?.() ?? '', ''), `${heard.source ?? 'off'}|${heard.transcript}${settled}${speech}`);
+      const repeat = told.repeat(scope, `${heard.source ?? 'off'}|${heard.transcript}${settled}${speech}`);
       const say = !repeat ? 'full' : asksAboutHearing(text) ? 'brief' : 'none';
-      const contacts = contactsNow(persona), food = contacts.includes('food') ? safely(() => sources.food?.() ?? null, null) : null;
-      const user = activityNow();
-      const body = safely(() => sources.body?.(contacts, food ?? undefined) ?? '', '');
+      const mine = other === undefined && !visitor, contacts = mine ? contactsNow(persona) : [], food = contacts.includes('food') ? safely(() => sources.food?.() ?? null, null) : null;
+      const user = visitor ? '' : activityNow(scope);
+      const body = mine ? safely(() => sources.body?.(contacts, food ?? undefined) ?? '', '') : '';
       return { hearing: heard, contacts, say, ...(food ? { food } : {}), ...(user ? { user } : {}), ...(typeof body === 'string' && body ? { body } : {}) };
     },
     /** The inner loop's hearing line ('' while she hears nothing). Its transcript, if any, is its own block below. */

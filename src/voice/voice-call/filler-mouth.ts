@@ -1,7 +1,7 @@
 /**
  * 2026-11-20: one of her short sounds in a call moves her mouth for exactly as long as it sounds.
  *
- * The sound itself is played by CallControls' FillerPlayer; this says when it really sounds and when it stopped, as a mouth scale
+ * The sound itself is played by FillerPlayer (./filler-player.ts); this says when it really sounds and when it stopped, as a mouth scale
  * (shared/behaviors/voice-call/mouth.ts) given to a sink that tells every stage that shows her (this window's stage, the other
  * window, the full-screen Unbound page: src/wiring/voice-wiring.ts fillerMouth). Pure: no DOM, no audio.
  *

@@ -5,17 +5,18 @@ import { PerspectiveCamera, Quaternion, Vector3, Box3 } from 'three';
 import { WindowBody } from '../../src/unbound/window-mode/window-body';
 import { createBundledIdle } from '../../src/unbound/motion/bundled-idle';
 import { cameraBasis, framingCamera, framingTopBand } from '../../src/stage';
-import { geneFigure, TRACKED } from './unbound-gene';
+import { geneFigure, TRACKED, type GeneEdit } from './unbound-gene';
 import { shippedIdle } from './unbound-idle-stream';
 
 export const WINDOW = { width: 420, height: 640 } as const;
 export const DEG = 180 / Math.PI;
 
-export async function windowGene(seed = 7) {
-  const { fixture, figure } = await geneFigure({ xM: 0, depthM: 0 });
+/** `idleSeed`: the seed her learned idle starts from (the stage's is random; 11 unless a test compares two). */
+export async function windowGene(seed = 7, idleSeed = 11, edit?: GeneEdit) {
+  const { fixture, figure } = await geneFigure({ xM: 0, depthM: 0, ...(edit ? { edit } : {}) });
   const idle = await shippedIdle();
   let s = seed; const random = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  const body = new WindowBody(figure, async heightM => createBundledIdle(heightM, idle, 11), random);
+  const body = new WindowBody(figure, async heightM => createBundledIdle(heightM, idle, idleSeed), random);
   await new Promise(resolve => setImmediate(resolve)); // the idle is made
   // The window stage's bounds (bind pose at the origin) and its full-body framing, lifted by her floor (window-stage.ts).
   const width = (() => { const mesh = fixture.mesh, y = mesh.position.y; mesh.position.y = 0; mesh.updateMatrixWorld(true); const box = new Box3().setFromObject(mesh); mesh.position.y = y; mesh.updateMatrixWorld(true); return box.max.x - box.min.x; })();

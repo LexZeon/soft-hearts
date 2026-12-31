@@ -30,8 +30,11 @@ export function probeHeadContact(mesh: SkinnedMesh, head: Bone, eyes: readonly B
     const yValues: number[] = [], xValues: number[] = [];
     const attribute = mesh.geometry.getAttribute('position');
     const point = new Vector3();
+    // Once: localToWorld and worldToLocal would walk the whole bone chain again for every vertex (about a second on a large VRM).
+    mesh.updateWorldMatrix(true, false); head.updateWorldMatrix(true, false);
+    const toHead = head.matrixWorld.clone().invert();
     for (let index = 0; index < (attribute?.count ?? 0); index++) {
-      mesh.getVertexPosition(index, point); mesh.localToWorld(point); head.worldToLocal(point); point.sub(eyeCenter);
+      mesh.getVertexPosition(index, point); point.applyMatrix4(mesh.matrixWorld).applyMatrix4(toHead); point.sub(eyeCenter);
       const x = point.dot(right), y = point.dot(up), z = point.dot(forward);
       if ([x, y, z].every(Number.isFinite) && Math.abs(x) <= spacing * 3 && y >= spacing * 0.12 && y <= Math.min(spacing * 6, height * 0.22) && Math.abs(z) <= spacing * 4) {
         yValues.push(y); xValues.push(Math.abs(x));

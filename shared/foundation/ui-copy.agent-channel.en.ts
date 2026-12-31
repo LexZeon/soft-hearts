@@ -1,0 +1,86 @@
+/**
+ * The "Claude internal channel" page (src/safety/AgentChannelPanel.ts, agent-channel-hints.ts) and a few more lines the English
+ * interface still showed in Chinese (the 2026-12-21 trial: the whole page; docs/claude/2026-12-21-trial-c.md). Authored copy only.
+ */
+export const ENGLISH_AGENT_CHANNEL_UI_COPY: Readonly<Record<string, string>> = {
+  // the page
+  '正在读取内部通道状态…': 'Reading the internal channel state…',
+  '已关闭 · 没有在监听，也没有口令文件。': 'Off · not listening, and there is no token file.',
+  '已开启，但没有在监听。请关闭再打开一次。': 'On, but not listening. Turn it off and on again.',
+  '{0} 个 Claude 已连接': '{0} Claude connected',
+  '还没有 Claude 连接': 'No Claude connected yet',
+  '已开启 · 只接受本机当前用户 · {0}': 'On · only the current user of this computer · {0}',
+  ' · 最近：{0}（{1}，{2}）': ' · Latest: {0} ({1}, {2})',
+  '{0} 分钟前': '{0} min ago',
+  '刚刚': 'just now',
+  '已打开 · 你对自己的 Claude 说的、在设置里点的，直接做，不再弹窗确认；每次都会显示“由 Claude 操作”。要你同意的（隐私、花钱、删除等），Claude 要带上你在对话里说的原话才做。在桌宠聊天里对她说的，仍然先给你选项或弹窗确认。':
+    'On · what you tell your own Claude, or click in settings, is done without a confirmation window; every time it shows “Done by Claude”. For things that need your consent (privacy, spending money, deleting and so on), Claude has to carry your own words from the conversation. What you say to her in the companion chat still gets choices or a confirmation window first.',
+  '已关闭 · 这个开关的设置文件读不出来，先关着；打开一次就会重新记下。': 'Off · the settings file for this switch cannot be read, so it stays off; turn it on once and it is saved again.',
+  '已关闭 · 你关掉的，会一直记着。需要确认的操作都会弹窗问你；内部通道照以前一样由下面的开关决定。': 'Off · you turned it off and that is remembered. Actions that need confirmation ask you in a window; the internal channel is decided by the switch below, as before.',
+  '由 Claude 操作：{0}': 'Done by Claude: {0}',
+  '内部通道': 'internal channel',
+  '重新接上': 'Reconnect', '复制这段': 'Copy',
+  '三方互通：你的 Claude、和她聊天、设置互相通着（默认打开）': 'Three-way link: your Claude, chatting with her and settings work together (on by default)',
+  '打开时，你本机的 Claude Code 自动接上；你对它说的事直接做，每次都会显示“由 Claude 操作”；要你同意的（隐私、花钱、删除等），它要带上你在对话里说的原话才做，没有就不做；改角色卡、换模型前先备份，能撤回的可以撤回，删除的记忆先进回收站。摄像头、麦克风、屏幕、电脑声音和付费语音仍然默认关，你说了才开。在桌宠聊天里对她说的，仍然先给你选项或弹窗确认。关掉后回到以前：内部通道关闭，需要确认的都弹窗。':
+    'While on, the Claude Code on this computer connects by itself. What you tell it is done right away and shows “Done by Claude” every time. For things that need your consent (privacy, spending money, deleting and so on) it must carry your own words from the conversation, and does nothing without them. It backs up before changing a character card or model, undoable things can be undone, and deleted memories go to the recycle bin first. Camera, microphone, screen, computer sound and paid voices stay off by default until you say so. What you say to her in the companion chat still gets choices or a confirmation window first. Turn it off to go back to before: the internal channel closes and everything that needs confirmation asks you.',
+  '允许 Claude 通过内部通道操作 soft hearts': 'Let Claude operate soft hearts through the internal channel',
+  '“三方互通”打开时一直开着。关掉三方互通后由这里决定（默认关闭）：你本机的 Claude 可以读取状态、切换角色、调整少量设置；导入角色卡、载入模型、试听语音会先在这里弹窗问你。':
+    'Always on while the three-way link is on. With the link off, this decides (off by default): the Claude on this computer can read the state, switch characters and change a few settings; importing a character card, loading a model or previewing a voice asks you here first.',
+  '始终不开放：密钥、运行命令、任意读写文件、改“三方互通”以外的权限，以及永久删除记忆（只能先进回收站）。每次调用在配置目录 dev/agent-channel-audit.jsonl 记一行（工具、结果、耗时），不记参数和聊天内容。':
+    'Never open: keys, running commands, unrestricted file access (importing a character card or loading a model needs your confirmation), permissions other than the three-way link, and permanently deleting memories (they can only go to the recycle bin first). Every call adds one line to dev/agent-channel-audit.jsonl in the profile folder (tool, result, time taken), with no parameters and no chat content.',
+  '撤回：{0}': 'Undo: {0}',
+  '已执行': 'Completed', '已拒绝': 'Denied', '没有成功': 'Failed', '参数不对': 'Invalid input',
+  '换回「{0}」': 'Switch back to “{0}”', '把她的反应倾向改回原来的值': 'Restore her reaction tendencies', '把「{0}」重新关联到「{1}」': 'Link “{0}” to “{1}” again',
+  '换回模型「{0}」': 'Switch back to the model “{0}”', '把「{0}」的声音改回原来的': 'Restore {0}’s voice', '重新打开朗读': 'Turn reading aloud back on',
+  '再把桌宠藏起来': 'Hide companion again', '把朗读声音的设置改回去': 'Restore voice settings',
+  '把「{0}」从回收站找回来': 'Bring “{0}” back from the recycle bin', '把「{0}」删掉的记忆放回去': 'Restore {0}’s memories', '把她记得的歌放回去': 'Restore remembered songs',
+  '关掉{0}': 'Turn off: {0}', '把「{0}」的模型换回「{1}」': 'Change {0}’s model back to “{1}”', '把「{0}」改回原来的样子': 'Put “{0}” back as it was', '把「{0}」改回 {1}': 'Set “{0}” back to {1}',
+  // why an undo did not happen, or a voice change stopped (electron/safety/agent-channel/tools/; names go in through src/foundation/host-line.ts)
+  '没有可以撤回的操作了（可能已经撤回、过了 30 分钟，或之后又有新的操作）。': 'There is nothing to undo (it may be undone already, be more than 30 minutes old, or something newer was done since).',
+  '要撤回的操作已经变了，没有撤回。': 'The action to undo has changed, so nothing was undone.',
+  '朗读之后又改过了，没有撤回。': 'Reading aloud was changed again since, so nothing was undone.',
+  '「她的声音」之后又改过了，没有撤回。': 'Her voice was changed again since, so nothing was undone.',
+  '她的声音之后又改过了，没有撤回。': 'Her voice was changed again since, so nothing was undone.',
+  '「{0}」的声音之后又改过了，没有撤回。': '{0}’s voice was changed again since, so nothing was undone.',
+  '设置中刚选的声音还没写进这个角色，没有撤回。': 'The voice just picked in the settings has not reached this character yet, so nothing was undone.',
+  '百炼的模型和音色之后又改过了，没有撤回。': 'The voice settings kept with this model were changed again since, so nothing was undone.',
+  '新角色的默认声音现在是付费的，改回去会花钱，没有撤回。': 'The default voice for new characters is a paid one now, and going back would cost money, so nothing was undone.',
+  '现在改回去，朗读就会开始花钱，没有撤回；要用付费声音请重新设置。': 'Going back now would make reading aloud start to cost money, so nothing was undone. To use a paid voice, set it again.',
+  '和模型一起记着的那一份已经改回去了，她的角色卡没有动：{0}': 'What is kept with the model was put back; her character card was left as it is: {0}',
+  '之后又换过角色了，没有撤回。': 'The character was switched again since, so nothing was undone.', '之后换过角色了，没有撤回。': 'The character was switched since, so nothing was undone.',
+  '她的反应倾向之后又改过了，没有撤回。': 'Her reaction tendencies were changed again since, so nothing was undone.',
+  '现在载入的模型已经不是原来的那个，没有撤回；先载入原来的模型，再用“关联当前模型”。': 'The model loaded now is not the one from before, so nothing was undone. Load that model first, then use “Link current model”.',
+  '「{0}」已经关联了模型，没有撤回。': '“{0}” already has a model linked, so nothing was undone.',
+  '已经换成别的角色了，没有撤回；先换回「{0}」再试。': 'Another character is on now, so nothing was undone. Switch back to “{0}” and try again.',
+  '模型之后又换过了，没有撤回。': 'The model was changed again since, so nothing was undone.', '模型之后换过了，没有撤回。': 'The model was changed since, so nothing was undone.',
+  '「{0}」之后又改过了，没有撤回。': '“{0}” was changed again since, so nothing was undone.', '{0}之后又改过了，没有撤回。': '{0} was changed again since, so nothing was undone.',
+  '确认期间「{0}」的声音变了，这次什么都没改；需要的话请重新请求。': '{0}’s voice changed while this was waiting, so nothing was changed. Ask again if you still want it.',
+  '设置中刚选的声音还没写进这个角色，这次没有改动。请核对后再试。': 'The voice just picked in the settings has not reached this character yet, so nothing was changed. Check it, then try again.',
+  '确认期间「新角色的默认声音」变了，这次什么都没改；需要的话请重新请求。': 'The default voice for new characters changed while this was waiting, so nothing was changed. Ask again if you still want it.',
+  '确认期间角色、模型或声音设置变了，这次什么都没改；需要的话请重新请求。': 'The character, the model or the voice settings changed while this was waiting, so nothing was changed. Ask again if you still want it.',
+  '排队期间角色、模型或声音设置变了，可能影响谁来朗读或是否收费，这次什么都没改。请核对后再试。': 'The character, the model or the voice settings changed while this was waiting, which may change who reads or whether it costs money, so nothing was changed. Check them, then try again.',
+  '朗读设置已经保存，但角色、模型或声音设置随后变了，没有继续写角色卡。请核对后再试。': 'The reading settings were saved, but then the character, the model or the voice settings changed, so her character card was not written. Check them, then try again.',
+  '怎么接上 Claude': 'How to connect Claude',
+  'Claude Code：三方互通打开时会自动接上；没接上时在终端运行一次下面这行。': 'Claude Code: connects by itself while the three-way link is on; if it did not, run the line below once in a terminal.',
+  'Claude 桌面版：设置 → 开发者 → 编辑配置，把下面的 mcpServers 合并进 claude_desktop_config.json，保存后重启 Claude 桌面版。': 'Claude desktop app: Settings → Developer → Edit config, merge the mcpServers below into claude_desktop_config.json, save and restart the app.',
+  // the banner when the link needs the user (shared/safety/channel-link-attention.ts)
+  '你的 {0} 连着的不是现在这个版本的 soft hearts，点一下就改过来。': 'Your {0} is connected to another version of soft hearts, not this one. One click moves it over.',
+  '这次没能接上你的 {0}，聊天不受影响。': 'Could not connect to your {0} this time. Chat is not affected.',
+  '没看出你的 {0} 连着的是不是现在这个版本的 soft hearts。': 'Could not tell whether your {0} is connected to this version of soft hearts.',
+  '接好了，新开的 {0} 会话里就能用。': 'Connected. It works in new {0} sessions.',
+  '还是没成，原因写在设置的「内部通道」那一块。': 'Still not working. The reason is in the internal channel section of the settings.',
+  '先不管': 'Not now',
+  '正在改…': 'Working on it…',
+  // character page, 更真实的情绪
+  '已到期关闭': 'Expired and turned off',
+  '一直开着，不会自动关闭': 'Always on; it does not turn itself off',
+  '到 {0} 月 {1} 日 {2}:{3} 自动关闭': 'Turns itself off on {0}/{1} at {2}:{3}',
+  // voice notes
+  '通话没有开始。': 'The call did not start.',
+  '还没有填 Drama 3 的 Key，先用全局的朗读声音。': 'No Drama 3 key yet; using the global read-aloud voice for now.',
+  '还没有填百炼的连接和 Key，先用全局的朗读声音。': 'No Bailian connection and key yet; using the global read-aloud voice for now.',
+  // moving a card to the recycle bin, and the offline component dialogs (main process)
+  '角色卡已放进回收站；她的一部分记忆没能从原处删掉，回收站里有完整的一份。': 'The character card is in the recycle bin; part of her memory could not be removed from its old place, and a full copy is in the recycle bin.',
+  '导入离线感知组件': 'Import offline sensing components',
+  '感知组件': 'Sensing components',
+};

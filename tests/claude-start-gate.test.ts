@@ -215,7 +215,7 @@ test('a one-shot call waits at a cold gate held by another process, and goes whe
   try {
     const holder = gate.enterNow()!;
     let done = false;
-    const call = streamClaude(task, new AbortController().signal, () => {}, process.execPath, [fake.script], { gate }).finally(() => { done = true; });
+    const call = streamClaude(task, new AbortController().signal, () => {}, process.execPath, [fake.script], { firstResponseTimeoutMs: 180_000, gate }).finally(() => { done = true; });
     await pause(400);
     assert.equal(done, false, 'no process may start while another holds the cold gate');
     holder.release();
@@ -228,9 +228,9 @@ test('a one-shot call that finds the login gone pauses the gate; the next call f
   const { gate, events } = gateOn();
   const fake = await fakeOneShot([INIT, JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: LOGIN_LOST })]);
   try {
-    await assert.rejects(streamClaude(task, new AbortController().signal, () => {}, process.execPath, [fake.script], { gate }), /未登录/);
+    await assert.rejects(streamClaude(task, new AbortController().signal, () => {}, process.execPath, [fake.script], { firstResponseTimeoutMs: 180_000, gate }), /未登录/);
     assert.deepEqual(events, ['login-lost']);
-    await assert.rejects(streamClaude(task, new AbortController().signal, () => {}, process.execPath, [path.join(fake.root, 'missing.cjs')], { gate }),
+    await assert.rejects(streamClaude(task, new AbortController().signal, () => {}, process.execPath, [path.join(fake.root, 'missing.cjs')], { firstResponseTimeoutMs: 180_000, gate }),
       (error: unknown) => error instanceof ClaudeFailureError && error.detail === LOGIN_LOST, 'refused at the gate: the missing script was never run');
   } finally { await rm(fake.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); }
 });
@@ -262,7 +262,7 @@ const pause = (ms = 60) => new Promise(resolve => setTimeout(resolve, ms));
 const settle = () => new Promise(resolve => setImmediate(resolve));
 /** Real I/O (the temp folder) sits between the gate and the spawn: wait for what the test expects, then a little longer for what it must not see. */
 async function until(check: () => boolean, extraMs = 60): Promise<void> {
-  for (let i = 0; i < 400 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5));
+  for (let i = 0; i < 12_000 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5));
   await new Promise(resolve => setTimeout(resolve, extraMs));
 }
 
@@ -305,7 +305,7 @@ test('a spare that is started and asked nothing holds a cold gate only for the s
   const options = { binary: 'claude', model: 'sonnet', systemPrompt: '你好', spawn: fake.spawn, gate, timers: clock.timers };
   const spare = await ClaudeChatProcess.start(options);
   const next = ClaudeChatProcess.start(options);
-  await pause();
+  await pause(); // pause-ok: the second one waits
   assert.equal(fake.children.length, 1);
   clock.advance(CLAUDE_START_GATE.idleHoldMs);
   await until(() => fake.children.length >= 2, 0);

@@ -78,6 +78,11 @@ export interface AssistantStreamSink {
   text(text: string): void;
   /** A new model message began after one that wrote text (a tool call came between): the panel starts a new paragraph. */
   boundary(): void;
+  /**
+   * The model began a call of one of the app's tools (once per call): everything it wrote before the call has been read by now. `tool` is the
+   * bare name (without the server prefix), `id` the tool_use id: the host call that is this one waits for exactly this (call-order.ts).
+   */
+  toolStarted?(call: { tool: string; id?: string }): void;
   thinking(on: boolean): void;
   /** The init report passed: from now on the turn may use the app's tools. */
   verified?(): void;
@@ -126,6 +131,7 @@ export class AssistantStreamReader {
   private refusedIds = new Set<string>();
   private output = 0;
   private streamed = new Set<string>();
+  private ownCalls = new Set<string>();
   private current = '';
   private wroteText = false;
   private thinkingOn = false;
@@ -166,6 +172,7 @@ export class AssistantStreamReader {
         const block = inner.content_block ?? {};
         if (!ALLOWED_BLOCKS.has(block.type)) return this.unsafeStop(`${SLOT_AGENTS.channel.name} 助手意外请求了不开放的能力，已停止。`);
         if (block.type === 'tool_use' && !this.ownTool(block.name) && this.foreignTool(block, this.current) === 'stop') return 'stop';
+        if (block.type === 'tool_use' && this.ownTool(block.name)) this.ownCall(block.id, this.current, block.name);
         this.setThinking(block.type === 'thinking' || block.type === 'redacted_thinking');
         return 'ok';
       }
@@ -181,6 +188,7 @@ export class AssistantStreamReader {
       for (const block of blocks) {
         if (!ALLOWED_BLOCKS.has(block?.type)) return this.unsafeStop(`${SLOT_AGENTS.channel.name} 助手意外请求了不开放的能力，已停止。`);
         if (block.type === 'tool_use' && !this.ownTool(block.name) && this.foreignTool(block, typeof message.id === 'string' ? message.id : '') === 'stop') return 'stop';
+        if (block.type === 'tool_use' && this.ownTool(block.name)) this.ownCall(block.id, typeof message.id === 'string' ? message.id : '', block.name);
       }
       // Claude Code's own notices (API errors) travel as synthetic messages: never the reply.
       if (message.model === '<synthetic>' || typeof event.error === 'string') return 'ok';
@@ -211,6 +219,14 @@ export class AssistantStreamReader {
 
   private ownTool(name: unknown): boolean {
     return typeof name === 'string' && name.startsWith(ASSISTANT_TOOL_PREFIX) && /^[a-z][a-z0-9_]{0,63}$/.test(name.slice(ASSISTANT_TOOL_PREFIX.length));
+  }
+
+  /** One call of the app's own tools, announced once whether it comes as a stream block or as the finished message. */
+  private ownCall(id: unknown, messageId: string, name: string): void {
+    const key = typeof id === 'string' && id ? id : `${messageId}:${this.ownCalls.size}`;
+    if (this.ownCalls.has(key)) return;
+    this.ownCalls.add(key);
+    this.sink.toolStarted?.({ tool: name.slice(ASSISTANT_TOOL_PREFIX.length), ...(typeof id === 'string' && id ? { id } : {}) });
   }
 
   /** A tool_use outside this server: recorded once per call; a harmless one goes on (Claude Code refuses it itself), others stop. */

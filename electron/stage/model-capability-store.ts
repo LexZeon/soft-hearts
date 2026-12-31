@@ -1,12 +1,17 @@
+import { makeFolder } from '../foundation/at-once';
 import { constants } from 'node:fs';
-import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { copyFile, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-file';
-import { acceptCapabilityRecord, emptyCapabilityRecord, type ModelCapabilityRecord } from '../../shared/stage/model-capability-check';
+import { acceptCapabilityRecord, emptyCapabilityRecord, CAPABILITY_RECORDS_FULL, type ModelCapabilityRecord } from '../../shared/stage/model-capability-check';
 
 export const MODEL_CAPABILITIES_FILE = 'model-capabilities.json';
+/** How many are kept while there is something to make room with: records with no choice of the user's, which can be checked again. */
 export const MAX_MODEL_CAPABILITY_RECORDS = 64;
-const MAX_FILE_BYTES = 1_000_000;
+/** 关掉不等于删掉: records the user set by hand are never dropped; the room grows to here, then a new one is refused. */
+export const MAX_HAND_SET_CAPABILITY_RECORDS = 256;
+const MAX_FILE_BYTES = 8_000_000;
+const handSet = (record: ModelCapabilityRecord) => Object.keys(record.choices).length > 0;
 interface StoredCapabilities { version: 1; models: { modelKey: string; record: ModelCapabilityRecord }[] }
 const isKey = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -56,7 +61,7 @@ export class ModelCapabilityStore {
       let raw: unknown;
       try { raw = JSON.parse(text); } catch { this.preserve = true; return; }
       if (!isObject(raw) || raw.version !== 1 || !Array.isArray(raw.models)) { this.preserve = true; return; }
-      for (const row of raw.models.slice(-MAX_MODEL_CAPABILITY_RECORDS)) {
+      for (const row of raw.models) {
         const record = isObject(row) && isKey(row.modelKey) ? acceptCapabilityRecord(row.record) : null;
         if (!record) { this.preserve = true; continue; }
         this.records.delete(row.modelKey as string); this.records.set(row.modelKey as string, record);
@@ -71,7 +76,7 @@ export class ModelCapabilityStore {
   }
 
   /**
-   * Changes one model's record (a new one starts empty), keeps the newest MAX_MODEL_CAPABILITY_RECORDS and writes the file.
+   * Changes one model's record (a new one starts empty), makes room (makeRoom) and writes the file.
    * Returns the record as it now stands; `unchanged` skips the write when the change gives back the same record.
    */
   update(key: string, change: (record: ModelCapabilityRecord) => ModelCapabilityRecord): Promise<{ record: ModelCapabilityRecord; changed: boolean }> {
@@ -83,11 +88,23 @@ export class ModelCapabilityStore {
       if (!accepted) throw new Error('模型体检记录不正确。');
       const same = this.records.has(key) && JSON.stringify({ ...before, updatedAt: 0 }) === JSON.stringify({ ...accepted, updatedAt: 0 });
       if (same) return { record: structuredClone(before), changed: false };
+      const kept = this.records.get(key);
+      if (handSet(accepted) && !(kept && handSet(kept)) && [...this.records.values()].filter(handSet).length >= MAX_HAND_SET_CAPABILITY_RECORDS)
+        throw new Error(CAPABILITY_RECORDS_FULL);
       this.records.delete(key); this.records.set(key, accepted);
-      while (this.records.size > MAX_MODEL_CAPABILITY_RECORDS) this.records.delete(this.records.keys().next().value!);
+      this.makeRoom(key);
       await this.persist();
       return { record: structuredClone(accepted), changed: true };
     });
+  }
+
+  /** Over the usual room: the oldest without a choice of the user's go first, those never asked about before those asked (that costs a call again). */
+  private makeRoom(written: string): void {
+    const spare = [...this.records].filter(([key, record]) => key !== written && !handSet(record));
+    for (const [key] of [...spare.filter(([, record]) => !record.asked), ...spare.filter(([, record]) => record.asked)]) {
+      if (this.records.size <= MAX_MODEL_CAPABILITY_RECORDS) return;
+      this.records.delete(key);
+    }
   }
 
   async flush(): Promise<void> { await this.queue; }
@@ -95,7 +112,7 @@ export class ModelCapabilityStore {
   private async persist(): Promise<void> {
     if (this.state !== 'ready') return;
     try {
-      await mkdir(this.directory, { recursive: true });
+      await makeFolder(this.directory);
       if (this.preserve) {
         const stamp = new Date(this.now()).toISOString().replace(/[:.]/g, '-');
         const target = path.join(this.directory, `model-capabilities.unreadable-${stamp}.json`);

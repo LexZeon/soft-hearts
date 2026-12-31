@@ -12,6 +12,7 @@
 export { layFace, addRot, type FaceGoals } from './face-goals';
 export { headRegion, type HeadAt, type HeadContact, type HeadRegion, type HeadView } from './head-region';
 export { HerOutFace, faceLook, glance, type HerFaceBody, type HerFaceEnv, type HerFaceModel, type HerFaceOut } from './out-face';
+export { withActs } from './wants-stand';
 export { HerOutTouch, type HerMoodApi, type HerTouchPorts } from './out-touch';
 export { herGazeDebug } from './gaze-debug'; // I-169: developer mode shows where she looks
 export { HerOut, herTouchable, THINKING_MAX_MS, type HerOutApi, type HerOutPorts } from './out-page';

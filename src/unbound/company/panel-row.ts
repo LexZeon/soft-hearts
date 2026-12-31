@@ -5,10 +5,11 @@
  * rows. DOM only; the host decides (electron/unbound/company/host.ts).
  */
 import { uiText } from '../../foundation/ui-language';
+import { LEVEL_TAGS, levelOf } from '../../../shared/foundation/early-levels';
 import type { CompanyLook } from '../../../shared/unbound/company/presence';
 
 export const COMPANY_TEXT = Object.freeze({
-  title: '谁在场（Beta）', talking: '在和你说话', here: '在场', away: '没出来', add: '请她出来', remove: '请她回去',
+  title: '谁在场', talking: '在和你说话', here: '在场', away: '没出来', add: '请她出来', remove: '请她回去',
   noModel: '没有模型', full: '最多三位', cap: '先不加了',
   note: '最多三位同时在场；点谁就和谁说。',
 });
@@ -19,6 +20,7 @@ type Make = (tag: string, className: string, text?: string) => HTMLElement;
 export function companyRows(make: Make, look: CompanyLook | null, choose: (id: string, on: boolean) => void): HTMLElement[] {
   if (!look || look.entries.length < 2) return []; // only one card: nobody else could come
   const rows: HTMLElement[] = [make('div', 'senses-title senses-company-title senses-watch', uiText(COMPANY_TEXT.title))]; // one line above the section, none between its rows (three fit without scrolling)
+  rows[0]!.append?.(make('span', 'experimental-tag', uiText(LEVEL_TAGS[levelOf(['company'])])));
   for (const entry of look.entries) {
     const row = make('div', 'senses-row');
     row.dataset.sense = 'company';

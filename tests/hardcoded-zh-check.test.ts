@@ -24,6 +24,17 @@ test('new hard-coded Chinese in interface code is reported', () => {
     ['全新的提示文字', '加粗的字', '失败了', '成功了', '悬停提示'].sort());
 });
 
+test('Chinese punctuation joined to translated words is reported: a template of marks only, or a mark given to join', () => {
+  const source = [
+    "el.textContent = `${name}：${value}。`;",
+    "el.title = list.join('、');",
+    "el.title = uiTemplate`已选 ${list.join('；')}`;",
+  ].join('\n');
+  assert.deepEqual(texts(scanTs('src/fake/Panel.ts', source, new Set(['、', '；']))), ['：', '。', '、', '；']);
+  // Looked up, or only reading a text: nothing to report.
+  assert.deepEqual(scanTs('src/fake/Panel.ts', "el.title = uiText('{0}：{1}', a, b) + list.join(uiText('、')); const parts = text.split('；'); const en = `“${word}” (${n})…`;"), []);
+});
+
 test('copy that goes through the language layer, comments, logs, regexes and marked lines are not counted', () => {
   const source = [
     "// 注释里的中文不算",
@@ -71,4 +82,10 @@ test('the Unbound input box is fixed (2026-11-19): it is out of the baseline and
   const baseline = loadBaseline();
   assert.equal(baseline['src/unbound/input.html'], undefined);
   assert.equal(baseline['src/unbound/input.ts'], undefined);
+});
+
+test('only the first argument of uiText is looked up: Chinese in the others is reported', () => {
+  assert.deepEqual(scanTs('src/a.ts', "const a = uiText('{0}：{1}', name, more ? `这个没有：${x}` : '');").map((hit: { text: string }) => hit.text), ['这个没有：']);
+  assert.deepEqual(scanTs('src/a.ts', "const a = uiText('他说，{0}', why.join('；'));").map((hit: { text: string }) => hit.text), ['；']);
+  assert.deepEqual(scanTs('src/a.ts', "const a = uiText(on ? '开着' : '关着', uiText('五点'));"), []);
 });

@@ -29,6 +29,7 @@ export class VoiceKeepRecorder {
   private capped = false;
   private readonly pending = new Set<Promise<void>>();
   private readonly replyClock = new Map<string, number>();
+  private opening = 0;
   constructor(private readonly ports: VoiceKeepRecorderPorts) {}
 
   /** The disk was measured again (start, a sweep, 清空): keeping may go on once it is under the cap. */
@@ -36,6 +37,8 @@ export class VoiceKeepRecorder {
     this.bytes = bytes;
     if (bytes < VOICE_KEEP_SIZE_CAP_BYTES) this.capped = false;
   }
+  /** The switch was flipped: a sentence begun before is not kept, even when it is on again by the time it ends. */
+  switched(): void { this.opening++; }
   get isCapped(): boolean { return this.capped; }
   /** Every write started so far has finished (tests; the app never waits for it). */
   async idle(): Promise<void> { while (this.pending.size) await Promise.allSettled([...this.pending]); }
@@ -52,6 +55,8 @@ export class VoiceKeepRecorder {
       const card = this.ports.character();
       const replyAt = this.replyStart(info.replyId, at);
       const chunks: Buffer[] = [];
+      const opening = this.opening; // asked again when the sentence ends, and again when its write gets its turn
+      const still = (): boolean => { try { return opening === this.opening && this.ports.available() && this.ports.on(); } catch { return false; } };
       let size = 0, over = false;
       return {
         audio: data => {
@@ -63,11 +68,11 @@ export class VoiceKeepRecorder {
           } catch { over = true; chunks.length = 0; }
         },
         done: () => {
-          if (over || !size) return;
+          if (over || !size || !still()) return;
           const entry: KeptSentence = { at, characterId: card?.id ?? null, characterName: card?.name ?? null, provider: info.provider, voiceId: info.voiceId,
             ...(info.model ? { model: info.model } : {}), text: info.text, ...(info.readAs && info.readAs !== info.text ? { readAs: info.readAs } : {}),
             replyId: info.replyId ?? null, sentenceIndex: info.segmentIndex ?? null, replyAt };
-          const job = this.ports.store.keep(entry, Buffer.concat(chunks)).then(written => { this.bytes += written; })
+          const job = this.ports.store.keep(entry, Buffer.concat(chunks), still).then(written => { this.bytes += written; })
             .catch(error => { try { this.ports.failed?.(error); } catch { /* nothing */ } })
             .finally(() => { this.pending.delete(job); });
           this.pending.add(job);

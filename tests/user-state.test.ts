@@ -15,6 +15,7 @@ import {
 } from '../shared/senses/user-state';
 import { formatUserStateLine } from '../src/mood/MoodPanel';
 import type { VoiceTextLeg, VoiceTextSettlement } from '../electron/voice/voice-text-continuation';
+import { until as waitUntil } from './helpers/until';
 
 const MIN = 60_000;
 const provider = { kind: 'claude' as const, baseUrl: 'https://user-state.invalid/v1', model: 'fixture' };
@@ -152,7 +153,8 @@ test('the private lines: chat names state, age, confidence and reason; the inner
   store.note('gene', { state: 'tired', confidence: 0.8, reason: '加班到很晚' }, 0);
   const chatLine = store.chatContext('gene', 20 * MIN);
   assert.match(chatLine, /^你对用户此刻状态的判断：累（约20分钟前，把握0\.8，加班到很晚）。/);
-  assert.match(chatLine, /按性格自然体现，别说出这个判断，别因此说教或劝用户找别人/);
+  assert.match(chatLine, /这是你自己心里的判断。$/);
+  assert.doesNotMatch(chatLine, /别|不要|体现/);
   const inner = store.innerLoopContext('gene', 20 * MIN);
   assert.match(inner, /^你对用户此刻状态的判断：累（约20分钟前，加班到很晚）/);
   assert.ok(inner.length < chatLine.length);
@@ -288,10 +290,7 @@ test('developer mode: dev/user-state.jsonl gets time, state and confidence only'
     await chat(service, 'c', '好多了', { state: 'calm', confidence: 0.8, reason: '另一个原因' });
     const file = path.join(directory, 'dev', 'user-state.jsonl');
     let text = '';
-    for (let waited = 0; waited < 3000; waited += 50) {
-      try { text = await readFile(file, 'utf8'); if (text.trim().split('\n').length >= 2) break; } catch { /* Not written yet. */ }
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
+    await waitUntil(async () => (text = await readFile(file, 'utf8').catch(() => '')).trim().split('\n').length >= 2);
     const lines = text.trim().split('\n').map(line => JSON.parse(line));
     assert.equal(lines.length, 2);
     assert.deepEqual(lines.map(line => [line.state, line.confidence]), [['tired', 0.8], ['calm', 0.8]]);

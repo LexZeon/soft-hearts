@@ -232,10 +232,16 @@ test('C walk mask: while she walks her clips leave her hips and legs to her gait
   const [hips, leg, knee, arm, chest] = skeletonBones;
   const turn = new Quaternion().setFromEuler(new Euler(0.4, 0, 0));
   const memo = new Map<Bone, Quaternion>();
+  let after: unknown = null;
   const inner: FigureMotionLayer = { armsHeld: 0.5, beforeUpdate: () => {}, restore: () => { for (const [bone, q] of memo) bone.quaternion.copy(q); memo.clear(); },
-    frame: () => { for (const bone of [hips, leg, knee, arm, chest]) { memo.set(bone, bone.quaternion.clone()); bone.quaternion.multiply(turn); } } };
+    frame: () => { for (const bone of [hips, leg, knee, arm, chest]) { memo.set(bone, bone.quaternion.clone()); bone.quaternion.multiply(turn); } },
+    afterBody: remember => { after = remember; } };
   const mask = new WalkMask().over(inner, mesh);
   assert.equal(mask.armsHeld, 0.5);
+  // Her hands on her body (叉腰) run in the held layer's afterBody: the mask passes it on, or the contact never runs in the app (12-09).
+  const remember = (): void => {};
+  mask.afterBody(remember);
+  assert.equal(after, remember, "the held layer's afterBody is passed on");
   const angle = (bone: Bone) => bone.quaternion.angleTo(new Quaternion()) * 180 / Math.PI;
   const frame = (walking: boolean) => { mask.restore(); mask.setWalking(walking); mask.frame(1 / 60); return { legs: Math.max(angle(hips), angle(leg), angle(knee)), arm: angle(arm), chest: angle(chest) }; };
   const standing = frame(false);
@@ -283,8 +289,12 @@ test('H on Gene: her procedural life moves her head standing, fades out (eased) 
     assert.ok(Math.max(...free) > 0.004, `standing: her head and weight move a little (${Math.max(...free).toFixed(4)} rad)`);
     const held = run(2, true);
     assert.ok(Math.max(...held.slice(-30)) < 1e-3 && gazeSize() < 1e-3, `under a peek or a pull it has faded out (${Math.max(...held.slice(-30)).toFixed(5)} rad, gaze ${gazeSize().toFixed(5)})`);
-    const steps = held.slice(1).map((v, k) => Math.abs(v - held[k]));
-    assert.ok(Math.max(...steps) < 0.002, `eased out, never cut (largest change ${Math.max(...steps).toFixed(5)} rad per frame)`);
+    // Eased, never cut: no frame takes more than a tenth of where it started from (a tilt of her own may be under way then, so the
+    // bound scales with it), and the change per frame itself changes gradually (a cut is a jump in that).
+    const steps = held.slice(1).map((v, k) => Math.abs(v - held[k])), from = Math.max(held[0], 0.02);
+    const bends = steps.slice(1).map((v, k) => Math.abs(v - steps[k]));
+    assert.ok(Math.max(...steps) < from * 0.1, `eased out, never cut (largest change ${Math.max(...steps).toFixed(5)} rad per frame from ${held[0].toFixed(4)})`);
+    assert.ok(Math.max(...bends) < from * 0.03, `the fade bends smoothly (${Math.max(...bends).toFixed(5)} rad per frame²)`);
     const back = run(4, false);
     assert.ok(Math.max(...back) > 0.002, 'and comes back');
     face.attach(null);

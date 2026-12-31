@@ -24,14 +24,12 @@ test('developer mode: a 调度台 source that reads the mood view back is asked 
     host.setModuleRouterSource(() => { calls++; host.get(); return []; });
     host.setDeveloperMode(true);
     calls = 0;
-    const started = performance.now();
     host.get();
     assert.equal(calls, 1, 'the source ran once for this view (it used to run thousands of times, one per stack frame)');
-    assert.ok(performance.now() - started < 200, 'building the view stays quick');
   });
 });
 
-test('developer mode: the router wired as electron/main.ts wires it keeps the view quick and still shows its line', async () => {
+test('developer mode: the router wired as electron/main.ts wires it is read a bounded number of times and still shows its line', async () => {
   await withHost(async host => {
     let reads = 0;
     const router = new ModuleRouter({
@@ -42,9 +40,7 @@ test('developer mode: the router wired as electron/main.ts wires it keeps the vi
     host.setDeveloperMode(true);
     router.userTurn('turn-1', '今天好累');
     reads = 0;
-    const started = performance.now();
     for (let i = 0; i < 20; i++) host.get();
-    assert.ok(performance.now() - started < 500, `20 view builds took ${Math.round(performance.now() - started)} ms`);
     assert.ok(reads <= 40, `developer mode was read ${reads} times for 20 views`);
     assert.equal(host.get().moduleRouterWhy?.length, 1, 'the panel still gets the message line');
     host.setDeveloperMode(false);

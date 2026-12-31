@@ -17,7 +17,7 @@ import {
 } from './character-cards';
 
 /** What the decision needs from a card: its id, name and (host-only) model link. */
-export interface CharacterModelCard { id: string; name: string; modelPath?: string; language?: string }
+export interface CharacterModelCard { id: string; name: string; modelPath?: string; modelDigest?: string; language?: string }
 
 export type CharacterModelDecision =
   /** The current card already goes with this model. */
@@ -25,7 +25,7 @@ export type CharacterModelDecision =
   /** Rule 1: another card is linked to this model. */
   | { kind: 'switch'; id: string }
   /** Rule 2: an unlinked card with a matching name; link it (and switch, when it is not the current card). */
-  | { kind: 'bind'; id: string }
+  | { kind: 'bind'; id: string; movedFrom?: string }
   /** Rule 3: a new card for this model. */
   | { kind: 'create'; name: string };
 

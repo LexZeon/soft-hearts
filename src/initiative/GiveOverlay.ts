@@ -22,7 +22,8 @@ export interface GiveOverlayAPI {
   saveGivePicture(input: { id: string }): Promise<boolean>;
 }
 export interface GiveOverlayStage {
-  startGive(cue: GiveStageCue, onOutcome?: (id: string, outcome: GiveStageOutcome) => void): void;
+  /** False: this body has no hand that can hold it out (nothing shows; the overlay answers the host interrupted). */
+  startGive(cue: GiveStageCue, onOutcome?: (id: string, outcome: GiveStageOutcome) => void): boolean | void;
   takeGive(): boolean;
   withdrawGive(outcome?: 'not-taken' | 'interrupted'): void;
   giveAnchor(): { x: number; y: number; r: number } | null;
@@ -105,8 +106,10 @@ export class GiveOverlay {
     if (this.offer) this.stage.withdrawGive('interrupted');
     if (this.options.blocked?.() === true) { void this.api.giveAnswer({ id: offer.id, outcome: 'interrupted' }).catch(() => {}); return; }
     this.offer = offer; this.heldSince = null; this.captured = false;
-    this.stage.startGive({ id: offer.id, stage: offer.stage, prop: offer.prop, playful: offer.playful, picture: offer.picture, waitMs: offer.waitMs },
+    const started = this.stage.startGive({ id: offer.id, stage: offer.stage, prop: offer.prop, playful: offer.playful, picture: offer.picture, waitMs: offer.waitMs },
       (id, outcome) => this.ended(id, outcome));
+    // 2026-12-14 (as HandsOverlay.start): no hand of hers can hold it out, so nothing showed; the host hears interrupted once, no target.
+    if (started === false) { this.offer = null; this.target.hidden = true; void this.api.giveAnswer({ id: offer.id, outcome: 'interrupted' }).catch(() => {}); return; }
     this.loop();
   }
 

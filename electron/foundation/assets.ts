@@ -6,20 +6,34 @@ import { MODEL_FILE_EXTENSIONS } from "../../shared/foundation/model-format";
 
 export class AssetRegistry {
   private roots = new Map<string, string>();
-  /** `guard` (agent channel) runs after the file checks and right before the folder is granted to the renderer. */
-  async register(filePath: string, guard?: () => void): Promise<AssetRef> {
+  /** The files handed out: what the disk said of each then, and the token its address got. */
+  private files = new Map<string, { stamp: string; token: string }>();
+  /**
+   * An address stands for these bytes: everything that shows or remembers a file by its address (the stage, the previews, her body model)
+   * loads it again when the address is another one. So a file replaced in place since it was last handed out gets a new address (c638-4);
+   * the old one still opens. Seen from the size and times the check below asks for anyway: no file is read for this. Files beside it (a
+   * texture) are not looked at.
+   *
+   * `guard` (agent channel) runs after the file checks and right before the folder is granted to the renderer. */
+  async register(filePath: string, guard?: () => void, retryUrl?: string): Promise<AssetRef> {
     const file = await realpath(filePath);
-    if (!(await stat(file)).isFile()) throw new Error("所选资源不是文件。");
+    const info = await stat(file);
+    if (!info.isFile()) throw new Error("所选资源不是文件。");
     guard?.();
     const root = path.dirname(file);
+    const stamp = `${info.size}:${info.mtimeMs}:${info.ctimeMs}`, known = this.files.get(file);
+    const address = (id: string) => `mmd-asset://${id}/${encodeURIComponent(path.basename(file))}`;
+    // Explicit repick after missing textures: refresh just this model, not the folder or the old URL.
     const token =
-      [...this.roots].find(([, dir]) => dir === root)?.[0] ??
-      randomBytes(16).toString("hex");
+      known && address(known.token) === retryUrl ? randomBytes(16).toString("hex") :
+      known?.stamp === stamp ? known.token
+      : (known ? undefined : [...this.roots].find(([, dir]) => dir === root)?.[0]) ?? randomBytes(16).toString("hex");
     this.roots.set(token, root);
+    this.files.set(file, { stamp, token });
     return {
       path: file,
       name: path.basename(file),
-      url: `mmd-asset://${token}/${encodeURIComponent(path.basename(file))}`,
+      url: address(token),
     };
   }
   async resolve(urlString: string): Promise<string> {
@@ -66,5 +80,6 @@ export class AssetRegistry {
   }
   clear(): void {
     this.roots.clear();
+    this.files.clear();
   }
 }

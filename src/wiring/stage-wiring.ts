@@ -1,39 +1,56 @@
 // Renderer wiring, 舞台: the stage and its callbacks, the behaviour and input gates, hair/chest physics, music strength, blush calibration, model capabilities and the cursor tick (both windows).
 // Moved out of src/main.ts as it was (overhaul step 5: docs/claude/2026-11-16-src-main-split.md); src/main.ts calls the steps in order.
 // Nothing here runs on import (tests/renderer-golden.test.mjs).
+import { modelLidsLink } from './model-lids-wiring';
+import { modelArmsLink } from './model-arms-wiring';
+import type { ArmAbilityReport } from '../../shared/unbound/arm-ability';
 import { uiText, uiTemplate } from '../foundation/ui-language';
 import { conciseFailure } from '../settings';
 import type { ModelPhysicsSettingsPatch } from "../../shared/contracts";
 import { applyBehaviorGates } from "../stage";
+import { noteSpelling } from '../brain';
 import type { StageOptions, StageSurface } from '../stage';
 import { createWindowStage, followWindowStyle, pageStorage, UnboundWindowStage } from '../unbound/window-mode'; // I-154 / I-176 (not via ../unbound: see its index.ts)
 import { petSayPorts } from '../initiative';
 import { showSleepMurmur } from '../voice';
 import { type MotionLibraryControls } from '../actions/MotionLibrary';
-import { ModelCapabilitySync, bindCapabilityPreview } from '../stage';
+import { ModelCapabilitySync, bindCapabilityPreview, stageWork } from '../stage';
 import { onStageModelProfile } from '../stage';
+import type { ModelShown } from '../../shared/foundation/model-shown';
 import type { BlushCalibrationView } from '../../shared/mood';
-import { normalizeModelPhysicsSettings, type ModelPhysicsSettings, type ModelPhysicsState, type PhysicsQuality } from '../../shared/stage';
+import { normalizeModelPhysicsSettings, type ModelLidsView, type ModelPhysicsSettings, type ModelPhysicsState, type PhysicsQuality } from '../../shared/stage';
 import { normalizeMusicSettings, type MusicSettings } from '../../shared/senses';
 import { musicTasteOf } from '../../shared/senses'; // I-077 step 2: her taste (card trait)
 import { $, isPet, notify, text, updateStageStatus } from './shell-wiring';
-import { queueSave, recoveringPetView, save, settings, syncCamera, syncCameraMode } from './settings-wiring';
+import { queueSave, recoveringPetView, save, settings, syncCamera, syncCameraMode, updateSummary } from './settings-wiring';
 import { immersiveDeveloperMode, moodCompanion } from './mood-wiring';
 import { speech } from './voice-wiring';
 import { activeChat, hostVisible } from './chat-wiring';
 import { attentionPollWanted, noteUserGaze } from './user-attention-wiring'; // I-189
-import { rpsOverlay } from './initiative-wiring';
+import { herLineFree, rpsOverlay } from './initiative-wiring';
 import { characterState } from './cards-wiring';
 import { petFramingController, petPointer, petUI } from './pet-window-wiring';
 import { HeadTeller } from '../stage/head-teller';
+import { wireMoodShowTrial } from './mood-show-trial-wiring';
+import { wireWindowInertia } from './window-inertia-wiring'; // I-308
+import { wireStanceTrial } from './stance-trial-wiring'; // I-292: a capture handle, with the diagnostics flag only
+import { startSights } from './real-looking-wiring'; // I-107
+import { wireNearlySaid } from './nearly-said-wiring'; // 话到嘴边 (off by default)
+import { wireListening } from './listening-wiring'; // T-790 分级倾听 (on by default since 2026-12-14)
 import { blushCalibrationControls, characterPage, modelCapabilityPanel, motionLibraryControls, motionPreview } from './control-window-wiring';
 export let stage: StageSurface;
+/** What this window's stage last came to with a model (shared/foundation/model-shown.ts). */
+export let shownHere: ModelShown | null = null;
 export let cameraEditing = false;
 export let pointerTimer: ReturnType<typeof setInterval> | null = null;
 /** Latest per-model motion fit from the stage (adaptation layer step 2); the library may be created after it arrives. */
 export let motionFitView: Parameters<MotionLibraryControls['setMotionFit']>[0] = null;
 /** I-024 模型体检: this window's capability card for its stage, and (control window) the character page's 「这个模型能做什么」. */
 export let modelCapabilitySync: ModelCapabilitySync | null = null;
+/** I-281 step 2: 闭眼修整 on this window's model, as its stage last reported (the character page's row reads it when it is made). */
+export let modelLids: ModelLidsView | null = null;
+/** 2026-12-15: what her arms can do on this window's model, as its stage last reported (the check-up page's 「能做手势」 row reads it when it is made). */
+export let modelArms: ArmAbilityReport | null = null;
 export let blushCalibrationView: BlushCalibrationView | null = null;
 export let blushCalibrationUrl = '';
 export let blushCalibrationGeneration = 0;
@@ -59,7 +76,8 @@ export function applyStage(): void {
       if ((settings.model?.url ?? '') !== physicsTuningUrl) void refreshPhysicsTuning(); // R01: this model's lab tuning
       if (!isPet) void characterPage?.modelShown(settings.model?.url ?? ''); // C2: her small picture, once posed
     })
-    .catch((error) => notify(String(error), true));
+    .catch((error) => notify(String(error), true))
+    .finally(() => stageWork.stageReady()); // 2026-12-21: from here on this page's silence means it is stuck (electron/foundation/page-life/)
 }
 export function syncBehaviorGate(): void {
   // R29b: typing is not a window/camera adjustment; it only pauses new automatic behaviour.
@@ -85,7 +103,7 @@ export function syncModelPhysicsSupport(): void {
     text(`physics-${part}-support`, !settings.model ? uiText('载入模型后检查结构')
       : !support ? uiText('正在检查模型结构…')
       : support.supported ? uiText('当前模型支持此效果')
-      : uiTemplate`当前模型不可用：${support.reason ?? uiText('缺少可靠的局部物理结构')}`);
+      : uiTemplate`当前模型不可用：${uiText(support.reason ?? '缺少可靠的局部物理结构')}`);
   }
   const quality = $<HTMLSelectElement>('physics-quality');
   if (quality) quality.disabled = !modelPhysicsSettingsReady || modelPhysicsSaving;
@@ -253,7 +271,8 @@ export function wireModelCapabilities(): void {
   // I-024: the stage gets its capability card from its profile, haiku's checked matches and the user's choices (both windows).
   modelCapabilitySync = new ModelCapabilitySync({ api: window.desktop, apply: card => stage?.setModelCapabilities(card), onChange: state => modelCapabilityPanel?.update(state) });
   onStageModelProfile(profile => modelCapabilitySync?.profileBuilt(profile));
-  window.desktop.onModelCapabilities(update => modelCapabilitySync?.receive(update));
+  // A choice stored for a model: the card follows; a flipped 闭眼修整 loads the model again (I-281 step 2, both windows).
+  window.desktop.onModelCapabilities(update => { modelCapabilitySync?.receive(update); stage?.modelChoicesChanged(update); });
   if (isPet) bindCapabilityPreview(window.desktop, () => stage); // 试一下 from the character page plays on the companion's own stage
   if (isPet) window.desktop.onSoft(message => { if (message.kind === 'try') stage.softTry(message.request); }); // 「软软的」 page's 试一下 (the stage answers through reportSoft)
 }
@@ -269,15 +288,19 @@ export function createStage(): void {
     // 体验记录 (E2): her music tier, from the companion window only (the host ignores it unless the switch is on).
     onMusicTier: (tier, score) => { if (isPet) void window.desktop.noteMusicTier({ tier, score }).catch(() => {}); },
     onMusicVerdict: flip => { if (isPet) void window.desktop.noteJournalFact('music-verdict', flip).catch(() => {}); }, // I-053: the fast verdict flipped (numbers and a closed reason)
+    onCaughtLooking: event => { if (isPet) void window.desktop.noteJournalFact('caught-looking', { event }).catch(() => {}); }, // no-pet-ok: the window's existing name. 偷看你，被你抓到了: one closed word
     onGazeAttention: event => { if (isPet) void window.desktop.noteJournalFact('gaze', event).catch(() => {}); }, // I-081: she started / stopped looking at you, eye contact, a shy look-away (closed words)
+    onRealLook: event => { if (isPet) void window.desktop.noteJournalFact('real-looking', { event }).catch(() => {}); }, // no-pet-ok: the window's existing flag. I-107: one closed word for her mood
     onMusicReaction: (intent, scale) => { if (isPet) void window.desktop.noteJournalFact('music-reaction', scale === 1 ? { intent } : { intent, scale }).catch(() => {}); }, // I-077: a reaction to the song comes back to her mood (host gates it)
     musicTaste: () => musicTasteOf(characterState?.cards.find(card => card.id === characterState!.activeId)), // I-077 step 2: the active card's music taste (neutral when none)
     songMemory: isPet ? { match: sketch => window.desktop.songMemory({ op: 'match', characterId: characterState?.activeId ?? '', sketch }).then(r => r && 'id' in r ? r : null), learn: sketch => window.desktop.songMemory({ op: 'learn', characterId: characterState?.activeId ?? '', sketch }) } : undefined, // I-077 step 2: numbers to the host and back
     onBlushCue: stage => { if (isPet) void window.desktop.noteJournalFact('blush-stage', stage).catch(() => {}); }, onFirstShown: () => { if (isPet) void window.desktop.noteJournalFact('launch', null).catch(() => {}); }, onMotionGlitch: glitch => { if (isPet) void window.desktop.noteMotionGlitch(glitch).catch(() => {}); }, // 动作跳变记录 → 体验记录 (only while it is on)
     onMouthReading: reading => { if (isPet) void window.desktop.noteJournalFact('mouth-reading', reading).catch(() => {}); }, // 2026-11-22 嘴型记录 → 体验记录 (the host writes it only while it is on) // no-pet-ok: the companion window flag
     onSurprisePreviewState: state=>{if(!isPet){text('surprise-preview-status',state==='playing'?uiText('正在预览表情与头身 · 手暂未加入'):state==='partial'?uiText('部分效果受当前状态影响 · 手暂未加入'):state==='unsupported'?uiText('当前模型暂不支持表情试作'):uiText('试作已结束 · 原动作继续'));if(state==='idle')motionPreview?.finishLocal();}},
-    onPhysicsState: state => { modelPhysicsState = state; syncModelPhysicsSupport(); },
+    onPhysicsState: state => { modelPhysicsState = state; syncModelPhysicsSupport(); modelCapabilityPanel?.setGuessedSwing(state.guessed ?? null); },
     onMotionFit: view => { motionFitView = view; motionLibraryControls?.setMotionFit(view); if (!view) modelCapabilitySync?.modelCleared(); },
+    onModelLids: modelLidsLink({ keep: view => { modelLids = view; }, panel: () => modelCapabilityPanel }), // I-281 step 2: the character page's 闭眼修整 row
+    onModelArms: modelArmsLink({ keep: report => { modelArms = report; }, panel: () => modelCapabilityPanel, tell: report => { void window.desktop.noteJournalFact('arm-reach', report).catch(() => {}); } }), // 2026-12-15
     onFramingStateChange: () => { if (!petFramingController?.applying) queueMicrotask(() => petFramingController?.report()); },
     onCameraEditChange: enabled => {
       petFramingController?.invalidate();
@@ -290,7 +313,7 @@ export function createStage(): void {
     },
     // no-pet-ok: the existing name of the small window's controls
     onFaceAnchor: point => { petUI?.setFaceAnchor(point); if (petUI) headTeller.tell(petUI.headPoint, petUI.bubbleShown); rpsOverlay?.place(point, window.innerWidth, window.innerHeight); },
-    onSleepMurmur: murmur => { if (isPet) showSleepMurmur(petSayPorts({ ui: () => petUI, speech, voice: () => settings.voice, free: () => hostVisible && !document.hidden && !activeChat && !composing && !$<HTMLTextAreaElement>('chat-input').value.trim() }), murmur); }, // I-078: a rare silent "zzz…" while she sleeps (bubble only, no voice)
+    onSleepMurmur: murmur => { if (isPet) showSleepMurmur(petSayPorts({ ui: () => petUI, speech, voice: () => settings.voice, free: herLineFree }), murmur); }, // I-078: a rare silent "zzz…" while she sleeps (bubble only, no voice)
     onCameraChange: (camera) => {
       settings.camera = camera;
       if (!isPet) syncCamera();
@@ -299,12 +322,17 @@ export function createStage(): void {
         queueSave();
       }
     },
-    onStatus: (message) => {
-      updateStageStatus(message);
+    whileLoading: work => stageWork.during(work, () => { // who stands there once it is over: told to the host, and said on the control window's page
+      const seen = stage instanceof UnboundWindowStage ? stage.modelShown(work) : null;
+      if (seen) { shownHere = seen; if (!isPet) updateSummary(); } // no-pet-ok: the page's existing name for "this is her window"
+      return seen;
+    }),
+    onStatus: (message, phase) => {
+      updateStageStatus(message, phase);
     },
-    onError: (message) => {
+    onError: (message, from) => {
       text(isPet ? "pet-status" : "stage-status", immersiveDeveloperMode ? message : conciseFailure(message));
-      notify(message, true);
+      notify(message, true, undefined, from);
     },
   };
   // I-154 / I-176: both windows draw her with Unbound's engine (src/unbound/window-mode/; the control window's preview with its own narrow ports).
@@ -315,10 +343,14 @@ export function createStage(): void {
 }
 /** R29b: typing pauses new automatic behaviour; a focused field blocks body input. */
 export function wireInputGates(): void {
-  document.addEventListener('compositionstart', () => { composing = true; moodCompanion?.reset('composition'); syncBehaviorGate(); });
-  document.addEventListener('compositionend', () => { composing = false; syncBehaviorGate(); });
+  document.addEventListener('compositionstart', event => { composing = true; noteSpelling(event.target); moodCompanion?.reset('composition'); syncBehaviorGate(); });
+  document.addEventListener('compositionend', () => { composing = false; noteSpelling(null); syncBehaviorGate(); });
   document.addEventListener('focusin', syncBodyInputGate);
   document.addEventListener('focusout', () => queueMicrotask(syncBodyInputGate));
+  wireStanceTrial(() => stage); wireMoodShowTrial();
+  wireWindowInertia(() => stage); // I-308 她有分量 (off by default)
+  wireNearlySaid(() => stage);
+  wireListening(() => stage); // T-790 prototype 分级倾听: its cues (the companion window only; nothing moves while its knob is off)
 }
 /** The blush calibration of the shown model. */
 export async function wireBlushCalibration(): Promise<void> {
@@ -330,14 +362,16 @@ export async function wireBlushCalibration(): Promise<void> {
 }
 /** Every 100 ms: where pose sensing says you are (companion) and the cursor (follow-mouse). */
 export function startPointerFollow(): void {
+  if (isPet) startSights(() => stage, () => hostVisible && !document.hidden); // I-107: only while that feature is on. no-pet-ok: the window's existing flag
   pointerTimer = setInterval(() => {
     // I-081: where pose sensing says you are, for her gaze (companion window only; null while sensing gives nothing). Memory only.
     // I-189 #1, #2: the same answer carries the attention reading; while hidden it is still asked when her voice or a call needs it.
     if (isPet && ((hostVisible && !document.hidden) || attentionPollWanted())) void window.desktop.userGaze().then(reading => { stage.setUserGaze(reading); noteUserGaze(reading); }).catch(() => {});  // no-pet-ok: the existing companion window flag
     if (!settings.pet.followMouse || !hostVisible || document.hidden) return;
+    const accept = (stage as { beginCursorPoll?: () => () => boolean }).beginCursorPoll?.(); // T-711: the window stage only
     void window.desktop
       .pointer()
-      .then((pointer) => stage.setPointer(pointer))
+      .then((pointer) => { if (!accept || accept()) stage.setPointer(pointer); })
       .catch(() => {});
   }, 100);
 }

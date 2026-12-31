@@ -24,7 +24,7 @@ function wiring(t: TestContext) {
     getBounds() { return { ...this.bounds }; } getContentBounds() { return { x: this.bounds.x + 8, y: this.bounds.y + 31, width: this.bounds.width - 16, height: this.bounds.height - 39 }; }
     setBounds(next: Rect) { this.calls.push('setBounds'); this.bounds = { ...next }; this.emit('move'); }
   }
-  const controls = new Win({ x: 300, y: 100, width: 1260, height: 850 }); // content bottom band: y 742..942
+  const controls = new Win({ x: 300, y: 100, width: 960, height: 850 }); // content bottom band: y 742..942
   const companion = new Win({ x: 1000, y: 470, width: 400, height: 560 }); // her body covers the band
   const stage = { needs: { controls, store: { current: { pet: { clickThrough: true } } } }, petWindowDrag: { active: false } }; // no-pet-ok: the stage wiring's export and settings names
   const unboundWiring = { held: false, petHeld() { return unboundWiring.held; } }; // no-pet-ok: the Unbound wiring's export name
@@ -44,7 +44,7 @@ function wiring(t: TestContext) {
 test('the bubble reads the control window only while it is shown and not minimized; its events re-place the bubble at once', t => {
   const w = wiring(t);
   // The whole window first, then its input / send / stop band (content y 131..942: the bottom 200).
-  assert.deepEqual(w.source(), [{ x: 300, y: 100, width: 1260, height: 850 }, { x: 308, y: 742, width: 1244, height: 200 }]);
+  assert.deepEqual(w.source(), [{ x: 300, y: 100, width: 960, height: 850 }, { x: 308, y: 742, width: 944, height: 200 }]);
   w.controls.minimized = true; assert.equal(w.source(), null);
   w.controls.minimized = false; w.controls.visible = false; assert.equal(w.source(), null);
   w.controls.visible = true;

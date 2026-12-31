@@ -85,9 +85,12 @@ test('Gene: the bundled card declares 《地球投递须知》 with all 32 entri
   assert.deepEqual(gene.object?.entries.find(entry => entry.page === 12), { page: 12, text: '鸽子：监视设备，头一点一点就是在对焦。', source: '阴谋论电台' });
   // 2026-11-24 (user "带上"): the bundled Gene also declares the I-207 milestone, which she had never carried; it is left out of the persona pin like the object.
   assert.deepEqual(gene.milestone, { name: '这一单', notYet: '还没签收', reached: '已签收' });
-  const { object: _object, milestone: _milestone, ...rest } = gene;
+  // I-288 batch 2: her instrument (the square wave) is the one thing added to her voice; like the object it is checked here and left out of the pin, which did not move.
+  assert.equal(gene.voice?.instrument, 'square');
+  const { object: _object, milestone: _milestone, ...rest } = structuredClone(gene);
+  delete rest.voice?.instrument;
   const persona = createHash('sha256').update(JSON.stringify({ ...rest, persona: compileCharacterPersona(gene) })).digest('hex');
-  assert.equal(persona, 'c655701f42f8d392c54d080d3bd3300d48dbf8f20db72c5097088672776db6a1', 'her words, mood and voice are untouched: only the object and the milestone were added');
+  assert.equal(persona, 'c655701f42f8d392c54d080d3bd3300d48dbf8f20db72c5097088672776db6a1', 'her words, mood and voice are untouched: only the object, the milestone and her instrument were added');
 });
 
 // ---- the marker ----
@@ -259,7 +262,7 @@ test('edit and delete: only for a card with an object; a delete takes the note i
     assert.deepEqual(await objectNoteRequest({ action: 'object-note-delete', characterId: 'nobody', id: first!.id }, cardOf, host, recycled, take), { changed: false });
     assert.deepEqual(order, []);
     assert.deepEqual(await objectNoteRequest({ action: 'object-note-delete', characterId: 'gene', id: first!.id }, cardOf, host, recycled, take), { changed: true });
-    assert.equal(order.length, 2); assert.match(order[0]!, /^take:\{"kind":"object-note","characterId":"gene","count":1,"label":"她写在页边的一条批注","itemAt":\d+,"data":\{"kind":"object-note","note":\{"id":"[\w-]+","date":"2026-11-23","page":12,"text":"搭档说灯会灭，改过了"\}\}\}$/u);
+    assert.equal(order.length, 2); assert.match(order[0]!, /^take:\{"kind":"object-note","characterId":"gene","count":1,"label":"她写在页边的一条批注","itemAt":\d+,"data":\{"kind":"object-note","note":\{"id":"[\w-]+","date":"2026-11-23","page":12,"text":"搭档说灯会灭，改过了"\},"at":0\}\}$/u);
     assert.equal(order[1], 'removed', 'the bin copy is taken before the note is removed');
     assert.deepEqual((await host.objectNotes('gene')).map(note => note.id), [second!.id]);
     // Back from the bin: the same note, in its place; found twice it is not doubled.
@@ -394,8 +397,8 @@ test('her pages through the turn and the reply: a made-up page is recorded from 
 function readerFor(directory: string, relationships: Record<string, ObjectNote[]>, cards: Record<string, { object?: typeof BOOK }>): { reader: CharacterArchiveReader; opened: string[] } {
   const opened: string[] = [];
   const ports: ArchivePorts = {
-    profileDirectory: directory, card: id => cards[id], providerScopes: () => [], noteScope: scope => `${scope.characterId}:${scope.providerScope}`, noteSegments: () => [],
-    relationship: async id => { opened.push(id); return { ...emptyRelationship('2026-11-01'), ...(relationships[id] ? { objectNotes: relationships[id] } : {}) }; }, now: () => at(11, 30),
+    profileDirectory: directory, shown: () => '', card: id => cards[id], providerScopes: () => [], noteScope: scope => `${scope.characterId}:${scope.providerScope}`, noteSegments: () => [],
+    relationship: async id => { opened.push(id); return { ...emptyRelationship('2026-11-01'), ...(relationships[id] ? { objectNotes: relationships[id] } : {}) }; }, recording: () => true, now: () => at(11, 30),
   };
   return { reader: new CharacterArchiveReader(ports), opened };
 }

@@ -23,6 +23,13 @@ export interface ModelCapabilityHostPorts {
   broadcast(update: ModelCapabilityUpdate): void;
   now?(): number;
   timeoutMs?: number;
+  /**
+   * 2026-12-15 (docs/claude/2026-12-15-company-arm-hints.md): the content key of another model the app shows by this asset URL (someone else on
+   * the full-screen stage); null or a throw: not known. Absent: `viewOfModel` knows none.
+   */
+  keyOf?(modelUrl: string): Promise<string | null>;
+  /** c600 (T-1244 points 9, 10): a record changed (the user's choice, the check): told after the windows, so her next turn on stage reads it again. */
+  changed?(): void;
 }
 
 /**
@@ -41,6 +48,22 @@ export class ModelCapabilityHost {
   async view(): Promise<ModelCapabilityView> {
     const { modelKey, modelUrl } = await this.ports.current();
     if (!modelKey) return { modelKey: null, modelUrl, profile: null, record: null };
+    return this.viewOfKey(modelKey, modelUrl);
+  }
+
+  /**
+   * 2026-12-15 (docs/claude/2026-12-15-company-arm-hints.md): the same read for a model someone else on stage shows: that model's own profile,
+   * haiku's matches and the user's choices for it (the choices are stored per model content key, whichever window set them). Null when that
+   * model's key cannot be found now (not known: never the current model's record in its place).
+   */
+  async viewOfModel(modelUrl: string): Promise<ModelCapabilityView | null> {
+    if (!modelUrl || !this.ports.keyOf) return null;
+    let modelKey: string | null = null;
+    try { modelKey = await this.ports.keyOf(modelUrl); } catch { modelKey = null; }
+    return modelKey ? this.viewOfKey(modelKey, modelUrl) : null;
+  }
+
+  private async viewOfKey(modelKey: string, modelUrl: string): Promise<ModelCapabilityView> {
     return { modelKey, modelUrl, profile: await this.ports.profile(modelKey), record: this.ports.store.get(modelKey) };
   }
 
@@ -139,6 +162,7 @@ export class ModelCapabilityHost {
 
   private publish(modelKey: string, record: ModelCapabilityRecord): void {
     try { this.ports.broadcast({ modelKey, record }); } catch { /* A closed window reads the record again on its next model load. */ }
+    try { this.ports.changed?.(); } catch { /* a courtesy: the record is stored and broadcast anyway */ }
   }
 }
 

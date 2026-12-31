@@ -1,3 +1,5 @@
+import * as preloadActivity from '../electron/safety/preload-activity';
+import * as preloadSubscribe from '../electron/safety/preload-subscribe';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -52,6 +54,7 @@ test('actual typed preload forwards four metadata operations and retains null/ze
   const source = await readFile(new URL('../electron/safety/preload.ts', import.meta.url), 'utf8');
   let api: any; const calls: unknown[][] = [];
   const context = { process: { platform: 'win32' }, require: (name: string) => {
+    if (name === './preload-activity') return preloadActivity; if (name === './preload-subscribe') return preloadSubscribe;
     assert.equal(name, 'electron'); return { contextBridge: { exposeInMainWorld: (name: string, value: unknown) => { assert.equal(name, 'desktop'); api = value; } },
       ipcRenderer: { invoke: (...args: unknown[]) => { calls.push(args); return Promise.resolve(); } } };
   }, exports: {} };

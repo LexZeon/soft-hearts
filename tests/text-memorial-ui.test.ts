@@ -1,10 +1,14 @@
+import { EraseRecordedOption } from '../src/memory/EraseRecordedOption';
+import { closeDrawerOnEscape } from '../src/memory/drawer-escape';
 import * as uiCopy from '../src/foundation/ui-language';
 const { uiText, uiHtml, uiMarkup, uiTemplate } = uiCopy;
+import { uiOriginLabels } from '../src/foundation/host-line';
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { TextMemorialOfferController, TextMemorialDeliveredHistory } from '../src/memory/TextMemorialOffer';
 import { TextMemorialPanel } from '../src/memory/TextMemorialPanel';
 import { ProfileViewGate } from '../src/memory/ProfileViewGate';
+import { focusBack } from '../src/foundation/focus-back';
 import { trimReplyHistory } from '../src/brain/reply-history';
 import { readFileSync } from 'node:fs';
 import { transformSync } from 'esbuild';
@@ -32,7 +36,7 @@ test('controls append only the host-presented exact invitation and origin once',
   const source=readRendererSource();
   const match=source.match(/const delivered = new TextMemorialDeliveredHistory\(event => \{([\s\S]*?)\n    \}\);/); assert.ok(match);
   const bodies:{textContent:string;parentElement:{querySelector:()=>{textContent:string}}}[]=[];
-  const create=new Function('uiText','uiHtml','uiMarkup','uiTemplate','TextMemorialDeliveredHistory', 'addMessage', 'trimReplyHistory', `let history=[]; const characterName='Gene'; const delivered=new TextMemorialDeliveredHistory(event=>{${match[1]}});return {delivered,history:()=>history};`).bind(null, uiText, uiHtml, uiMarkup, uiTemplate);
+  const create=new Function('uiText','uiHtml','uiMarkup','uiTemplate','uiOriginLabels','TextMemorialDeliveredHistory', 'addMessage', 'trimReplyHistory', `let history=[]; const characterName='Gene'; const delivered=new TextMemorialDeliveredHistory(event=>{${match[1]}});return {delivered,history:()=>history};`).bind(null, uiText, uiHtml, uiMarkup, uiTemplate, uiOriginLabels);
   const flow=create(TextMemorialDeliveredHistory,()=>{const label={textContent:''}, body={textContent:'formatted',parentElement:{querySelector:()=>label}};bodies.push(body);return body;},trimReplyHistory);
   const delivered:TextMemorialDeliveredHistory=flow.delivered;
   delivered.event({type:'offer',revision:1,offer:offer('a')});
@@ -62,7 +66,7 @@ test('management preserves draft across rerender and rejects stale scope read/wr
 test('real profile rerender remounts memorial section without losing its draft',async()=>{
   const raw=readFileSync(new URL('../src/memory/UserProfilePanel.ts',import.meta.url),'utf8').replace(/^import .*;\s*$/gm,'').replace('export class UserProfilePanel','class UserProfilePanel');
   const js=transformSync(raw,{loader:'ts',target:'es2022'}).code;
-  const Panel=new Function('uiText','uiHtml','uiMarkup','uiTemplate','ProfileViewGate', `${js};return UserProfilePanel`).bind(null, uiText, uiHtml, uiMarkup, uiTemplate)(ProfileViewGate);
+  const Panel=new Function('uiText','uiHtml','uiMarkup','uiTemplate','ProfileViewGate', 'focusBack', 'EraseRecordedOption', 'closeDrawerOnEscape', `${js};return UserProfilePanel`).bind(null, uiText, uiHtml, uiMarkup, uiTemplate)(ProfileViewGate, focusBack, EraseRecordedOption, closeDrawerOnEscape);
   let profileEvent!:(v:any)=>void, memorialEvent!:(v:TextMemorialView|null)=>void;
   const root=new Element('section',doc), trigger=new Element('button',doc);root.hidden=true;
   const profile=new Panel(root,trigger,{onUserProfileChanged:(f:any)=>{profileEvent=f;return()=>{};},getUserProfile:async()=>null},()=>{});

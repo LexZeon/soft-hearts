@@ -17,6 +17,8 @@ import { CLAUDE_FOLLOW_UP_HEADER, CLAUDE_SESSION_SYSTEM_PROMPT, composeSessionPr
 import { FAKE_CLAUDE_RELAY_MARKER, createRelayFakeClaude } from '../scripts/lib/fake-claude-relay.mjs';
 import { FIXTURE_MAX_SPAWNS, createClaudeFixture, createClaudeIsolation, isolatedClaudeEnvironment, personaPart, readConversation, type FixtureTurn } from '../scripts/lib/claude-smoke-fixture.mjs';
 
+import { testHomeEnvironment } from '../scripts/lib/test-home.mjs';
+
 const helper = await import(new URL('../scripts/lib/smoke-isolation.mjs', import.meta.url).href);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const user = (content: string): ChatMessage => ({ role: 'user', content });
@@ -25,7 +27,7 @@ const followUp = (text: string, history: ChatMessage[] = []) => composeSessionPr
 const png = 'data:image/png;base64,' + Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]).toString('base64');
 // Waits for a real condition (a process started, a turn cancelled). 20 s: a kill took over 8 s once in a full suite on a busy machine.
 const until = async (predicate: () => boolean, label = 'condition') => {
-  const end = Date.now() + 20_000;
+  const end = Date.now() + 150_000;
   while (!predicate()) { assert.ok(Date.now() < end, 'timed out: ' + label); await new Promise(resolve => setTimeout(resolve, 20)); }
 };
 
@@ -108,10 +110,10 @@ test('relay fake refuses a weakened argv like the packaging fake, and never asks
 });
 
 test('isolation environment drops inherited Claude/Codex variables and names only owned paths', () => {
-  const owned = { codexHome: 'H', sentinel: 'S', claudeHome: 'C', claudePlaceholder: 'P' };
+  const owned = { codexHome: 'H', sentinel: 'S', claudeHome: 'C', claudePlaceholder: 'P', home: path.resolve('H-home') };
   const env = isolatedClaudeEnvironment({ PATH: 'x', CLAUDECODE: '1', claude_code_entrypoint: 'cli', CLAUDE_CONFIG_DIR: 'real', CODEX_PATH: 'real-codex', CODEX_HOME: 'real-home',
     ELECTRON_RUN_AS_NODE: '1', ANTHROPIC_MODEL: 'kept-not-used', MMD_DESK_USER_DATA: 'profile' }, owned);
-  assert.deepEqual(env, { PATH: 'x', ANTHROPIC_MODEL: 'kept-not-used', MMD_DESK_USER_DATA: 'profile', CODEX_HOME: 'H', CODEX_PATH: 'S', CLAUDE_PATH: 'P', CLAUDE_CONFIG_DIR: 'C',
+  assert.deepEqual(env, { ...testHomeEnvironment({ PATH: 'x', ANTHROPIC_MODEL: 'kept-not-used', MMD_DESK_USER_DATA: 'profile' }, owned.home), CODEX_HOME: 'H', CODEX_PATH: 'S', CLAUDE_PATH: 'P', CLAUDE_CONFIG_DIR: 'C',
     SOFT_HEARTS_STAGE_DIAGNOSTICS: '1' }); // P1 舞台少画: the smokes read the stage's canvas readouts
   assert.throws(() => isolatedClaudeEnvironment({}, { ...owned, claudeHome: undefined } as never), /Owned child path/);
   assert.equal(readConversation('no data'), null);
@@ -148,7 +150,7 @@ test('interposer launch limit: the packaging smoke keeps 8, source smokes may ra
   }
 });
 
-test('a real relay process serves the app\'s persistent Claude Code process: reply, interrupt, image, failure, kill', { timeout: 30_000 }, async () => {
+test('a real relay process serves the app\'s persistent Claude Code process: reply, interrupt, image, failure, kill', { timeout: 180_000 }, async () => {
   const owned = await realpath(await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-fixture-test-')));
   const owns = (key: string) => key.toUpperCase().startsWith('CLAUDE') || key.toUpperCase().startsWith('CODEX_');
   const saved = Object.fromEntries(Object.entries(process.env).filter(([key]) => owns(key)));
@@ -216,7 +218,7 @@ test('a real relay process serves the app\'s persistent Claude Code process: rep
   }
 });
 
-test('the relay also serves the one-process-per-message fallback', { timeout: 20_000 }, async () => {
+test('the relay also serves the one-process-per-message fallback', { timeout: 180_000 }, async () => {
   const owned = await realpath(await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-fixture-test-')));
   const fixture = await createClaudeFixture({ root: owned, respond: turn => ['单次', turn.currentUser ?? ''] });
   try {
@@ -225,7 +227,7 @@ test('the relay also serves the one-process-per-message fallback', { timeout: 20
     const deltas: string[] = [];
     await streamClaude({ kind: 'chat', model: 'haiku', workingDirectory: owned, writable: false, prompt: opening('你好') }, new AbortController().signal,
       (type, text) => { if (type === 'delta') deltas.push(text); }, process.execPath,
-      [relayScript, FAKE_CLAUDE_RELAY_MARKER, path.join(fixture.fakeLog, 'spawn-0.jsonl')]);
+      [relayScript, FAKE_CLAUDE_RELAY_MARKER, path.join(fixture.fakeLog, 'spawn-0.jsonl')], { firstResponseTimeoutMs: 180_000 });
     assert.deepEqual(deltas, ['单次', '你好']);
     fixture.assertClean();
   } finally {
@@ -242,7 +244,7 @@ test('isolation-only folders and the Chat Completions-style view used by migrate
     assert.deepEqual(await readdir(isolation.claudeHome), []); assert.equal(await isolation.claudeHomeEmpty(), true);
     await assert.rejects(readFile(isolation.sentinel), { code: 'ENOENT' }, 'CODEX_PATH names a file that does not exist');
     const env = isolation.environment({ PATH: 'p', CLAUDE_CODE_ENTRYPOINT: 'cli' });
-    assert.deepEqual(env, { PATH: 'p', CODEX_HOME: isolation.codexHome, CODEX_PATH: isolation.sentinel, CLAUDE_PATH: isolation.claudePlaceholder, CLAUDE_CONFIG_DIR: isolation.claudeHome,
+    assert.deepEqual(env, { ...testHomeEnvironment({ PATH: 'p' }, isolation.home), CODEX_HOME: isolation.codexHome, CODEX_PATH: isolation.sentinel, CLAUDE_PATH: isolation.claudePlaceholder, CLAUDE_CONFIG_DIR: isolation.claudeHome,
       SOFT_HEARTS_STAGE_DIAGNOSTICS: '1' });
     assert.deepEqual(isolation.provider, { kind: 'claude', model: 'haiku' });
   } finally { await rm(path.dirname(isolation.base), { recursive: true, force: true }); }

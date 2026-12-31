@@ -1,8 +1,9 @@
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { AmbientAudioStore, type AmbientItemPart, type AmbientScopePart } from '../senses/ambient-audio-store';
 import { putListed, takeListed, type ListedPart } from '../foundation/keyed-part';
+import { lastWrites, makeFolder, removeWhole, replaceAtOnce } from '../foundation/at-once';
 import type { AtomicFileWriter } from '../foundation/atomic-file';
 import { AMBIENT_AUDIO_LIMITS as LIMITS, validateAmbientLanguage } from '../../shared/senses/ambient-audio';
 import type { AmbientScope, AmbientTranscript, AmbientTranscriptInput, AmbientTranscriptPage, AmbientTranscriptQuery, AmbientContextQuery, AmbientContextItem, AmbientComment, AmbientCommentInput, AmbientDeleteResult, AmbientUserResponse, AmbientLongTermCandidate, AmbientLanguage } from '../../shared/senses';
@@ -46,30 +47,40 @@ const summary = (record: AmbientTranscript) => { const { text: original, ...rest
 const empty = (): Sidecar => ({ version: 2, records: [], comments: [], deleted: [], deletedComments: [], responses: [], legacyDeletes: [], sequences: [] });
 const normalized = (value: string) => value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 
-/** Stage only an owned ordinary file. Cancellation may discard this temp, never a user file. */
+/**
+ * Stage only an owned ordinary file. Cancellation may discard this temp, never a user file.
+ * Windows is ending the session: nothing more is staged (a stage under way is let go), and the commit writes the whole at once (at-once.ts).
+ */
 export async function stageReadingArchive(file: string, value: string): Promise<ReadingArchiveStage> {
   const temporary = `${file}.${randomUUID()}.tmp`;
-  const handle = await open(temporary, 'wx', 0o600);
-  try { await handle.writeFile(value, 'utf8'); await handle.sync(); }
-  catch (error) {
-    try { await handle.close(); await rm(temporary, { force: true }); }
-    catch (cleanup) { throw new AggregateError([error, cleanup], 'Audio archive staging and cleanup failed.'); }
-    throw error;
-  }
-  await handle.close();
+  await lastWrites.run(async () => {
+    const handle = await open(temporary, 'wx', 0o600);
+    try { await handle.writeFile(value, 'utf8'); await handle.sync(); }
+    catch (error) {
+      try { await handle.close(); await rm(temporary, { force: true }); }
+      catch (cleanup) { throw new AggregateError([error, cleanup], 'Audio archive staging and cleanup failed.'); }
+      throw error;
+    }
+    await handle.close();
+    if (lastWrites.ending) await rm(temporary, { force: true });
+  }, () => {});
+  let moving = false;
   return {
-    commit: async () => {
+    commit: () => lastWrites.run(async () => {
       // Same bounded Windows sharing-lock policy as the existing v1 writer.
       const delays = [25, 50, 100, 200, 400];
       for (let attempt = 0; ; attempt++) {
-        try { await rename(temporary, file); return; }
+        if (lastWrites.ending) return;
+        try { moving = true; await rename(temporary, file); return; }
         catch (error) {
+          moving = false;
           const code = (error as NodeJS.ErrnoException).code;
           if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '') || attempt >= delays.length) throw error;
           await new Promise(resolve => setTimeout(resolve, delays[attempt]));
         }
       }
-    }, discard: () => rm(temporary, { force: true }),
+    }, () => replaceAtOnce(file, value, { temporary, moving })),
+    discard: () => removeWhole(temporary),
   };
 }
 
@@ -328,17 +339,23 @@ export class AudioReadingArchive extends AmbientAudioStore {
   private static readonly SIDECAR_LISTS = ['records', 'comments', 'legacyDeletes', 'sequences'] as const;
   override async recycleCopy(scope: AmbientScope): Promise<AmbientScopePart | null> {
     const base = await super.recycleCopy(scope), key = scopeKey(scope);
-    const reading = await this.serial(async () => {
-      const out: Record<string, ListedPart<unknown> | null> = {};
-      for (const list of AudioReadingArchive.SIDECAR_LISTS) out[list] = takeListed<{ scopeKey: string }>(this.sidecar[list], item => item.scopeKey === key);
-      return Object.values(out).some(Boolean) ? out : null;
-    });
+    return this.serial(async () => this.withReading(base, key));
+  }
+  /** The v1 part and what this archive's own lists hold of the connection now, as one part (null: nothing in either). */
+  private withReading(base: AmbientScopePart | null, key: string): AmbientScopePart | null {
+    const out: Record<string, ListedPart<unknown> | null> = {};
+    for (const list of AudioReadingArchive.SIDECAR_LISTS) out[list] = takeListed<{ scopeKey: string }>(this.sidecar[list], item => item.scopeKey === key);
+    const reading = Object.values(out).some(Boolean) ? out : null;
     return base || reading ? { records: base?.records ?? null, comments: base?.comments ?? null, ...(reading ? { reading } : {}) } : null;
   }
-  override async forgetScope(scope: AmbientScope): Promise<void> {
-    await super.forgetScope(scope);
+  /** Both parts go in one step of this archive's queue (the v1 part's own step inside it, as `delete` does), so `gone` sees the whole of what goes. */
+  override async forgetScope(scope: AmbientScope, gone?: (whole: unknown) => void): Promise<void> {
+    await this.load();
     const key = scopeKey(scope);
     await this.serial(async () => {
+      let asked = false;
+      await super.forgetLoaded(scope, gone && (base => { asked = true; gone(this.withReading(base as AmbientScopePart | null, key)); }));
+      if (gone && !asked) gone(this.withReading(null, key));
       if (!AudioReadingArchive.SIDECAR_LISTS.some(list => this.sidecar[list].some(item => item.scopeKey === key))) return;
       const next = { ...this.sidecar } as Sidecar;
       for (const list of AudioReadingArchive.SIDECAR_LISTS) (next as unknown as Record<string, unknown[]>)[list] = this.sidecar[list].filter(item => item.scopeKey !== key);
@@ -466,7 +483,7 @@ export class AudioReadingArchive extends AmbientAudioStore {
   private async prepare(next: Sidecar): Promise<ReadingArchiveStage> {
     const value = JSON.stringify(next) + '\n';
     if (Buffer.byteLength(value) > LIMITS.archiveBytes) throw Error('Audio archive capacity exceeded.');
-    await mkdir(path.dirname(this.readingFile), { recursive: true });
+    await makeFolder(path.dirname(this.readingFile));
     return this.readingStage(this.readingFile, value);
   }
   private async commit(staged: ReadingArchiveStage, next: Sidecar): Promise<void> {

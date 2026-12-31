@@ -10,6 +10,8 @@
  */
 import { SpeechBeatSchedule, type SpeechBeatPacing } from '../../shared/behaviors/speech-beats/schedule';
 import { SpeechSpan } from '../../shared/behaviors/speech-beats/span';
+import { KEPT_IN_MIND } from '../../shared/behaviors/speech-beats/grey-line';
+import { t } from '../../shared/foundation/ui-language';
 import type { StreamEvent } from '../../shared/brain/stream-event';
 import type { SpeechBeatRelease, SpeechBeatsEvent } from '../../shared/behaviors/speech-beats/interface';
 import { LineHolds, beatHold, type BeatHold } from '../../shared/behaviors/speech-beats/how-long';
@@ -24,6 +26,16 @@ export function beatsStreamEvent(event: { type?: unknown; replyId?: unknown; spe
   return { id: event.replyId, kind: 'chat', type: 'beats', text: '', speechBeats: event.speechBeats as SpeechBeatsEvent };
 }
 
+/**
+ * A call's 'terminal' event as the stream event: complete → done; superseded (stopped for the merged reply, R33) → done that keeps its text,
+ * marked interrupted (T-1069: its beats not started go, as on any interruption); anything else → an error with failText.
+ */
+export function voiceTerminalStreamEvent(event: { replyId: string; complete?: unknown; superseded?: unknown }, failText: string): StreamEvent {
+  if (event.complete === true) return { id: event.replyId, kind: 'chat', type: 'done', text: '' };
+  if (event.superseded === true) return { id: event.replyId, kind: 'chat', type: 'done', text: '', interrupted: true };
+  return { id: event.replyId, kind: 'chat', type: 'error', text: failText };
+}
+
 export interface SpeechBeatsViewPorts {
   now(): number;
   setTimer(callback: () => void, ms: number): unknown;
@@ -32,13 +44,18 @@ export interface SpeechBeatsViewPorts {
    * The companion window: one word to her stage. `span`: it stays up while she speaks (released by `release`); I-175: 'line' only to this
    * sentence's pause (released by `release('line')`), false for her "once". Absent (the control window): nothing is performed here.
    */
-  perform?(word: string, span: BeatHold): void;
-  /** Her speaking of this reply is over, or it was cancelled, or a new reply began: what stayed up falls now. */
-  release?(reason: SpeechBeatRelease): void;
+  perform?(word: string, span: BeatHold, replyId?: string): void; // replyId: the reply it belongs to (one owner per wrist within it, Codex T-1738)
+  /**
+   * Her speaking of this reply is over, or it was cancelled, or a new reply began: what stayed up falls now. `replyId` with 'new': the reply
+   * that begins (the stage withdraws an older reply's action still on its way, window-turn-order.ts).
+   */
+  release?(reason: SpeechBeatRelease, replyId?: string): void;
   /** Read-aloud on for this reply ('voice') or not ('shown'). Read when the reply starts. */
   pacing(): SpeechBeatPacing;
   /** I-195: a small grey line under this reply (the chat page only): she left herself an alarm. */
   note?(replyId: string, line: string): void;
+  /** I-317: the line with 「撤销」 (the chat page only). */
+  ear?(replyId: string, note: import('../../shared/foundation/reminder-ear-view').EarNote): void;
 }
 
 type Final = NonNullable<SpeechBeatsEvent['final']>;
@@ -56,11 +73,14 @@ export class SpeechBeatsView {
 
   constructor(private readonly ports: SpeechBeatsViewPorts) {}
 
+  /** I-302 round 1: her way of moving's how-often spaces her beats (SpeechBeatSchedule.setDensity; 1: as before). */
+  setDensity(often: number): void { this.schedule.setDensity(often); }
+
   /** A reply starts in this window (desk:chat-started): an earlier reply's beats that did not play are dropped. */
   begin(replyId: string): void {
     if (!this.ports.perform) return;
     const pacing = this.ports.pacing() === 'voice' ? 'voice' : 'shown';
-    this.release('new'); // the earlier reply's held beats fall now (and what waited for a pause is dropped, I-175)
+    this.release('new', replyId); // the earlier reply's held beats fall now (and what waited for a pause is dropped, I-175; an older reply's action on its way is withdrawn)
     this.lines.clear(); this.pacingNow = pacing; this.shownNow = 0;
     this.schedule.begin(replyId, pacing, this.ports.now());
     this.span.begin(replyId, pacing, this.ports.now());
@@ -71,7 +91,8 @@ export class SpeechBeatsView {
   receive(event: StreamEvent): void {
     if (event?.kind !== 'chat' || event.type !== 'beats' || typeof event.id !== 'string') return;
     const payload = event.speechBeats;
-    if (typeof payload?.note === 'string' && payload.note) { try { this.ports.note?.(event.id, payload.note); } catch { /* a line under the reply never breaks the chat */ } } // I-195: "（她记了件事）"
+    if (typeof payload?.note === 'string' && payload.note && !this.inPlace(event.id, payload.note)) { try { this.ports.note?.(event.id, payload.note); } catch { /* a line under the reply never breaks the chat */ } } // I-195: "（她记了件事）"
+    if (payload?.ear && typeof payload.ear === 'object') { try { this.ports.ear?.(event.id, payload.ear); } catch { /* a line under the reply never breaks the chat */ } } // I-317
     if (Array.isArray(payload?.beats) && this.ports.perform) this.schedule.add(event.id, payload.beats.filter(beat => typeof beat?.word === 'string' && Number.isSafeInteger(beat.at)), this.ports.now());
     const final = payload?.final;
     if (final && typeof final.performanceOnly === 'boolean') {
@@ -112,6 +133,11 @@ export class SpeechBeatsView {
     this.flush();
   }
 
+  /** A reply's end as the chat stream gives it: an error or an interrupted end drops what did not play (cancel); a plain done is a natural end. */
+  end(event: Pick<StreamEvent, 'id' | 'type' | 'interrupted'>, total: number): void {
+    if (event.type === 'error' || event.interrupted === true) this.cancel(event.id); else this.done(event.id, total);
+  }
+
   /** Stop, clear, error: what did not play is dropped (no id: the current reply). */
   cancel(replyId?: string): void {
     this.schedule.cancel(replyId);
@@ -124,6 +150,14 @@ export class SpeechBeatsView {
   historyText(replyId: string, reply: string): string {
     const final = this.finals.get(replyId);
     return final ? final.history ?? '' : reply;
+  }
+
+  /** A reply of only a mark has the plain "she keeps it in mind" for its line: the line saying what she kept takes its place, not one after the other. */
+  private inPlace(replyId: string, note: string): boolean {
+    const final = this.finals.get(replyId);
+    if (!this.ports.note || !final?.performanceOnly || final.line !== t(KEPT_IN_MIND)) return false;
+    this.finals.set(replyId, { ...final, line: note.split('\n').map(one => t(one)).join(' ') });
+    return true;
   }
 
   /** The grey line of a performance-only reply (null: not one). */
@@ -141,7 +175,7 @@ export class SpeechBeatsView {
     return true;
   }
 
-  private release(reason: SpeechBeatRelease): void { try { this.ports.release?.(reason); } catch { /* the stage never breaks the chat */ } }
+  private release(reason: SpeechBeatRelease, replyId?: string): void { try { if (replyId) this.ports.release?.(reason, replyId); else this.ports.release?.(reason); } catch { /* the stage never breaks the chat */ } }
 
   /** I-175: a held line's sentence is over: read-aloud on, the reading started a later segment; off, the bubble shows the next sentence. */
   private lineEnds(): void {
@@ -158,7 +192,7 @@ export class SpeechBeatsView {
       // I-175: her "how long": once = not held, line = held to this sentence's pause, none = as before.
       const hold = beatHold(isSpeechBeatHow(play.how) ? play.how : undefined, this.span.hold(play.replyId));
       if (hold === 'line') this.lines.hold(play.at);
-      try { perform(play.word, hold); } catch { /* the stage never breaks the chat */ }
+      try { perform(play.word, hold, play.replyId); } catch { /* the stage never breaks the chat */ }
     }
     this.lineEnds();
     if (this.span.ended(this.ports.now())) this.release('ended'); // her speaking of this reply is over: what stayed up falls

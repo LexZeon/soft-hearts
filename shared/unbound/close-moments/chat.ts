@@ -9,6 +9,7 @@
  * writes in her reply is blocked only by what cannot happen now. Her own unprompted ones (chooser.ts) keep their cooldowns. Pure.
  */
 import type { CloseGates } from './chooser';
+import type { BodyWhy } from '../../actions';
 
 export type ChatCloseKind = 'kiss' | 'hug';
 /**
@@ -27,32 +28,29 @@ export type ChatCloseAnswer = 'play' | 'lighter';
 export const CHAT_CLOSE_CALL_BLOCKS: readonly ChatCloseKind[] = Object.freeze([]);
 
 /**
- * 2026-11-25 (her reply asked for a hug while her own hand was out toward the user's mouse): what holds her arms
- * when a kiss or a hug of her reply comes. 'game': a game or something she holds out (a hug cannot, as before); 'hand': only her own reach for
- * your hand (offered or held): what she wrote wins: the hand lets go first (smoothly, back through its own reach) and she walks over.
+ * I-279: what holds her body is her body's one table now (shared/behaviors/body-hold, column close.reply): asleep,
+ * a pull, a peek or another kiss / hug, a game or something she holds out; her hand reach (any) gives way instead: it
+ * goes back first and she walks over. The table's reason as this journal's block word (what her next turn hears too).
  */
-export type CloseArms = 'free' | 'hand' | 'game';
-/** Who holds her arms now, from the three things that can (a game, an offer of hers, her reach for your hand). */
-export function closeArmsOf(on: { game: boolean; give: boolean; hand: boolean }): CloseArms {
-  if (on.game || on.give) return 'game';
-  return on.hand ? 'hand' : 'free';
+export function closeBlockOfBody(why: BodyWhy | null): ChatCloseBlock {
+  switch (why) {
+    case 'asleep': return 'asleep';
+    case 'pulled': return 'pulled';
+    case 'game': case 'give': case 'hands': return 'arms';
+    default: return 'busy';
+  }
 }
-/** Her written kiss / hug walks up over her hand reach: the hand lets go (true) — never over a game or what she holds out. */
-export const handYieldsTo = (kind: ChatCloseKind | string, arms: CloseArms | null | undefined): boolean => (kind === 'kiss' || kind === 'hug') && arms === 'hand';
 
 /**
- * Why a kiss or a hug from her reply cannot walk up now (the first reason), or null: it may. `busy`: a peek or a moment is on. `arms`
- * (2026-11-25): who holds her arms; only her own hand reach ('hand') never blocks a hug she wrote (it lets go instead: handYieldsTo).
+ * Why a kiss or a hug from her reply cannot walk up now for what is not her body (the first reason), or null: it may as far as these go (her
+ * body: closeBlockOfBody). `busy`: a peek or a moment is on (on the stage: another one's too).
  */
-export function chatCloseBlock(input: { kind: ChatCloseKind; gates: Omit<CloseGates, 'speaking'> & { speaking?: boolean }; busy: boolean; arms?: CloseArms | null }): ChatCloseBlock | null {
+export function chatCloseBlock(input: { kind: ChatCloseKind; gates: Pick<CloseGates, 'shown' | 'inCall' | 'typing'>; busy: boolean }): ChatCloseBlock | null {
   const g = input.gates;
   if (!g.shown) return 'not-shown';
-  if (g.asleep) return 'asleep';
   if (g.inCall && CHAT_CLOSE_CALL_BLOCKS.includes(input.kind)) return 'call';
   if (g.typing) return 'typing';
-  if (g.pulled) return 'pulled';
   if (input.busy) return 'busy';
-  if (input.kind === 'hug' && g.armsHeld && !handYieldsTo(input.kind, input.arms)) return 'arms';
   return null;
 }
 

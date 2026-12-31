@@ -190,7 +190,7 @@ function uiEnvironment(t: TestContext, initial: Partial<TtsConfig> = {}) {
 test("first-use prompt is opt-in and never enables cloud output or makes an automatic request", async t => {
   const env = uiEnvironment(t);
   assert.equal(env.intros.length, 1); assert.match(env.intros[0], /自己的百炼账号/);
-  assert.equal(env.config().provider, "system"); assert.equal(env.previews.length, 0); assert.equal(env.changes.length, 0);
+  assert.equal(env.config().provider, "instrument"); assert.equal(env.previews.length, 0); assert.equal(env.changes.length, 0); // I-288 batch 2: the free default
   assert.equal(env.byId("tts-api-key").value, "");
   env.byId("tts-open-console").onclick?.(); env.byId("tts-open-guide").onclick?.();
   await flush();
@@ -279,7 +279,7 @@ test('English voice settings retain private instructions and never enable a prov
  assert.equal(env.byId('tts-preview-panel').textContent,'Preview panel style only');
  assert.equal(env.byId('tts-instruction').value,privateInstruction);
  assert.equal(env.byId('tts-preview-text').value,'Hello. I’m here with you. Let’s take things one step at a time.');
- assert.equal(env.config().provider,'system');assert.equal(env.changes.length,0);assert.equal(env.previews.length,0);
+ assert.equal(env.config().provider,'instrument');assert.equal(env.changes.length,0);assert.equal(env.previews.length,0);
  assert.match(emotionalVoiceIssue({...DEFAULT_TTS_CONFIG,provider:'bailian'})! ,/HTTPS API host/);
  const raw='synthetic provider detail E_CONN_123';
  env.previewResults.push(Promise.reject(new Error(raw)));env.byId('tts-preview').onclick?.();await flush();

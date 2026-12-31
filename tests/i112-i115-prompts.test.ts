@@ -20,14 +20,17 @@ import { MOOD_LABELS } from '../shared/mood/mood-runtime';
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 // Pinned from main before I-112 / I-115 (fe368c3f): the rules block, the persistent system prompt and the per-message system prompt.
-const OLD_RULES_SHA = '18fd11efaefc259b30bb181800fc7327686d546316bdfa6d62c5e5f5a78adb50';
+const OLD_RULES_SHA = '4c354f1a5ce9c638a3fec3bb43b424582302e16634d60484ed3485375f93828e';
 // I-137 (2026-11-15) reworded the settings catalog's last sentence (sense cards when asked); before it: b7b0c18a…8d96.
 // 2026-11-19: renamed the slow_warm_up switch in the settings catalog on purpose; the old hash was c3e76d5f…db78.
 // 2026-11-25 rules removal (docs/claude/2026-11-25-rules-removed.md): urging, body, preaching and socialising lines left the rules; all three hashes re-pinned on purpose (old: rules f4774701…2793, session 33b557da…2f002, chat 0db544cf…87b0).
 // 2026-11-24 I-206: rule 2 of the companion rules lost its guilt/leaving wording (old hashes: rules 8b2926af…ea3e, session 20f1c369…33c5), re-pinned on purpose.
 // 2026-11-29 I-262: the rules gained rule 5 (saying they are leaving usually asks "am I needed"; she is sad and keeps them), re-pinned on purpose (old: rules 86cbdc85…64df, session c752893e…57a0, chat b37e113d…53fc).
-const OLD_SESSION_SHA ='97b11592f678fbee94afb5a6a56337d26d0569b46cd9e054c17160193b1d7904';
-const OLD_CHAT_SHA = 'e06d0fb01ad512488038d9fa3d130ac81755f0eb9d5c2c3a0a4307733da44d38';
+// 2026-12-20 I-303 (docs/claude/2026-12-20-i303-venting-side.md): sentences after rules 1, 3, 4 and 5 (venting, repair, false accusation, withdrawal), re-pinned on purpose (old: rules 18fd11ef…db50, session 97b11592…7904, chat e06d0fb0…4d38).
+// 2026-12-20 I-303 wording round 2 (same record, "措辞第二轮"): the four sentences rewritten (E2, V4, R2, W4), re-pinned on purpose (old: rules 16e81f7c…7c42, session 9ea72110…5180, chat 421a6455…f18f).
+// 2026-12-26 (docs/claude/2026-12-26-help-card-once.md): rule 3 says help mentioned once is not mentioned again, re-pinned on purpose (old: rules 08cef31c…4e6f, session 3b433827…3a83, chat 861c87a4…dad9).
+const OLD_SESSION_SHA ='b6f4aaa9a592c7c141e7ab7a529c27c32fe827646d76cef6e59d2833db8f8e4c';
+const OLD_CHAT_SHA = 'c40f00c3dcc937d509800bee35eded78f8d0dd777afe78aa82323815035fa862';
 
 test('switches: stable off, development and source runs on, env can flip one', () => {
   assert.deepEqual(promptSwitchDefaults('stable', true), { why: false, situation: false });

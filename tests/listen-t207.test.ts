@@ -32,6 +32,7 @@ import { NOTICE_ACTIONS, readingRefusalAction } from '../src/settings/notice-pol
 import { listenSwitchStatus } from '../src/senses/ListenTogetherSwitch';
 import { setUiLanguage, uiText } from '../src/foundation/ui-language';
 import { MusicLikeness } from '../src/stage/music-likeness';
+import { SETTLE_MS } from '../electron/senses/listen-together/kept-pieces';
 import { encodeWav } from '../src/senses/MediaInput';
 import { musicPresence, MUSIC_AUDIBLE_RMS } from '../src/stage/music-presence';
 import { analyserSamples, drumSong, mix, RATE, rng, seconds, speechLike } from './helpers/listen-audio';
@@ -319,7 +320,7 @@ test('T-207 #3: the host taking a song back (unsure from the song\'s own start) 
   // An ordinary change (the song ended into something unclear, since = now) keeps the song and notes it.
   const k = coreRig();
   k.set('music'); await k.advance(70_000); k.hear('真正的一首歌的歌词在这里唱着'); await k.advance(2_000);
-  k.set('unsure'); await k.advance(LISTEN_LIMITS.musicGapMs + 2_000);
+  k.set('unsure'); await k.advance(LISTEN_LIMITS.musicGapMs + SETTLE_MS); // the last words are kept once the kind can no longer be taken back over them
   assert.deepEqual(k.texts(), ['真正的一首歌的歌词在这里唱着']); assert.equal(k.requests.length, 1);
 });
 

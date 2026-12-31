@@ -140,7 +140,7 @@ test('deletion fences late streams before its await and cannot reset or contamin
   await withService(async (service, directory) => {
     const output: string[] = [];
     const turn = await service.begin('delete-turn', 'DELETE_PRIVATE_ORIGINAL', 'Gene', (type, text) => { if (type === 'delta') output.push(text); });
-    turn.push('delta', 'DELETE_PRIVATE_REPLY');
+    turn.push('delta', 'DELETE_PRIVATE_REPLY！');
     const entered = deferred(), release = deferred(); const originalDelete = service.memory.delete.bind(service.memory);
     service.memory.delete = async (...args) => { entered.resolve(); await release.promise; return originalDelete(...args); };
     const removing = service.removeMemory(turn.recordId);
@@ -150,7 +150,7 @@ test('deletion fences late streams before its await and cannot reset or contamin
     release.resolve();
     assert.equal(await removing, true); await switching;
     await turn.finish('complete');
-    assert.equal(output.join(''), 'DELETE_PRIVATE_REPLY');
+    assert.equal(output.join(''), 'DELETE_PRIVATE_REPLY！');
     assert.equal(service.memory.read(turn.scope, turn.recordId), undefined);
     assert.equal(service.currentScope().characterId, 'other');
     assert.equal(service.mood.get().snapshot.values.O, 50);

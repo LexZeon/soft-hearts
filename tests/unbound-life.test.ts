@@ -133,6 +133,11 @@ test('cues: leaving, coming back after a while, facing her (sure or maybe only),
   assert.equal(tracker.away, true);
   at(150_000, pose({}));
   assert.deepEqual(cues, ['facing:sure', 'wave:sure', 'leaned-back:sure', 'left:sure', 'came-back:sure:110']);
+  const wave = pose({ events: ['wave'], eventConfidence: { wave: 0.9 } });
+  cues.length = 0; at(200_000, wave); at(201_000, NO_SIGNALS); at(202_000, wave);
+  assert.deepEqual(cues, ['wave:sure'], 'the camera dropping out for a moment does not make one wave two');
+  tracker.reset(); at(203_000, wave);
+  assert.deepEqual(cues, ['wave:sure', 'wave:sure'], 'a new stay starts anew: your first wave to her is seen');
   assert.deepEqual(reactionFor({ kind: 'came-back', band: 'sure', at: 0 }), ['place', 'glance']);
   assert.deepEqual(reactionFor({ kind: 'facing', band: 'maybe', at: 0 }), ['glance']);
   assert.deepEqual(reactionFor({ kind: 'facing', band: 'sure', at: 0 }), [], 'sure: she looks back with her gaze, no action');

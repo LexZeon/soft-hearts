@@ -1,5 +1,6 @@
+import { makeFolder } from '../foundation/at-once';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-file';
 import { putListed, takeListed, type ListedPart } from '../foundation/keyed-part';
@@ -130,7 +131,7 @@ export class AmbientAudioStore {
   async load(): Promise<void> {
     return this.mutate(async () => {
       if (this.loaded) return;
-      await mkdir(this.directory, { recursive: true });
+      await makeFolder(this.directory);
       let source: string;
       try {
         if ((await stat(this.file)).size > LIMITS.archiveBytes) throw new Error('Archive capacity exceeded');
@@ -340,23 +341,27 @@ export class AmbientAudioStore {
   async recycleCopy(scope: AmbientScope): Promise<AmbientScopePart | null> {
     const key = scopeKey(scope);
     await this.load();
-    return this.mutate(async () => {
-      this.ready();
-      const records = takeListed(this.archive.records, record => record.scopeKey === key), comments = takeListed(this.archive.comments, comment => comment.scopeKey === key);
-      return records || comments ? { records, comments } : null;
-    });
+    return this.mutate(async () => { this.ready(); return this.scopeCopy(key); });
   }
-  /** Removes this connection's transcripts and comments (the deletion of her memories). */
-  async forgetScope(scope: AmbientScope): Promise<void> {
-    const key = scopeKey(scope);
+  private scopeCopy(key: string): AmbientScopePart | null {
+    const records = takeListed(this.archive.records, record => record.scopeKey === key), comments = takeListed(this.archive.comments, comment => comment.scopeKey === key);
+    return records || comments ? { records, comments } : null;
+  }
+  /** Removes this connection's transcripts and comments (the deletion of her memories). `gone` sees what goes, in recycleCopy's shape; it throws to keep it. */
+  async forgetScope(scope: AmbientScope, gone?: (whole: unknown) => void): Promise<void> {
     await this.load();
+    await this.forgetLoaded(scope, gone);
+    this.clearTransient(scope);
+  }
+  protected async forgetLoaded(scope: AmbientScope, gone?: (whole: unknown) => void): Promise<void> {
+    const key = scopeKey(scope);
     await this.mutate(async () => {
       this.ready();
       if (!this.archive.records.some(record => record.scopeKey === key) && !this.archive.comments.some(comment => comment.scopeKey === key)) return;
+      gone?.(this.scopeCopy(key));
       const archive = { ...this.archive, records: this.archive.records.filter(record => record.scopeKey !== key), comments: this.archive.comments.filter(comment => comment.scopeKey !== key) };
       await this.persist(archive); this.archive = archive;
     });
-    this.clearTransient(scope);
   }
   /** Puts what recycleCopy copied back at its places. */
   async recycleRestore(scope: AmbientScope, part: AmbientScopePart): Promise<void> {

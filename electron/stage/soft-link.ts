@@ -8,6 +8,7 @@
  * A late, foreign or unknown answer is ignored. The settings themselves do not come through here (deform-settings.json, the physics broadcast).
  */
 import { NO_SOFT_REPORT, isSoftTryId, parseSoftReport, parseSoftTryRequest, type SoftReport, type SoftTry, type SoftTryResult } from '../../shared/stage/deform-page';
+import { runMs } from '../../shared/foundation/run-clock';
 
 export type SoftStage = 'window' | 'unbound';
 /** Only the companion window's own page may report as the small window (the wiring hands over the sender's id and the companion window's). */
@@ -28,7 +29,7 @@ export const SOFT_WATCH_MS = 9_000;
 
 export class SoftLink {
   private readonly last: Record<SoftStage, SoftReport | null> = { window: null, unbound: null };
-  private readonly waiting = new Map<string, { stage: SoftStage; resolve(result: SoftTryResult): void; timer: ReturnType<typeof setTimeout> }>();
+  private readonly waiting = new Map<string, { stage: SoftStage; /** null: the stage had not reported yet when it was sent (the first report names it). */ scene: number | null; resolve(result: SoftTryResult): void; timer: ReturnType<typeof setTimeout> }>();
   private pushed = '';
   private watchedAt = -Infinity;
 
@@ -36,11 +37,11 @@ export class SoftLink {
 
   /** The page asked what the stage can do: someone is looking now. Returns the report in force. */
   watch(): SoftReport {
-    this.watchedAt = (this.ports.now ?? Date.now)();
+    this.watchedAt = (this.ports.now ?? runMs)();
     return this.current();
   }
   /** Whether a page asked lately (a stage's report is answered with this). */
-  get watching(): boolean { return (this.ports.now ?? Date.now)() - this.watchedAt < SOFT_WATCH_MS; }
+  get watching(): boolean { return (this.ports.now ?? runMs)() - this.watchedAt < SOFT_WATCH_MS; }
 
   /** The report in force: the one of the stage she is shown in, else the small window's (she is hidden; the model is still there). */
   current(): SoftReport {
@@ -54,9 +55,15 @@ export class SoftLink {
     if (!report || report.where !== from) throw new Error('软层的报告不正确。');
     const { answer, ...plain } = report;
     this.last[from] = plain;
-    if (answer) {
-      const entry = this.waiting.get(answer.id);
-      if (entry && entry.stage === from) { this.waiting.delete(answer.id); clearTimeout(entry.timer); entry.resolve(answer.ok ? 'shown' : 'cannot'); }
+    // A try belongs to the scene it was sent to: an answer made in another scene (another model, another character) is not delivered as that try's
+    // result, and a report of another scene ends the tries still waiting for this stage (their answer would be about something that is gone).
+    for (const [id, entry] of this.waiting) {
+      if (entry.stage !== from) continue;
+      entry.scene ??= report.scene;
+      const mine = answer?.id === id;
+      if (!mine && report.scene === entry.scene) continue;
+      this.waiting.delete(id); clearTimeout(entry.timer);
+      entry.resolve(mine && report.scene === entry.scene ? (answer!.ok ? 'shown' : 'cannot') : 'not-ready');
     }
     this.publish();
     return this.watching;
@@ -73,7 +80,7 @@ export class SoftLink {
     return new Promise<SoftTryResult>(resolve => {
       const timer = setTimeout(() => { if (this.waiting.delete(id)) resolve('not-ready'); }, this.ports.timeoutMs ?? 3_000);
       (timer as { unref?: () => void }).unref?.();
-      this.waiting.set(id, { stage, resolve, timer });
+      this.waiting.set(id, { stage, scene: this.last[stage]?.scene ?? null, resolve, timer });
       let sent = false;
       try { sent = this.ports.send(stage, { id, ...asked }); } catch { sent = false; }
       if (!sent) { clearTimeout(timer); this.waiting.delete(id); resolve('hidden'); }

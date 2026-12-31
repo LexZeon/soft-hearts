@@ -6,7 +6,7 @@
  * 除"现在是哪一种状态、专注度多少、从几点开始"之外什么都不存：只在内存里，不写盘，不进体验记录、日记和画像。
  *
  * 谁调用它、怎么调用：
- *  1. 主机（electron/senses/user-activity.ts）是唯一的写入方：已有的每秒一拍里读一次空闲秒数，交给 tick()；开关关着时一次都不读，
+ *  1. 主机（electron/senses/user-activity.ts）是唯一的写入方：已有的每秒一拍里读一次空闲秒数，交给 tick()；开关关着时这里一次都不读，
  *     交一个"读不到"。测试命令（开发者模式）用 pretend()，这时不看真实的操作。
  *  2. 读的一方只拿 view()：无聊节奏（electron/mood/mood.ts rules()，只许放慢）、开口选择（electron/brain/opening-host.ts）、
  *     她自己的生活（electron/brain/companion.ts herLifeTick）、内心循环和每轮聊天的【此刻】那一行。效果的算法在 effects.ts。
@@ -52,6 +52,8 @@ export interface UserActivityHost {
   pretend(kind: UserActivityPretend | null, now: number): void;
   /** 当前是否在假装（主机据此不去读真实的操作）。 */
   pretending(now: number): boolean;
+  /** 电脑的钟被改了多少（electron/mood/mood-clock.ts）：记着的时刻一起挪。 */
+  clockMoved?(by: number): void;
   /** 忘掉一切（开关关掉时）。 */
   reset(): void;
 }
@@ -61,7 +63,8 @@ export interface UserActivityHost {
  * user has not touched the keyboard or mouse for STAGE_AWAY_IDLE_SECONDS, or the screen is locked, or the computer sleeps; the companion window's
  * stage then draws at its away pace (src/stage/stage-pace.ts, 24 fps). Present only while true; nothing else is said about the user.
  */
-export interface UserActivitySwitchView { enabled: boolean; away?: true }
+/** `gone` (2026-12-22): away because the screen is locked or the computer asleep. */
+export interface UserActivitySwitchView { enabled: boolean; away?: true; gone?: true }
 /** Plan section 4 (docs/claude/2026-11-16-wiring-rewrite-plan.md): the stage's "不在" after this long without keyboard or mouse input. */
 export const STAGE_AWAY_IDLE_SECONDS = 120;
 
@@ -99,14 +102,26 @@ export interface PresenceView {
   readonly why?: PresenceWhy;
   /** 'back' only: how long the user was away (whole minutes). */
   readonly awayMinutes?: number;
+  /** 'back' only: the computer was neither locked nor asleep, so only the keyboard and mouse lay still. */
+  readonly still?: true;
+  /** With `still`: it was the user speaking to her that ended the stillness, not the keyboard. */
+  readonly talked?: true;
   /** The input alone cannot tell and a screen look could (sharing on, within the hourly count, nothing cached): ask for one. */
   readonly lookWanted?: true;
   /** A developer test command pretends this. */
   readonly pretended?: true;
 }
 
+/** Counted as away for no other reason than that no key was touched: not locked, no camera or look at the screen saying nobody is there. */
+export function onlyStill(view: Pick<PresenceView, 'presence' | 'why'> | null | undefined): boolean {
+  return view?.presence === 'away' && (view.why === 'looking' || view.why === 'idle-long');
+}
+
 /** 测试：假装我不在 / 回来了 / 在开会. */
 export type PresencePretend = 'away' | 'back' | 'meeting';
+
+/** I-309: the last long stretch without the user (at least greet.afterAwayMinutes), over by now. `shut`: the computer was locked or asleep in it; else only the keyboard and mouse lay still. */
+export interface AwayStretch { readonly from: number; readonly to: number; readonly shut: boolean }
 
 /** What the judgment reads besides the one-second sample. */
 export interface PresenceContext {

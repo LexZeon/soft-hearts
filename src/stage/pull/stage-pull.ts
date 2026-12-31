@@ -9,6 +9,7 @@
  */
 import { Raycaster, Vector2, Vector3, type Bone, type Camera, type SkinnedMesh } from 'three';
 import { capsuleEnds, measureBodyCapsules, rayCapsuleHit, type BoneCapsule } from '../../foundation/body-capsules';
+import { readBoneName } from '../part-picks';
 import { headTopTouch, isEyeBoneName, partOfBoneName, touchOfBoneChain, type TouchPart } from '../../../shared/mood';
 import { PULL_GROUP_OF, type PullGroup } from '../../../shared/behaviors/pull/session';
 import { PULL_KNOBS, type PullKnobs } from '../../../shared/behaviors/pull/knobs';
@@ -73,9 +74,9 @@ export class StagePull {
     const found = rayCapsuleHit(ray.ray.origin, ray.ray.direction, this.capsules, this.ends, PULL_MARGIN_PX * herHeight / heightPx);
     if (!found) return null;
     const names: string[] = [], chain: Bone[] = [];
-    for (let bone = mesh.skeleton.bones[found.bone] as Bone | null; bone && bone.isBone; bone = bone.parent as Bone | null) { names.push(bone.name); chain.push(bone); }
+    for (let bone = mesh.skeleton.bones[found.bone] as Bone | null; bone && bone.isBone; bone = bone.parent as Bone | null) { names.push(readBoneName(bone)); chain.push(bone); } // I-268
     // Hair or face on the top and sides of the head is the head (shared/mood/touch-part.ts headTopTouch); a twin-tail and a cheek stay.
-    const { part, side } = headTopTouch(touchOfBoneChain(names), names, this.aboveEyes(mesh, chain.find(bone => partOfBoneName(bone.name) === 'head'), found.point));
+    const { part, side } = headTopTouch(touchOfBoneChain(names), names, this.aboveEyes(mesh, chain.find(bone => partOfBoneName(readBoneName(bone)) === 'head'), found.point));
     return { part, side, group: PULL_GROUP_OF[part], bone: found.bone, heightPx: this.pixels(view, found.point, herHeight), point: found.point.clone() };
   }
 

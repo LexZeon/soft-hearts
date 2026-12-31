@@ -1,3 +1,5 @@
+import { voiceChatSlot } from '../electron/voice/voice-chat-slot';
+import { importCardAfterCost } from '../electron/cards';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -27,7 +29,8 @@ const { settledScope } = await import(pathToFileURL(path.join(sourceRoot, 'elect
 // I-209 step 2: a context change of the desktop companion stops only her own chat task (the real rule, from the current source).
 const { companionChangeStops } = await import(pathToFileURL(path.join(sourceRoot, 'electron/brain/turn-owner/owners.ts')).href);
 // L-02 follow-up (2026-11-27): syncCharacter finds a card's model through the one lookup (electron/cards/card-model-asset.ts); the real one, from the current source.
-const { linkedCardModel, cardModelAsset } = await import(pathToFileURL(path.join(sourceRoot, 'electron/cards/card-model-asset.ts')).href);
+const { linkedCardModel, cardModelAsset, activeCardModel } = await import(pathToFileURL(path.join(sourceRoot, 'electron/cards/card-model-asset.ts')).href);
+const { alreadyWithHer } = await import(pathToFileURL(path.join(sourceRoot, 'electron/cards/character-switch.ts')).href);
 // Wiring rewrite step 4: the card handlers are in electron/wiring/cards-wiring.ts; the wiring is read across main.ts and electron/wiring/*.ts.
 const updatedText = wiringSource();
 const originalText = baseline ? readFileSync(path.join(dependencyRoot, 'electron/main.ts'), 'utf8') : null;
@@ -67,9 +70,9 @@ function registration(ast: ts.SourceFile, name: string) {
   assert.equal(matches.length, 1, 'Extract one actual IPC registration: ' + name);
   // The import handler shares its card-import step with the agent channel; extract that actual helper too.
   // Switch lock (2026-11-23): activation is the shared activateCard step (the 角色页's switch runs it too); extract it the same way.
-  const helper = name === 'importCharacterCard' ? 'importCharacterCardContent' : name === 'activateCharacterCard' ? 'activateCard' : null;
-  const helpers = helper ? register.body!.statements.filter(node => ts.isVariableStatement(node)
-    && node.declarationList.declarations.some(value => ts.isIdentifier(value.name) && value.name.text === helper)) : [];
+  const names = name === 'importCharacterCard' ? ['importCharacterCardContent'] : name === 'activateCharacterCard' ? ['isHer', 'stays', 'activateCard'] : [];
+  const helpers = register.body!.statements.filter(node => ts.isVariableStatement(node)
+    && node.declarationList.declarations.some(value => ts.isIdentifier(value.name) && names.includes(value.name.text)));
   return [...helpers, matches[0]].map(node => node.getText(ast)).join('\n');
 }
 function factory(text: string) {
@@ -95,9 +98,9 @@ function factory(text: string) {
   const code = ts.transpileModule(`function create(deps: any) {
     const {characterCards,characterResponseService,store,companion,pending,media,screenSnapshots,screenGlance,
       stopSystemAudio,ambientComments,proactiveSpeechGate,cancelProactiveVision,speechRuntime,
-      replySpeechStyles,broadcast,refreshVisionContext,publishVisionState,bundledAssets,assets,bundledReferenceForPath,resolveBundledCharacterModel,isBundledModelKey,canonicalModelReference,linkedCardModel,cardModelAsset,
+      replySpeechStyles,broadcast,withVoiceOwed,publishCharacters,refreshVisionContext,publishVisionState,bundledAssets,assets,bundledReferenceForPath,resolveBundledCharacterModel,isBundledModelKey,canonicalModelReference,linkedCardModel,cardModelAsset,alreadyWithHer,activeCardModel,
       motionLibrary,sync,compileCharacterPersona,effectiveCharacterMood,memoryProviderScope,
-      dialog,controls,stat,readFile,CompletedReplySpeech,VisualSelfRuntime,VoiceChatHost,suspendAmbientSpeech,windows,bodyAuthoring,voiceCall,CallOffers,voiceSegmentSenses,takeMeThere,chatSettings,agentInterconnected} = deps;
+      dialog,controls,stat,readFile,readCharacterCardJson,importCardAfterCost,CompletedReplySpeech,VisualSelfRuntime,VoiceChatHost,suspendAmbientSpeech,windows,bodyAuthoring,voiceCall,CallOffers,voiceSegmentSenses,stageSlot,voicedLineOnTheWay,takeMeThere,chatSettings,agentInterconnected,spokenToStage,onStage,stageReading,sayToStage,turnOwnerFor} = deps;
     // Optional profile management is outside this legacy character/media fixture.
     const userProfileManagement = undefined, languageAuthoring = undefined, visualAuthoring = undefined, surprisePreviewHost = undefined, activateUserProfile = async () => {};
     const poseSensing = undefined; // local pose sensing (electron/senses/pose/) is outside this fixture too
@@ -148,7 +151,7 @@ function draft(value: Card) {
 function fixture(make = makeUpdated) {
   let activeId = 'active', nextId = 0;
   const cards = new Map<string, Card>([['active', card('active')], ['inactive', card('inactive')]]);
-  const effects: Record<string, any> = { stops: 0, comments: 0, cueCancels: 0, visionCancels: 0, speechStops: 0,
+  const effects: Record<string, any> = { stops: 0, comments: 0, cueCancels: 0, visionCancels: 0, speechStops: 0, callVoices: 0,
     styleClears: 0, contexts: [], refreshed: 0, published: 0, syncs: 0, events: [], body: 'REPLY:BEFORE_SWITCH',
     camera: 'synthetic-frame', screen: 'synthetic-frame', playing: true, scopeUnready: false, load: null, readingPauseRequests: 0, bodyInvalidations: 0 };
   const current = { provider: { kind: 'openai', baseUrl: 'http://127.0.0.1:43127/v1', model: 'fixture' },
@@ -171,7 +174,8 @@ function fixture(make = makeUpdated) {
     setOptions(value: any) { Object.assign(this.state, value); } };
   const deps = {
     cameraImagesRevoked,
-    characterCards, store: { current, async persist(next: any) { Object.assign(current, next); return next; } },
+    characterCards, store: { current, async persist(next: any) { Object.assign(current, next); return next; }, async update(change: (value: any) => any) { Object.assign(current, change(current)); return current; } },
+    withVoiceOwed: (state: any) => state, publishCharacters: (state: any) => { effects.events.push({ channel: 'desk:characters', value: state }); return state; },
     characterResponseService: {
       async remove(id: string) { cards.delete(id); if (activeId === id) activeId = cards.keys().next().value!; return {}; },
       async import(text: string) { const value = JSON.parse(text); await characterCards.save(value); return { characterId: 'created-' + nextId }; },
@@ -194,14 +198,14 @@ function fixture(make = makeUpdated) {
     proactiveSpeechGate: { cancel() { effects.cueCancels++; } }, cancelProactiveVision() { effects.visionCancels++; },
     speechRuntime: { stop() { effects.speechStops++; effects.playing = false; } }, replySpeechStyles: { clear() { effects.styleClears++; } },
     broadcast(channel: string, value: any) { effects.events.push({ channel, value }); if (channel === 'desk:vision-context-cleared') effects.body = ''; },
-    refreshVisionContext() { effects.refreshed++; }, publishVisionState() { effects.published++; }, voiceCall: { check() {} }, // I-091
+    refreshVisionContext() { effects.refreshed++; }, publishVisionState() { effects.published++; }, voiceCall: { check() {}, voiceChanged() { effects.callVoices++; } }, // I-091; a call's windows learn the new character's voice at once
     bundledAssets: { directory: '/synthetic/bundled', async getDefaultAssets() { return effects.load ? await effects.load : { model: { path: '/synthetic/gene.pmx' } }; } },
     bundledReferenceForPath: (_directory: string, modelPath: string) => modelPath, resolveBundledCharacterModel: async () => ({ path: '/synthetic/bundled.pmx' }), isBundledModelKey: (value: unknown) => value === 'bundled:gene', canonicalModelReference: (value: unknown) => value, // 0.2.0; 2026-11-26: synthetic paths are never bundled
-    assets: { async register(modelPath: string) { return { path: modelPath }; } }, motionLibrary: { cancel() {} }, linkedCardModel, cardModelAsset,
+    assets: { async register(modelPath: string) { return { path: modelPath }; } }, motionLibrary: { cancel() {} }, linkedCardModel, cardModelAsset, alreadyWithHer, activeCardModel,
     compileCharacterPersona: cardsApi.compileCharacterPersona, effectiveCharacterMood: cardsApi.effectiveCharacterMood, memoryProviderScope,
     dialog: { async showOpenDialog() { return { canceled: false, filePaths: ['/synthetic/import.json'] }; } }, controls: {},
-    async stat() { return { size: 256 }; }, async readFile() { return JSON.stringify(draft(card('imported'))); },
-    CompletedReplySpeech, VisualSelfRuntime, VoiceChatHost, CallOffers: class { constructor(public ports: unknown) {} }, voiceSegmentSenses: () => undefined, takeMeThere: {}, chatSettings: {}, agentInterconnected: () => true, suspendAmbientSpeech() { effects.readingPauseRequests++; }, windows: () => [],
+    async stat() { return { size: 256 }; }, async readFile() { return JSON.stringify(draft(card('imported'))); }, importCardAfterCost, async readCharacterCardJson() { return JSON.stringify(draft(card('imported'))); },
+    CompletedReplySpeech, VisualSelfRuntime, VoiceChatHost, CallOffers: class { constructor(public ports: unknown) {} }, voiceSegmentSenses: () => undefined, spokenToStage: () => () => null, onStage: { forName: () => false, quiet: (stop: () => void) => stop(), replying: (writing: boolean) => writing, herVoice: () => false, unanswered: () => null }, stageReading: { waits: () => false, coming: () => false, id: () => null, text: () => null }, sayToStage: () => {}, turnOwnerFor: () => null, stageSlot: voiceChatSlot(() => new Map(), () => false), voicedLineOnTheWay: () => false, takeMeThere: {}, chatSettings: {}, agentInterconnected: () => true, suspendAmbientSpeech() { effects.readingPauseRequests++; }, windows: () => [],
   };
   // Actual sync() is an external port here; its model/privacy implementation is
   // separately checked byte-identical below, rather than copied into this fixture.
@@ -214,12 +218,13 @@ function retained(f: ReturnType<typeof fixture>) {
   assert.equal(f.effects.body, 'REPLY:BEFORE_SWITCH'); assert.equal(f.effects.playing, true);
   assert.equal(f.effects.camera, 'synthetic-frame'); assert.equal(f.effects.screen, 'synthetic-frame');
   assert.equal(f.chat.signal.aborted, false); assert.equal(f.shared.signal.aborted, false);
-  for (const name of ['stops','comments','cueCancels','visionCancels','speechStops','styleClears']) assert.equal(f.effects[name], 0, name);
+  for (const name of ['stops','comments','cueCancels','visionCancels','speechStops','styleClears','callVoices']) assert.equal(f.effects[name], 0, name);
   assert.equal(f.effects.bodyInvalidations, 0, 'unrelated edits retain the active body authoring session');
   assert.ok(f.effects.events.every((value: any) => ['desk:characters','desk:character-response'].includes(value.channel)));
 }
 function revoked(f: ReturnType<typeof fixture>) {
   assert.equal(f.effects.body, ''); assert.equal(f.effects.playing, false);
+  assert.equal(f.effects.callVoices, 1, 'a call in progress is told that another voice is there');
   assert.equal(f.effects.camera, null); assert.equal(f.effects.screen, null);
   assert.equal(f.chat.signal.aborted, true); assert.equal(f.shared.signal.aborted, true);
   assert.equal(f.agent.signal.aborted, false, 'character change does not inherit agent cancellation permissions');
@@ -272,10 +277,12 @@ test('real active identity/provider/model differences and unresolved companion s
     await f.api.syncCharacter(false, previous); revoked(f);
   }
 });
-test('explicit activation including same ID and active deletion retain the original revocation behavior', async () => {
-  for (const [name, id] of [['activateCharacterCard','active'],['activateCharacterCard','inactive'],['deleteCharacterCard','active']]) {
+// 2026-12-25 (trial): choosing the one who is already here changes nothing; choosing another and deleting the active one still revoke.
+test('explicit activation of another and active deletion retain the original revocation behavior; the same one again revokes nothing', async () => {
+  for (const [name, id] of [['activateCharacterCard','inactive'],['deleteCharacterCard','active']]) {
     const f = fixture(); await f.invoke(name, id); revoked(f);
   }
+  const same = fixture(); await same.invoke('activateCharacterCard', 'active'); retained(same);
 });
 test('explicit activation cancels before awaiting associated model resolution; failure keeps a safe fallback', async () => {
   const f = fixture(); f.cards.get('inactive')!.modelPath = 'bundled:gene';

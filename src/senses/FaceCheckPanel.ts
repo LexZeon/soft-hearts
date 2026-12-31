@@ -7,7 +7,7 @@ import { parseFaceCheckView, parseFaceEnrolPreviewMessage, type FaceCheckNotice,
 import { FaceEnrolPreviewView } from './FaceEnrolPreview';
 
 registerUiMessages({ 'zh-CN': {}, en: {
-  '认出是不是你（Beta）': 'Recognise whether it is you (Beta)',
+  '认出是不是你': 'Recognizing you',
   '打开后，摄像头开着时她会在这台电脑上看一眼是不是你。坐在电脑前的人明显不是你时，她会客气一点、疏远一点，偏爱只给你。拿不准时都当成是你。':
     'When this is on and the camera is on, she checks on this computer whether it is you. When the person at the computer is clearly not you, she is a little more polite and distant: her fondness is for you only. When unsure, it counts as you.',
   '只记你自己的脸，记的是一串数字，不是照片；只存在这台电脑上，加密保存，随时一键删除。它只判断"是不是你"，不认别人是谁，也不存别人。默认关闭；第一次打开要下载约 {0} MB 的识别组件。':
@@ -96,12 +96,16 @@ export class FaceCheckPanel {
   private readonly importButton = action('导入离线组件包…');
   private readonly removeButton = action('删除识别组件');
   private readonly unsubscribe: () => void;
+  /** The switch as the host last said it. */
+  private enabled = false;
+  /** Clicks on the switch: only the last one's refusal puts it back. */
+  private asked = 0;
 
   constructor(private readonly root: HTMLElement, private readonly ports: FaceCheckPorts) {
     this.toggle.type = 'checkbox'; this.toggle.id = 'face-check-toggle';
     const label = element('label', 'toggle');
     const words = element('span');
-    words.append(element('strong', '', uiText('认出是不是你（Beta）')), this.explain);
+    words.append(element('strong', '', uiText('认出是不是你')), this.explain);
     label.append(this.toggle, words);
     const actions = element('div', 'action-line');
     actions.append(this.enrolButton, this.cancelEnrolButton, this.cancelDownloadButton, this.retryButton, this.deleteButton);
@@ -110,7 +114,11 @@ export class FaceCheckPanel {
     this.advanced.append(element('summary', '', uiText('高级')), this.details, advancedLine);
     root.replaceChildren(label, this.status, this.preview.element, actions, this.notice, this.advanced);
     const run = (work: () => Promise<FaceCheckView | void>) => () => void work().then(view => { if (view) this.render(view); }, error => this.ports.error(String(error)));
-    this.toggle.onchange = run(() => this.ports.set(this.toggle.checked));
+    this.toggle.onchange = run(async () => {
+      const asked = ++this.asked;
+      try { return await this.ports.set(this.toggle.checked); }
+      catch (error) { if (asked === this.asked) this.toggle.checked = this.enabled; throw error; } // refused: it shows what is, not what was asked
+    });
     this.enrolButton.onclick = run(() => this.ports.enrol());
     this.cancelEnrolButton.onclick = run(() => this.ports.cancelEnrol());
     this.cancelDownloadButton.onclick = run(() => this.ports.cancelDownload());
@@ -129,7 +137,7 @@ export class FaceCheckPanel {
   render(view: FaceCheckView): void {
     this.root.hidden = view.phase === 'unsupported';
     if (view.phase === 'unsupported') return;
-    this.toggle.checked = view.enabled;
+    this.toggle.checked = this.enabled = view.enabled;
     this.explain.textContent = faceExplainText(view);
     this.status.textContent = faceStatusText(view);
     this.status.hidden = !this.status.textContent;

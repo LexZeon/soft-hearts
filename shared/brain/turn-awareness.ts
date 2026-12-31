@@ -12,8 +12,9 @@ const isPhase = (value: unknown): value is FatiguePhase => typeof value === 'str
 
 /** 这一轮她困不困，一句话；阶段不明时不说（不猜）。 */
 export function fatigueTurnLine(phase: unknown): string {
-  if (!isPhase(phase)) return '';
-  return phase === 'awake'
+  if (phase === 'woken-groggy') return '你现在的困意：刚被叫醒，没睡够，还有点迷糊。'; // awake, but her state line says this: "你不困" would deny it
+  if (phase !== 'woken' && !isPhase(phase)) return '';
+  return phase === 'awake' || phase === 'woken'
     ? '你现在的困意：清醒。你不困，别说自己困或想睡。'
     : `你现在的困意：${FATIGUE_WORDS[phase]}。这是真的，措辞和节奏可以自然带一点，也可以顺口提一句，但不必每句都说。`;
 }
@@ -38,7 +39,7 @@ export function asksAboutSongOrVideo(text: unknown): boolean {
 
 /** 「和她一起听」是设置/托盘里的真实名字（shared/senses/listen-together.ts、shared/foundation/ui-copy.listen.en.ts）。 */
 export const LISTEN_TOGETHER_LABEL = '和她一起听';
-export const CANNOT_PERCEIVE_MEDIA_LINE = `用户在问一首歌或一个视频，但你现在听不到也看不到；如实说，告诉用户打开「${LISTEN_TOGETHER_LABEL}」你就能一起听（视频想让你看，要用户开屏幕共享或叫你看）。你不会替用户打开。`;
+export const CANNOT_PERCEIVE_MEDIA_LINE = `用户在问一首歌或一个视频，但你现在听不到也看不到；如实说，告诉用户打开「${LISTEN_TOGETHER_LABEL}」你就能一起听（视频想让你看，要用户开屏幕共享）。你不会替用户打开。`;
 
 /**
  * 同一段对话里这句话只带一次（不唠叨）。"一段"= 调用方给的 scope（谈话范围加感知开关的版本，开关一变就是新的一段）；
@@ -58,7 +59,7 @@ export class MediaExplainTold {
 }
 
 export interface TurnAwarenessInput {
-  /** shared/mood/fatigue.ts 的阶段（electron/mood/fatigue-host.ts 的 view().phase）。 */
+  /** shared/mood/fatigue.ts 的阶段，或刚被叫醒（electron/mood/fatigue-host.ts 的 tiredNow()）。 */
   phase: unknown;
   /** 上一句没读出来的原因；null = 读了、没开朗读、被用户停掉，或已经说过。 */
   unread: UnreadReason | null;

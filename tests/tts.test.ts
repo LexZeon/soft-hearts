@@ -19,8 +19,8 @@ function response(body: string, chunkBytes = 0): Response {
 }
 function fetchReturning(value: Response): typeof fetch { return async () => value; }
 
-test("optional emotional TTS defaults preserve the system provider and exact requested model, voice and instruction", () => {
-  assert.equal(DEFAULT_TTS_CONFIG.provider, "system");
+test("optional emotional TTS defaults are free (her instrument voice, I-288 batch 2; the system voice before) and keep the exact requested model, voice and instruction", () => {
+  assert.equal(DEFAULT_TTS_CONFIG.provider, "instrument");
   assert.equal(DEFAULT_TTS_CONFIG.apiHost, "");
   assert.equal(DEFAULT_TTS_CONFIG.apiKey, "");
   assert.equal(DEFAULT_TTS_CONFIG.model, "qwen-audio-3.1-tts-flash");

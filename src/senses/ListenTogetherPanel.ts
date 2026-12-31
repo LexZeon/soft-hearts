@@ -1,6 +1,8 @@
 import { uiText, uiTemplate } from '../foundation/ui-language';
 import { RecentlyDeleted, recycleKeepNote, type RecycleApi } from '../foundation/recently-deleted';
-import type { ListenNoteView, ListenTogetherView } from '../../shared/senses/listen-together';
+import { LISTEN_LIMITS, type ListenNoteView, type ListenTogetherView } from '../../shared/senses/listen-together';
+import { SONG_MEMORY_KNOBS } from '../../shared/senses/song-memory/knobs';
+import { WATCH_TIMELINE_KNOBS } from '../../shared/behaviors/watch-timeline/knobs';
 
 /**
  * I-016 一起听 in the control window (docs/claude/2026-11-03-listen-together.md): how many recent segments of raw text are kept
@@ -34,6 +36,8 @@ export class ListenTogetherPanel {
   private readonly songLine = make('p');
   private readonly songClear = make('button', uiText('清除她记得的歌'));
   private readonly status = make('output');
+  /** What the page shows of the words kept now: the question before the clear says the same. */
+  private kept: ListenTogetherView['raw'] | null = null;
   private request = 0;
   private disposed = false;
   private recentlyDeleted: RecentlyDeleted | null = null;
@@ -41,8 +45,11 @@ export class ListenTogetherPanel {
   constructor(private readonly container: HTMLElement, private readonly actions: ListenTogetherPanelActions) {
     container.classList.add('memory-panel', 'listen-together-panel');
     const heading = make('h2', uiText('和她一起听过、看过的'));
-    const hint = make('p', uiText('她记下的笔记，按角色分开，长期保存，可以一条条删。转写原文只留最近的若干段（最近 20 段或最近 3 小时，取多的），只用来整理笔记和回答你的追问，不在这里显示；关掉「和她一起听」也不会清，点下面可以一键清空。不存声音。'));
+    const hint = make('p', uiText('她记下的笔记，按角色分开，长期保存，可以一条条删。转写原文只留最近的若干段（最近 20 段或最近 3 小时，取多的），用来整理笔记、回答你的追问，和她一起看时最近听到的几句会随你发的话交给你的 Claude；原文不在这里显示；关掉「和她一起听」也不会清，点下面可以一键清空。不存声音。'));
     hint.className = 'hint';
+    // The two kinds of note that drop their oldest when full, said before it happens (清单 6 and 8, 2026-12-25).
+    const limits = make('p', uiText('听的笔记每个角色最多 {0} 条，和她一起看时记下的画面笔记每个角色最多 {1} 条；满了从最早的删起，直接删掉，不进回收站。', LISTEN_LIMITS.notesPerCharacter, WATCH_TIMELINE_KNOBS.notes.keptNotes));
+    limits.className = 'hint'; limits.dataset.role = 'listen-limits';
     this.raw.dataset.role = 'listen-raw';
     this.clear.type = 'button'; this.clear.dataset.role = 'listen-clear-raw';
     this.clear.onclick = () => { void this.clearRaw(); };
@@ -55,8 +62,10 @@ export class ListenTogetherPanel {
     this.songClear.onclick = () => { void this.clearSongs(); };
     const songTools = make('div'); songTools.className = 'memory-tools'; songTools.hidden = !actions.songs; songTools.append(this.songLine, this.songClear);
     const songHint = make('p', uiText('她认得你常放的歌：每首歌只记前奏的几个数（速度、音色、乐段长度），不存声音和歌名，只在这台电脑上，不随角色卡导出，不发给任何人。')); songHint.className = 'hint'; songHint.hidden = !actions.songs;
+    const songLimit = make('p', uiText('每个角色认得的歌最多留 {0} 首，多了先忘听得少、很久没放的；只听过一次、超过 {1} 天没再放的也会忘。忘掉的不进回收站。', SONG_MEMORY_KNOBS.keep.maxSongs, SONG_MEMORY_KNOBS.keep.staleDays));
+    songLimit.className = 'hint'; songLimit.hidden = !actions.songs;
     const recycleBox = make('div');
-    container.replaceChildren(heading, hint, tools, songHint, songTools, this.list, recycleBox, this.status);
+    container.replaceChildren(heading, hint, limits, tools, songHint, songLimit, songTools, this.list, recycleBox, this.status);
     if (actions.recycle && actions.currentCharacterId) {
       this.recentlyDeleted = new RecentlyDeleted(recycleBox, { api: actions.recycle, kinds: ['listen-note', 'listen-raw', 'song-memory'], characterId: actions.currentCharacterId,
         onRestored: () => { void this.refresh(); }, onError: message => actions.onError(message) });
@@ -87,8 +96,13 @@ export class ListenTogetherPanel {
   }
   dispose(): void { this.disposed = true; this.request++; this.recentlyDeleted?.dispose(); this.clear.onclick = null; this.songClear.onclick = null; this.container.replaceChildren(); }
 
+  /** With a saved file that is not in the count (it did not open, or the last clear could not write it), the question says that it goes too. */
+  private clearQuestion(): string {
+    return uiText(this.kept?.unopened ? '清空所有攒着的转写原文？存下的文件现在打不开，清空时会再读一次：读得到，里面以前的原文也一起清；读不到，就只清得掉这次听到的。她记下的笔记会留着。'
+      : this.kept?.left ? '清空所有攒着的转写原文？上次没清掉、还在存下的文件里的也一起清。她记下的笔记会留着。' : '清空所有攒着的转写原文？她记下的笔记会留着。');
+  }
   private async clearRaw(): Promise<void> {
-    if (this.disposed || !this.actions.confirm(this.keepAsk(uiText('清空所有攒着的转写原文？她记下的笔记会留着。')))) return;
+    if (this.disposed || !this.actions.confirm(this.keepAsk(this.clearQuestion()))) return;
     const request = ++this.request;
     try { const view = await this.actions.clearRaw(); if (!this.disposed && request === this.request) { this.render(view); this.status.textContent = uiText('转写原文已清空。'); } }
     catch (error) { if (!this.disposed) this.actions.onError(error instanceof Error ? error.message : uiText('没能清空，请重试。')); }
@@ -101,10 +115,14 @@ export class ListenTogetherPanel {
   }
 
   private render(view: ListenTogetherView): void {
+    this.kept = view.raw;
+    const segments = String(view.raw.segments), characters = String(view.raw.characters);
     this.raw.textContent = view.raw.segments
-      ? uiTemplate`攒着的转写原文：${String(view.raw.segments)} 段，约 ${String(view.raw.characters)} 字`
-      : uiText('攒着的转写原文：没有');
-    this.clear.disabled = !view.raw.segments;
+      ? view.raw.unopened ? uiTemplate`攒着的转写原文：这次听到的 ${segments} 段，约 ${characters} 字；存下的文件现在打不开，里面可能还有`
+        : view.raw.left ? uiTemplate`攒着的转写原文：这次听到的 ${segments} 段，约 ${characters} 字；上次没清掉，存下的文件里还有`
+          : uiTemplate`攒着的转写原文：${segments} 段，约 ${characters} 字`
+      : uiText(view.raw.unopened ? '攒着的转写原文：存下的文件现在打不开，里面可能还有' : view.raw.left ? '攒着的转写原文：上次没清掉，存下的文件里还有' : view.raw.lately ? '攒着的转写原文：没有存下的；刚听到的几句还在内存里' : '攒着的转写原文：没有');
+    this.clear.disabled = !view.raw.segments && !view.raw.lately && !view.raw.left && !view.raw.unopened;
     const items: HTMLElement[] = view.notes.map(note => {
       const item = make('article'); item.dataset.noteId = note.id;
       const title = make('h3', `${uiText(note.kind === 'music' ? '一首歌' : '一段剧或视频')} · ${when(note.startedAt)} · ${uiTemplate`约 ${String(minutes(note))} 分钟`}`);

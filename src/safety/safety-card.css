@@ -4,9 +4,13 @@
   padding: 12px 14px; border: 1px solid var(--sh-line-strong); border-radius: var(--sh-radius-m);
   background: var(--sh-surface); color: var(--sh-text); box-shadow: var(--sh-shadow);
   font-size: 12px; line-height: 1.6; pointer-events: auto; text-shadow: none;
+  display: flex; flex-direction: column;
 }
-.safety-card.in-pet { top: 46px; left: 10px; right: 10px; max-width: 340px; margin: 0 auto; max-height: calc(100vh - 140px); overflow-y: auto; }
-.safety-card.in-controls { top: 16px; right: 18px; width: 340px; max-width: calc(100vw - 36px); max-height: calc(100vh - 32px); overflow-y: auto; }
+/* At her feet, over the typing line: her face and her hands are what it must not cover (I-313: she is worried, and until then nobody saw it); and just over what a call says in the row above that line (hint-above.ts), no higher: the one-line kind leaves her face free. */
+.safety-card.in-pet { bottom: max(94px, calc(66px + var(--ub-hint-h, 0px))); left: 10px; right: 10px; max-width: 340px; margin: 0 auto; max-height: calc(100vh - 46px - max(94px, 66px + var(--ub-hint-h, 0px))); }
+.safety-card.in-controls { top: 16px; right: 18px; width: 340px; max-width: calc(100vw - 36px); max-height: calc(100vh - 32px); }
+/* Too tall (the other regions unfolded, a short window): the middle scrolls, the two buttons stay where they are. */
+.safety-card-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .safety-card-title { margin: 0 0 4px; font-size: 10px; letter-spacing: .4px; color: var(--sh-muted); }
 .safety-card-sentence { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
 .safety-card-line { margin: 0 0 6px; padding: 8px 10px; border-radius: var(--sh-radius-s); background: var(--sh-raise); }
@@ -20,9 +24,17 @@
 .safety-card-name { font-weight: 600; }
 .safety-card-how, .safety-card-emergency { margin: 2px 0 0; user-select: text; }
 .safety-card-emergency { color: var(--sh-text); }
-.safety-card-others { margin: 2px 0 8px; }
+.safety-card-others { margin: 2px 0; }
 .safety-card-others summary { cursor: pointer; color: var(--sh-muted); font-size: 11px; margin-bottom: 4px; }
 .safety-card-others .safety-card-line { font-size: 11px; }
-.safety-card-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.safety-card-actions button { font-size: 12px; padding: 5px 12px; border-radius: var(--sh-radius-s); border: 1px solid var(--sh-line-strong); background: var(--sh-raise); color: var(--sh-text); cursor: pointer; }
+.safety-card-actions { display: flex; flex: none; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 6px; }
+.safety-card-actions button { font-family: inherit; font-size: 12px; padding: 5px 12px; border-radius: var(--sh-radius-s); border: 1px solid var(--sh-line-strong); background: var(--sh-raise); color: var(--sh-text); cursor: pointer; }
 .safety-card-actions .safety-card-safe { background: var(--sh-accent); border-color: var(--sh-accent); color: var(--sh-on-accent); }
+/* In its own window over the full screen (src/unbound/help-card.html): the window is as large as the card. */
+.safety-card.in-help { position: static; margin: 10px; max-height: calc(100vh - 20px); }
+/* What a screen reader is told; not drawn. */
+.safety-card-voice { position: fixed; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; pointer-events: none; }
+/* In the settings, opened by the user: part of the page, no panel over it. */
+.safety-card-look { margin-top: 6px; }
+.safety-card-look > summary { width: fit-content; cursor: pointer; color: var(--sh-muted); font-size: 12px; }
+.safety-card.in-settings { position: static; margin-top: 8px; max-width: 360px; box-shadow: none; }

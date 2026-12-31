@@ -477,3 +477,34 @@ test('I-110: the card editor says her voice and views come from the card, not th
     assert.deepEqual(f.errors, []);
   } finally { f.restore(); }
 });
+
+test('复制 in the editor: her voice, notes, milestone and object have no control here, and the copy still has them; an ordinary save never sends them', async () => {
+  const hers = { language: 'en' as const, voice: { provider: 'system' as const, voiceId: 'Made-up Voice' }, understandingNotes: '- n', milestone: { name: 'P', notYet: 'not yet', reached: 'done' }, object: { name: 'O', entries: [{ page: 1, text: 'leaf' }] } };
+  const f = fixture({ ...card(), ...hers });
+  try {
+    await f.ui.init(); await flush();
+    type(f.root, 'character-description', 'x'); field(f.root, 'character-save').click(); await flush();
+    for (const key of ['voice', 'understandingNotes', 'milestone', 'object']) assert.equal(Object.hasOwn(f.saves[0].draft, key), false, key);
+    field(f.root, 'character-duplicate').click(); field(f.root, 'character-save').click(); await flush();
+    for (const [key, value] of Object.entries(hers)) assert.deepEqual((f.saves[1].draft as unknown as Record<string, unknown>)[key], value, key);
+    const chinese = field(f.root, 'character-language'); chinese.value = 'zh-CN'; chinese.onchange?.(); field(f.root, 'character-save').click(); await flush();
+    assert.equal(f.saves[2].draft.language, 'zh-CN', 'switching an English card to Chinese is said');
+  } finally { f.restore(); }
+});
+
+test('the editor dropdown respects a refused discard and restores its selection', async () => {
+  const f = fixture();
+  try {
+    await f.ui.init();
+    f.broadcast({ cards: [card(), card('other', '乙')], activeId: 'gene', revision: 2 });
+    type(f.root, 'character-description', '没有保存的简介');
+    f.answers.push(false); change(f.root, 'character-select', 'other'); await flush();
+    assert.deepEqual(f.activations, []);
+    assert.equal(field(f.root, 'character-select').value, 'gene');
+    assert.equal(field(f.root, 'character-description').value, '没有保存的简介');
+    f.answers.push(true); change(f.root, 'character-select', 'other'); await flush();
+    assert.deepEqual(f.activations, ['other']);
+    assert.equal(f.confirmations.length, 2);
+    assert.equal(field(f.root, 'character-description').value, '');
+  } finally { f.restore(); }
+});

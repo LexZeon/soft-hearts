@@ -10,7 +10,7 @@ registerUiMessages({
     '外观': 'Appearance',
     '浅色': 'Light',
     '深色': 'Dark',
-    '控制窗口、小窗和全屏里的界面一起变；「跟随系统」就是跟着 Windows 的深浅色走。': 'The control window, the small window and the full-screen interface change together; 「System default」 follows the light or dark mode of Windows.',
+    '控制窗口、小窗和全屏里的界面一起变；「跟随系统」就是跟着 Windows 的深浅色走。': 'The control window, the small window and the full-screen interface change together; “System default” follows the light or dark mode of Windows.',
   },
   'zh-CN': {},
 });

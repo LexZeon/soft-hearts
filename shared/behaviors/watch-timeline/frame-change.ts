@@ -42,11 +42,17 @@ export class FrameGate {
   check(thumb: Uint8Array, now: number): FrameVerdict {
     if (!(thumb instanceof Uint8Array) || !thumb.length) return { describe: false, reason: 'invalid', share: 0 };
     if (this.seen.includes(digest(thumb))) return { describe: false, reason: 'same-as-before', share: 0 };
-    if (this.lastAt !== null && now - this.lastAt < this.knobs.minGapSeconds * 1000) return { describe: false, reason: 'too-soon', share: 0 };
+    if (this.lastAt !== null && now >= this.lastAt && now - this.lastAt < this.knobs.minGapSeconds * 1000) return { describe: false, reason: 'too-soon', share: 0 };
     if (!this.last) return { describe: true, share: 1 };
     const share = changedShare(this.last, thumb, this.knobs.pixelDelta);
     return share >= this.knobs.changedShare ? { describe: true, share } : { describe: false, reason: 'small-change', share };
   }
+
+  /**
+   * Is the picture still the one last described (whatever `check` says)? `stillShare` is stricter than `changedShare`: a cut between two dark shots
+   * can be too small a change to look again, and is still another picture.
+   */
+  holds(thumb: Uint8Array, stillShare: number): boolean { return !!this.last && !!thumb.length && changedShare(this.last, thumb, this.knobs.pixelDelta) < stillShare; }
 
   commit(thumb: Uint8Array, now: number): void {
     this.last = Uint8Array.from(thumb);

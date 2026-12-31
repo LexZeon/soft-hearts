@@ -21,7 +21,7 @@ import { ModelCapabilitySync } from '../src/stage/model-capability-sync';
 import { StageModelProfile } from '../src/stage/model-profile';
 
 const KEY = 'c'.repeat(64);
-const report = (over: Partial<SoftReport> = {}, puff = true): SoftReport => ({ model: true, looked: true, supported: true, where: 'window',
+const report = (over: Partial<SoftReport> = {}, puff = true): SoftReport => ({ model: true, looked: true, supported: true, where: 'window', scene: 1,
   status: [{ tool: 'grab', usable: true, reason: null, ms: 0 }, { tool: 'puff', usable: puff, reason: puff ? null : 'no-cheeks', ms: 0 }], ...over });
 const on = (change: (s: DeformSettings) => void = () => {}): DeformSettings => { const s = defaultDeformSettings(); s.enabled = true; s.tools.puff.enabled = true; change(s); return s; };
 

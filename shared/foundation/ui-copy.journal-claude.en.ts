@@ -20,6 +20,12 @@ export const ENGLISH_JOURNAL_CLAUDE_UI_COPY: Readonly<Record<string, string>> = 
   // I-202 the start gate; 2026-11-25 a stream kind the chat reader does not know (shared/brain/journal-entries.ts)
   'Claude Code 的登录没了，先停一分钟不再起新进程': 'Claude Code lost its sign-in; no new process starts for a minute',
   'Claude Code 的输出里有一种聊天没见过的事件（只记名字）': 'Claude Code sent an event kind the chat does not know (name only)',
+  // 2026-12-23 a reply Claude stopped itself (shared/brain/journal-entries.ts reply-refused)
+  '她这条说到一半被拦下，重新说完了': 'Her reply was stopped part way; she said it again in full',
+  '她这条被拦下了，没接上': 'Her reply was stopped and she could not go on',
+  '前半句已经在屏幕上': 'its first words were already on screen',
+  '屏幕上还没有字': 'nothing was on screen yet',
+  '：类别 {0}': ': category {0}',
   // 2026-11-25 started from inside a Claude Code session (shared/brain/claude-session-env.ts)
   '软件是从一个 Claude Code 会话里打开的：那个会话的连接和登录变量没有交给她的进程（只记名字）': 'The app was started from inside a Claude Code session: that session\'s connection and sign-in variables were not passed to her processes (names only)',
   // 2026-11-28 I-246 her chat in the user's own agent's history (electron/brain/agent-history.ts)

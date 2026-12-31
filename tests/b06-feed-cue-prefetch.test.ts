@@ -49,7 +49,7 @@ test('B06 prefetch: armed only by a reply playing aloud in the Bailian voice wit
   assert.equal(g.state.prefetches, 2, 'a later reply asks again; the player cache and back-off decide');
 });
 
-test('B06 prefetch: after the first reply, a new voice (voice, model, rate) is warmed while read-aloud is on', () => {
+test('B06 prefetch: after the first reply, a new voice (voice, model) is warmed while read-aloud is on, another pace of the same one is not', () => {
   const g = gate();
   g.prefetch.playback(playing('r1'));
   assert.equal(g.state.prefetches, 1);
@@ -59,17 +59,17 @@ test('B06 prefetch: after the first reply, a new voice (voice, model, rate) is w
     g.state.config = { ...g.state.config, ...change };
     g.prefetch.voiceContextChanged();
   }
-  assert.equal(g.state.prefetches, 4);
+  assert.equal(g.state.prefetches, 3);
   g.state.voiceOn = false; g.state.config = { ...g.state.config, voice: 'while-off' };
   g.prefetch.voiceContextChanged();
-  assert.equal(g.state.prefetches, 4, 'read-aloud off: nothing');
+  assert.equal(g.state.prefetches, 3, 'read-aloud off: nothing');
   g.state.voiceOn = true;
   g.prefetch.voiceContextChanged();
-  assert.equal(g.state.prefetches, 5, 'read-aloud back on with a new voice: warmed');
+  assert.equal(g.state.prefetches, 4, 'read-aloud back on with a new voice: warmed');
   g.state.config = { ...g.state.config, provider: 'system' };
   g.prefetch.voiceContextChanged();
-  assert.equal(g.state.prefetches, 5, 'system voice: nothing');
-  assert.notEqual(feedCueVoiceKey(bailian), feedCueVoiceKey({ ...bailian, rate: 1.1 }));
+  assert.equal(g.state.prefetches, 4, 'system voice: nothing');
+  assert.equal(feedCueVoiceKey(bailian), feedCueVoiceKey({ ...bailian, rate: 1.1 }), 'her pace asks for none again');
   assert.equal(feedCueVoiceKey(bailian), feedCueVoiceKey({ ...bailian, apiKey: 'other', instruction: 'x' }), 'the key and reply style are not part of the cue voice');
 });
 

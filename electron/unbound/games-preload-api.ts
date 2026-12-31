@@ -5,7 +5,7 @@
  * No picture of her goes out from here (送你一张图 is the companion window's), and nothing else.
  */
 import { UNBOUND_GAME_EVENTS, UNBOUND_GAME_REQUESTS } from '../../shared/unbound/games';
-import type { GiveAnswer, GiveEvent, HandsAnswer, HandsEvent, HandsRequest, RpsResponseRequest, RpsThrowRequest, RpsView } from '../../shared/initiative';
+import type { GiveAnswer, GiveEvent, HandsEvent, HandsReport, HandsRequest, RpsResponseRequest, RpsThrowRequest, RpsView } from '../../shared/initiative';
 
 export interface UnboundGamesApi {
   /** 猜拳: the match's view now (null: none), each new one, a throw, an answer (accept / decline / quit, her line said or skipped). */
@@ -18,7 +18,7 @@ export interface UnboundGamesApi {
   giveAnswer(answer: GiveAnswer): Promise<boolean>;
   /** 牵手、拉钩、击掌: her reach (and its cancel), how it ended, your mouse resting within her reach. */
   onHands(callback: (event: HandsEvent) => void): () => void;
-  handsAnswer(answer: HandsAnswer): Promise<boolean>;
+  handsAnswer(answer: HandsReport): Promise<boolean>;
   handsRequest(request: HandsRequest): Promise<boolean>;
 }
 export const UNBOUND_GAMES_API_KEYS = Object.freeze(['rpsGet', 'rpsEvents', 'rpsThrow', 'rpsRespond', 'onGive', 'giveAnswer', 'onHands', 'handsAnswer', 'handsRequest'] as const);

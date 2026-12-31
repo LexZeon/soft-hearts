@@ -41,5 +41,6 @@ export function publishCue(view: MoodView): void {
   const claimant=claimMoodCue(view);
   // The audio comment engines act only on a cue they can see, like the renderer.
   const visibleView=claimedView(view,claimant,companion.mood);
+  // Her conversation's key is in every view already (round 3E: electron/mood/view-scope.ts).
   broadcast('desk:mood',withBodyPose(visibleView)); ambientComments?.observe(visibleView);
 }

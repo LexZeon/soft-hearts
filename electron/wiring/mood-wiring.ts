@@ -22,24 +22,35 @@ import { app, powerMonitor, type BrowserWindow } from 'electron';
 import originalFs from 'original-fs';
 import path from 'node:path';
 import { DEFAULT_MOOD_PARAMETERS, validateMoodParameters } from '../../shared/foundation/mood';
+import type { OwnLineCause } from '../../shared/voice';
 import type { FatiguePhase, MoodView } from '../../shared/mood';
 import type { AppSettings } from '../../shared/contracts';
-import { acceptPetTouch, reportTouch, BlushCalibrationStore, type StageStateHost, createTouchBrain, createTrustedPackedModel, createOwnAppArchive, FatigueActivityBridge, setTouchSink, startRealerExpiryWatcher, verifiedFatigueBackground } from '../mood';
+import { secretSignals } from './secret-signal-wiring';
+import { acceptKnocks, acceptPetTouch, reportTouch, BlushCalibrationStore, type StageStateHost, createTouchBrain, createTrustedPackedModel, createOwnAppArchive, FatigueActivityBridge, lastWordAt, voiceFollowsFace, notThere, setTouchSink, startRealerExpiryWatcher, verifiedFatigueBackground } from '../mood';
 import { createMoodJudge } from '../mood/mood-judge/wiring';
 import { createReactions } from '../mood/reactions/wiring';
+import { setHurtFeelings } from '../../shared/foundation/mood-hurt';
 import { chatAvailability, type CompanionService } from '../brain';
 import type { AppJournal } from '../memory';
+import { onReadGone, onRecordingOff } from './memory-wiring';
 import type { CharacterCardStore } from '../cards';
 import type { MotionLibrary } from '../actions';
 import type { SettingsStore } from '../settings';
+import { publishCharacters } from './card-voice-owed-wiring';
 import type { PartIpc } from './ipc-wiring';
 import { startUnit, startUnitSync, stepAs, type PartHandle } from './parts-wiring';
 import { broadcast } from './shell-wiring';
-import { proactiveChatFor } from './proactive-chat-wiring';
-import { asrTask, listenTogether, readingInputSpeech, userInputUntil, type SensesNeeds, type SensesProvides } from './senses-wiring';
-import { proactiveSpeechGate, rps, senseRouter } from './initiative-wiring';
+import { togetherClockMoved } from './initiative-together-wiring';
+import { herLastLineFor, proactiveChatFor } from './proactive-chat-wiring';
+import { asrTask, listenTogether, poseSensing, readingInputSpeech, userActivity, userInputUntil, type SensesNeeds, type SensesProvides } from './senses-wiring';
+import { innerLoopHost, proactiveSpeechGate, rps, senseRouter } from './initiative-wiring';
 import { connectUnboundBlush, senseFeeds, unbound, unboundShowsHer } from './unbound-wiring';
 import { companionFact } from './unbound-senses-wiring';
+import { touchRoomNow, wireTouchRoom } from './touch-room-wiring';
+import { bodyActsJudged, bodyActsNoted } from './body-acts-wiring';
+import { hurtAsked } from './early-features-wiring';
+import { besideClockMoved, besideNow, besideOver } from './said-words-wiring';
+import { onRecordingChanged, recordingKnown } from './memory-profile-wiring';
 import type { SafetyProvides } from './safety-wiring';
 import type { VoiceProvides } from './voice-wiring';
 
@@ -65,6 +76,7 @@ export interface MoodNeeds {
   // 声音 / 感知 (听): what is speaking or listening now
   readonly speechRuntime: VoiceProvides['speechRuntime'];
   readonly speechPlaybackActivity: VoiceProvides['speechPlaybackActivity'];
+  readonly replySpeechStyles: VoiceProvides['replySpeechStyles'];
   readonly ambientSpeakingOwners: SensesProvides['ambientSpeakingOwners'];
   readonly foregroundAsr: SensesProvides['foregroundAsr'];
   // the other parts' functions (electron/main.ts's wrappers)
@@ -72,11 +84,11 @@ export interface MoodNeeds {
   replySpeechBusy(): boolean;
   speechScope(): string;
   journalCharacterId(): string | null;
-  noteVisionUserActivity(): void;
+  noteVisionUserActivity(cause: OwnLineCause): void;
   roughForTurn(): ReturnType<SensesProvides['roughForTurn']>;
   stopSystemAudio(): void;
-  clearVisionContext(): void;
-  clearReplySpeech(): void;
+  clearVisionContext: SensesProvides['clearVisionContext'];
+  clearReplySpeech(by?: import('../../shared/voice').ReadingCancelBy): void;
   /** 舞台: the view with her body pose (electron/main.ts withBodyPose). */
   withBodyPose(view: MoodView): MoodView;
   /** I-017: what the stage reports (electron/mood/her-state-host.ts StageStateHost, made in electron/main.ts with the her-state sources). */
@@ -174,9 +186,18 @@ export function startRealerExpiry(characterCards: CharacterCardStore, mutate: Mo
 
 /** Ready-chain step: the mood host's developer line and observer for the mood judge, and the reactions' port. */
 export function attachMood(companion: CompanionService): void {
+  voiceFollowsFace(companion.mood, needs.replySpeechStyles); // 2026-12-28: the sentence softens with her face
   companion.mood.setMoodJudgeSource(() => moodJudge.host.view()); // I-027: the developer panel's 心情调整员 line
-  companion.mood.setJudgeObserver(note => moodJudge.noteMood(note)); // I-027: each accepted pat, snack, message, Opus tail and lift
+  companion.mood.setJudgeObserver(note => { moodJudge.noteMood(note); bodyActsNoted(note); }); // I-027: each accepted pat, snack, message, Opus tail and lift; I-128: what you said after she turned or pointed
+  // What the user deleted is not in the small model's sight either (her chat processes: electron/wiring/brain-wiring.ts attachChatWindows).
+  companion.memory.onTurnsRemoved(() => reactions.forgetHeard()); onRecordingOff(() => reactions.forgetHeard()); onReadGone(() => reactions.forgetHeard());
   reactions.attach(); // I-037: MoodHost holds the reaction port only while 新的反应方式 is on
+  companion.mood.nights.who = (characterId, parameters) => ({ who: reactions.dispositionsFor({ characterId, parameters } as MoodView), habit: needs.characterCards.getActive().sleepHabit }); // I-308: who she is, for how she lies tonight
+  const { company } = companion.mood; // I-309: she sits beside you by her own mark: her boredom ebbs, her own things soon, and the window shows it
+  company.besideFrom(besideNow, besideOver); companion.mood.onClockMoved({ clockMoved: besideClockMoved }, { clockMoved: by => proactiveSpeechGate.clockMoved(by) }, { clockMoved: by => innerLoopHost.clockMoved(by) }, { clockMoved: by => userActivity?.clockMoved(by) }, { clockMoved: by => touchBrain?.clockMoved(by) }, { clockMoved: by => togetherClockMoved(by) }, { clockMoved: by => needs.safety.clockMoved(by) });
+  companion.mood.worry.kept.from(recordingKnown); onRecordingChanged(() => companion.mood.recordingChanged()); // I-313: with 「允许记录」 off nothing of her worry is written
+  company.awayFrom(() => notThere(userActivity?.presence()?.presence, poseSensing?.latestSignal()?.present === true));
+  company.wordsFrom(id => { const scope = companion.currentScope(); return scope.characterId === id ? lastWordAt(companion.memory.chatWindowSource(scope)) : null; });
 }
 
 /** Sync step (心情): her body shows with the companion; another model starts her mood over and stops what spoke for the old one. */
@@ -223,6 +244,7 @@ export function syncFatigue(s: AppSettings): void {
 /** electron/main.ts calls this once, while it is evaluated, where it made the reactions (after 安全's help card and 主动's sense router, before 感知 takes the judge and the reactions). */
 export function wireMood(given: MoodNeeds): PartHandle<MoodProvides> & { early(): void; register(ipc: PartIpc): void } {
   needs = given;
+  setHurtFeelings(hurtAsked()); // I-263 prototype (看得出来，哄得好): off unless asked for (SOFT_HEARTS_HURT) or opened early (I-307)
   const { replySpeechBusy, speechScope, journalCharacterId, noteVisionUserActivity, roughForTurn, withBodyPose, mutate } = given;
   // I-027 心情调整员 (electron/mood/mood-judge/): default off. On, what happens to her still takes effect at once; a minute or two later haiku
   // adjusts her five mood numbers a little (bounded, at most knobs.callsPerDay calls a day). Never while she sleeps, the companion is hidden, Claude
@@ -235,8 +257,9 @@ export function wireMood(given: MoodNeeds): PartHandle<MoodProvides> & { early()
     changed: () => needs.companion?.mood.moodJudgeChanged(), broadcast: view => broadcast('desk:mood-judge', view),
     screen: () => roughForTurn() ?? null, songs: () => listenTogether ? listenTogether.counts.segment : null, skipMessages: () => reactions.on() });
   // I-037 新的反应方式 (electron/mood/reactions/): on by default in every version (stable was off before). On, each user message also asks haiku once,
-  // after her first character, for 0–2 reactions from the reaction table and the message's mood (0.7; her tail 0.3).
-  reactions = createReactions({ recentChat: judgeChat, played: entry => touchBrain?.reactionPlayed(entry), /* I-136 */ safety: needs.safety.reactionPort, senses: senseRouter.host.port, directory: () => needs.store ? needs.store.directory : null, defaultEnabled: true, speakOnly: needs.SPEAK_ONLY_ON, mood: () => needs.companion?.mood ?? null,
+  // after her first character, for 0–2 reactions from the reaction table and the message's mood (0.7; her tail 0.3). While she is not in the companion window
+  // (out in full screen, asleep, hidden) it is asked only whether the user may be in danger (I-117; shared/behaviors/reactions/quiet.ts).
+  reactions = createReactions({ recentChat: judgeChat, herLine: herLastLineFor(() => needs.companion ? { companion: needs.companion, characterCards: needs.characterCards } : null), played: (entry, message) => { touchBrain?.reactionPlayed(entry); bodyActsJudged({ ...entry, message }); }, /* I-136, I-128 */ safety: needs.safety.reactionPort, senses: senseRouter.host.port, directory: () => needs.store ? needs.store.directory : null, defaultEnabled: true, speakOnly: needs.SPEAK_ONLY_ON, mood: () => needs.companion?.mood ?? null,
     persona: () => { const card = needs.characterCards.getActive(); return `${card.personality} ${card.description}`; }, petVisible: () => { const { pet } = needs; /* read when called */ return !!pet && !pet.isDestroyed() && pet.isVisible() && !pet.isMinimized(); },
     available: () => chatAvailability.isAvailable(), actions: () => needs.chatActions, journal: entry => { needs.appJournal.record(entry); }, broadcast: view => broadcast('desk:reactions', view),
     chatBusy: () => [...needs.pending.values()].some(task => task.kind === 'chat'), // the warm haiku is never started or rebuilt while her reply runs
@@ -244,7 +267,8 @@ export function wireMood(given: MoodNeeds): PartHandle<MoodProvides> & { early()
     petSender: () => needs.pet && !needs.pet.isDestroyed() ? needs.pet.webContents.id : null });
   // I-136 (Unbound v1 step 2, docs/claude/2026-11-15-unbound-v1-step2-touch.md): a click (later a pull) from Unbound or the companion window → her face and a reaction
   // picked locally, a small nudge to her mood, and maybe a word through the inner loop (companion: the usual caps; Unbound: none). Every reader is lazy.
-  touchBrain = createTouchBrain({ mood: () => needs.companion?.mood ?? null, dispositions: view => reactions.dispositionsFor(view), reactions: () => reactions.host,
+  wireTouchRoom(needs);
+  touchBrain = createTouchBrain({ room: where => touchRoomNow(where), taken: () => innerLoopHost.loop.answeringTouch,  mood: () => needs.companion?.mood ?? null, dispositions: view => reactions.dispositionsFor(view), reactions: () => reactions.host,
     place: () => unbound && unbound.state !== 'normal' ? 'unbound' : 'pet', journal: row => { needs.appJournal.record({ type: 'touch', ...row }); } });
   // Her tiredness: what blocks falling asleep (a chat, speech, a manual motion), published to the mood host.
   fatigueActivity = new FatigueActivityBridge(
@@ -280,12 +304,12 @@ export function wireMood(given: MoodNeeds): PartHandle<MoodProvides> & { early()
     early(): void { setTouchSink(event => touchBrain.touch(event)); },
     register(ipc: PartIpc): void {
       const { host, scopedHost } = ipc;
-      host('getMood', () => { const { companion } = needs; /* read when called */ return withBodyPose(companion.mood.get()); }, false);
+      host('getMood', () => { const { companion } = needs; /* read when called */ return withBodyPose(companion.mood.get()); }, false); // her conversation's key: in every view (round 3E)
       host('setMoodDeveloperMode', enabled => needs.companion.mood.setDeveloperMode(enabled), false);
       host('setMoodExpressions', enabled => {
         const { companion } = needs; // read when called
         const view = companion.mood.setExpressions(enabled);
-        if (!view.expressions) noteVisionUserActivity();
+        if (!view.expressions) noteVisionUserActivity('app');
         return view;
       }, false);
       // Her music tier (src/stage/MmdStage.ts onMusicTier): from the companion window only; a closed tier and a score.
@@ -301,7 +325,7 @@ export function wireMood(given: MoodNeeds): PartHandle<MoodProvides> & { early()
         // private simulation and a compatible parameter cache for older versions.
         const state = await characterCards.saveMoodParameters(id, parameters);
         companion.mood.applyTemplate(id, parameters);
-        broadcast('desk:characters', state);
+        publishCharacters(state);
         return companion.mood.get();
       });
       host('setMoodParameters', (parameters, expected) => saveActiveMoodParameters(parameters, expected), false);
@@ -335,7 +359,7 @@ export function wireMood(given: MoodNeeds): PartHandle<MoodProvides> & { early()
         if (sender !== pet?.webContents.id || !pet.isVisible() || pet.isMinimized() || (petWindowDrag?.active && !ending) || !store.current.model)
           throw new Error('只有可交互的桌宠窗口可以提交直接互动。');
         const view = companion.mood.interaction(value);
-        noteVisionUserActivity();
+        noteVisionUserActivity('touch');
         return view;
       }, false);
       moodJudge.register(scopedHost); // I-027: the 心情调整员 switch (control window; the agent channel calls the same operation)
@@ -345,7 +369,8 @@ export function wireMood(given: MoodNeeds): PartHandle<MoodProvides> & { early()
         const { pet, stageState, installedDesktopChannel, buildCommit } = needs;
         scopedHost('noteStageState', (sender, value) => sender === pet?.webContents.id && stageState.accept(value), false); // I-017: only the companion window
         stageState.followOut(unboundShowsHer); senseFeeds.stage = value => stageState.acceptOut(value); // 2026-11-24: while she is out, her full-screen page says what her body does
-        scopedHost('petTouch', (sender, value) => acceptPetTouch(sender, pet, value, reportTouch), false); // I-136 5a 拉她: only the shown companion window
+        // no-pet-ok: the window's existing names; 暗号: knocks on her
+        scopedHost('petTouch', (sender, value) => acceptKnocks(sender, pet, value, knocks => secretSignals?.knocks(knocks) ?? false) ?? acceptPetTouch(sender, pet, value, reportTouch), false); // I-136 5a 拉她: only the shown companion window
         // I-031 色块诊断日志 (temporary, local only): companion window only; electron/mood/color-block-log.ts checks, caps and writes it under
         // %LOCALAPPDATA%\soft-hearts-diagnostics, never into a profile. Loaded here so removing it later is this block and that module.
         const colorBlockLog = import('../mood/color-block-log').then(m => m.createColorBlockLog({ channel: installedDesktopChannel?.channel, version: app.getVersion(), commit: buildCommit }));

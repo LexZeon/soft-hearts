@@ -34,6 +34,8 @@ const scope: MemoryScope = { characterId: CHARACTER, providerScope };
 
 /** Chats and what the notes of each name as people (the writer answers by a word only that chat's text has). */
 const CHATS = {
+  mother: { word: '丁丁丁', people: ['我妈'] },
+  mum: { word: '戊戊戊', people: ['老妈'] },
   a: { word: '甲甲甲', people: ['小李', '阿杰'] },
   b: { word: '乙乙乙', people: ['王姐', '老周'] },
   both: { word: '丙丙丙', people: ['小李', '阿杰'] },
@@ -59,8 +61,9 @@ async function setup(directory: string, chats: readonly Key[]) {
   };
   for (const key of chats) await say(key);
   clock.t += 10 * HOUR;
+  let active = scope;
   const notes = new MemoryNotes({ directory, archive: memory, write: writer.write, userBusy: () => false, modelBusy: () => false, lastActivityAt: () => null,
-    scope: () => scope, now: () => clock.t, tickMs: 3_600_000 });
+    scope: () => active, now: () => clock.t, tickMs: 3_600_000 });
   await notes.start();
   const tick = async () => {
     clock.t += MEMORY_NOTES_KNOBS.pace.startDelaySeconds * 1000;
@@ -82,6 +85,7 @@ async function setup(directory: string, chats: readonly Key[]) {
   };
   const decisions = () => readPeopleThingsDecisions(directory, CHARACTER);
   return { service, memory, notes, bin, stores, host, ids, merge, remove, decisions, tick, say, scope,
+    switchTo: (next: MemoryScope) => { active = next; },
     dispose: async () => { await notes.dispose().catch(() => {}); await memory.flush().catch(() => {}); await service.flush().catch(() => {}); } };
 }
 
@@ -92,6 +96,16 @@ async function withWorld<T>(chats: readonly Key[], run: (w: Awaited<ReturnType<t
 }
 const pairs = (d: { joined: readonly (readonly [string, string])[] }) => d.joined.map(([a, b]) => pairKey(a, b)).sort();
 const P = (a: string, b: string) => pairKey(nameKey(a), nameKey(b));
+
+test('a named companion recalls her own alias even while another character is active', async () => withWorld(['a'], async w => {
+  await w.notes.people.apply({ kind: 'rename', key: nameKey('小李'), text: '阿芳' });
+  const recalled = (s: MemoryScope) => w.memory.retrieve(s, '阿芳').map(item => item.id);
+  const other = { ...w.scope, characterId: 'other' };
+  assert.deepEqual(recalled(w.scope), [w.ids.get('a')]);
+  w.switchTo(other);
+  assert.deepEqual(recalled(w.scope), [w.ids.get('a')]);
+  assert.deepEqual(recalled(other), []);
+}));
 
 test('pure: the pairs a deletion clears are those whose names only that chat wrote; a pair already dangling or still carried is not', () => {
   const notes = [{ recordId: 'a', at: 1, people: ['小李', '阿杰'], things: [] }, { recordId: 'b', at: 2, people: ['王姐', '老周'], things: [] }, { recordId: 'c', at: 3, people: ['小李'], things: [] }];
@@ -129,6 +143,48 @@ test('a new entry brings the merged names back with the chat; the other chat\'s 
   assert.equal(w.bin.summaries(CHARACTER).some(item => item.id === entry.id), false, 'the entry left the bin');
   const view = await w.notes.people.view();
   assert.ok(view.rows.some(row => row.names.some(name => name.text === '小李') && row.names.some(name => name.text === '阿杰')), 'she knows them as one again');
+}));
+
+test('a split between two automatic aliases survives deleting and restoring the one note with the second alias', async () => withWorld(['mother', 'mum'], async w => {
+  const people = w.notes.people;
+  assert.equal((await people.view()).rows.length, 1);
+  await people.apply({ kind: 'split', key: nameKey('老妈') });
+  assert.equal((await people.view()).rows.length, 2);
+  const entry = await w.remove('mum');
+  assert.deepEqual((await w.decisions()).apart, []);
+  assert.deepEqual((await w.host.restore(entry.id)).failed, []);
+  await w.notes.core.flush(); await people.prune();
+  assert.equal((await people.view()).rows.length, 2);
+  assert.equal((await w.decisions()).apart.length, 1);
+}));
+
+test('names that cannot be told do not keep a chat from being deleted', async () => withWorld(['mother', 'mum'], async w => {
+  await w.notes.people.apply({ kind: 'split', key: nameKey('老妈') });
+  const deps = (w.notes.people as unknown as { deps: { notesOf: unknown } }).deps, notesOf = deps.notesOf;
+  deps.notesOf = () => { throw new Error('cannot tell'); };
+  try { await assert.doesNotReject(async () => { assert.ok((await w.remove('mum')).id); }); } finally { deps.notesOf = notesOf; }
+}));
+
+test('a split restore keeps a newer merge of the same pair', async () => withWorld(['a'], async w => {
+  await w.notes.people.apply({ kind: 'refuse', key: nameKey('小李'), other: nameKey('阿杰') });
+  const entry = await w.remove('a');
+  await w.say('both'); await w.tick();
+  await w.merge('小李', '阿杰');
+  assert.deepEqual((await w.host.restore(entry.id)).said, ['people-newer-decision']);
+  assert.deepEqual(pairs(await w.decisions()), [P('小李', '阿杰')]);
+}));
+
+test('a split restore checks the saved decision before releasing the entry', async () => withWorld(['mother', 'mum'], async w => {
+  await w.notes.people.apply({ kind: 'split', key: nameKey('老妈') });
+  const entry = await w.remove('mum');
+  const store = (w.notes.people as unknown as { deps: { store: { save: () => Promise<void> } } }).deps.store;
+  const save = store.save;
+  store.save = async () => {};
+  try { await assert.rejects(() => w.host.restore(entry.id), /她认识的人和东西/u); }
+  finally { store.save = save; }
+  assert.ok(w.bin.summaries(CHARACTER).some(row => row.id === entry.id));
+  assert.deepEqual((await w.host.restore(entry.id)).failed, []);
+  assert.equal((await w.notes.people.view()).rows.length, 2);
 }));
 
 test('a chat whose names another chat still carries has no merge to keep: the entry is as it was before this change', async () => withWorld(['a', 'both'], async w => {
@@ -190,7 +246,7 @@ test('the window says that his newer decision was kept, in both languages (the E
   registerUiMessages({ en: ENGLISH_UI_COPY, 'zh-CN': {} });
   try {
     setUiLanguage('zh-CN');
-    assert.equal(recycleRestoreNote({ failed: false, replaced: false, said: ['people-newer-decision'] }), '「你生活里的人和事」里，有几个合并过的叫法你后来另有决定，留着你新的决定，没有改回去。');
+    assert.equal(recycleRestoreNote({ failed: false, replaced: false, said: ['people-newer-decision'] }), '「你生活里的人和事」里，有几个叫法你后来另有决定，留着你新的决定，没有改回去。');
     setUiLanguage('en');
     const en = recycleRestoreNote({ failed: false, replaced: false, said: ['people-newer-decision'] });
     assert.match(en, /newer decision was kept/);

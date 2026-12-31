@@ -77,7 +77,7 @@ async function environment(mode: 'persistent' | 'per-message') {
   const lines: string[] = [];
   const incidents = new ChatIncidentLog({ enabled: () => true, file: () => path.join(directory, 'dev', 'chat-incidents.jsonl'), write: async (_file, line) => { lines.push(line); } });
   const chat = new PersistentClaudeChat({
-    enabled: mode === 'persistent', binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: '' }), chattedBefore: () => false,
+    enabled: mode === 'persistent', binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: '' }), chattedBefore: () => false,
     availability, interruptGraceMs: 300, log: () => {},
   });
   let count = 0;
@@ -135,10 +135,10 @@ for (const mode of ['persistent', 'per-message'] as const) {
         assert.doesNotMatch(env.lines[0], /SCENARIO|API|Usage|Gene/u);
         // A refusal, an empty answer and a draft-only one leave chat available; a real error is an outage as before.
         assert.equal(env.availability.view().state, spec.available ? 'ok' : 'unavailable');
-        // A failure that repeats while Claude keeps failing is said once, then quiet. A draft-only reply is different: Claude
-        // itself answered fine, which clears the "already said" memory, so each such reply gets her line.
+        // A failure that repeats while Claude keeps failing is said once, then quiet. A stopped, empty or draft-only reply is different:
+        // chat works, the user's words were left unanswered, so she says so each time (docs/claude/2026-12-23-refusal.md).
         const again = await env.say(spec.scenario);
-        const repeats = spec.incident === 'draft-only';
+        const repeats = spec.available;
         assert.equal(again.event?.outage?.speak, repeats);
         assert.equal(outageDisplayText(again.event?.outage), repeats ? HER_LINE : '');
       } finally { await env.cleanup(); }
@@ -233,7 +233,7 @@ test('the failure event: her notice for a chat failure, the plain text for a sto
   const event = chatFailureEvent({ id: 'a', kind: 'chat', error, aborted: false, availability, incidents });
   assert.deepEqual(event, { id: 'a', kind: 'chat', type: 'error', text: 'Claude 拒绝了这次请求。', outage: { kind: 'other', speak: true, line: HER_LINE } });
   assert.deepEqual(recorded, ['refusal']);
-  assert.deepEqual(chatFailureEvent({ id: 'b', kind: 'chat', error, aborted: true, availability, incidents }), { id: 'b', kind: 'chat', type: 'error', text: '已停止。' });
+  assert.deepEqual(chatFailureEvent({ id: 'b', kind: 'chat', error, aborted: true, availability, incidents }), { id: 'b', kind: 'chat', type: 'error', text: '已停止。', stopped: true });
   assert.deepEqual(chatFailureEvent({ id: 'c', kind: 'agent', error: new Error('任务出错'), aborted: false, availability, incidents }), { id: 'c', kind: 'agent', type: 'error', text: '任务出错' });
   assert.deepEqual(recorded, ['refusal'], 'a stop and a non-chat task are not chat incidents');
   const throwing = { record: () => { throw new Error('disk full'); } };

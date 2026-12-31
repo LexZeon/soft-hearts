@@ -1,5 +1,7 @@
-import { CheekPinchTracker, hitCheek, type CheekRegion, type CheekPinchFeedback } from './CheekPinch';
-import { FEED_SOURCE_MAX_BYTES } from '../../shared/senses';
+import { EventClock, moveSamples } from '../../shared/foundation/event-time';
+import { CHEEK_PINCH_INPUT, CheekPinchTracker, hitCheek, type CheekRegion, type CheekPinchFeedback } from './CheekPinch';
+import { HAIR_SHIELD, hairRegion, type HairHold } from './hair-hold';
+import { isSnackImage } from './snack-image';
 import { withPinchStrength } from './pinch-report';
 import { PinchStepper } from './pinch-steps';
 /** rua-hover remains a compatibility literal only; valid scalp hits enter rua immediately. */
@@ -21,7 +23,7 @@ export interface PetHeadRegion {
   mouthRadius?: number;
   cheeks?: CheekRegion[];
 }
-export interface PetInteractionState { phase: PetInteractionPhase; sessionId: string | null }
+export interface PetInteractionState { phase: PetInteractionPhase; sessionId: string | null; /** A held cheek gone on in another context: the press it began as (CheekPinch.ts renew). */ press?: string; /** The pinch is on her hair (hair-hold.ts). */ part?: 'hair' }
 export interface PetInteractionFeedback {
   contact: boolean;
   /** Local contact attention only; it never supplies measured movement or a reward. */
@@ -44,7 +46,7 @@ export interface PetInteractionFeedback {
 }
 export type PetInteractionEvent =
   | { type: "rua"; id: string; sessionId: string; activeMs: number }
-  | { type: "cheek"; id: string; sessionId: string; activeMs: number; /** How far the held cheek was pulled in this pinch (0–1; absent: no soft pinch). Read once at the release. */ strength?: number }
+  | { type: "cheek"; id: string; sessionId: string; activeMs: number; /** How far the held cheek was pulled in this pinch (0–1; absent: no soft pinch). Read once at the release. */ strength?: number; part?: 'hair' }
   /** I-256: while held, the pull's strength crossed a step (1 from 0.4, 2 from 0.7), once each per pinch (pinch-steps.ts). */
   | { type: "cheek-step"; id: string; sessionId: string; step: 1 | 2 }
   | { type: "food"; id: string; sessionId: string };
@@ -56,254 +58,22 @@ export interface PetInteractionConfig {
   prepareMs: number;
   acceptedMs: number;
 }
-export const DEFAULT_PET_INTERACTION_CONFIG: PetInteractionConfig = {
-  qualityWindowMs: 500, minSpeed: 0.1, maxSpeed: 3, minSweep: 0.05, prepareMs: 650, acceptedMs: 900,
-};
-export function validatePetInteractionConfig(value: unknown): PetInteractionConfig {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("互动手感参数应为 JSON 对象");
-  const record = value as Record<string, unknown>;
-  const keys = Object.keys(DEFAULT_PET_INTERACTION_CONFIG);
-  if (Object.keys(record).length !== keys.length || keys.some(key => typeof record[key] !== "number" || !Number.isFinite(record[key]))) throw new Error("请提供完整的六项互动手感数值");
-  const next = record as unknown as PetInteractionConfig;
-  if (next.qualityWindowMs < 100 || next.qualityWindowMs > 1000 || next.minSpeed < 0 || next.maxSpeed < next.minSpeed || next.maxSpeed > 10 || next.minSweep < 0.01 || next.minSweep > 1 || next.prepareMs < 500 || next.prepareMs > 3000 || next.acceptedMs < 100 || next.acceptedMs > 5000)
-    throw new Error("互动参数超出试验范围；嘴边准备需为 500～3000 ms");
-  return { ...next };
-}
-interface InteractionCallbacks {
-  onState(state: PetInteractionState): void;
-  onFeedback(feedback: PetInteractionFeedback): void;
-  onEvent(event: PetInteractionEvent): void;
-}
-interface Point { x: number; y: number; at: number }
-interface Segment { a: Point; b: Point; eligibleMs: number; counted: boolean }
-interface PendingDose { sessionId: string; activeMs: number }
-const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
-const emptyFeedback = (): PetInteractionFeedback => ({ contact: false, hover: 0, feeding: false, prepared: false, x: 0, y: 0, velocityX: 0, velocityY: 0, speed: 0 });
-function validRegion(region: PetHeadRegion | null): region is PetHeadRegion {
-  if (!region || !Number.isFinite(region.x) || !Number.isFinite(region.y) || !Number.isFinite(region.radius) || region.radius < 4) return false;
-  if (region.referenceWidth !== undefined && (!Number.isFinite(region.referenceWidth) || region.referenceWidth < 8)) return false;
-  if (region.mouthRadius !== undefined && (!Number.isFinite(region.mouthRadius) || region.mouthRadius <= 0)) return false;
-  if ([region.mouthX, region.mouthY].some(value => value !== undefined && !Number.isFinite(value))) return false;
-  const axes = [region.axisXX, region.axisXY, region.axisYX, region.axisYY];
-  if (axes.every(value => value === undefined)) return true;
-  if (!axes.every(value => typeof value === 'number' && Number.isFinite(value))) return false;
-  const horizontal = Math.hypot(region.axisXX!, region.axisXY!), vertical = Math.hypot(region.axisYX!, region.axisYY!);
-  return horizontal >= 4 && vertical >= 4 && Math.abs(region.axisXX! * region.axisYY! - region.axisYX! * region.axisXY!) > horizontal * vertical * 1e-6;
-}
-const referenceWidth = (region: PetHeadRegion) => Math.max(8, region.referenceWidth ?? region.radius * 2);
-function headHit(x: number, y: number, region: PetHeadRegion, continuing: boolean): boolean {
-  const dx = x - region.x, dy = y - region.y;
-  let u: number, v: number;
-  if (region.axisXX !== undefined) {
-    const determinant = region.axisXX * region.axisYY! - region.axisYX! * region.axisXY!;
-    u = (dx * region.axisYY! - dy * region.axisYX!) / determinant;
-    v = (region.axisXX * dy - region.axisXY! * dx) / determinant;
-  } else { u = dx / region.radius; v = dy / region.radius; }
-  const margin = continuing ? 1.12 : 1;
-  // Lateral/top grace must never extend below the calibrated hair/scalp boundary.
-  return u * u + v * v <= margin * margin && v <= 1;
-}
+import { DEFAULT_PET_INTERACTION_CONFIG, PetInteractionTracker, emptyFeedback } from './interaction-tracker'; // no-pet-ok: the existing input names
+export { DEFAULT_PET_INTERACTION_CONFIG, PetInteractionTracker, validatePetInteractionConfig } from './interaction-tracker'; // no-pet-ok: the existing input names
 
-/** Deterministic input accounting. Model animation never supplies points to this tracker. */
-export class PetInteractionTracker {
-  private current: PetInteractionState = { phase: "idle", sessionId: null };
-  private region: PetHeadRegion | null = null;
-  private frozenWidth = 0;
-  private lastPoint: Point | null = null;
-  private segments: Segment[] = [];
-  private pending: PendingDose[] = [];
-  private sequence = 0;
-  private lastEmissionAt = -Infinity;
-  private mouthSince: number | null = null;
-  private lastDragAt = 0;
-  private acceptedUntil = 0;
-  private feedback = emptyFeedback();
-  private config: PetInteractionConfig;
-  constructor(private readonly callbacks: InteractionCallbacks, config: Partial<PetInteractionConfig> = {}, private readonly identity = "interaction") {
-    this.config = { ...DEFAULT_PET_INTERACTION_CONFIG, ...config };
-    this.configure(config);
-  }
-  get state(): PetInteractionState { return { ...this.current }; }
-  configure(config: Partial<PetInteractionConfig>): void {
-    this.config = validatePetInteractionConfig({ ...this.config, ...config });
-  }
-  pointer(x: number, y: number, now: number, head: PetHeadRegion | null, eligible = true): void {
-    if (this.current.phase.startsWith("feeding")) return;
-    if (!eligible || !validRegion(head) || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(now)) { this.leave(now); return; }
-    // Hit testing follows the current head, while dose/speed units remain frozen.
-    if (!headHit(x, y, head, this.current.phase === 'rua')) { this.leave(now); return; }
-    if (this.current.phase === "idle") {
-      // Entry establishes a fresh input origin, never elapsed activity.
-      // A new session supersedes unsubmitted old tail time before its phase is
-      // published; old activity must never arrive after the host switches IDs.
-      this.pending = [];
-      this.region = { ...head };
-      this.lastPoint = { x, y, at: now };
-      this.segments = [];
-      this.frozenWidth = referenceWidth(head);
-      this.setState("rua", this.newId());
-      this.reportPointer(x, y, 0, 0, 0);
-      return;
-    }
-    this.region = { ...head };
-    const previous = this.lastPoint;
-    this.lastPoint = { x, y, at: now };
-    if (!previous || now <= previous.at) return;
-    const elapsed = now - previous.at;
-    const width = this.frozenWidth;
-    const vx = (x - previous.x) / width / (elapsed / 1000);
-    const vy = (y - previous.y) / width / (elapsed / 1000);
-    const speed = Math.hypot(vx, vy);
-    this.reportPointer(x, y, vx, vy, speed);
-    // A new movement after a pause does not turn that pause into active contact.
-    if (elapsed > 250) { this.segments = []; this.flush(now); return; }
-    if (speed > this.config.maxSpeed) { this.segments = []; this.flush(now); return; }
-    const segment: Segment = { a: previous, b: { x, y, at: now }, eligibleMs: speed > 0.000001 && speed >= this.config.minSpeed ? elapsed : 0, counted: false };
-    this.segments.push(segment);
-    const cutoff = now - this.config.qualityWindowMs;
-    this.segments = this.segments.filter(value => value.b.at > cutoff).slice(-512);
-    let minX = x, maxX = x, minY = y, maxY = y;
-    for (const value of this.segments) {
-      if (!value.eligibleMs) continue;
-      // Only qualifying input establishes the sweep; an extreme swipe cannot validate jitter.
-      minX = Math.min(minX, value.a.x, value.b.x); maxX = Math.max(maxX, value.a.x, value.b.x);
-      minY = Math.min(minY, value.a.y, value.b.y); maxY = Math.max(maxY, value.a.y, value.b.y);
-    }
-    if (Math.hypot(maxX - minX, maxY - minY) / width >= this.config.minSweep) {
-      let added = 0;
-      for (const value of this.segments) {
-        if (!value.counted) { added += value.eligibleMs * Math.min(1, Math.max(0, value.b.at - cutoff) / Math.max(1, value.b.at - value.a.at)); value.counted = true; }
-      }
-      if (added > 0) this.addDose(this.current.sessionId!, added);
-    }
-    this.flush(now);
-  }
-  /** Normal exit preserves measured tail for the bounded flush unless a new session supersedes it. */
-  leave(now: number): void {
-    if (this.current.phase !== "rua") return;
-    this.flush(now);
-    this.clearContact();
-    this.setState("idle", null);
-  }
-  /** Timer rechecks the live hit region but never supplies measured mouse movement. */
-  pollPointer(x: number, y: number, now: number, head: PetHeadRegion | null, eligible = true): void {
-    if (this.current.phase === 'rua') {
-      if (!eligible || !validRegion(head) || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(now) || !headHit(x, y, head, true)) this.leave(now);
-      else this.region = { ...head };
-    }
-  }
-  drag(x: number, y: number, now: number, head: PetHeadRegion | null): void {
-    if (!validRegion(head) || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(now)) { this.cancel(); return; }
-    if (this.current.phase === "feeding-accepted") return;
-    if (!this.current.phase.startsWith("feeding")) {
-      this.leave(now);
-      this.pending = [];
-      this.region = { ...head };
-      this.frozenWidth = referenceWidth(head);
-      this.setState("feeding-wait", this.newId());
-    }
-    this.region = { ...head };
-    this.lastDragAt = now;
-    const atMouth = this.nearMouth(x, y);
-    if (!atMouth) this.mouthSince = null;
-    else if (this.mouthSince === null) this.mouthSince = now;
-    const ready = this.mouthSince !== null && now - this.mouthSince >= this.config.prepareMs;
-    this.setState(ready ? "feeding-ready" : "feeding-wait", this.current.sessionId);
-    this.feedback = { ...emptyFeedback(), feeding: true, prepared: ready, near: this.mouthProximity(x, y), x: clamp((x - this.region!.x) / this.frozenWidth, -1, 1), y: clamp((y - this.region!.y) / this.frozenWidth, -1, 1),
-      sessionId: this.current.sessionId! };
-    this.callbacks.onFeedback({ ...this.feedback });
-  }
-  drop(x: number, y: number, now: number, supportedImage: boolean, head?: PetHeadRegion | null): boolean {
-    if (head !== undefined) { if (!validRegion(head)) { this.cancel(); return false; } this.region = { ...head }; }
-    if (this.current.phase !== "feeding-ready" || !supportedImage || !Number.isFinite(now) || now - this.lastDragAt > 1500 || !this.nearMouth(x, y)) { this.cancel(); return false; }
-    const sessionId = this.current.sessionId!;
-    // Change phase before emitting: duplicate drop and callbacks cannot re-enter acceptance.
-    this.acceptedUntil = now + this.config.acceptedMs;
-    this.setState("feeding-accepted", sessionId);
-    this.feedback = { ...emptyFeedback(), feeding: true, prepared: true, accepted: true, sessionId };
-    this.callbacks.onFeedback({ ...this.feedback });
-    this.callbacks.onEvent({ type: "food", id: `${sessionId}-food`, sessionId });
-    return true;
-  }
-  flush(now: number): void {
-    if (!Number.isFinite(now)) return;
-    if (now - this.lastEmissionAt >= 200 && this.pending.length) {
-      const dose = this.pending[0];
-      const activeMs = Math.min(500, dose.activeMs);
-      dose.activeMs -= activeMs;
-      if (dose.activeMs < 0.001) this.pending.shift();
-      this.lastEmissionAt = now;
-      this.callbacks.onEvent({ type: "rua", id: `${dose.sessionId}-dose-${++this.sequence}`, sessionId: dose.sessionId, activeMs });
-    }
-    if (this.current.phase === "rua" && this.lastPoint && now - this.lastPoint.at > 100 && this.feedback.speed > 0) {
-      this.feedback = { ...this.feedback, velocityX: 0, velocityY: 0, speed: 0 };
-      this.callbacks.onFeedback({ ...this.feedback });
-    }
-    if (this.current.phase === "feeding-accepted" && now >= this.acceptedUntil) this.cancel();
-    else if (this.current.phase === "feeding-wait" || this.current.phase === "feeding-ready") {
-      if (now - this.lastDragAt > 1500) this.cancel();
-      else if (this.mouthSince !== null && now - this.mouthSince >= this.config.prepareMs && this.current.phase !== "feeding-ready") {
-        this.setState("feeding-ready", this.current.sessionId);
-        this.feedback = { ...this.feedback, prepared: true };
-        this.callbacks.onFeedback({ ...this.feedback });
-      }
-    }
-  }
-  /** Context invalidation discards pending input; it cannot arrive in a new model or role. */
-  cancel(): void {
-    if (this.current.phase === "idle" && !this.region && !this.pending.length) return;
-    this.pending = [];
-    this.clearContact();
-    this.setState("idle", null);
-  }
-  private addDose(sessionId: string, activeMs: number): void {
-    const last = this.pending.at(-1);
-    if (last?.sessionId === sessionId) last.activeMs += activeMs;
-    else this.pending.push({ sessionId, activeMs });
-    // Bound transient input bookkeeping even if a consumer stalls.
-    if (this.pending.length > 16) this.pending.shift();
-  }
-  private nearMouth(x: number, y: number): boolean {
-    if (!this.region) return false;
-    const mouthX = this.region.mouthX ?? this.region.x;
-    const mouthY = this.region.mouthY ?? this.region.y + this.region.radius * 0.38;
-    return Math.hypot(x - mouthX, y - mouthY) <= (this.region.mouthRadius ?? this.region.radius * 0.7);
-  }
-  /** Display-only (B06): 1 inside the mouth radius, fading to 0 at four radii. Never used for acceptance. */
-  private mouthProximity(x: number, y: number): number {
-    if (!this.region) return 0;
-    const radius = this.region.mouthRadius ?? this.region.radius * 0.7;
-    const distance = Math.hypot(x - (this.region.mouthX ?? this.region.x), y - (this.region.mouthY ?? this.region.y + this.region.radius * 0.38));
-    const value = 1 - (distance - radius) / (radius * 3);
-    return Number.isFinite(value) ? clamp(value, 0, 1) : 0;
-  }
-  private reportPointer(x: number, y: number, vx: number, vy: number, speed: number): void {
-    const width = this.frozenWidth;
-    this.feedback = { contact: true, hover: 1, feeding: false, prepared: false, x: clamp((x - this.region!.x) / width, -0.65, 0.65), y: clamp((y - this.region!.y) / width, -0.65, 0.65), velocityX: clamp(vx, -3, 3), velocityY: clamp(vy, -3, 3), speed: Math.min(3, speed) };
-    this.callbacks.onFeedback({ ...this.feedback });
-  }
-  private clearContact(): void {
-    this.region = null; this.frozenWidth = 0; this.lastPoint = null; this.segments = []; this.mouthSince = null; this.acceptedUntil = 0;
-    this.feedback = emptyFeedback(); this.callbacks.onFeedback({ ...this.feedback });
-  }
-  private setState(phase: PetInteractionPhase, sessionId: string | null): void {
-    if (this.current.phase === phase && this.current.sessionId === sessionId) return;
-    this.current = { phase, sessionId };
-    this.callbacks.onState({ ...this.current });
-  }
-  private newId(): string { return `${this.identity}-${++this.sequence}`; }
-}
-
-export function isSnackImage(file: Pick<File, "type" | "name" | "size">): boolean {
-  if (!Number.isFinite(file.size) || file.size <= 0 || file.size > FEED_SOURCE_MAX_BYTES) return false;
-  const extension = file.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
-  const mime: Record<string, string[]> = { png: ["image/png"], jpg: ["image/jpeg"], jpeg: ["image/jpeg"], webp: ["image/webp"], gif: ["image/gif"], bmp: ["image/bmp", "image/x-ms-bmp"] };
-  return Boolean(extension && mime[extension] && (!file.type || mime[extension].includes(file.type.toLowerCase())));
-}
+export { isSnackImage } from './snack-image';
+/** A late report of a pinch is given this much over what the host asks (two messages do not cross to it equally fast). */
+const HOST_SLACK_MS = 50;
+export type { HairHold } from './hair-hold';
 
 export interface PetInteractionOptions {
+  /** Full-screen only: keep this press out of the separate mouse click and body-pull path. */
+  claimCoveredCheek?: boolean;
+  hairStart?(x: number, y: number): HairHold | null;
   getHeadRegion(): PetHeadRegion | null;
   canInteract?(): boolean;
+  /** Optional surface-local test after cheek hit, before capture. Never probed during a drag. */
+  blocksCheekStart?(x: number, y: number): boolean;
   /** Client coordinates occupied by UI, including temporarily visibility-hidden controls. */
   blocksPoint?(clientX: number, clientY: number): boolean;
   /** A picture dragged over this point may be a snack (default: anywhere on the surface). Full-screen Unbound: only over her body (src/unbound/her/drop-zone.ts); elsewhere the drag is refused and a stray drop does nothing. */
@@ -329,8 +99,20 @@ export interface PetInteractionOptions {
 export class PetInteraction {
   private readonly tracker: PetInteractionTracker;
   private readonly cheek: CheekPinchTracker;
-  private readonly stepper = new PinchStepper(() => this.options.pinchStrength?.() ?? null);
+  /** How far the pinch went: a lock of hair knows its own, a cheek asks the stage. */
+  private readonly strength = (): number | null => (this.hair ? this.hair.strength?.() : this.options.pinchStrength?.()) ?? null;
+  private readonly stepper = new PinchStepper(this.strength);
+  private hair: HairHold | null = null;
+  get shielding(): boolean { return this.hair === HAIR_SHIELD; }
+  get hairHeld(): boolean { return this.hair !== null; }
   private pinchPointer: number | null = null;
+  /** When things happened, by the events' own stamps: a busy page hears of them later (docs/claude/2026-12-25-more-pull.md). */
+  private readonly times = new EventClock(() => this.now());
+  /** The press in hand: when it happened, and when this page heard of it. */
+  private pressedAt = 0;
+  private heardAt = 0;
+  /** A release still to be reported (see letGo). */
+  private owed: { run(most: number): void; timer: ReturnType<typeof setTimeout> } | null = null;
   private readonly pull: PetPull | null;
   private readonly owner: Document;
   private readonly view: Window;
@@ -362,7 +144,7 @@ export class PetInteraction {
         else this.cursor.hide();
         options.onFeedback({ ...emptyFeedback(), contact: pinch.pinching, hover: pinch.hover ? 1 : 0, x: pinch.x, y: pinch.y, pinch: pinch.pinching ? { ...pinch, spot: this.cheek.spot } : pinch });
       },
-      onEvent: event => { try { void Promise.resolve(options.onEvent(withPinchStrength(event, options.pinchStrength))).catch(error => options.onError?.(String(error))); } catch (error) { options.onError?.(String(error)); } },
+      onEvent: event => { try { void Promise.resolve(options.onEvent(withPinchStrength(event, this.strength))).catch(error => options.onError?.(String(error))); } catch (error) { options.onError?.(String(error)); } },
     }, `${identity}-cheek`);
     this.pull = options.pull ? new PetPull(surface, options.pull, () => this.now()) : null;
     surface.addEventListener("pointermove", this.pointer);
@@ -381,15 +163,20 @@ export class PetInteraction {
     this.view.addEventListener("blur", this.cancel);
     this.view.addEventListener("resize", this.cancel);
     this.timer = setInterval(() => {
-      if (!this.allowed()) { this.cursor.hide(); if (this.state.phase !== "idle" || this.pull?.active) this.cancelContext("disabled"); return; }
+      if (!this.allowed()) { this.cursor.hide(); if (this.state.phase !== "idle" || this.pull?.active || this.hair) this.cancelContext("disabled"); return; }
+      if (this.owed) return;
+      if (this.hair) {
+        const at = this.pointerPosition;
+        if (!at || !this.hasHairCapture() || this.hair.held?.() === false || !this.options.getHeadRegion() || this.options.blocksPoint?.(at.x, at.y)) this.cancelContext('geometry');
+        else this.tellStep();
+        return;
+      }
       if (this.pull?.active) { this.pull.tick(); return; }
       if (this.cheek.state.phase !== 'idle') {
         const position = this.pointerPosition;
         if (!position || this.options.blocksPoint?.(position.x, position.y) || !this.options.getHeadRegion()) this.cancelContext('geometry');
         else if (this.pinchPointer === null) { const point = this.point({ clientX: position.x, clientY: position.y } as MouseEvent); this.cheek.hover(point.x, point.y, this.options.getHeadRegion()?.cheeks ?? []); }
-        const held = this.cheek.state; // I-256: a step of the pull's strength crossed while held (once each), for her face
-        const step = held.phase === 'cheek' && held.sessionId ? this.stepper.tick(this.now(), held.sessionId) : null;
-        if (step && held.sessionId) { try { void Promise.resolve(this.options.onEvent({ type: 'cheek-step', id: `${held.sessionId}-step-${step}`, sessionId: held.sessionId, step })).catch(error => this.options.onError?.(String(error))); } catch (error) { this.options.onError?.(String(error)); } }
+        this.tellStep();
         return;
       }
       if (this.pointerPosition && this.tracker.state.phase === 'rua') {
@@ -402,10 +189,25 @@ export class PetInteraction {
       this.tracker.flush(this.now());
     }, 100);
   }
+  /** I-256: a step of the pull's strength crossed while held (once each a hold, however many contexts it went through), for her face. */
+  private tellStep(): void {
+    const held = this.cheek.state;
+    const step = held.phase === 'cheek' && held.sessionId ? this.stepper.tick(this.now(), held.press ?? held.sessionId) : null;
+    if (step) try { void Promise.resolve(this.options.onEvent({ type: 'cheek-step', id: `${held.sessionId}-step-${step}`, sessionId: held.sessionId!, step })).catch(error => this.options.onError?.(String(error))); } catch (error) { this.options.onError?.(String(error)); }
+  }
   get state(): PetInteractionState { return this.cheek.state.phase !== 'idle' ? this.cheek.state : this.tracker.state; }
   setHostVisible(visible: boolean): void { this.visible = visible; if (!visible) this.reset(); }
   configure(config: Partial<PetInteractionConfig>): void { this.tracker.configure(config); this.reset(); }
-  reset(_reason?: string): void { this.pointerPosition = null; this.pull?.cancel(); this.releaseCapture(); this.cheek.cancel(); this.cursor.hide(); this.tracker.cancel(); }
+  reset(_reason?: string): void { if (this.owed) clearTimeout(this.owed.timer); this.owed = null; this.pointerPosition = null; this.pull?.cancel(); if (this.hair) this.endHair(); else this.releaseCapture(); this.cheek.cancel(); this.cursor.hide(); this.tracker.cancel(); }
+  /** The context moved and it is still her: what the hand does now goes on, a pat, a pinch (her hair's too) or a snack as a new session (a pull has none). False: nothing in progress. */
+  renew(): boolean {
+    if (!this.allowed()) return false;
+    this.settle(0); // what an owed report measured belongs to the context that is gone
+    const now = this.now();
+    this.times.seen(now); this.heardAt = now; // events still queued from before now must not be older than the gesture taken over
+    const pinch = this.cheek.renew(now), touch = this.tracker.renew(now);
+    return pinch || touch || !!this.hair || this.pull?.active === true;
+  }
   private now(): number { return this.view.performance.now(); }
   private allowed(): boolean {
     return !this.disposed && this.visible && !this.owner.hidden && this.options.canInteract?.() !== false;
@@ -416,22 +218,37 @@ export class PetInteraction {
   }
   private blocked(event: MouseEvent): boolean {
     if (!this.options.blocksPoint?.(event.clientX, event.clientY)) return false;
-    if (this.cheek.state.phase !== 'idle') { this.cancelContext('ui'); return true; }
+    if (this.hair || this.cheek.state.phase !== 'idle') { this.cancelContext('ui'); return true; }
     this.pointerPosition = null; this.cursor.hide();
     // A UI exit preserves measured rua tail, but an unaccepted food drag is canceled.
     if (this.tracker.state.phase === "rua") this.tracker.leave(this.now());
     else this.tracker.cancel();
     return true;
   }
-  private readonly pointer = (event: PointerEvent) => {
-    if (this.pull?.owns(event.pointerId)) { if (!this.allowed()) this.cancelContext('disabled'); else this.pull.move(this.point(event)); return; }
+  private readonly pointer = (event: PointerEvent) => { for (const sample of moveSamples(event)) this.moved(sample, this.times.at(sample)); };
+  private moved(event: PointerEvent, at: number): void {
+    if (this.owed) return;
+    if (this.pull?.owns(event.pointerId)) {
+      if (!this.allowed()) this.cancelContext('disabled');
+      else if (!(event.buttons & 1)) this.cancelContext('lost-button');
+      else this.pull.move(this.point(event), at);
+      return;
+    }
     if ((this.pinchPointer !== null && event.pointerId !== this.pinchPointer) || this.pull?.active) return;
     this.pointerPosition = { x: event.clientX, y: event.clientY };
     if (this.blocked(event)) return;
     const point = this.point(event);
     if (this.pinchPointer !== null) {
       if (!this.allowed()) { this.cancelContext('disabled'); return; }
-      this.cheek.move(point.x, point.y, this.now(), event.buttons);
+      if (this.hair) {
+        if (event.buttons !== 1 || !this.hasHairCapture() || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+          this.cancelContext('lost-button'); return;
+        }
+        this.hair.move(point.x, point.y);
+        this.cheek.move(point.x, point.y, at, event.buttons);
+        return;
+      }
+      this.cheek.move(point.x, point.y, at, event.buttons);
       if (this.cheek.state.phase !== 'cheek') this.cancelContext('lost-button');
       return;
     }
@@ -441,15 +258,44 @@ export class PetInteraction {
       this.tracker.cancel(); this.cheek.hover(point.x, point.y, region?.cheeks ?? []); return;
     }
     this.cheek.cancel();
-    this.tracker.pointer(point.x, point.y, this.now(), region, eligible);
-  };
+    this.tracker.pointer(point.x, point.y, at, region, eligible, this.now());
+  }
   private readonly press = (event: PointerEvent) => {
+    this.settle();
     if (this.pinchPointer !== null || this.pull?.active) return;
     if (!this.allowed() || this.blocked(event) || event.button !== 0 || !(event.buttons & 1) || (event.pointerType && event.pointerType !== 'mouse') || event.isPrimary === false || this.tracker.state.phase.startsWith('feeding')) { this.cancelContext('press'); return; }
     const point = this.point(event), regions = this.options.getHeadRegion()?.cheeks ?? [];
-    if (!hitCheek(point.x, point.y, regions)) {
+    const at = this.pressedAt = this.times.at(event); this.heardAt = this.now();
+    if (this.options.hairStart && (event.buttons !== 1 || !Number.isFinite(point.x) || !Number.isFinite(point.y))) { this.cancelContext('press'); return; }
+    let hair = this.options.hairStart?.(point.x, point.y);
+    const cheek = !hair && hitCheek(point.x, point.y, regions);
+    if (cheek) {
+      let covered = false;
+      try { covered = this.options.blocksCheekStart?.(point.x, point.y) === true; }
+      catch { /* a check that fails lets the press through, as before */ }
+      if (covered) {
+        // Only this overlap gives up its joystick start. A head press outside the cheek remains a pull.
+        if (!this.options.claimCoveredCheek) { this.cancelContext('press'); return; }
+        hair = HAIR_SHIELD;
+      }
+    }
+    if (hair) {
+      event.preventDefault(); // even a failed capture must not create a compatibility mousedown
+      try {
+        this.surface.setPointerCapture(event.pointerId);
+        if (!this.surface.hasPointerCapture(event.pointerId)) throw new Error('Pointer capture unavailable');
+      } catch { hair.cancel(); this.cancelContext('capture'); return; }
+      this.pinchPointer = event.pointerId;
+      this.hair = hair;
+      this.pointerPosition = { x: event.clientX, y: event.clientY };
+      this.tracker.cancel(); this.cheek.cancel(); this.cursor.hide();
+      // Hair really held (no shield): the pinching hand shows, and from here on it is a pinch to her like the one on her cheek.
+      if (hair !== HAIR_SHIELD && !this.cheek.press(point.x, point.y, at, hairRegion(point, this.options.getHeadRegion()))) this.cursor.show(event.clientX, event.clientY, '🤏');
+      return;
+    }
+    if (!cheek) {
       // I-136 5a: elsewhere on her, a press may become a pull (the pointer is then the pull's, captured like the pinch's).
-      if (this.pull?.press(event.pointerId, point)) { this.tracker.cancel(); this.cheek.cancel(); this.cursor.hide(); event.preventDefault(); }
+      if (this.pull?.press(event.pointerId, point, at)) { this.tracker.cancel(); this.cheek.cancel(); this.cursor.hide(); event.preventDefault(); }
       else this.cancelContext('press');
       return;
     }
@@ -457,24 +303,73 @@ export class PetInteraction {
     // A failed native capture cannot create a held interaction or a host session.
     try { this.surface.setPointerCapture(event.pointerId); if (!this.surface.hasPointerCapture(event.pointerId)) throw new Error('Pointer capture unavailable'); } catch { this.cancelContext('capture'); return; }
     this.tracker.cancel(); this.pinchPointer = event.pointerId;
-    if (!this.cheek.press(point.x, point.y, this.now(), regions)) { this.cancelContext('geometry'); return; }
+    if (!this.cheek.press(point.x, point.y, at, regions)) { this.cancelContext('geometry'); return; }
     event.preventDefault();
   };
+  private hasHairCapture(): boolean {
+    try { return this.pinchPointer !== null && this.surface.hasPointerCapture(this.pinchPointer); }
+    catch { return false; }
+  }
+  private endHair(point?: { x: number; y: number }, at = this.now(), most?: number): void {
+    // Drop both owners before releasePointerCapture or any callback can re-enter (the pinch's report reads the lock's strength first).
+    const hair = this.hair;
+    if (point) this.cheek.release(at, most); else this.cheek.cancel();
+    if (this.hair !== hair) return;
+    this.hair = null;
+    this.pointerPosition = null;
+    this.releaseCapture();
+    if (point) hair?.release(point.x, point.y, at - this.pressedAt);
+    else hair?.cancel();
+    this.cursor.hide();
+  }
   private releaseCapture(): void {
     const pointer = this.pinchPointer; this.pinchPointer = null;
     if (pointer === null) return;
     try { if (this.surface.hasPointerCapture(pointer)) this.surface.releasePointerCapture(pointer); } catch { /* owner already released */ }
   }
+  /**
+   * The pinch is let go. The host takes no more measured time than has passed since it heard of the press (electron/mood/mood.ts), so a
+   * pinch that a busy page heard of all at once is reported when that much has passed, instead of being refused.
+   */
+  private letGo(run: (most?: number) => void): void {
+    const measured = this.cheek.activeMs, short = measured - (this.now() - this.heardAt);
+    if (measured < CHEEK_PINCH_INPUT.minActiveMs || short <= 0) { run(); return; }
+    this.owed = { run, timer: setTimeout(() => this.settle(), short + HOST_SLACK_MS) };
+  }
+  /** The owed report goes out now. Cut short by another press it says at most what the host takes by now (`most`), so it may say nothing. */
+  private settle(most = this.now() - this.heardAt - HOST_SLACK_MS): void {
+    const owed = this.owed;
+    if (!owed) return;
+    this.owed = null; clearTimeout(owed.timer); owed.run(most);
+  }
   private readonly release = (event: PointerEvent) => {
-    if (this.pull?.owns(event.pointerId)) { this.pull.release(); return; }
+    if (this.owed) return;
+    if (this.pull?.owns(event.pointerId)) { this.pull.release(this.times.at(event)); return; }
     if (this.pinchPointer === null || event.pointerId !== this.pinchPointer) return;
     if (event.button !== 0 || (event.buttons & 1) || event.isPrimary === false || (event.pointerType && event.pointerType !== 'mouse') || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY) || !this.allowed() || this.options.blocksPoint?.(event.clientX, event.clientY)) { this.cancelContext('release'); return; }
-    this.cheek.release(this.now()); this.releaseCapture(); this.cursor.hide();
+    if (this.hair) {
+      if (!this.hasHairCapture()) { this.cancelContext('capture-lost'); return; }
+      const point = this.point(event), at = this.times.at(event);
+      this.letGo(most => this.endHair(point, at, most));
+      return;
+    }
+    const at = this.times.at(event);
+    this.letGo(most => { this.cheek.release(at, most); this.releaseCapture(); this.cursor.hide(); });
   };
-  private readonly lostCapture = (event: PointerEvent) => { if (event.pointerId === this.pinchPointer || this.pull?.owns(event.pointerId)) this.cancelContext('capture-lost'); };
-  private readonly leave = () => { if (this.pinchPointer !== null || this.pull?.active) return; this.pointerPosition = null; this.cheek.cancel(); this.cursor.hide(); this.tracker.leave(this.now()); };
+  private readonly lostCapture = (event: PointerEvent) => { if (!this.owed && (event.pointerId === this.pinchPointer || this.pull?.owns(event.pointerId))) this.cancelContext('capture-lost'); };
+  private readonly leave = () => { if (this.owed || this.pinchPointer !== null || this.pull?.active) return; this.pointerPosition = null; this.cheek.cancel(); this.cursor.hide(); this.tracker.leave(this.now()); };
   private cancelContext(reason: string): void { this.reset(); this.options.onCancel?.(reason); }
-  private readonly cancel = () => this.cancelContext("cancelled");
+  private readonly cancel = (event?: Event) => {
+    // Only the captured pointer can cancel a pinch or pull. Global exits still end either one.
+    if (event?.type === 'pointercancel') {
+      const id = (event as PointerEvent).pointerId;
+      if (Number.isInteger(id) && id >= 0) {
+        if (this.pinchPointer !== null && id !== this.pinchPointer) return;
+        if (this.pull?.active && !this.pull.owns(id)) return;
+      }
+    }
+    this.cancelContext("cancelled");
+  };
   private isFocusedControl(event: Event): boolean {
     const target = event.target as HTMLElement | null;
     if (typeof target?.getBoundingClientRect !== 'function' || !this.options.blocksPoint) return false;
@@ -488,7 +383,7 @@ export class PetInteraction {
   };
   private readonly visibility = () => { if (this.owner.hidden) this.cancelContext("hidden"); };
   private readonly drag = (event: DragEvent) => {
-    if (this.cheek.state.phase !== 'idle') { this.cancelContext('food-drag'); }
+    if (this.hair || this.cheek.state.phase !== 'idle') { this.cancelContext('food-drag'); }
     this.pointerPosition = null; this.cursor.hide();
     if (this.blocked(event)) {
       if (event.dataTransfer && Array.from(event.dataTransfer.types).includes("Files")) {
@@ -513,7 +408,7 @@ export class PetInteraction {
     this.reset();
   };
   private readonly drop = (event: DragEvent) => {
-    if (this.cheek.state.phase !== 'idle') this.cancelContext('food-drop');
+    if (this.hair || this.cheek.state.phase !== 'idle') this.cancelContext('food-drop');
     this.pointerPosition = null; this.cursor.hide();
     if (!event.dataTransfer || !Array.from(event.dataTransfer.types).includes("Files")) return;
     event.preventDefault();

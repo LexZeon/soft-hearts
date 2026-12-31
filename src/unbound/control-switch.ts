@@ -19,7 +19,7 @@ const STATE_WORDS: Record<UnboundControlView['state'], string> = { normal: '普�
 
 /** One status line from the view (plain words and numbers). */
 export function unboundStatusLine(view: UnboundControlView): string {
-  const parts = [STATE_WORDS[view.state]];
+  const parts = [uiText(STATE_WORDS[view.state])];
   if (view.fullscreen) parts.push(uiText('有全屏程序在前面（她照样在上面）')); // I-199: information only
   if (view.screen) parts.push(`屏幕 ${view.screen.widthCm.toFixed(1)}×${view.screen.heightCm.toFixed(1)} cm（${view.screen.source === 'measured' ? '显示器报告' : view.screen.source === 'override' ? '手动' : '按 96 DPI 估计'}）`);
   const rt = view.stats?.roundTripMs;
@@ -39,6 +39,7 @@ export class UnboundSwitch {
   private readonly viewer: HTMLInputElement;
   private readonly debug: HTMLInputElement;
   private readonly speech: HTMLInputElement;
+  private readonly acts: HTMLInputElement;
   private readonly speed: HTMLInputElement;
   private readonly speedOut: HTMLOutputElement;
   private readonly step: HTMLInputElement;
@@ -58,39 +59,42 @@ export class UnboundSwitch {
       return node;
     };
     this.root = doc.createElement('details'); this.root.className = 'unbound-switch';
-    const summary = text('summary', 'Unbound（试验）');
-    const hint = text('p', '她离开桌宠小窗，站进屏幕后面的世界：离得远就小，凑近就大；拉“她离屏幕”她会走过去。点不到她的地方，鼠标照常点到下面的窗口。只在开发者模式下可用；关掉这里、关掉开发者模式或退出应用，都会回到普通桌宠。');
+    const summary = text('summary', uiText('Unbound（试验）'));
+    const hint = text('p', uiText('她离开桌宠小窗，站进屏幕后面的世界：离得远就小，凑近就大；拉“她离屏幕”她会走过去。点不到她的地方，鼠标照常点到下面的窗口。只在开发者模式下可用；关掉这里、关掉开发者模式或退出应用，都会回到普通桌宠。'));
     this.active = input('checkbox', 'unbound-active');
-    const activeLabel = text('label', ''); activeLabel.append(this.active, doc.createTextNode(' 进入 Unbound'));
+    const activeLabel = text('label', ''); activeLabel.append(this.active, doc.createTextNode(uiText(' 进入 Unbound')));
     this.depth = input('range', 'unbound-depth', { min: '0.6', max: '15', step: '0.1' });
     this.depthOut = doc.createElement('output');
-    const depthLabel = text('label', '她离屏幕 '); depthLabel.append(this.depth, this.depthOut, doc.createTextNode(' 米'));
+    const depthLabel = text('label', uiText('她离屏幕 ')); depthLabel.append(this.depth, this.depthOut, doc.createTextNode(uiText(' 米')));
     this.viewer = input('number', 'unbound-viewer', { min: '30', max: '120', step: '1' });
-    const viewerLabel = text('label', '你离屏幕 '); viewerLabel.append(this.viewer, doc.createTextNode(' 厘米'));
+    const viewerLabel = text('label', uiText('你离屏幕 ')); viewerLabel.append(this.viewer, doc.createTextNode(uiText(' 厘米')));
     const [s0, s1] = UNBOUND_BODY_RANGES.walkSpeedMps, [l0, l1] = UNBOUND_BODY_RANGES.stepLengthM;
     this.speed = input('range', 'unbound-walk-speed', { min: String(s0), max: String(s1), step: '0.05' });
     this.speedOut = doc.createElement('output');
-    const speedLabel = text('label', '走路速度 '); speedLabel.append(this.speed, this.speedOut, doc.createTextNode(' 米/秒'));
+    const speedLabel = text('label', uiText('走路速度 ')); speedLabel.append(this.speed, this.speedOut, doc.createTextNode(uiText(' 米/秒')));
     this.step = input('range', 'unbound-step-length', { min: String(l0 * 100), max: String(l1 * 100), step: '1' });
     this.stepOut = doc.createElement('output');
-    const stepLabel = text('label', '步长 '); stepLabel.append(this.step, this.stepOut, doc.createTextNode(' 厘米'));
+    const stepLabel = text('label', uiText('步长 ')); stepLabel.append(this.step, this.stepOut, doc.createTextNode(uiText(' 厘米')));
     this.stance = doc.createElement('select'); this.stance.id = 'unbound-stance';
     for (const [value, words] of [['both', '双脚'], ['left', '左脚单脚站'], ['right', '右脚单脚站']] as const) {
-      const option = doc.createElement('option'); option.value = value; option.textContent = words; this.stance.append(option);
+      const option = doc.createElement('option'); option.value = value; option.textContent = uiText(words); this.stance.append(option);
     }
-    const stanceLabel = text('label', '站姿 '); stanceLabel.append(this.stance);
+    const stanceLabel = text('label', uiText('站姿 ')); stanceLabel.append(this.stance);
     this.debug = input('checkbox', 'unbound-debug');
-    const debugLabel = text('label', ''); debugLabel.append(this.debug, doc.createTextNode(' 地面网格和数字'));
+    const debugLabel = text('label', ''); debugLabel.append(this.debug, doc.createTextNode(uiText(' 地面网格和数字')));
     // E3 (docs/claude/2026-11-14-unbound-night-e3-speech.md): experiment, off by default, this run only.
     this.speech = input('checkbox', 'unbound-speech-beat');
     const speechLabel = text('label', ''); speechLabel.append(this.speech, doc.createTextNode(' 试验：开口前先看你、停半拍，气泡出来时轻轻点头'));
+    this.acts = input('checkbox', 'unbound-body-acts'); // I-128: off by default, this run only
+    const actsLabel = text('label', ''); actsLabel.append(this.acts, doc.createTextNode(uiText(' 试验：她能用自己的身体转一圈、指屏幕上的一处（全屏）')));
     this.status = doc.createElement('output'); this.status.id = 'unbound-status';
-    for (const label of [activeLabel, depthLabel, viewerLabel, speedLabel, stepLabel, stanceLabel, debugLabel, speechLabel]) label.style.display = 'block';
+    for (const label of [activeLabel, depthLabel, viewerLabel, speedLabel, stepLabel, stanceLabel, debugLabel, speechLabel, actsLabel]) label.style.display = 'block';
     this.peek = new PeekControls(doc, patch => this.send(patch));
     this.life = new LifeControls(doc, patch => this.send(patch)); // step 4: her own life (src/unbound/life-controls.ts)
     const windowEngine = new WindowStyleSlider(doc); // I-154 / I-176: 「个人感」 (src/unbound/window-style-slider.ts)
-    this.root.append(summary, hint, activeLabel, depthLabel, viewerLabel, speedLabel, stepLabel, stanceLabel, debugLabel, speechLabel, this.peek.root, this.life.root, windowEngine.root, this.status);
+    this.root.append(summary, hint, activeLabel, depthLabel, viewerLabel, speedLabel, stepLabel, stanceLabel, debugLabel, speechLabel, actsLabel, this.peek.root, this.life.root, windowEngine.root, this.status);
     this.speech.addEventListener('change', () => void this.send({ speechBeat: this.speech.checked }));
+    this.acts.addEventListener('change', () => void this.send({ bodyActs: this.acts.checked }));
     parent.append(this.root);
     this.active.addEventListener('change', () => void this.send({ active: this.active.checked }));
     this.depth.addEventListener('input', () => { this.depthOut.textContent = Number(this.depth.value).toFixed(1); });
@@ -136,6 +140,7 @@ export class UnboundSwitch {
     }
     this.debug.checked = view.debug;
     this.speech.checked = view.speechBeat === true;
+    this.acts.checked = view.bodyActs === true;
     this.peek.render(view);
     this.life.render(view);
     this.status.textContent = unboundStatusLine(view);
@@ -154,7 +159,7 @@ export function peekWords(peek: PeekView): string {
   else parts.push(peek.blocked ? `凑到镜头前：现在不会（${peek.blocked}）` : '凑到镜头前：等合适的时候');
   if (peek.last) parts.push(`上一次${peek.last.cancelled ? `因为${CANCEL_WORDS[peek.last.cancelled] ?? peek.last.cancelled}退开了` : '看完了'}${peek.last.answered ? '，你回应了她' : ''}`);
   parts.push(`这一小时 ${peek.inLastHour} 次`);
-  return parts.join('，');
+  return parts.join(uiText('，'));
 }
 
 /** U2 (docs/claude/2026-11-12-unbound-peek.md): 「试一下：凑到镜头前」 and the peek's knobs. */

@@ -40,8 +40,9 @@ ${helpers.join('\n')}
 return { ${names.join(',')}, onStarted(request) {
   const readoutControl = request.attachments.length === 0
     && scanStopReadoutRequest(request.messages.at(-1)?.content) !== 'none';
-  const sender = 1; let profileAcceptance = null, profileCollector = null;
-  let commandTicket = null, commandIntent = null, commandAdmissionFailed = false;
+  const pending = new Map(); // no task yet: whose the turn is (I-209 step 2) has nothing to mark
+  const sender = 1; let profileAcceptance = null, profileCollector = null; const stageTurn = { accepted() {} };
+  let command = null; const admitChatCommand = () => null;
   let profileSourceEligible = false, visualSelfLease = null;
   let memorialInput=null, memorialIdentity=''; const handed = null; // 2026-11-23: an ordinary request carries no full-screen line
   const owner = undefined, currentId = undefined, ownerCard = () => ({ name: '' }); // I-209 step 4: the desktop companion's turn (no speaker name)
@@ -99,11 +100,12 @@ function fixture() {
     desktopCapturer: { getSources: () => { state.captures++; events.push('screen-await'); return screenOperation(); } },
     cameraSamples: { request: () => { state.requests++; events.push('camera-await'); return cameraOperation(); } },
     userProfileContext: { read: (lease: string | null) => { profileReads.push(lease); return state.profile || undefined; } },
-    userProfileSource: { observe: () => false }, acceptProfileMessage: () => null, userProfiles: null,
+    userProfileSource: { observe: () => false }, acceptProfileMessage: () => null, realLookHeard() {}, realLookSpoke() {}, userProfiles: null,
     UserProfileReplyCollector: { create: () => { throw Error('Profile collection outside target'); } },
     noteVisionUserActivity: () => { events.push('activity'); runtime.cancelActive(); },
     refreshVisionContext: () => { throw Error('Source2 onStarted must not configure snapshot timers'); },
     speechRuntime: { stop: () => { events.push('speech-stop'); } }, clearReplySpeech: () => {},
+    pending: new Map(), // the chat tasks: a started turn writes on its own one whose it is
   };
   // Actual production declarations in the same realm; strict descriptor validation remains active.
   api = new Function(...Object.keys(env), compiled)(...Object.values(env)) as Api;

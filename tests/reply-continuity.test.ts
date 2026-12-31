@@ -22,5 +22,5 @@ for(const complete of [true,false])test(`ending mid-nonce never releases private
    assert.equal(protocol.finish(complete),null);assert.equal(output,'第一句。',`cut ${cut}`);
    assert.equal(protocol.finish(complete),null);assert.equal(output,'第一句。');
  }
- let ordinary='';const protocol=new MoodReplyProtocol(delta=>{ordinary+=delta;});protocol.push('自然文末 <sh-state-');protocol.finish(complete);assert.equal(ordinary,'自然文末 <sh-state-');
+ let ordinary='';const protocol=new MoodReplyProtocol(delta=>{ordinary+=delta;});protocol.push('自然文末 <3');protocol.finish(complete);assert.equal(ordinary,'自然文末 <3');
 });

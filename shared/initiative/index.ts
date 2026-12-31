@@ -51,13 +51,15 @@ export type { PictureReason } from '../behaviors/give/choose';
 export type { GiveAnswer, GiveEvent } from '../behaviors/give/interface';
 export { GIVE_ITEM_IDS, GIVE_LEAN_MOMENTS } from '../behaviors/give/knobs';
 export type { GiveItemId, GiveLeanMoment } from '../behaviors/give/knobs';
-export type { HandsAnswer, HandsEvent, HandsRequest } from '../behaviors/hands/interface';
+export type { HandsAnswer, HandsBack, HandsEvent, HandsReport, HandsRequest } from '../behaviors/hands/interface';
 export { HAND_OUTCOMES, HAND_USES, HAND_WHYS } from '../behaviors/hands/knobs';
 export type { HandOutcome, HandUse, HandWhy } from '../behaviors/hands/knobs';
 export type { HandsStageCommand } from '../behaviors/hands/session';
 // Her impulses: the journal's words.
 export { INITIATIVE_FLOOR_WORDS, INITIATIVE_FLOORS, INITIATIVE_KIND_WORDS, INITIATIVE_KINDS, INITIATIVE_WHY_WORDS, INITIATIVE_WHYS, URGE_BUCKET_WORDS, URGE_BUCKETS } from '../behaviors/impulse/interface';
 export type { InitiativeFloor, InitiativeKind, InitiativeWhy, UrgeBucket } from '../behaviors/impulse/interface';
+// I-309 状态原话: what the user said and she keeps (the page reads the times the way her prompt says them).
+export { isSaidWordsRequest, saidWhen, type SaidJournalRow, type SaidRow, type SaidView, type SaidWordsRequest } from './said-words';
 // How often she starts talking (the setting), the interaction budget, keepsake knobs.
 export type { ProactiveTalk } from '../behaviors/inner-rhythm/knobs';
 export type { BudgetCreditKind, InteractionBudget, InteractionBudgetView } from '../behaviors/interaction-budget/interface';

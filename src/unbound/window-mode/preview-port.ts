@@ -36,13 +36,13 @@ export const WINDOW_PREVIEW_GRANT_METHODS: readonly (keyof WindowPreviewGrants)[
   'resolveExpressionPreview', 'bodyPreviewReceipt', 'resolveBodyPreview', 'previewMotion', 'saveMotionFits']);
 /** The host methods the preview's engine port forwards (the rest of WindowStageHost answers here, without the host). */
 export const WINDOW_PREVIEW_HOST_METHODS: readonly (keyof WindowStageHost)[] = Object.freeze(['isBehaviorModelSupported', 'resolveChatGesture',
-  'resolveHerAction', 'resolveBehaviorMotion', 'resolveHerLifeMotion', 'getRestStand', 'getModelProfile', 'saveModelProfile']);
+  'resolveHerAction', 'resolveBehaviorMotion', 'resolveHerLifeMotion', 'getRestStand', 'getModelProfile', 'saveModelProfile', 'getModelCapabilities']);
 
 const refused = (): Promise<never> => Promise.reject(new Error('companion window only'));
 
 /** The engine's port for the control window's preview: a new object, the allowed reads forwarded, the companion's write kept here. */
 export function windowPreviewStageHost(desktop: Pick<WindowStageHost, 'isBehaviorModelSupported' | 'resolveChatGesture' | 'resolveHerAction'
-  | 'resolveBehaviorMotion' | 'resolveHerLifeMotion' | 'getRestStand' | 'getModelProfile' | 'saveModelProfile'>): WindowStageHost {
+  | 'resolveBehaviorMotion' | 'resolveHerLifeMotion' | 'getRestStand' | 'getModelProfile' | 'saveModelProfile' | 'getModelCapabilities'>): WindowStageHost {
   return Object.freeze({
     isBehaviorModelSupported: () => desktop.isBehaviorModelSupported(),
     resolveChatGesture: (cueId: string, token: string) => desktop.resolveChatGesture(cueId, token),
@@ -55,6 +55,7 @@ export function windowPreviewStageHost(desktop: Pick<WindowStageHost, 'isBehavio
     getRestStand: async () => (await desktop.getRestStand?.()) ?? null, // her default stand, as the old stage in this window reads it
     getModelProfile: () => desktop.getModelProfile!(), // the check-up cache read and its save, as the old stage in this window made them
     saveModelProfile: (modelKey: string, profile: unknown) => desktop.saveModelProfile!(modelKey, profile),
+    getModelCapabilities: () => desktop.getModelCapabilities!(), // I-281: the 闭眼修整 choice, read while a model loads
   });
 }
 

@@ -17,6 +17,8 @@ import { INITIATIVE_FLOORS, INITIATIVE_FLOOR_WORDS, INITIATIVE_KINDS, INITIATIVE
 import { HER_FOLDER_ACTIONS, HER_FOLDER_REFUSALS, type HerFolderActionKind, type HerFolderRefusal } from './her-folder';
 import { HER_OWN_FOLDER_EVENTS, type HerOwnFolderEvent } from './her-own-folder';
 import { INNER_LOOP_ACTIONS, INNER_LOOP_RESULTS, type InnerLoopAction, type InnerLoopResult } from './inner-loop';
+import type { SaidJournalRow } from './said-words/interface';
+import type { CancelCompareRow } from '../behaviors/alarms/interface';
 import { MOMENT_KINDS, MOMENT_OUTCOMES, MOMENT_WHYS, SCREEN_MOMENT_EVENTS, type MomentKind, type MomentOutcome, type MomentWhy, type ScreenMomentEvent } from '../behaviors/moments/interface';
 import { SELF_LOOK_RESULTS, SELF_LOOK_RESULT_WORDS, SELF_LOOK_SENSES, SELF_LOOK_SENSE_WORDS, SELF_LOOK_WHYS, SELF_LOOK_WHY_WORDS, type SelfLookResult, type SelfLookSense, type SelfLookWhy } from './self-look';
 
@@ -27,8 +29,11 @@ const HANDS_REASON: Readonly<Record<HandUse, Readonly<Record<HandOutcome, string
   pinky: { taken: '你们拉了钩', 'not-taken': '她伸出小指想拉钩，你没顾上，她收回了', 'let-go': '你们拉了钩', interrupted: '拉钩被别的事打断了' },
   'high-five': { taken: '你们击了掌', 'not-taken': '她抬手想击掌，你没顾上，她放下了', 'let-go': '你们击了掌', interrupted: '击掌被别的事打断了' },
 };
+/** 半个暗号 (closed ones only; one nobody closed is never written down). */
+const HALF_REASON = { parting: '分开前，你们把手碰在了一起', return: '你回来了，她先举起手，你们碰上了' } as const;
+const halfWhen = (why: readonly HandWhy[]): 'parting' | 'return' | null => why.includes('parting') ? 'parting' : why.includes('return') ? 'return' : null;
 const HANDS_WHY_WORDS: Readonly<Record<HandWhy, string>> = { rest: '你的鼠标停在她身边', close: '她很想亲近你', scared: '她有点怕、想找你的手', herself: '她自己想',
-  shy: '还有点害羞', plan: '你刚说了一件要做的事', game: '猜拳分出了胜负', finished: '你说做完了一件事' };
+  shy: '还有点害羞', plan: '你刚说了一件要做的事', game: '猜拳分出了胜负', finished: '你说做完了一件事', parting: '分开时', return: '你回来了', reply: '她在回复里自己想的' };
 /** I-086: how one offer ended, or a picture she left you (with its closed reason). */
 export const GIVE_JOURNAL_EVENTS = ['taken', 'not-taken', 'interrupted', 'picture'] as const;
 export type GiveJournalEvent = (typeof GIVE_JOURNAL_EVENTS)[number];
@@ -59,13 +64,20 @@ const MOMENT_KIND_WORDS: Readonly<Record<MomentKind, string>> = { 'late-night': 
   posture: '你瘫坐或离屏幕很近很久了', staring: '你盯着屏幕很久没怎么动', 'staring-away': '你盯了很久之后把视线移开了', sitting: '你连续坐了很久没起身', // I-189
   'her-alarm': '她给自己留的心', // I-195
   'close-cut': '她回复里的亲抱被打断了', // I-203
-  'own-folder': '认识满一天、她还没有自己的文件夹', 'own-folder-reply': '你在她的文件夹卡片上点了' }; // I-247
+  'own-folder': '认识满一天、她还没有自己的文件夹', 'own-folder-reply': '你在她的文件夹卡片上点了', // I-247
+  'wait-answer': '她说完在等你回' }; // I-304
 const MOMENT_OUTCOME_WORDS: Readonly<Record<MomentOutcome, string>> = { recognised: '认出来了', asked: '要了一次开口机会', spoke: '她说了一句', quiet: '这次没说', skipped: '没告诉她',
   expired: '没等到机会', set: '记下了', cancelled: '取消了' };
 const MOMENT_WHY_WORDS: Readonly<Record<MomentWhy, string>> = { typing: '你在打字', call: '你在通话', away: '你不在', asleep: '她睡着了', switch: '开关关着或换了角色', hidden: '她没露面',
   cooldown: '刚说过不久', cap: '说话次数或间隔不够', refused: '这会儿接不了', budget: '互动余额不够', 'not-said': '她决定不说', late: '过了太久', used: '今天或今晚已经有过', chance: '这次没轮到',
-  user: '你说不用了', 'quiet-hours': '安静时段' };
+  user: '你说不用了', 'quiet-hours': '安静时段',
+  answered: '你回了', 'new-chat': '换了新对话', unheard: '不知道你有没有听完看完', answering: '你正在回她', // I-304
+  'ask-failed': '没问成（网络不通或这次没答上来）', 'held-words': '先说留着的话',
+  agreed: '说好了安静待着' }; // I-233: rows written before 2026-12-24 only
 const MOMENT_SCREEN_WORDS: Readonly<Record<ScreenMomentEvent, string>> = { error: '报错', stuck: '一直在加载', 'game-over': '游戏输了', win: '游戏赢了', 'download-done': '下载完成', 'video-end': '视频放完' };
+
+// ---- I-309 what the user said that she keeps.
+const SAID_REASON: Readonly<Record<SaidJournalRow['event'], string>> = { kept: '你说的一句话，她留着了', done: '她留着的一句话，她放下了', struck: '你划掉了一句她留着的话', 'gave-way': '留满了，最早的那句让了位' };
 
 // ---- I-050 her folder: the fixed reasons and refusal words.
 const HER_FOLDER_REASON: Readonly<Record<HerFolderActionKind, string>> = {
@@ -79,13 +91,13 @@ const HER_OWN_FOLDER_REASON: Readonly<Record<HerOwnFolderEvent, string>> = {
 };
 const HER_FOLDER_REFUSAL_LABEL: Readonly<Record<HerFolderRefusal, string>> = {
   off: '文件夹关着', stale: '开关或文件夹已经变了', malformed: '格式不对', name: '文件名不合格', extension: '不是 .md 或 .txt', size: '单个文件超过 200 KB',
-  total: '她的东西总共超过 20 MB', link: '那里是链接或联接', outside: '在文件夹外面', missing: '文件不在了', 'not-file': '不是普通文件', moved: '文件夹被移动或换了', failed: '写入出错',
+  total: '她的东西总共超过 20 MB', link: '那里是链接或联接', outside: '在文件夹外面', missing: '文件不在了', 'not-file': '不是普通文件', moved: '文件夹被移动或换了', failed: '写入出错', partial: '文件太长，她只看到开头，没有整篇换掉', encoding: '文件读不出文字，没有改它',
 };
 /** A file name as the journal keeps it: a plain top-level .md / .txt name, nothing else. */
 const HER_FILE_NAME = /^[^\u0000-\u001f\u007f<>:"/\\|?*]{1,76}\.(?:md|txt|png)$/iu; // I-086: her picture (a PNG the app made) too
 
 /** The journal entry types of this part, in JOURNAL_TYPES order (shared/memory/journal.ts dispatches by it). */
-export const INITIATIVE_JOURNAL_TYPES = ['inner-loop', 'rps', 'her-folder', 'give', 'hands', 'self-look', 'initiative', 'moment'] as const;
+export const INITIATIVE_JOURNAL_TYPES = ['inner-loop', 'rps', 'her-folder', 'give', 'hands', 'self-look', 'initiative', 'moment', 'said-words', 'cancel-compare'] as const;
 
 /** What a caller hands to the writer for this part's types (shared/memory/journal.ts JournalInput joins every part's). */
 export type InitiativeJournalInput =
@@ -111,7 +123,11 @@ export type InitiativeJournalInput =
   /** 松绑 (shared/behaviors/impulse/): one reach. The urge's bucket, what she did (talk asks for a speech opportunity; what she then says is the inner loop's own row), or none and why; `floor` only with why 'floor'. Never a word. */
   | { type: 'initiative'; characterId: string; bucket: UrgeBucket; kind: InitiativeKind | 'none'; why?: InitiativeWhy; floor?: InitiativeFloor }
   /** I-188: one moment she recognised (electron/initiative/moments/host.ts): which, how it ended, why (closed), what was on the screen (closed). Never a word. */
-  | { type: 'moment'; characterId: string; kind: MomentKind; outcome: MomentOutcome; why?: MomentWhy; screen?: ScreenMomentEvent };
+  | { type: 'moment'; characterId: string; kind: MomentKind; outcome: MomentOutcome; why?: MomentWhy; screen?: ScreenMomentEvent }
+  /** I-309 (electron/initiative/said-words/host.ts): she kept something you said, let it go, or you struck it; how many she has now; ask: she set a time until which she is not asked. Never a word said. */
+  | ({ type: 'said-words' } & SaidJournalRow)
+  /** I-309: a reminder or an alarm of hers was taken away the old way or named by her mark: the positions in the list each took. Numbers only. */
+  | ({ type: 'cancel-compare' } & CancelCompareRow);
 
 // ---------------------------------------------------------------- the fixed plain-language reasons
 
@@ -121,9 +137,12 @@ export function initiativeJournalReason(entry: InitiativeJournalInput): string {
     case 'inner-loop': return `内心循环：${DECISION_LABEL[entry.decision]}`;
     case 'rps': return RPS_REASON[entry.event];
     case 'give': return GIVE_REASON[entry.event];
-    case 'hands': return entry.first ? '你们第一次牵了手' : HANDS_REASON[entry.use][entry.outcome];
+    case 'hands': { const half = halfWhen(entry.why); if (half && entry.outcome === 'taken') return HALF_REASON[half]; }
+      return entry.first ? '你们第一次牵了手' : HANDS_REASON[entry.use][entry.outcome];
     case 'self-look': return SELF_LOOK_RESULT_WORDS[entry.result];
     case 'initiative': return INITIATIVE_KIND_WORDS[entry.kind];
+    case 'said-words': return SAID_REASON[entry.event];
+    case 'cancel-compare': return '取消提醒，新旧两种认法对一对';
     case 'moment': return `她认出的时刻：${MOMENT_KIND_WORDS[entry.kind]}`;
     case 'her-folder': return entry.action === 'refused' ? '她想在她的文件夹里放东西，没放成'
       : entry.action === 'mentioned' ? '她的文件夹还没开，她顺口提了一次' : entry.action === 'own' ? HER_OWN_FOLDER_REASON[entry.own ?? 'asked'] : HER_FOLDER_REASON[entry.action];
@@ -189,6 +208,19 @@ export function buildInitiativeJournalEntry(type: string, v: Record<string, unkn
         || (v.screen !== undefined && !has(SCREEN_MOMENT_EVENTS, v.screen))) return null;
       body = { type, characterId, kind: v.kind, outcome: v.outcome, ...(v.why !== undefined ? { why: v.why as MomentWhy } : {}), ...(v.screen !== undefined ? { screen: v.screen as ScreenMomentEvent } : {}) };
       break;
+    case 'said-words': {
+      const now = count(v.count, 1_000);
+      if (!characterId || !has(Object.keys(SAID_REASON), v.event) || now === undefined || (v.ask !== undefined && v.ask !== true)) return null;
+      body = { type, characterId, event: v.event as SaidJournalRow['event'], count: now, ...(v.ask === true ? { ask: true as const } : {}) };
+      break;
+    }
+    case 'cancel-compare': {
+      const numbers = (list: unknown) => Array.isArray(list) && list.length <= 100 && list.every(n => Number.isInteger(n) && n >= 1 && n <= 1_000) ? [...list as number[]] : null;
+      const old = numbers(v.old), hers = numbers(v.hers);
+      if (!characterId || (v.what !== 'reminder' && v.what !== 'alarm') || !old || !hers || typeof v.same !== 'boolean') return null;
+      body = { type, characterId, what: v.what, old, hers, same: v.same };
+      break;
+    }
     // ---- I-050 her folder
     case 'her-folder': {
       if (v.by !== 'her' && v.by !== 'user') return null;
@@ -234,7 +266,7 @@ export function describeInitiativeJournalEntry(entry: InitiativeJournalInput, re
       break;
     }
     case 'hands':
-      body = tr('{0}（{1}）', reason, [tr(HANDS_USE_WORDS[entry.use]), entry.why.length ? entry.why.map(w => tr(HANDS_WHY_WORDS[w])).join(tr('、')) : tr('她自己想')].join(tr('，')));
+      body = tr('{0}（{1}）', reason, [tr(entry.use === 'hold' && halfWhen(entry.why) ? '碰手心' : HANDS_USE_WORDS[entry.use]), entry.why.length ? entry.why.map(w => tr(HANDS_WHY_WORDS[w])).join(tr('、')) : tr('她自己想')].join(tr('，')));
       break;
     case 'self-look':
       body = tr('{0}（{1}）', reason, [tr(SELF_LOOK_WHY_WORDS[entry.why]), tr(SELF_LOOK_SENSE_WORDS[entry.sense]),
@@ -247,6 +279,10 @@ export function describeInitiativeJournalEntry(entry: InitiativeJournalInput, re
     case 'moment':
       body = tr('{0}（{1}）', reason, [tr(MOMENT_OUTCOME_WORDS[entry.outcome]), entry.why ? tr(MOMENT_WHY_WORDS[entry.why]) : null, entry.screen ? tr(MOMENT_SCREEN_WORDS[entry.screen]) : null].filter(Boolean).join(tr('，')));
       break;
+    case 'said-words':
+      body = tr('{0}（{1}）', reason, [tr('现在留着 {0} 句', String(entry.count)), entry.ask ? tr('定了到点前先不来问她') : null].filter(Boolean).join(tr('，')));
+      break;
+    case 'cancel-compare': body = tr('{0}（{1}）', reason, tr(entry.same ? '认得一样' : '认得不一样')); break;
     // ---- I-050 her folder
     case 'her-folder':
       body = entry.action === 'refused' ? tr('{0}（{1}）', reason, tr(HER_FOLDER_REFUSAL_LABEL[entry.why ?? 'failed']))

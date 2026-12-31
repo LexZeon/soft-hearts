@@ -66,3 +66,26 @@ test('a time in the past or far away is unclear; the words are capped', () => {
   assert.equal(Array.from(long.what).length, 40);
   assert.equal(parseReminderRequest('99:99提醒我', NOW)?.kind, 'unclear');
 });
+
+test('an explicit next year belongs to the named month and day before the seven-day check', () => {
+  for (const text of [
+    '明年11月23日上午九点提醒我续费', '明年的十一月二十四号八点提醒我换证',
+    '提醒我明年11月25日去复查', '明年 11月26日晚上七点提醒我签收', '明年11月22日下午三点提醒我交表',
+  ]) {
+    const r = parseReminderRequest(text, NOW);
+    assert.ok(r?.kind === 'unclear' && r.why === 'far', text);
+  }
+  for (const [text, now, dueAt, what] of [
+    ['11月23日上午九点提醒我续费', NOW, at(2026, 10, 23, 9), '续费'],
+    ['11月24日上午八点提醒我整理明年的计划', NOW, at(2026, 10, 24, 8), '整理明年的计划'],
+    ['明天上午九点提醒我准备明年11月23日的材料', NOW, at(2026, 10, 23, 9), '准备明年11月23日的材料'],
+    ['明年1月1日八点提醒我发消息', at(2026, 11, 31, 10), at(2027, 0, 1, 8), '发消息'],
+    ['提醒我明年的一月二号交表', at(2026, 11, 31, 10), at(2027, 0, 2, 9), '交表'],
+    ['1月3日八点提醒我报到', at(2026, 11, 31, 10), at(2027, 0, 3, 8), '报到'],
+    ['明年1月1日上午九点提醒我发消息', at(2027, 0, 1, 0, 30), at(2027, 0, 1, 9), '发消息'], // not in bed yet: the year that has just begun
+  ] as const) {
+    const r = parseReminderRequest(text, now);
+    assert.ok(r?.kind === 'set', text);
+    assert.deepEqual([r.dueAt, r.what], [dueAt, what], text);
+  }
+});

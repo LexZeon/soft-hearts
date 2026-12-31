@@ -8,7 +8,7 @@
 
 | 文件 | 做什么 |
 |---|---|
-| `chooser.ts` | 一个选择器：`chooseCloseMoment` / `closeChances`。两条路：她自己（凑镜头的那个位子，这次是亲亲或抱抱还是只看）和你拉近（看、亲、抱、害羞退一步、什么都不做）。读心情（相对角色卡基线）、标签、角色卡心情模板（权重、强度）；不读熟悉度阶段（规矩清单第 15 条：程序不再替她把刚认识时的亲抱调低、调害羞）；门：不在全屏、睡着、通话、她在说、你在打字、你在拉她 → 都不；抱抱另外在游戏、递东西、牵手占着手臂时不 |
+| `chooser.ts` | 一个选择器：`chooseCloseMoment` / `closeChances`。两条路：她自己（凑镜头的那个位子，这次是亲亲或抱抱还是只看）和你拉近（看、亲、抱、害羞退一步、什么都不做）。读心情（相对角色卡基线）、标签（想念、难过本身不加不减：想念越多越近，主机交进来的是底下那个名字，见 `shared/foundation/missing-you.ts` 的 `missingYou`；委屈照旧）、角色卡心情模板（权重、强度）；不读熟悉度阶段（规矩清单第 15 条：程序不再替她把刚认识时的亲抱调低、调害羞）；门：不在全屏、睡着、通话、她在说、你在打字、你在拉她 → 都不；抱抱另外在游戏、递东西、牵手占着手臂时不 |
 | `after-beat.ts` | 亲完抱完之后那一下（"按性格定"）：害羞（红脸别开眼）、笑、眨眼、满足、装作没事，按卡的权重和强度加心情 |
 | `plan.ts` | 一次的计划（`planCloseMoment`）和过 IPC 的检查（`parseCloseMomentPlan`）。I-203：节奏照分镜（走近到位约 1.7 秒 `approachS`、退回约 1.2 秒 `backS`），抱抱的脸总是朝外（画面右边）转、头往她左边靠 |
 | `extras.ts` | I-203：她自己的选择，叠在主线上：`pucker`（撅嘴，只亲亲）、`tuck`（退开时撩头发到耳后）、`blush`（凑近时脸红）。封闭词；她的话点了名就用（`planCloseMoment({ extras })`），没点就按心情、性格随机（`chooseCloseExtras`）。害羞（脸红、移开视线）是 `after-beat.ts` 的"之后那一下"，同样按性格选 |
@@ -48,9 +48,20 @@
 
 记录。
 
+- （2026-12-05 I-279：下面说的 `closeArmsOf`、`started`、`dropHand`、`closeOn` 已删，同样的规则现在是 `shared/behaviors/body-hold/` 表里的格子：她自己伸手时她写的亲抱请手让开，猜拳、递东西时不让。）
 - **她自己伸出去的手不再吞掉她写的抱抱**：`chat.ts` 的 `closeArmsOf` 分清谁占着手臂（`game`：猜拳、递东西；`hand`：只是她自己伸手等牵手或正牵着）。`hand` 时 `chatCloseBlock` 不挡抱抱；走过来那一刻（`CloseMomentsHost.started`，亲亲也一样）手先收回（`dropHand`，舞台经伸手自己的收回动作回去，不跳），走过来、贴着的时候不再开始新的伸手（`electron/initiative/hands/host.ts` 的 `closeOn`）。猜拳、递东西照旧挡抱抱（轻一点的）。
 - **一行记录**：她写的每一个亲抱，结局定了写一行 `close-beat`（亲到了 / 抱到了，或没做成和原因：挡下的封闭词、被拉开 `pulled-away`、脸够不到 `unreached`、开始玩游戏 `game`、超时、中途结束 `left`）。原来挡下时写的 `close-beat-skipped` 改由这一行代替（`waited` 和凑镜头的 `unreached` 照旧）。
 - **话不抢在动作前面**：全屏里她写了 ⟦kiss⟧ / ⟦hug⟧，那一句照常边走边说，下一句起等真的亲上、抱住（`shared/behaviors/speech-beats/contact-hold.ts` 找位置，`electron/unbound/close-sequence.ts` 的 `contact` 等待）；亲亲贴着时照旧不说话，退开再说；抱住后照常说，⟦let-go⟧ 因此只会在抱住以后才到。没走过来、被拉开就马上放；页面没了消息最多等 `contactMs`（20 秒）。朗读开关开着关着一样（留的是回复的字流本身）。旋钮 `SPEECH_BEAT_CONTACT.wordsWaitForContact`（false 退回 11-23 的"后面的话不等"）。
+
+## 抵额头（I-278，`forehead/`，默认关，记录 `docs/claude/2026-12-23-forehead.md`）
+
+家里的第四个动作，走位、到位检查、停留、收回、打断都用亲亲抱抱那一套，只有下面这些是它自己的：
+
+- `forehead/will.ts`：她想不想（相对她平常的激素、想你、标签、性格）；委屈、生气、害怕时她自己不会起这个头；你等着她时只是更不想来（够亲、够想你时仍会来，I-309 B18）。她没过来，下一轮告诉她一次（notCome → UnboundHistory.bodyFact）。只是低落（标签没写也算）时，压力不当成防备，她会来；还不来就安静地别开眼，不脸红。
+- `forehead/plan.ts`：这一次怎么做（多慢、低头多少、停多久、要不要轻轻蹭一下、额头去哪里）。
+- `forehead/wait.ts`：你把指针移到她额头上停稳（要从别处移过来：搁着的鼠标抖一下不算，不然她退回去又来，没完没了），页面只报一句 `{ foreheadWait: { u, v } }`（经 `peekReport`）；主机答 `later`（她正忙完手上的事）时，手还在就再问。在这里按过一下（左键开输入框、右键开面板）就不算在等她，手真的离开 0.3 秒以上再回来才重新算；按在额头外面不算，换人那一下页面没有指针也不算离开（`pressed(x, y)`，记录 `docs/claude/2026-12-27-walk-c2749-fixes.md`）。
+- 页面：`src/unbound/her/forehead-wait.ts`（接在 `her/out-page.ts`），目标点在 `director/close-target.ts` 的 `forehead` 一支。
+- 新加给 `CloseMomentsLink` 的方法也要写进 `electron/unbound/company/instance-ports.ts` 的 `oneCloseAtATime`，不然真应用里收不到（2026-12-23 就漏过，测试现在从那层包装进）。
 
 ## 以后接
 

@@ -20,8 +20,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { repoFiles } from './repo-files.mjs';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
@@ -42,8 +42,7 @@ export function inScope(f) {
 }
 
 function listFiles(root) {
-  const out = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '--', ...SCOPE_DIRS], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return out.split('\0').map((f) => f.replace(/\\/g, '/')).filter(Boolean).filter(inScope);
+  return repoFiles(root, SCOPE_DIRS).filter(inScope);
 }
 
 /** Offsets of every "pet" that is a word or a camelCase / snake_case / kebab-case part of a name, without "pet name". */
@@ -60,6 +59,7 @@ export function petMatches(text) {
       const len = part[0].length;
       const tail = text.slice(index + len, index + len + 8);
       if (/^[ -]names?(?![A-Za-z])/i.test(tail)) continue; // "pet name": a nickname, not her
+      if (/(?<![A-Za-z])no-$/i.test(text.slice(Math.max(0, index - 4), index))) continue; // this check's own name (no-pet, no-pet-check, no-pet-ok): records list it, it is not her
       out.push({ index, len });
     }
   }

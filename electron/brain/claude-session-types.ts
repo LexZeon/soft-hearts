@@ -1,9 +1,11 @@
+import type { CardLanguage } from '../../shared/foundation/character-card';
 import type { ChatMessage } from '../../shared/foundation/chat';
 import type { LanguageProfile } from '../../shared/cards';
 import type { FirstCharReuse } from '../../shared/brain/journal-entries';
 import type { ClaudeTask } from './claude';
 import type { OnceLine, OpeningMemory, RelaxedChat } from './i139-chat';
 import type { CallGlanceMark } from './call-glances';
+import type { StandingLine } from './standing-line';
 
 /**
  * The types of the conversation-scoped Claude chat (electron/brain/claude-session.ts re-exports them). Moved out of that file on
@@ -30,6 +32,8 @@ export interface CompanionSessionInput {
   /** The renderer's history window; the last message is the current user message. */
   messages: readonly ChatMessage[];
   language?: LanguageProfile | null;
+  /** The language her card speaks, as the reply protocol of this turn got it: the record reads her reply by it (sessionText). Unset: Chinese. */
+  cardLanguage?: CardLanguage;
   /** Read once, at dispatch (user profile / visual data leases). */
   data?: () => string | null | undefined;
   /**
@@ -58,6 +62,8 @@ export interface CompanionSessionInput {
    * when they change (perception, 三方互通). Read once at dispatch, right after `persona`. Kept per process: a new process hears them all.
    */
   onceLines?: () => readonly OnceLine[];
+  /** ./standing-line.ts: a fact every process of hers has to know, and hears again when it changed. Read once, where the message is written. */
+  standing?: () => StandingLine | null;
   /**
    * 2026-12-01 (docs/claude/2026-12-01-call-cold-turns.md): this turn's own context tells her that her newest reply was cut short (a call's
    * barge-in note, I-204). Her archive's window then shows that reply with the app's cut marker; the warm process wrote it whole and learns
@@ -79,8 +85,9 @@ export interface RefusalFallback {
   current(): boolean;
   noted?(kind: 'refusal-fallback' | 'refusal-kept'): void;
 }
-/** `callGlance`: I-161 A, set only by the voice host for a call segment (electron/brain/call-glances.ts); typed chat never sets it. */
-export type CompanionClaudeTask = ClaudeTask & { replyId?: string; session?: CompanionSessionInput; refusalFallback?: RefusalFallback; callGlance?: CallGlanceMark };
+/** `callGlance`: I-161 A, set only by the voice host for a call segment (electron/brain/call-glances.ts); typed chat never sets it.
+ * `thought`: I-257, the early turn this one may take over (claude-session-early.ts); set only by the voice host in a call. */
+export type CompanionClaudeTask = ClaudeTask & { replyId?: string; session?: CompanionSessionInput; refusalFallback?: RefusalFallback; callGlance?: CallGlanceMark; thought?: string };
 
 /** Optional per-turn hooks (R33 continuous voice). */
 export interface ClaudeTurnControl {
@@ -88,9 +95,9 @@ export interface ClaudeTurnControl {
    * The user message is in a conversation-scoped Claude process and its reply
    * is being generated; `supersede` asks Claude Code to stop it early (see
    * ClaudeChatProcess.supersede). Never called on the per-message path, where
-   * stopping would lose the context the next message needs.
+   * stopping would lose the context the next message needs. `early` (I-257): this turn took over the thought its task named.
    */
-  started?(supersede: () => boolean): void;
+  started?(supersede: () => boolean, early?: boolean): void;
 }
 /** How a chat turn ended: `output` is every text delta delivered; `superseded` when supersede() stopped it early. */
 export interface ClaudeTurnOutcome { superseded: boolean; output: string }
@@ -107,6 +114,8 @@ export interface ClaudeTimingInfo {
   /** 2026-11-12 (docs/claude/2026-11-12-warm-reuse-fix.md): why this turn did or did not continue the process before it, and whether it carries a picture (which retires the process after it). */
   reuse?: FirstCharReuse;
   image?: boolean;
+  /** I-257: this turn took over the answer thought at the user's pause. */
+  early?: true;
 }
 /** Developer latency hooks (electron/brain/reply-latency.ts). Never receives text. */
 export interface ClaudeTimingObserver {

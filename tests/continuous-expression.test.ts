@@ -48,7 +48,12 @@ test('mouth and brow rules: an expression yields to lip-sync and feeding; brow s
   const out = { sad: 0, angry: 0 };
   assert.deepEqual(composeBrows(0.2, 0, out), { sad: 0.2, angry: 0 }, 'one request passes unchanged');
   composeBrows(0.2, 0.2, out); assert.ok(Math.abs(out.sad + out.angry - 0.2) < 1e-12, 'two equal requests share one amount');
-  composeBrows(0.3, 0.05, out); assert.ok(out.sad > 0.25 && out.angry < 0.01, 'the stronger brow dominates');
+  // c640 #7: the strongest request's amount, split by how strong each is (the weaker one was cut twice, so the brow lost up to 17% of it).
+  for (const [sad, angry] of [[0.3, 0.05], [0.06, 0.1], [0.2, 0.1], [0.001, 0.25]]) {
+    composeBrows(sad, angry, out);
+    assert.ok(Math.abs(out.sad + out.angry - Math.max(sad, angry)) < 1e-12, `${sad} / ${angry}: the brow keeps the strongest amount`);
+    assert.ok(Math.abs(out.sad * angry - out.angry * sad) < 1e-12 && (out.sad > out.angry) === (sad > angry), 'in the proportion asked for');
+  }
   let previous = composeBrows(0.2, 0, { sad: 0, angry: 0 }).sad;
   for (let a = 0.001; a <= 0.2; a += 0.001) { const next = composeBrows(0.2, a, out).sad; assert.ok(Math.abs(next - previous) < 0.002, 'continuous'); previous = next; }
 });

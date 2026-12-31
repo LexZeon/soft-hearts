@@ -7,6 +7,7 @@
  * (electron/senses/face/decision.ts), so this module just reads them.
  */
 import { FACE_STRANGER_LINE } from '../../../shared/senses/face-check';
+import { USER_SPEAKING, VISITOR_SPEAKING, type TurnSpeaker } from '../../../shared/senses/visitor-turn';
 
 export interface FaceChatPort {
   host: { state(): 'you' | 'not-you'; strangerLine(): string | null };
@@ -14,14 +15,18 @@ export interface FaceChatPort {
   checkPhoto(dataUrl: string | null | undefined): Promise<'you' | 'not-you'>;
 }
 
-export interface FaceTurn {
-  /** The message of this turn was not said by the user. */
-  visitor: boolean;
+/** Whose turn it is (`visitor`, and `own`: what is read only on the user's), with the line about it. */
+export interface FaceTurn extends TurnSpeaker {
   /** Her one private line for this turn, or null (the user is there, or the face check is off). */
   line: string | null;
 }
 
-export const NO_FACE_TURN: FaceTurn = Object.freeze({ visitor: false, line: null });
+export const NO_FACE_TURN: FaceTurn = Object.freeze({ ...USER_SPEAKING, line: null });
+
+/** A spoken line has no photo and waits for nothing: what the face check says now (shared rule: uncertain, off or failing is the user). */
+export function voiceSpeakerFor(face: Pick<FaceChatPort, 'host'> | null | undefined): 'visitor' | undefined {
+  try { return face?.host.state() === 'not-you' ? 'visitor' : undefined; } catch { return undefined; }
+}
 
 /**
  * `photoDataUrl`: the camera picture this turn carries (one the user asked for or attached), or null. `strangerLine`: I-139's line
@@ -32,6 +37,6 @@ export async function faceTurnFor(face: FaceChatPort | null | undefined, photoDa
   try {
     const verdict = photoDataUrl ? await face.checkPhoto(photoDataUrl) : face.host.state();
     if (verdict !== 'not-you') return NO_FACE_TURN;
-    return { visitor: true, line: strangerLine || (face.host.strangerLine() ?? FACE_STRANGER_LINE) };
+    return { ...VISITOR_SPEAKING, line: strangerLine || (face.host.strangerLine() ?? FACE_STRANGER_LINE) };
   } catch { return NO_FACE_TURN; } // uncertain counts as the user
 }

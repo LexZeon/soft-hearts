@@ -53,7 +53,7 @@ export interface StagePaceDecision { readonly fps: number; readonly mode: PaceMo
 export function stagePace(snapshot: StagePaceSnapshot): StagePaceDecision {
   const full = frameRate(snapshot.setting);
   const last = snapshot.lastActiveAt;
-  const held = last !== null && Number.isFinite(last) && Number.isFinite(snapshot.now) && snapshot.now - last < PACE_HOLD_MS;
+  const held = last !== null && Number.isFinite(last) && Number.isFinite(snapshot.now) && snapshot.now >= last && snapshot.now - last < PACE_HOLD_MS;
   if (held || !Number.isFinite(snapshot.now)) return { fps: full, mode: 'full' };
   if (snapshot.userAway === true || snapshot.asleep === true) return { fps: Math.min(full, AWAY_FPS), mode: 'away' };
   if (snapshot.calmSwitch === true && snapshot.calm === true) return { fps: Math.min(full, CALM_FPS), mode: 'calm' };

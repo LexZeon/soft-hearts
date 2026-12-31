@@ -4,6 +4,7 @@ import { PersistentClaudeChat, type CompanionClaudeTask } from '../electron/brai
 import { ClaudeFailureError } from '../electron/brain/claude';
 import { ClaudeTurnError, type ClaudeChatProcess } from '../electron/brain/claude-process';
 import { ChatAvailability } from '../electron/brain/chat-availability';
+import { ChatSlotFailureError } from '../electron/brain/chat-slot/one-turn';
 
 const LIMIT = "You've hit your session limit · resets 1:20pm (America/Los_Angeles)";
 const task = (): CompanionClaudeTask => ({
@@ -74,6 +75,20 @@ test('a broken reporter never changes what the chat turn does', async () => {
   await assert.rejects(failing.stream(task(), new AbortController().signal, none), /原错误/);
 });
 
+test('c650-15: a block that says "quota" itself: its text\'s reset time still counts, its kind stands', () => {
+  const now = Date.UTC(2026, 0, 1, 12), resets = Date.UTC(2026, 0, 1, 13, 20), detail = "You've hit your session limit · resets 1:20pm (UTC)";
+  const after = (kind: 'quota' | 'rate-limited' | 'network', text = detail) => {
+    const availability = new ChatAvailability({ now: () => now, localZone: 'UTC' });
+    availability.failure(new ChatSlotFailureError({ kind, message: '这会儿答不了', detail: text, unsafe: false }));
+    return availability;
+  };
+  for (const kind of ['quota', 'rate-limited'] as const) assert.deepEqual([after(kind).view().kind, after(kind).view().resumeAt], [kind, resets]);
+  assert.equal(after('quota').isAvailable(now + 40 * 60_000), false, 'nothing asks in the background before the time it named');
+  assert.equal(after('quota').isAvailable(resets), true);
+  assert.equal(after('network').view().resumeAt, undefined, 'only a limit has such a time');
+  assert.equal(after('quota', 'no more today').view().resumeAt, undefined);
+});
+
 test('the raw failure text is carried on the error the chat path throws', async () => {
   const { ClaudeStreamReader, streamClaude } = await import('../electron/brain/claude');
   const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
@@ -91,7 +106,7 @@ test('the raw failure text is carried on the error the chat path throws', async 
       console.log(JSON.stringify({ type: "result", subtype: "success", is_error: true, result: ${JSON.stringify(LIMIT)} })); });`);
     await writeFile(crash, `process.stdin.resume(); process.stdin.on("end", () => { console.error("getaddrinfo ENOTFOUND api.anthropic.com"); process.exit(1); });`);
     const run = (script: string) => streamClaude({ kind: 'chat', model: 'haiku', workingDirectory: root, writable: false, prompt: '你好' },
-      new AbortController().signal, none, process.execPath, [script]).then(() => null, e => e);
+      new AbortController().signal, none, process.execPath, [script], { firstResponseTimeoutMs: 180_000 }).then(() => null, e => e);
     const limited = await run(result);
     assert.ok(limited instanceof ClaudeFailureError);
     assert.equal(limited.detail, LIMIT);

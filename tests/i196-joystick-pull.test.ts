@@ -91,7 +91,7 @@ function rig(opts: { group?: StagePullHit['group']; part?: StagePullHit['part'];
   const root = { ...(opts.start ?? { x: 0, z: -8 }) };
   const figure: UnboundPullFigure = {
     pullHit: () => ({ part: opts.part ?? 'torso', side: null, group, heightPx: opts.heightPx ?? 400 } as StagePullHit), pullStart: () => true, pullTo: () => {}, pullEnd: () => {},
-    setPullStance: () => {}, pullShownM: () => ({ x: 0, z: 0 }), rootM: root, followTo: p => { goals.push({ ...p }); }, setStance: () => {}, heightM: 1.5,
+    setPullStance: () => {}, pullShownM: () => ({ x: 0, z: 0 }), rootM: root, followTo: p => { goals.push({ ...p }); }, holdStance: () => {}, heightM: 1.5,
     get report() { return { steps }; },
   };
   const cam = new PerspectiveCamera(30, 1.6, 0.05 * UNITS_PER_M, 100 * UNITS_PER_M); cam.position.set(0, 1.25 * UNITS_PER_M, 0.55 * UNITS_PER_M); cam.updateMatrixWorld(true);

@@ -21,7 +21,8 @@ export interface TakeMeThereItem {
  * Items whose first plain control is not where 「带我去」 should land: deleting a card is on her tile's 「更多」 (the channel names the card),
  * not the editor's 删除 button further down.
  */
-const ANCHOR_OVERRIDES: Readonly<Record<string, string | null>> = Object.freeze({ character_delete: null });
+const ANCHOR_OVERRIDES: Readonly<Record<string, string | null>> = Object.freeze({ character_delete: null,
+  voice_instrument_style: 'character-voice-instrument-play' }); // chosen on 「她的声音」 since 2026-12-30 (the four choices, not the settings row)
 
 /** The page a capability item's 「带我去」 opens, or null when it has none (only the interface itself and things that are not a page). */
 export function capabilityDestination(id: string): TakeMeThereId | null {

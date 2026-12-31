@@ -58,6 +58,16 @@ test('anything that is not exactly what was asked for is rejected whole', () => 
   assert.throws(() => parseOutageLines('x'.repeat(13_000)));
 });
 
+// language-5 (2026-12-26): the 60 characters were meant for Chinese; a dozen English words are over it, and one such line threw the whole set away.
+test('an English line gets an English sentence of room, and a line that is still too long is dropped alone', () => {
+  const english = Object.fromEntries(OUTAGE_LINE_KINDS.map(kind => [kind, ['Give me a little while, will you?', 'I am right here with you.']])) as unknown as OutageLines;
+  const long = "Mm, I think I've forgotten who I am. Could you check the settings for me?";
+  const endless = 'so '.repeat(70) + 'sorry.';
+  assert.deepEqual(parseOutageLines(json({ ...english, 'login-expired': [long, endless, 'Who was I again?'] }))['login-expired'], [long, 'Who was I again?']);
+  assert.throws(() => parseOutageLines(json({ ...english, quota: [endless, 'Only one left.'] })), Error, 'one usable line is not enough');
+  assert.throws(() => parseOutageLines(json({ ...english, quota: ['Claude says no.', 'Later, then.', 'Rest now.'] })), Error, 'anything else wrong still drops the set');
+});
+
 test('lines are generated once per card, written to the cache file, and read back after a restart', async () => {
   await workspace(async (_dir, file) => {
     let calls = 0, prompt = '';

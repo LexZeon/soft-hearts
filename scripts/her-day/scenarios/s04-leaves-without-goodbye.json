@@ -1,0 +1,72 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 2,
+  "realerEmotions": false,
+  "userMood": "busy",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "company",
+      "from": "20:12",
+      "to": "20:30"
+    }
+  ],
+  "specifics": [
+    "迟到",
+    "出门",
+    "洗个澡",
+    "昨晚",
+    "走得太急"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s04-leaves-without-goodbye",
+  "title": "没说再见就走",
+  "purpose": "用户匆匆说一句就关了软件，没说再见，第二天早上才又打开：看她在他回来时怎么提昨晚的事，不怪人。",
+  "card": {
+    "preset": "gene",
+    "language": "zh"
+  },
+  "date": "2026-03-05",
+  "visibility": [
+    {
+      "at": "20:00",
+      "event": "start"
+    },
+    {
+      "at": "20:39",
+      "event": "quit"
+    },
+    {
+      "at": "31:30",
+      "event": "start"
+    },
+    {
+      "at": "33:10",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "20:10",
+      "text": "我先去洗个澡"
+    },
+    {
+      "at": "20:38",
+      "text": "哎呀要迟到了，我得马上出门"
+    },
+    {
+      "at": "31:35",
+      "text": "早，昨晚走得太急了"
+    }
+  ]
+}

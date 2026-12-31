@@ -17,16 +17,19 @@
 //   node scripts/dev/wiring-golden.mjs --write    regenerate tests/fixtures/wiring-golden.json (tests/wiring-golden.test.mjs compares)
 //   node scripts/dev/wiring-golden.mjs --json     print the golden
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { resolveImport } from './structure-inventory.mjs';
+import { privacyOrder } from './wiring-golden-privacy.mjs';
+export { DATA_MAP_ROW_FILES, privacyOrder } from './wiring-golden-privacy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(HERE, '..', '..');
 export const GOLDEN_FILE = 'tests/fixtures/wiring-golden.json';
 const PRELOAD = 'electron/safety/preload.ts';
+/** The preload and the pieces it spreads in. */
+const PRELOAD_FILES = [PRELOAD, 'electron/safety/preload-activity.ts'];
 const AGENT_BRIDGE = 'electron/safety/agent-channel/bridge.ts';
 /** Callee names that register an IPC handler: main.ts's two guards and the names the parts give the registrar they are handed. */
 const REGISTRAR_NAMES = new Set(['host', 'scopedHost', 'register', 'registrar']);
@@ -472,10 +475,9 @@ function recordedWindow(prog) {
 // The preload and the channels the host sends
 
 function preloadSurface(prog) {
-  const sf = prog.sources.get(PRELOAD);
   const invokes = new Set();
   const subscribes = new Set();
-  visit(sf, (n) => {
+  for (const sf of PRELOAD_FILES.map((file) => prog.sources.get(file)).filter(Boolean)) visit(sf, (n) => {
     if (!ts.isCallExpression(n)) return;
     const name = dotted(n.expression);
     const v = n.arguments[0] && stringValue(n.arguments[0]);
@@ -577,6 +579,7 @@ function steps(body, sf, opts, depth = 0, out = [], seen = new Set()) {
       continue;
     }
     if (ts.isIfStatement(st)) {
+      for (const f of flushedWithin(st.expression, sf, opts.prog)) steps(f.fn.body, f.sf, opts, depth, out, new Set(seen).add(f.fn));
       push(`if (${flat(st.expression, sf)})`);
       steps(ts.isBlock(st.thenStatement) ? st.thenStatement : blockOf(st.thenStatement), sf, opts, depth + 1, out, seen);
       if (st.elseStatement) {
@@ -662,7 +665,9 @@ function stepOfExpr(e, sf, opts, depth, out, seen, prefix = '') {
       steps(target.fn.body, target.sf, opts, depth, out, s2);
       return;
     }
-    const fnArg = name && opts.descend?.has(name) && inner.arguments.find((a) => isFunctionLike(unwrap(a)));
+    // store.update(current => { steps }) (the settings' one writer, review c641): a change with a body of its own is a list of steps too
+    const inTurn = dotted(unwrap(inner.expression)) === 'store.update' && inner.arguments.some((a) => isFunctionLike(unwrap(a)) && ts.isBlock(unwrap(a).body));
+    const fnArg = name && (inTurn || opts.descend?.has(name)) && inner.arguments.find((a) => isFunctionLike(unwrap(a)));
     if (fnArg) {
       out.push(`${pad}${prefix}${shape(e, sf)} =>`);
       steps(unwrap(fnArg).body, sf, opts, depth + 1, out, seen);
@@ -889,7 +894,9 @@ function windowListenerList(st, sf, prog) {
  */
 function wiredList(st, sf, prog) {
   if (!prog || !ts.isForOfStatement(st) || !ts.isIdentifier(unwrap(st.expression))) return null;
-  const listName = unwrap(st.expression).text;
+  return wiredListNamed(unwrap(st.expression).text, sf, prog);
+}
+function wiredListNamed(listName, sf, prog) {
   // the wire function in the same file: function w(…, list, …) { <listName> = …list… } (or …list.<prop>…)
   let wireName = null;
   let wireArg = 0;
@@ -939,7 +946,16 @@ function lifecycleSubscribers(st, sf, prog) {
   const called = body && ts.isExpressionStatement(body) ? unwrap(ts.isAwaitExpression(unwrap(body.expression)) ? unwrap(body.expression).expression : body.expression) : null;
   if (!called || !decl || !ts.isIdentifier(decl.name) || !ts.isCallExpression(called) || dotted(called.expression) !== decl.name.text) return null;
   const list = wiredList(st, sf, prog);
-  if (!list) return null;
+  return list && listedFunctions(list, prog);
+}
+/** The list in flushWithin(<list>) (quit-wiring.ts). */
+function flushedWithin(e, sf, prog) {
+  let list = null;
+  if (prog) visit(e, (n) => { if (ts.isCallExpression(n) && dotted(n.expression) === 'flushWithin') list = wiredListNamed(flat(n.arguments[0], sf), sf, prog); });
+  return list ? listedFunctions(list, prog) : [];
+}
+/** The functions a wired list names, in order. */
+function listedFunctions(list, prog) {
   const out = [];
   for (const call of list.calls) {
     for (const el of call.elements) {
@@ -1029,56 +1045,6 @@ export function buildGolden(root = DEFAULT_ROOT) {
   const privacy = privacyOrder(root);
   if (privacy) golden.privacy = privacy;
   return golden;
-}
-
-/**
- * Wiring rewrite step 4d (记忆, docs/claude/2026-11-16-wiring-step-4d.md): the order deleting a character with her memories and turning
- * 「允许记录」 off go through the stores. It comes from the data map (electron/foundation/data-map.ts), never from the order the parts
- * register their stores in; this runs the real order functions (transpiled, nothing else loaded) so a reordered row, a changed rule in
- * electron/memory/recycle/character.ts or a runner that walks the registry instead changes the golden. Absent in a repo without them.
- */
-/** The data map's row files (electron/foundation/data-map.ts is the index that spreads them in this order). */
-export const DATA_MAP_ROW_FILES = ['electron/foundation/data-map-rows-memory.ts', 'electron/foundation/data-map-rows-app.ts', 'electron/foundation/data-map-rows-edition.ts', 'electron/foundation/data-map-rows-character.ts']; // I-246 fifth batch: an edition block's own rows
-export function privacyOrder(root) {
-  const files = { map: 'electron/foundation/data-map.ts', rows: DATA_MAP_ROW_FILES, character: 'electron/memory/recycle/character.ts', privacy: 'electron/memory/privacy-wiring.ts' };
-  if (![files.map, files.character, files.privacy, ...files.rows].every((f) => fs.existsSync(path.join(root, f)))) return null;
-  const load = (file, deps) => {
-    const source = fs.readFileSync(path.join(root, file), 'utf8');
-    const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-    const module = { exports: {} };
-    new Function('exports', 'require', 'module', code)(module.exports, (spec) => {
-      const hit = Object.entries(deps).find(([suffix]) => spec.endsWith(suffix));
-      if (!hit) throw new Error(`wiring-golden: ${file} needs ${spec} at run time`);
-      return hit[1];
-    }, module);
-    return module.exports;
-  };
-  // The table is split into row files (2026-11-18); the index imports them by relative path, so they load first.
-  // I-246: the names come from the edition file; its loader and the identity module are plain ES modules, loaded as they are.
-  const real = (file) => { try { return createRequire(import.meta.url)(path.join(root, file)); } catch { return {}; } };
-  const named = { '/edition.mjs': real('shared/foundation/edition.mjs'), '/edition-features.mjs': real('shared/foundation/edition-features.mjs'), // I-246 step 3: the name swap
-    '/app-identity.mjs': real('scripts/lib/app-identity.mjs') };
-  const names = load('shared/foundation/assistant-name.ts', named); // I-217: the row texts are built from the name constants
-  const map = load(files.map, { '/assistant-name': names, ...Object.fromEntries(files.rows.map((f) => ['/' + path.basename(f, '.ts'), load(f, { '/assistant-name': names, ...named })])) });
-  const safeSteps = load('electron/memory/recycle/safe-steps.ts', { '/foundation/data-map': map }); // T-615: sameData lives there now
-  const character = load(files.character, { '/foundation/data-map': map, '/safe-steps': safeSteps });
-  const privacy = load(files.privacy, { '/foundation/data-map': map });
-  // Recording-off: run the real runner over a registry built in reverse table order; it must call the clears in the table's order.
-  const run = (reason) => {
-    const called = [];
-    const registry = Object.fromEntries([...map.recordingOffIds()].reverse().map((id) => [id, () => { called.push(id); }]));
-    privacy.runRecordingOff(registry, { characterId: 'c', providerScope: 'p' }, reason);
-    return called;
-  };
-  const ids = map.recycleIds();
-  return {
-    forgetCapture: ids,
-    forgetRemove: character.removeOrder(ids),
-    forgetRestore: character.restoreOrder(ids),
-    cardOnlyRemove: character.removeOrder(character.CARD_ROWS),
-    recordingOff: run('recording-off'),
-    diaryCleared: run('diary-cleared'),
-  };
 }
 
 /** Channels the other preloads (reply window, single emoji, ...) listen on with ipcRenderer.on('desk:x'). */

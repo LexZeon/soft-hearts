@@ -68,12 +68,13 @@ test('no ease before any interaction, and the same look id eases once', () => {
   assert.equal(twice.longing, once.longing);
 });
 
-test('the ease survives a restart and a bad value is refused', () => {
+test('the ease survives a restart; one below nothing is none, and one that is no number is refused', () => {
   const now = start + 48 * HOUR;
   const eased = applyMoodLift(stateAt(30, now), lookLift('look-7'), now, p);
   const restored = restoreMoodState(JSON.parse(JSON.stringify(eased)), now, p);
   assert.equal(restored.longingEase, eased.longingEase);
-  assert.throws(() => restoreMoodState({ ...JSON.parse(JSON.stringify(eased)), longingEase: -1 }, now, p));
+  assert.equal(restoreMoodState({ ...JSON.parse(JSON.stringify(eased)), longingEase: -1 }, now, p).longingEase, 0);
+  assert.throws(() => restoreMoodState({ ...JSON.parse(JSON.stringify(eased)), longingEase: 'x' }, now, p));
   const old = JSON.parse(JSON.stringify(stateAt(30, now)));
   delete old.longingEase;
   assert.equal(restoreMoodState(old, now, p).longingEase, undefined, 'older states load as before');

@@ -36,6 +36,27 @@ function kindFor(core: string): UserProfileCandidate['kind'] | null {
   return null;
 }
 
+/** Only after ordinary collection declined the whole message. A short first-person
+ * statement followed by a self-introduction. Never save or interpret the lead-in. */
+function finalIntroduction(value: string): readonly Readonly<UserProfileCandidate>[] {
+  const none = Object.freeze([]);
+  const text = value.trim();
+  const pair = /^(我\p{Script=Han}{1,6}了)[ \t]*(?:[。.!！,，]|\r?\n)\s*((我叫|叫我|我的名字是)[ \t]*(\p{Script=Han}{2,4}|[A-Z][a-z]{1,15})[。.!！]?)$/u.exec(text);
+  if (!pair) return none;
+  const [, lead, quote, verb, name] = pair;
+  if (commandOrQuestion.test(lead) || !singleClause(lead)) return none;
+  const uncertain = /[没不别勿未无非假若问猜]|拒绝|撤回|取消|作废|忘了|记错|搞错|可否|可能|也许|大概/u;
+  const attributed = /[说讲读写念引演替帮]|代答|代回|代言|复述|游戏|角色|台本|练习|示例|模仿|测试|玩笑|听到|听见|看到|看见/u;
+  if (uncertain.test(lead) || attributed.test(lead)) return none;
+  // The short verb can also mean ordering something or asking to be woken up.
+  if (/[了过的着叫我没不别吗呢吧嘛谁哪啥几]|什么|怎么/u.test(name)) return none;
+  const action = /[来去做给把让帮要点趟车醒喊吃喝睡买拿送接走找]|外卖|快递|跑腿|救护|服务|司机|医生|警察|一下|一声|一遍|起床|起身|开会|上班|下班|提醒|早点|明天|等会|稍后|马上|Taxi|Uber/iu;
+  if (verb !== '我的名字是' && action.test(name)) return none;
+  if (kindFor(quote.replace(/[。.!！]$/u, '')) !== 'fact') return none;
+  const quoteEnd = value.trimEnd().length;
+  return Object.freeze([Object.freeze({ kind: 'fact' as const, quoteStart: quoteEnd - quote.length, quoteEnd })]);
+}
+
 /** Exact current-user spans only. No inferred identity, year/age, model output or historical scan. */
 export function literalUserProfileCandidates(value: unknown): readonly Readonly<UserProfileCandidate>[] {
   if (typeof value !== 'string' || !value.trim() || value.length > 16_000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value)
@@ -47,7 +68,7 @@ export function literalUserProfileCandidates(value: unknown): readonly Readonly<
     if (!quote) continue;
     if (quote.length > 280) return Object.freeze([]);
     const core = quote.replace(/[。.!！]$/u, '').trim(), kind = kindFor(core);
-    if (!kind || !singleClause(core)) return Object.freeze([]);
+    if (!kind || !singleClause(core)) return finalIntroduction(value);
     if (/^(?:我(?:更|比较|最)?不喜欢|I dislike\b)/iu.test(core)) negativePreference = true;
     if (/^(?:我(?:更|比较|最)?喜欢|I (?:like|prefer)\b)/iu.test(core)) positivePreference = true;
     if (positivePreference && negativePreference) return Object.freeze([]);

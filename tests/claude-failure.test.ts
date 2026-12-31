@@ -181,3 +181,50 @@ test('classification reads only a bounded prefix and never throws', () => {
   assert.deepEqual(classifyClaudeFailure(long, NOW), { kind: 'other' });
   assert.doesNotThrow(() => classifyClaudeFailure('resets \u0000 99:99 (((', NOW));
 });
+
+// REAL (2026-12-25): sentences of Claude Code 2.1.316 itself, read out of the installed program's own strings (never run for this).
+test('REAL 2.1.316: what the server is short of is not what the user has used up', () => {
+  for (const text of [
+    'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited',
+    'API Error: Server is temporarily limiting requests (not your usage limit)',
+    'API Error: Request rejected (429) · this may be a temporary capacity issue.',
+    'API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment.',
+  ]) assert.equal(classifyClaudeFailure(text, NOW, SH).kind, 'rate-limited', text);
+});
+
+test('REAL 2.1.316: every way it says the allowance is used up', () => {
+  for (const text of [
+    "You've hit your 5-hour limit · resets 1:20pm (America/Los_Angeles)", "You've hit your weekly limit", "You've hit your Fable limit",
+    "You've hit your usage credit limit", "You've hit your monthly spend limit", "You've hit your org's monthly spend limit",
+    "You've hit your org's monthly usage limit", "You've hit your team's shared budget", "You've hit your channel's monthly spend limit",
+    "You've reached your Fable limit", "You're out of usage credits", "You're out of extra usage",
+    'Your org is out of usage · contact your admin', "Your seat type doesn't include usage credits", "Your seat type doesn't include extra usage",
+    'Your usage allocation has been disabled by your admin', "Your group's usage limit is set to $0", 'Fable requires usage credits', 'Credit balance is too low',
+  ]) assert.equal(classifyClaudeFailure(text, NOW, SH).kind, 'quota', text);
+  assert.deepEqual(classifyClaudeFailure("You're out of usage credits · resets 1:20pm (America/Los_Angeles)", NOW, SH), { kind: 'quota', resumeAt: Date.UTC(2026, 10, 2, 21, 20) });
+  // Not one of the program's own sentences: the same news with the words written out.
+  assert.equal(classifyClaudeFailure('You have reached your weekly limit', NOW).kind, 'quota');
+  // Nothing about a limit of hers in ordinary words.
+  assert.equal(classifyClaudeFailure('The request reached your server but the limit of retries was not stated', NOW).kind, 'other');
+});
+
+test('REAL 2.1.316: signed out, no connection and a broken secure connection', () => {
+  const samples: [string, string][] = [
+    ['login-expired', 'Login expired · Please run /login'], ['login-expired', 'OAuth token revoked · Please run /login'],
+    ['login-expired', 'Authentication required · Sign in again to continue'], ['login-expired', 'Invalid auth token · Fix external auth token'],
+    ['network', 'API Error: Connection refused — a firewall or proxy may be blocking it (ConnectionRefused)'],
+    ['network', 'API Error: Connection dropped (ConnectionClosed)'], ['network', 'API Error: Connection dropped (UND_ERR_SOCKET)'],
+    ['network', 'API Error: No internet route — check your connection or VPN (ENETUNREACH)'],
+    ['network', "API Error: Couldn't connect through your proxy (ProxyConnectFailed)"], ['network', 'API Error: Connection to the API was lost'],
+    ['network', "API Error: Can't reach the API server — check your internet or DNS (FailedToOpenSocket)"],
+    ['certificate', 'Unable to connect to API: SSL certificate has expired'], ['certificate', 'Unable to connect to API: SSL certificate is not yet valid'],
+    ['certificate', 'Unable to connect to API: SSL certificate hostname mismatch'], ['certificate', 'Unable to connect to API: SSL certificate has been revoked'],
+    ['certificate', 'Unable to connect to API: Self-signed certificate detected'], ['certificate', 'Unable to connect to API: SSL error (ERR_SSL_WRONG_VERSION_NUMBER)'],
+  ];
+  for (const [kind, text] of samples) assert.equal(classifyClaudeFailure(text, NOW).kind, kind, text);
+  // Another process is renewing the login: it passes by itself, so it is not "signed out" (that kind waits for the user).
+  assert.equal(classifyClaudeFailure('Could not refresh your login because another Claude Code process is refreshing it. Try again in a minute; if it keeps failing, sign in again with /login', NOW).kind, 'other');
+  assert.equal(classifyClaudeFailure('407 Proxy Authentication Required', NOW).kind, 'other', 'the proxy asks for its own password, not a sign-in to Claude');
+  // A pipe of the app's own that closed is not the network.
+  assert.equal(classifyClaudeFailure('write EPIPE', NOW).kind, 'other');
+});

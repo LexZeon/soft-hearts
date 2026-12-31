@@ -58,7 +58,8 @@ test('TurnOwners：只动该动的人；进出台、换成桌面陪伴时座位�
   // a switch committing: the new companion keeps her seat until take()
   owners.present([], 'b', 'p1', () => 'never');
   assert.equal(owners.seat('b')?.conversationId, 'conv-1', '正在变成桌面陪伴的那位，座位留着等交接');
-  assert.equal(owners.take('b')?.conversationId, 'conv-1');
+  assert.equal(owners.take('b', 'p2'), null, '别的连接上的座位不交接（c616）');
+  assert.equal(owners.take('b', 'p1')?.conversationId, 'conv-1');
   assert.equal(owners.current('b', bGen), true, '交接不算她的上下文变了');
   // another connection: every seat is new
   owners.present(['c'], 'a', 'p1', () => 'c-1');
@@ -264,6 +265,7 @@ test('台上每一位都有活着的心情：B 按秒走着，她这一轮读到
     liveOf(id: string, advance?: { online: boolean }) { if (advance) this.online.push(advance.online); const v = live.get(id); return v ? { characterId: id, expressions: true, parameters: {} as never, snapshot: { values: v } as never } : null; },
     ensure(id: string) { this.ensured.push(id); live.set(id, { O: 50 }); },
     setStageSource(source: (id: string) => boolean) { this.source = source; },
+    stampOf: (characterId: string, token: string) => ({ characterId, token, revision: 1 }),
   };
   const moods = new StageMoods(host, () => now);
   moods.onView(view => views.push(view.characterId));

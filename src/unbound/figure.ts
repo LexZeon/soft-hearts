@@ -1,105 +1,61 @@
 /**
  * Unbound U1: her body in the world (docs/claude/2026-11-12-unbound-u1-part1.md, -part2.md).
  *
- * Loaded the way the companion's stage loads her (src/stage/: the same loading manager and capped textures, the same keyframe
- * interpolation and VMD parser, the same motion fitting for a model that is not the reviewed Gene, the same layered mixer and
- * the same local hair/chest physics when it is switched on).
+ * Loaded the way the companion's stage loads her (src/stage/: loading manager, capped textures, VMD parser, motion fitting for a model that
+ * is not the reviewed Gene, layered mixer, local hair/chest physics when on).
  *
- * Part 2: she stands with weight and walks. Her place, her heading, her steps and her hips come from the gait (gait.ts, the one
- * owner of contact); her feet are put on her floor by the model's own leg IK (contact.ts, the only writer of the IK targets,
- * written last). Residuals (breath, arms down, the lean that keeps her head over her feet, the look toward where she is going,
- * arm swing) go through the dynamics layer (dynamics.ts) and ride on top of the motion; everything is restored before the
- * mixer's next update (the stage's own rule). The VMD itself is not filtered unless a style group is turned up (style-filter.ts,
- * all 0 by default: a true bypass).
+ * Her place, heading, steps and hips come from the gait (gait.ts, the one owner of contact); her feet by the model's own leg IK (contact.ts,
+ * written last). Residuals (breath, arms, lean, look, arm swing) go through dynamics.ts on top of the motion, restored before the mixer's
+ * next update. The VMD is not filtered unless a style group is turned up (style-filter.ts, 0 by default).
  *
  * One frame, in order:
  *   physics restore → residual restore → mixer (no IK yet) → style filter (bypassed at 0) → gait and dynamics step →
- *   residuals → her place → reach guard → foot targets (last write) → IK and grants → COM measured → physics
+ *   residuals → her place → hands on her body (the motion layer's afterBody) → reach guard → foot targets (last write) → IK and grants →
+ *   COM measured → physics
  *
- * Units: the scene is in model units (one unit = MMD_UNIT_M meters), so the skinned mesh, its IK and its physics keep the scale
- * they were made for; the camera, her place and her gait are in meters.
+ * Units: the scene is in model units (one unit = MMD_UNIT_M meters: the mesh, its IK and physics keep their scale); camera, place and gait in meters.
  */
-import { AnimationClip, Bone, Box3, Euler, Quaternion, Texture, Vector3, type Material, type SkinnedMesh } from 'three';
-import { MMDLoader } from 'three/examples/jsm/loaders/MMDLoader.js';
+import { Bone, Box3, Euler, Quaternion, Vector3, type Camera, type SkinnedMesh } from 'three';
 import { LayeredMmdAnimation, type MotionLayerClips } from '../stage/motion-layers';
-import { withKeyframeInterpolation } from '../stage/keyframe-interpolation';
-import { createVmdParser, type VmdDataTransform } from '../foundation/vmd';
-import { createModelLoadingManager } from '../stage/model-loading';
 import { relaxedArmRoll } from '../stage/procedural';
 import type { DeformToolName, ModelPhysicsSettings } from '../../shared/stage';
 import { MMD_UNIT_M, type Placement } from '../../shared/unbound/world';
-import { BodyDynamics, BreathOscillator, EyeMovement, MOTION_GROUPS, RotationSpring, substeps } from './dynamics';
+import { BodyDynamics, BreathOscillator, MOTION_GROUPS, RotationSpring, substeps } from './dynamics';
+import { measureShoeRoll } from './shoe-roll';
 import { BodyRig, ContactOwner, type FootReport } from './contact';
+import { BodyActs, handsWithPoint } from './body-acts/in-figure';
+import type { TurnPose, TurnSpec } from './body-acts/turn';
 import { Gait, type GaitBody, type GaitKnobs, type Stance } from './gait';
 import { VmdStyleFilter } from './style-filter';
 import { IntentLayer } from './intent-layer';
 import { ArmReach } from './arm-reach';
+import type { HandTargets } from './arm-reach-types';
+import { softModelOf } from '../stage';
 import type { MorphSlot } from '../../shared/actions';
 import type { MouthBase, RoundMouth } from '../../shared/behaviors/part-mix/interface';
 import { DEFAULT_GAIT_KNOBS } from './gait';
-import { REST_TARGETS, asksForGaze, type BodySense, type PoseTargets } from './motion/generator';
+import type { BackWalk } from './gait-back';
+import { REST_TARGETS, asksForGaze, movedSense, type BodySense, type PoseTargets } from './motion/generator';
 import { toHerFrame, type V3 } from './motion/lens-align';
-import { EyeHeadCoordinator, type EyeHeadParams, type Look } from '../stage/eye-head';
-import { expMap } from './dynamics';
+import { FigureGaze, type EyeHeadParams } from './figure-gaze'; // where she looks: eyes, head and upper body (E1)
 import { ClipSwitchBridge } from './clip-switch';
-import { figureBone } from './model/figure-bones';
-import { blinkMorph, eyeTurnGain, measureEyeRooms } from './model/eye-turn-gain';
-import { measureEyeAnchors, type EyeAnchor } from './model/eye-anchors';
+import { figureBone, headBone } from './model/figure-bones';
+import { FigureEyes } from './model/eye-slots'; // her eyes by side, where they are seen (T-1265)
 import { measureFace } from './model/face-measure'; // I-192: her face for the arrival targets
-import { FigureSoft, type LocalModelPhysics, type PinchNow, type StagePullHit, type StageView } from './figure-soft'; // the jelly, 拉她 and the soft layer (I-238)
+import { FigureSoft, type FigurePhysics, type PinchNow, type StagePullHit, type StageView } from './figure-soft'; // the jelly, 拉她 and the soft layer (I-238)
 import type { FaceGeometry } from '../../shared/unbound/arrival';
 
 /** Scene units per meter. */
 export const UNITS_PER_M = 1 / MMD_UNIT_M;
 
-export interface LoadedModel { mesh: SkinnedMesh; textures: Promise<void> }
-
-/** The model, as the stage loads it. `textures` settles when every texture has loaded or failed. */
-export function loadModel(url: string, onBytes?: (loaded: number, total?: number) => void): Promise<LoadedModel> {
-  const manager = createModelLoadingManager();
-  let settle!: () => void;
-  const textures = new Promise<void>(resolve => { settle = resolve; });
-  manager.onLoad = () => settle();
-  manager.onError = () => { /* a missing texture shows as the stage shows it; the load goes on */ };
-  return new Promise((resolve, reject) => new MMDLoader(manager).load(url, mesh => {
-    mesh.frustumCulled = false; // skinned bounds do not follow the motion
-    resolve({ mesh: mesh as SkinnedMesh, textures });
-  }, onBytes ? (event: ProgressEvent) => onBytes(event.loaded, event.lengthComputable ? event.total : undefined) : undefined, reject));
-}
-
-/** One VMD as a clip for this mesh (keyframe interpolation, the authored length kept), like the stage's loadMotions. */
-export function loadClip(url: string, mesh: SkinnedMesh, transform?: VmdDataTransform): Promise<AnimationClip> {
-  const loader = withKeyframeInterpolation(new MMDLoader());
-  let sourceDuration = 0;
-  loader.parser = createVmdParser(report => { sourceDuration = report.durationFrames / 30; }, transform);
-  return new Promise((resolve, reject) => loader.loadAnimation(url, mesh, value => {
-    const clip = value as AnimationClip;
-    clip.duration = Math.max(clip.duration, sourceDuration, 1 / 30);
-    resolve(clip);
-  }, undefined, reject));
-}
-
-export function disposeModel(mesh: SkinnedMesh): void {
-  mesh.geometry.dispose();
-  const textures = new Set<Texture>();
-  for (const material of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as Material[]) {
-    for (const value of Object.values(material)) if (value instanceof Texture) textures.add(value);
-    const uniforms = (material as Material & { uniforms?: Record<string, { value: unknown }> }).uniforms;
-    if (uniforms) for (const uniform of Object.values(uniforms)) if (uniform.value instanceof Texture) textures.add(uniform.value);
-    material.dispose();
-  }
-  for (const texture of textures) texture.dispose();
-  mesh.skeleton.dispose();
-}
+// Loading a model and its clips, and letting it go: model-load.ts (moved out 2026-12-08; the same names from here).
+export { loadModel, loadClip, disposeModel, type LoadedModel } from './model-load';
+import { disposeModel } from './model-load';
 
 const findBone = figureBone; // exact names first, then the alias table (I-152 step 2)
 
 /** Residual sizes (first picks, by eye in the preview). */
 const LEAN_PER_M = 0.5;          // upper-body lean (rad) per meter of hip shift, the other way: her head stays over her feet
-/** E1: her look toward where she is going, per radian still to turn, and at most (rad); the coordinator splits it (eyes, head, body). */
-const LOOK_TRAVEL = 1.1, LOOK_TRAVEL_MAX = 0.75;
-/** E1: the coordinator's head turn, shared between the neck and the head. */
-const GAZE_NECK_SHARE = 0.35;
 const ARM_SWING_RAD = 0.14;      // ≈ 8° each way at a full stride
 
 /** What the figure measured on its last frame (meters, world), for the debug line and tests. */
@@ -110,6 +66,11 @@ export interface FigureMotionLayer {
   frame(delta: number): void;
   /** 0..1: how much of her arms it holds now. */
   readonly armsHeld: number;
+  /**
+   * Hands that rest on her body (叉腰): after the residuals move the body they ride on, before her feet and the grants. Required, so a
+   * layer that wraps another (WindowUnderLayer, WalkMask) has to pass it on: dropping it left the contact unrun in the app (12-09).
+   */
+  afterBody(remember: (bone: Bone) => void): void;
 }
 export interface FigureReport {
   feet: FootReport[];
@@ -136,32 +97,28 @@ export class UnboundFigure {
   private readonly breath = new BreathOscillator();
   private readonly chest: Bone | null;
   private readonly center: Bone | null;
-  private readonly arms: { bone: Bone; roll: number; side: 1 | -1 }[] = [];
+  private readonly arms: { bone: Bone; elbow: Bone | null; roll: number; side: 1 | -1 }[] = [];
   private readonly eyes: Bone[];
+  private readonly eyeSet: FigureEyes;
   private readonly saved = new Map<Bone, { quaternion: Quaternion; position: Vector3 }>();
   private readonly euler = new Euler();
   private readonly turn = new Quaternion();
+  private soleProbe?: (side: number) => number;
+  private readonly shoes: GaitBody['shoeRoll'];
   private readonly rig: BodyRig | null;
   private readonly contact: ContactOwner | null;
   private readonly style: VmdStyleFilter;
   private readonly lean = new RotationSpring({ ...MOTION_GROUPS.chest, eased: true });
-  /** E1 (docs/claude/2026-11-14-eye-head-fix.md): every look goes through one eye-head coordinator; these move what it asks for. */
-  private gaze = new EyeHeadCoordinator();
-  private gazeRecenterBase = this.gaze.params.recenterShare;
-  private readonly gazeHead = new RotationSpring({ ...MOTION_GROUPS.head, eased: true });
-  private readonly gazeChest = new RotationSpring({ ...MOTION_GROUPS.chest, eased: true });
-  private readonly eyeYaw = new EyeMovement();
-  private readonly eyePitch = new EyeMovement();
-  private gazeTarget: Look | null = null;
+  private readonly gaze: FigureGaze;
   private readonly neck: Bone | null;
   private readonly armSwing = new RotationSpring({ ...MOTION_GROUPS.arms, eased: true });
   private gait: Gait | null = null;
   private gaitBody: GaitBody | null = null;
   private readonly pending: { goal: Placement; facing: { x: number; z: number } | null; knobs: Partial<GaitKnobs>; stance: Stance };
-  private readonly start: Placement;
+  private start: Placement;
   private breathStrength = 0.5;
   private armsOwned = false;
-  private physics: LocalModelPhysics | null = null;
+  private physics: FigurePhysics | null = null;
   /** Everything soft about her: the jelly, 拉她, the soft layer (figure-soft.ts); called at its places in the frame. */
   private readonly soft: FigureSoft;
   private disposed = false;
@@ -171,25 +128,27 @@ export class UnboundFigure {
   /** U2: generated motion (layer 2's PoseTargets) through its springs (intent-layer.ts). */
   private readonly intent: IntentLayer;
   private walkOverride: number | null = null;
+  private heldStance: 'left' | 'right' | null = null;
   private briskOverride = false;
   private facingOverride = '';
   private readonly pivot: Bone | null;
-  /** Each eye as you see it (measureEyeAnchors) and how tall it is (m; null when the model does not say). Measured once per model. */
-  private readonly eyeAnchors: EyeAnchor[];
+  /** How tall one of her eyes is (m; null: unknown). */
   readonly eyeSizeM: number | null;
   /** I-192: her face for the arrival targets (model/face-measure.ts; null: not measurable, the director falls back to her height). */
   readonly face: FaceGeometry | null;
-  /** How much of a look her eye bones take (model/eye-turn-gain.ts): 1 for Gene, less for an iris that fills its eye opening. */
-  readonly eyeTurnGain: number;
+  /** How much of a look her eye bones take (figure-gaze.ts). */
+  get eyeTurnGain(): number { return this.gaze.eyeTurnGain; }
   private lastSense: BodySense | null = null;
   /** I-154 batch 3: a whole-body layer after her feet and before physics (the window's sleep body); its bones are remembered, put back next frame. */
   private overlay: ((remember: (bone: Bone) => void, delta: number) => void) | null = null;
+  /** Something that carries her body along (her small window dragged: window-mode/window-inertia.ts): after the body and a pull, before her feet. */
+  private ride: ((remember: (bone: Bone) => void) => void) | null = null;
+  setRide(layer: ((remember: (bone: Bone) => void) => void) | null): void { this.ride = layer; }
   setOverlay(layer: ((remember: (bone: Bone) => void, delta: number) => void) | null): void { this.overlay = layer; }
   /**
    * I-154 batch 5: one-shot clips over her motion at the mixer's level (the window's chat gesture, her actions, automatic body motions:
-   * window-mode/window-clips.ts). It puts back its own writes before the mixer (after the residuals come off), may change the mixer's
-   * bindings just before its update, writes right after it (so the residuals, her feet and IK ride on it), and says how much of her arms
-   * it holds (the arms she would lower herself without a pose motion stay up under it).
+   * window-mode/window-clips.ts). It puts back its writes before the mixer (after the residuals come off), may change the mixer's bindings just
+   * before its update, writes right after it, and says how much of her arms it holds (they stay up under it).
    */
   private motionLayer: FigureMotionLayer | null = null;
   setMotionLayer(layer: FigureMotionLayer | null): void { this.motionLayer = layer; }
@@ -199,6 +158,8 @@ export class UnboundFigure {
   private readonly reach: ArmReach;
   private gaitLook = true;
 
+  /** A body whose own skeleton has no head surface (a VRM's standard body) gets one for the arm reach from the model registered under its mesh
+   * (`softModelOf`, set by StandardBody.of): read here, in the one place that builds the reach, so no caller (window, full screen) can forget it (Codex T-753, T-756). */
   constructor(readonly mesh: SkinnedMesh, placement: Placement) {
     const bounds = figureBounds(mesh);
     this.heightUnits = Math.max(1, bounds.max.y - bounds.min.y);
@@ -206,17 +167,18 @@ export class UnboundFigure {
     this.soft = new FigureSoft(mesh);
     this.animation = new LayeredMmdAnimation(mesh);
     this.clipSwitch = new ClipSwitchBridge(mesh);
-    this.head =findBone(mesh, ['頭', 'head', 'Head']);
+    this.head = headBone(mesh);
     this.neck = findBone(mesh, ['首', 'neck', 'Neck']);
     this.chest = findBone(mesh, ['上半身2', '上半身', 'spine', 'Spine', 'Chest']);
     this.center = findBone(mesh, ['センター', '全ての親', 'center', 'Center']);
-    this.eyes = [findBone(mesh, ['左目', 'LeftEye']), findBone(mesh, ['右目', 'RightEye'])].filter((bone): bone is Bone => !!bone);
+    this.eyeSet = new FigureEyes(mesh, names => findBone(mesh, names)); this.eyes = this.eyeSet.list; this.eyeSizeM = this.eyeSet.sizeM;
     for (const [names, side] of [[['左腕', 'LeftArm', 'left_arm'], 1], [['右腕', 'RightArm', 'right_arm'], -1]] as const) {
       const bone = findBone(mesh, names), child = bone?.children.find((node): node is Bone => node instanceof Bone);
-      if (bone && child) this.arms.push({ bone, roll: relaxedArmRoll(child.position.x, child.position.y), side });
+      if (bone && child) this.arms.push({ bone, elbow: findBone(mesh, side > 0 ? ['左ひじ', 'LeftForeArm'] : ['右ひじ', 'RightForeArm']), roll: relaxedArmRoll(child.position.x, child.position.y), side }); // ui-zh-ok: 模型里的骨骼名
     }
     // The leg IK and grants are solved here, after her feet are placed (the helper would solve them before).
     this.rig = BodyRig.find(mesh);
+    this.shoes = this.rig ? measureShoeRoll(this.rig, UNITS_PER_M, bounds.min.y, read => { this.soleProbe = read; }) : undefined;
     const objects = this.animation.helper.objects.get(mesh) as { ikSolver?: { update(): unknown }; grantSolver?: { update(): unknown } } | undefined;
     this.animation.helper.enable('ik', false);
     this.animation.helper.enable('grant', false);
@@ -224,13 +186,10 @@ export class UnboundFigure {
     this.contact = this.rig ? new ContactOwner(this.rig, UNITS_PER_M, this.solvers.ik, this.solvers.grant) : null;
     this.style = new VmdStyleFilter(mesh);
     this.intent = new IntentLayer(mesh);
-    this.reach = new ArmReach(mesh);
+    this.reach = new ArmReach(mesh, softModelOf(mesh) ?? undefined);
     this.pivot = findBone(mesh, ['上半身', 'spine', 'Spine']);
-    this.eyeAnchors = measureEyeAnchors(mesh, this.eyes);
-    const sizes = this.eyeAnchors.map(a => a.sizeM).filter((s): s is number => s !== null && s > 0.003 && s < 0.1);
-    this.eyeSizeM = sizes.length ? sizes.reduce((a, b) => a + b, 0) / sizes.length : null;
     this.face = measureFace(mesh, this.head, this.eyes, MMD_UNIT_M);
-    this.eyeTurnGain = eyeTurnGain(measureEyeRooms(mesh, this.eyes, blinkMorph(mesh)), this.gaze.params.eyeSoft.up);
+    this.gaze = new FigureGaze(mesh, { chest: this.chest, neck: this.neck, head: this.head, eyes: this.eyes });
     // Her first appearance: at rest where she stands (no glide in from elsewhere).
     this.start = { ...placement };
     this.pending = { goal: { ...placement }, facing: null, knobs: {}, stance: 'both' };
@@ -247,15 +206,27 @@ export class UnboundFigure {
     return root ? { xM: root.x, depthM: -root.z } : { ...this.pending.goal };
   }
   /** Facing (rad, 0 = toward the viewer's side of her world). */
-  get heading(): number { return this.gait?.rootState.heading ?? 0; }
+  get heading(): number { return this.turnPose?.heading ?? this.gait?.rootState.heading ?? 0; }
+  /** I-128 (body-acts/in-figure.ts): a turn where she stands, a point at your screen. turnAround false: not now (or no leg IK). */
+  readonly acts = new BodyActs();
+  turnAround(spec: TurnSpec): boolean {
+    if (!this.gait || !this.contact || !this.gaitBody || !this.acts.turnAround(spec, this.gait, this.gaitBody)) return false;
+    this.turnGoal = this.gait.goalPoint;
+    return true;
+  }
+  private turnGoal = { x: 0, z: 0 };
+  /** False only for a model that can never turn here (no leg IK). Before her first frame: not known, so true. */
+  get canTurn(): boolean { return !this.gait || !!this.contact; }
+  private turnPose: TurnPose | null = null;
+  private asked: { hands?: HandTargets; eyes: { yaw: number; pitch: number } | null } = { eyes: null };
   /** Walking, turning or still settling her feet. */
-  get moving(): boolean { return this.gait?.moving ?? (this.pending.goal.xM !== this.start.xM || this.pending.goal.depthM !== this.start.depthM); }
+  get moving(): boolean { return this.acts.turning || (this.gait?.moving ?? (this.pending.goal.xM !== this.start.xM || this.pending.goal.depthM !== this.start.depthM)); }
   /** Read-only, for the preview measurements: each eye bone's rotation against the head, in degrees (yaw about her up axis, pitch about her left-right axis). */
   eyeInHead(): { yaw: number; pitch: number }[] {
     const e = new Euler();
     return this.eyes.map(eye => { e.setFromQuaternion(eye.quaternion, 'YXZ'); return { yaw: e.y * 180 / Math.PI, pitch: e.x * 180 / Math.PI }; });
   }
-  get walking(): boolean { return this.gait?.walking ?? false; }
+  get walking(): boolean { return this.acts.turning || (this.gait?.walking ?? false); }
   /** Feet, COM and balance of the last frame (null before the first). */
   get report(): FigureReport | null { return this.lastReport; }
   /** The contact owner's mode ('motion' lets a motion's own foot IK play as authored). */
@@ -280,11 +251,31 @@ export class UnboundFigure {
     this.pending.goal = { ...placement };
     this.gait?.setGoal(placement.xM, -placement.depthM);
   }
+  /** I-297 (floor-crossing.ts, unseen): another screen's metres: she stands at `at` in the same pose and goes on to `goal`. */
+  changeFloor(at: Placement, goal: Placement = at): void {
+    const was = this.placement, dx = at.xM - was.xM, dz = was.depthM - at.depthM;
+    this.acts.reset(); this.turnPose = null; // I-128: a turn does not cross screens
+    if (this.gait) { this.gait.changeFloor(dx, dz); this.hidePhysics(); } else this.start = { ...at };
+    if (this.lastSense) this.lastSense = movedSense(this.lastSense, dx, dz);
+    this.place(goal);
+  }
   /** Who she turns to when she is not walking somewhere (the viewer's eye, world meters on her floor). */
   faceToward(point: { x: number; z: number } | null): void { this.pending.facing = point ? { ...point } : null; if (!this.facingOverride) this.gait?.setFacingPoint(point); }
-  setGait(knobs: Partial<GaitKnobs>): void { Object.assign(this.pending.knobs, knobs); this.gait?.setKnobs(knobs); }
-  /** Both feet, or standing on one (the other lifted once her weight is over the support foot). */
-  setStance(stance: Stance): void { this.pending.stance = stance; this.gait?.setStance(stance); }
+  /**
+   * The scene's walk. A walk of hers at a pace of its own (walkOverride, from the pose targets) keeps that pace while this is written again:
+   * the scene's is what she returns to (12-04: a scene that only changed the physics settings put a 0.5 m/s walk at the scene's 0.7).
+   */
+  setGait(knobs: Partial<GaitKnobs>): void {
+    Object.assign(this.pending.knobs, knobs);
+    this.gait?.setKnobs(this.walkOverride == null ? knobs : { ...knobs, speedMps: this.walkOverride });
+  }
+  /** The scene's stance: both feet, or standing on one (the other lifted once her weight is over the support foot). Waits while a pull holds a leg. */
+  setStance(stance: Stance): void { this.pending.stance = stance; if (!this.heldStance) this.gait?.setStance(stance); }
+  /**
+   * A pull has one of her legs: her weight on the other foot until it lets go (null: the scene's stance again). Kept apart from the scene's
+   * stance, so a scene applied again meanwhile does not put the held foot down (12-04, the same refresh as above).
+   */
+  holdStance(stance: 'left' | 'right' | null): void { this.heldStance = stance; this.gait?.setStance(stance ?? this.pending.stance); }
   /**
    * U2, the one input from layer 2 (a generator's PoseTargets, docs/claude/2026-11-12-unbound-peek.md): goals only. Her place goes
    * to the gait (she walks), the rest to the intent layer's springs; nothing here writes a bone.
@@ -292,9 +283,9 @@ export class UnboundFigure {
   setPoseTargets(targets: PoseTargets): void {
     this.intent.set(targets);
     this.reach.set(targets.hands);
-    this.gazeTarget = asksForGaze(targets) ? { yaw: targets.eyes.yaw, pitch: targets.eyes.pitch } : null;
-    const share = targets.gazeRecenter; // showcase only; absent: the coordinator's own value, exactly as before
-    this.gaze.params.recenterShare = share !== undefined && Number.isFinite(share) ? Math.min(1, Math.max(0, share)) : this.gazeRecenterBase;
+    this.gaze.target = asksForGaze(targets) ? { yaw: targets.eyes.yaw, pitch: targets.eyes.pitch } : null;
+    this.asked = { hands: targets.hands, eyes: this.gaze.target };
+    this.gaze.setRecenter(targets.gazeRecenter);
     if (targets.place && Number.isFinite(targets.place.x) && Number.isFinite(targets.place.z)) this.gait?.setGoal(targets.place.x, targets.place.z);
     if (targets.hop) this.gait?.hop(targets.hop); // U2 E2: a new id starts a hop when she stands still; the same id again is ignored
     const facing = targets.facing && Number.isFinite(targets.facing.x) && Number.isFinite(targets.facing.z) ? targets.facing : null;
@@ -315,20 +306,29 @@ export class UnboundFigure {
   /** U2 E2: how far her arms are raised (0..1), and her hips' hop lift (m), as realized now. */
   get armsRaised(): number { return this.intent.armsRaised; }
   get hopLift(): number { return this.gait?.hopLift ?? 0; }
-  /** Showcase: the walk's own look off (a performance owns head and eyes), slot morphs as the page's model profile verified them, and the fingers' clearance from her face (m). */
+  /** Showcase: the walk's own look off (a performance owns head and eyes), slot morphs as the page's profile verified them, the fingers' clearance (m). */
   setGaitLook(on: boolean): void { this.gaitLook = on; }
   /** Showcase: her own eye-head balance (e.g. a three-quarter head that keeps more of a held look in the eyes). Starts the coordinator over. */
-  setGazeParams(params: Partial<EyeHeadParams>): void { this.gaze = new EyeHeadCoordinator(params); this.gazeRecenterBase = this.gaze.params.recenterShare; }
+  setGazeParams(params: Partial<EyeHeadParams>): void { this.gaze.setParams(params); }
   setSlotMorphs(map: Partial<Record<MorphSlot, number>> | null): void { this.intent.setSlotMorphs(map); }
   /** I-175: her mouth's eased "lip-sync owns the opening" (mouth.ts) and the base shape her face wrote last (intent-layer.ts). */
   setMouthTalk(talk: number, roundMouth?: RoundMouth): void { this.intent.setMouthTalk(talk, roundMouth); }
   get mouthBase(): MouthBase { return this.intent.mouthBase; }
   get handClearance(): number | null { return this.reach.clearance(); }
   get handsUp(): number { return this.reach.raised; }
-  /** I-192 follow-up (Codex T-261): her arm reach can write her arms on this model at all (a VRM's standard body cannot today). */
+  /** Codex T-261: her arm reach can write every pose (a VRM's standard body cannot). Per side and pose, and each hand's receipt: `hands` (arm-ability.ts). */
   get armsCan(): boolean { return this.reach.available; }
+  get hands(): Pick<ArmReach, 'can' | 'noHand' | 'receipts' | 'active' | 'shoulder'> { return this.reach; }
+  canAim(wrist: Bone, mark: Parameters<ArmReach['canAim']>[1]): boolean { return this.reach.canAim(wrist, mark); }
   setBreath(strength: number): void { if (Number.isFinite(strength)) this.breathStrength = Math.min(1, Math.max(0, strength)); }
-  attachPhysics(physics: LocalModelPhysics | null): void { this.physics?.dispose(); this.physics = physics; }
+  /** 「测试：待机定格」: her pose layer crossfades by `weight` to its first frame, held (../stage/motion-layers.ts). */
+  holdPose(weight: number): void { this.animation.holdPose(weight); }
+  /** T-790 prototype (window-mode/window-listening.ts): the mixer's clock rate (her stand's loop, an automatic body motion): 0 holds them where they are. */
+  setActionClock(rate: number): void { this.actionClock = Number.isFinite(rate) ? Math.min(1, Math.max(0, rate)) : 1; }
+  private actionClock = 1;
+  /** 待机定格's two knobs as they are (tests, read only): the gait's standing-shift knob and the playing stand's weight (both 1 when not held). */
+  get stanceHold(): { standShift: number; pose: number | null } { return { standShift: this.pending.knobs.standShift ?? 1, pose: this.animation.poseWeight }; }
+  attachPhysics(physics: FigurePhysics | null): void { this.physics?.dispose(); this.physics = physics; }
   get hasPhysics(): boolean { return !!this.physics; }
   /** Nothing is drawn (I-154 window mode, hidden): physics pauses, the soft layers clear; the next frame resumes. */
   hidePhysics(): void { this.physics?.setVisible(false); this.soft.hide(); }
@@ -341,7 +341,7 @@ export class UnboundFigure {
   get softState() { return this.soft.state; }
   /** I-256: how far the held cheek went in the pinch that just ended (0–1); null: none. */
   pinchStrength(): number | null { return this.soft.pinchStrength(); }
-  trySoft(tool: 'any' | DeformToolName, side: 1 | -1 = 1): boolean { return this.soft.tryOut(tool, side); }
+  trySoft(tool: 'any' | 'poke' | DeformToolName, side: 1 | -1 = 1): boolean { return this.soft.tryOut(tool, side); }
   /** The settings page 「软软的」 (src/stage/deform/soft-report.ts): look at the model for the soft layer, and what was found. */
   lookSoft(): void { this.soft.look(); }
   softReport() { return this.soft.report(); }
@@ -352,6 +352,13 @@ export class UnboundFigure {
   setSoftFace(face: Parameters<FigureSoft['setFace']>[0]): void { this.soft.setFace(face); }
   /** The cheek-puff action may be done by the soft layer here (it is on, the puff is on, her cheeks were found). */
   get softPuffReady(): boolean { return this.soft.puffReady; }
+  /** The soft layer's press (贴): how much closer the director brings her face now (m) and the camera; how much closer it may (m, 0: none). */
+  setSoftPress(closerM: number, camera: Camera | null): void { this.soft.setPress(closerM, camera); }
+  softPressReachM(): number { return this.soft.pressReachM(); }
+  /** A same-model character change reuses this figure. */
+  cutSoftPress(): void { this.soft.cutPress(); }
+  /** Where the press's glass fog forms now (figure-soft.ts); null: none, wipe it. */
+  softPressFog(): ReturnType<FigureSoft['pressFog']> { return this.soft.pressFog(); }
 
   // ---- step 5 拉她 (src/unbound/pull-input.ts drives these; the layer is src/stage/pull/) --------------------------------------
   /** The piece of her under the window point (CSS px), or null. */
@@ -375,6 +382,8 @@ export class UnboundFigure {
   /** Her goal and root speed now (m, m/s on her floor; I-209 step 3: the stage keeps the goal clear of the others). */
   get goalM(): { x: number; z: number } { return this.gait?.goalPoint ?? { x: this.pending.goal.xM, z: -this.pending.goal.depthM }; }
   get velocityM(): { x: number; z: number } { return this.gait?.velocity ?? { x: 0, z: 0 }; }
+  /** I-308: a way behind her is gone facing you (gait-back.ts); null: as ever. */
+  backAway(ask: BackWalk | null): void { this.gait?.setBackWalk(ask); }
   /** Step 5c: walk toward this point (m on her floor). Only the gait's goal: it alone moves her feet, at her walking speed at most. */
   followTo(point: { x: number; z: number }): void { if (Number.isFinite(point.x) && Number.isFinite(point.z)) this.gait?.setGoal(point.x, point.z); }
 
@@ -387,27 +396,31 @@ export class UnboundFigure {
     this.restoreResiduals();
     this.motionLayer?.restore();
     this.clipSwitch.restore();
-    this.motionLayer?.beforeUpdate(delta);
-    this.animation.helper.update(delta);
+    this.motionLayer?.beforeUpdate(delta * this.actionClock);
+    this.animation.helper.update(delta * this.actionClock);
     this.clipSwitch.frame(delta);
     this.motionLayer?.frame(delta);
     const { count, h } = substeps(delta);
     if (this.style.active) this.style.apply(count, h, bone => this.remember(bone));
     if (!this.gait) this.beginGait();
     const gait = this.gait!;
-    gait.setTiptoe(this.intent.tiptoe);
-    gait.step(delta);
+    const act = this.acts.step(delta, this.lastSense), turn = this.turnPose = act.turn; // I-128: a turn owns her feet, heading and hips; the gait waits
+    if (!turn) { gait.setTiptoe(this.intent.tiptoe); gait.step(delta); }
     this.dynamics.target('breath', this.breath.step(delta) * this.breathStrength * this.intent.breath);
     this.dynamics.target('armsDown', this.armsOwned ? 0 : 1 - (this.motionLayer?.armsHeld ?? 0));
     this.dynamics.step(delta);
-    const pelvis = gait.pelvis, turnLeft = gait.turnLeft;
+    const pelvis = turn?.pelvis ?? gait.pelvis, turnLeft = turn ? 0 : gait.turnLeft;
+    if (turn) this.gaze.target = null; // her head has its own part in the turn (the spot); the gaze comes back after it
+    if (act.point) {
+      this.gaze.target = act.point.done ? this.asked.eyes : act.point.eyes; // eyes first; the head follows through the gaze's own split
+      this.reach.set(act.point.done ? this.asked.hands : handsWithPoint(this.asked.hands, act.point.hands));
+    }
     this.lean.target(0, 0, pelvis.lateral * LEAN_PER_M);
     // E1: where she looks (a target from layer 2, else where she is going) → eyes, head and upper body, per sub-step.
-    const travelTurn = this.gaitLook ? turnLeft : 0; // showcase: the performance gives the gaze itself
-    const travel = { yaw: Math.max(-LOOK_TRAVEL_MAX, Math.min(LOOK_TRAVEL_MAX, travelTurn * LOOK_TRAVEL)), pitch: 0 };
+    const travel = FigureGaze.travel(this.gaitLook ? turnLeft : 0); // showcase: the performance gives the gaze itself
     this.armSwing.target(gait.armSwing * ARM_SWING_RAD, 0, 0);
     for (let i = 0; i < count; i++) {
-      this.stepGaze(h, travel);
+      this.gaze.step(h, travel, this.intent.eyesLag);
       this.lean.advance(h); this.armSwing.advance(h); this.intent.advance(h); this.reach.advance(h);
     }
 
@@ -415,17 +428,20 @@ export class UnboundFigure {
     const breath = this.dynamics.value('breath');
     this.rotate(this.chest, breath * 0.012, 0, 0);
     if (!this.lean.idle) this.rotateBy(this.chest, this.lean.quaternion(this.turn), false);
-    this.applyGaze();
+    this.gaze.apply((bone, rotation) => this.rotateBy(bone, rotation, false));
     const showOff = this.soft.trialTurn(delta); // 「试一下」 of the soft layer's box: she turns her head twice herself
     if (showOff !== 0) this.rotate(this.head ?? this.neck, 0, showOff, 0);
+    const leanIn = this.soft.trialLean(delta); // the press's 「试一下」: she leans in to the glass herself
+    if (leanIn !== 0) this.rotate(this.chest, leanIn, 0, 0);
     const down = this.dynamics.value('armsDown');
     if (down > 1e-4) for (const arm of this.arms) this.rotate(arm.bone, 0, 0, arm.roll * down);
     if (!this.armSwing.idle) {
       const swing = this.armSwing.value.x;
-      // Pre-multiplied (about her own left-right axis): a hanging arm swings forward for −x on her left, +x on her right.
+      // Pre-multiplied (her left-right axis): a hanging arm swings forward for −x on her left, +x on her right.
       for (const arm of this.arms) this.rotateBy(arm.bone, this.turn.setFromAxisAngle(AXIS_X, -swing * arm.side), true);
     }
-    this.intent.apply((bone, rotation) => this.rotateBy(bone, rotation, false)); // U2: generated motion, through its springs
+    this.intent.apply((bone, rotation) => this.rotateBy(bone, rotation, false), bone => this.saved.get(bone)?.quaternion ?? bone.quaternion); // U2
+    this.acts.pose((bone, x, y, z) => this.rotate(bone, x, y, z), { chest: this.chest, neck: this.neck, head: this.head, arms: this.arms }, turn, this.motionLayer?.armsHeld);
     if (this.center) {
       this.remember(this.center);
       const k = UNITS_PER_M, extra = this.intent.pelvis;
@@ -433,17 +449,22 @@ export class UnboundFigure {
       this.center.position.y += (pelvis.vertical + extra.vertical) * k + breath * this.heightUnits * 0.0015;
       this.center.position.z += (pelvis.forward + extra.forward) * k;
     }
-    const root = gait.rootState;
+    const at = gait.rootState, root = turn ? { x: at.x + turn.moved.x, z: at.z + turn.moved.z, heading: turn.heading } : at, feet = turn?.feet ?? gait.footStates;
     this.placeMesh(root.x, root.z, root.heading);
     if (this.reach.active) { this.mesh.updateMatrixWorld(true); this.reach.apply(bone => this.remember(bone)); } // showcase: hands, after the body they ride on
     if (this.soft.pulling.engaged) this.soft.framePull(bone => this.remember(bone), delta, this.heightUnits); // step 5: after the body it rides on, before her feet (the lean moves her weight; the gait steps)
+    this.ride?.(bone => this.remember(bone));
+    if (this.motionLayer) { this.mesh.updateMatrixWorld(true); this.motionLayer.afterBody(bone => this.remember(bone)); }
 
     // Her feet, last: the reach guard may lower her hips a little; then the only write of the foot targets, then IK.
     let reachDrop = 0;
     if (this.contact && this.gaitBody) {
       for (const bone of this.contact.bones) this.remember(bone);
-      reachDrop = this.contact.guardReach(gait.footStates, this.gaitBody.ankleHeight, this.gaitBody.legLength);
-      this.contact.writeAndSolve(gait.footStates, this.gaitBody.ankleHeight);
+      reachDrop = this.contact.guardReach(feet, this.gaitBody.ankleHeight, this.gaitBody.legLength);
+      // Do not lift the feet on entry into a stationary pose. Once walking, keep the last support through braking.
+      this.contact.writeAndSolve(feet, this.gaitBody.ankleHeight, this.soleProbe && (turn || gait.walking || gait.stepCount > 0) ? {
+        lowestM: this.soleProbe, step: i => (turn ? turn.swing[i] : gait.soleStep(i)), hopping: gait.hopPhase !== null, carry: !!turn,
+      } : undefined, !!turn);
     } else {
       this.mesh.updateMatrixWorld(true);
       this.solvers.ik?.update(); this.solvers.grant?.update();
@@ -453,7 +474,8 @@ export class UnboundFigure {
     const comM = com ? { x: com.x / UNITS_PER_M, y: com.y / UNITS_PER_M, z: com.z / UNITS_PER_M } : null;
     gait.setCom(comM ? { x: comM.x, z: comM.z } : null);
     this.lastReport = { feet: this.contact?.report() ?? [], com: comM, comMargin: gait.comMargin(), reachDrop, stance: gait.stance, steps: gait.stepCount };
-    this.lastSense = this.measureSense(gait);
+    this.lastSense = this.measureSense(gait, root);
+    if (turn?.done) { this.turnPose = null; const goal = gait.goalPoint; gait.changeFloor(turn.moved.x, turn.moved.z); if (goal.x !== this.turnGoal.x || goal.z !== this.turnGoal.z) gait.setGoal(goal.x, goal.z); /* a walk asked while she turned keeps its own place */ this.pending.goal = { xM: gait.goalPoint.x, depthM: -gait.goalPoint.z }; } // she ends nearer: the gait's whole state goes there, nothing of her moves
     if (this.overlay) { this.mesh.updateMatrixWorld(true); this.overlay(bone => this.remember(bone), delta); this.mesh.updateMatrixWorld(true); }
 
     this.soft.frame(delta, breath, gait.hopLift); // after the final pose, before physics
@@ -480,6 +502,7 @@ export class UnboundFigure {
     let feet: [{ x: number; z: number; yaw: number }, { x: number; z: number; yaw: number }] | undefined;
     if (this.rig) {
       this.gaitBody = this.rig.gaitBody(UNITS_PER_M, this.floorUnits);
+      if (this.shoes) this.gaitBody.shoeRoll = this.shoes;
       const world = (bone: Bone) => bone.getWorldPosition(new Vector3()).divideScalar(UNITS_PER_M);
       feet = this.rig.legs.map(leg => { const p = world(leg.ik); return { x: p.x, z: p.z, yaw: heading }; }) as typeof feet;
     }
@@ -487,7 +510,7 @@ export class UnboundFigure {
     const gait = this.gait = new Gait(body, { x: start.xM, z: -start.depthM, heading }, feet);
     gait.setKnobs(this.pending.knobs);
     gait.setFacingPoint(facing);
-    gait.setStance(this.pending.stance);
+    gait.setStance(this.heldStance ?? this.pending.stance);
     gait.setGoal(this.pending.goal.xM, -this.pending.goal.depthM);
   }
 
@@ -510,53 +533,25 @@ export class UnboundFigure {
     this.remember(bone);
     if (pre) bone.quaternion.premultiply(rotation); else bone.quaternion.multiply(rotation);
   }
-  /** E1: one sub-step of the look: the coordinator's goals (from what the springs show now), then the springs and eye movements. */
-  private stepGaze(h: number, travel: Look): void {
-    const head = this.gazeHead.value, headNow = { yaw: head.y + this.gazeChest.value.y, pitch: head.x };
-    const out = this.gaze.step(h, { target: this.gazeTarget, fallback: travel, headNow });
-    this.gazeHead.target(out.head.pitch, out.head.yaw, 0);
-    this.gazeChest.target(0, out.chestYaw, 0);
-    this.eyeYaw.look(out.eyes.yaw); this.eyePitch.look(out.eyes.pitch);
-    this.gazeHead.advance(h); this.gazeChest.advance(h); this.eyeYaw.advance(h); this.eyePitch.advance(h);
-  }
-  /** E1: the look as residuals: the upper body's share, the head turn split over neck and head, the eyes in the head. */
-  private applyGaze(): void {
-    if (!this.gazeChest.idle) this.rotateBy(this.chest, this.gazeChest.quaternion(this.turn), false);
-    if (!this.gazeHead.idle) {
-      const turn = this.gazeHead.value, part = this.gazeVector;
-      if (this.neck) this.rotateBy(this.neck, expMap(part.copy(turn).multiplyScalar(GAZE_NECK_SHARE), this.turn), false);
-      this.rotateBy(this.head, expMap(part.copy(turn).multiplyScalar(this.neck ? 1 - GAZE_NECK_SHARE : 1), this.turn), false);
-    }
-    if (this.eyeYaw.value !== 0 || this.eyePitch.value !== 0) {
-      const gain = this.eyeTurnGain; // the look in degrees; the eye bones by how far this model's eyes travel for it
-      const rotation = this.turn.setFromAxisAngle(AXIS_Y, this.eyeYaw.value * gain).multiply(this.eyeQuaternion.setFromAxisAngle(AXIS_X, this.eyePitch.value * gain));
-      for (const eye of this.eyes) this.rotateBy(eye, rotation, false);
-    }
-  }
-  private readonly gazeVector = new Vector3();
-  private readonly eyeQuaternion = new Quaternion();
   /** E1, for tests and the developer view: whether the last look target was let go (too far round: she looks where she is going). */
-  get gazeReleased(): boolean { return this.gaze.isReleased; }
-  /** I-169, developer mode's gaze readout (read only): the head's turn (neck, head, upper body) and the eyes' turn as shown now, rad; yaw + = toward the screen's right, pitch + = up. */
-  get gazeShown(): { head: { yaw: number; pitch: number }; eyes: { yaw: number; pitch: number } } {
-    const head = this.gazeHead.value, chest = this.gazeChest.value;
-    return { head: { yaw: head.y + chest.y, pitch: -head.x }, eyes: { yaw: this.eyeYaw.value, pitch: -this.eyePitch.value } };
-  }
+  get gazeReleased(): boolean { return this.gaze.released; }
+  /** I-169, developer mode's gaze readout (read only; figure-gaze.ts). */
+  get gazeShown(): FigureGaze['shown'] { return this.gaze.shown; }
 
   /** Her eyes, head and lean pivot after IK (world meters), and the same in her own frame. */
-  private measureSense(gait: Gait): BodySense {
-    const root = gait.rootState, at = (bone: Bone | null, offset?: Vector3): V3 | null => {
+  private measureSense(gait: Gait, root: { x: number; z: number; heading: number }): BodySense {
+    const at = (bone: Bone | null, offset?: Vector3): V3 | null => {
       if (!bone) return null;
       // An eye: its visible centre, carried by the head (the eye bone's parent), so her own saccades do not move the point she aligns.
       const p = (offset && bone.parent ? bone.parent.localToWorld(this.senseVector.copy(bone.position).add(offset)) : bone.getWorldPosition(this.senseVector)).divideScalar(UNITS_PER_M);
       return { x: p.x, y: p.y, z: p.z };
     };
-    // The eyes as you see them (each eye's visible centre on its surface, moving with the eye bone), not the bones' pivots.
-    const left = at(this.eyes[0] ?? null, this.eyeAnchors[0]?.offset), right = at(this.eyes[1] ?? null, this.eyeAnchors[1]?.offset), head = at(this.head), pivot = at(this.pivot);
+    // The eyes as you see them (each eye's visible centre, moving with the eye bone), not the bones' pivots; by side (eye-slots.ts).
+    const { eyes, line, one } = this.eyeSet.read(at, this.head, UNITS_PER_M), head = at(this.head), pivot = at(this.pivot);
     const local = (p: V3) => toHerFrame({ x: p.x - root.x, y: p.y, z: p.z - root.z }, root.heading);
-    const frame = left && right && pivot ? { eyes: { left: local(left), right: local(right) }, pivot: local(pivot) } : null;
+    const frame = line && pivot ? { eyes: { left: local(line.left), right: local(line.right) }, pivot: local(pivot) } : null;
     const p = this.intent.pelvis;
-    return { root, moving: gait.moving, stepping: gait.stepping, eyes: { left, right }, head, frame, tiptoeRise: gait.tiptoeRise, eyeSizeM: this.eyeSizeM, face: this.face, offsets: { lateral: p.lateral, forward: p.forward, up: p.vertical + gait.tiptoeLift },
+    return { root, moving: gait.moving, stepping: gait.stepping, eyes, head, frame, ...(frame ? one : {}), tiptoeRise: gait.tiptoeRise, eyeSizeM: this.eyeSizeM, face: this.face, offsets: { lateral: p.lateral, forward: p.forward, up: p.vertical + gait.tiptoeLift }, gaitToCome: gait.toCome,
       // The margin over a two-foot support only: in a step the COM is meant to pass outside the one foot down (that is walking, not a wobble).
       hop: { phase: gait.hopPhase, id: gait.lastHopRequest, landed: gait.hopsDone }, comMargin: gait.footStates.every(f => f.phase === 'planted') ? gait.comMargin() : null };
   }
@@ -568,4 +563,4 @@ export class UnboundFigure {
   }
 }
 
-const AXIS_X = new Vector3(1, 0, 0), AXIS_Y = new Vector3(0, 1, 0);
+const AXIS_X = new Vector3(1, 0, 0);

@@ -25,8 +25,8 @@ test('with sharing on the invitation takes a frame; with sharing off her line sa
   assert.ok(off.includes('屏幕共享没开'), off);
 });
 
-test('sharing on without a frame this turn: she is told she can look, and not to say she cannot see the screen', () => {
-  assert.ok(SHARING_LINE.includes('你能看') && SHARING_LINE.includes('别说看不到屏幕'), SHARING_LINE);
+test('sharing on without a frame this turn: she is told she can look, as a fact', () => {
+  assert.ok(SHARING_LINE.includes('你能看屏幕') && SHARING_LINE.includes('叫你看一眼'), SHARING_LINE);
   const line = perceptionTurnLine(perceptionTurnState({ screenSharing: true, cameraSharing: false }, [], '早上好！'));
   assert.ok(line.includes(SHARING_LINE), line);
 });

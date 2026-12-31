@@ -30,6 +30,11 @@ export const LISTEN_QUIET_MS = 20_000;
 /** A new kind must keep winning this long before it is taken (from quiet or unsure: LISTEN_ENTER_MS). */
 export const LISTEN_SWITCH_MS = 8_000;
 export const LISTEN_ENTER_MS = 3_000;
+/**
+ * How long after a sound was heard its kind may still be taken back on the ordinary road: from a show to undecided (twice LISTEN_SWITCH_MS, see settle), from
+ * undecided to talk (LISTEN_ENTER_MS), and the look each of the two waits for. What was heard is put away only after this (listen-together/kept-pieces.ts).
+ */
+export const LISTEN_TAKEN_BACK_WITHIN_MS = LISTEN_SWITCH_MS * 2 + LISTEN_ENTER_MS + LISTEN_TICK_MS * 2;
 /** Quiet this long ends a stretch (what a show's opening song or laughter carries over to). */
 export const LISTEN_STRETCH_GAP_MS = 60_000;
 /** Music this long in a stretch, followed by sound that is not music, makes the stretch a show (an opening song, a jingle). */
@@ -99,11 +104,11 @@ export class ListenKindJudge {
     this.latestBeat = known ? (Number.isFinite(stage!.beat) ? clamp(stage!.beat!) : null) : null;
     this.slices.push({ from: now - dt, to: now, known, sound, beat });
     if (known) this.lastEvidenceAt = now;
-    this.slices = this.slices.filter(slice => slice.to > now - Math.max(LISTEN_WINDOW_MS, LISTEN_QUIET_MS));
+    this.slices = this.slices.filter(slice => slice.to <= now && slice.to > now - Math.max(LISTEN_WINDOW_MS, LISTEN_QUIET_MS)); // "after now": the clock was set back
     this.clips = this.clips.filter(clip => clip.at > now - LISTEN_TAG_WINDOW_MS && clip.at <= now + 1_000);
     // The stretch: sound with no long quiet in it; switching the hearing off ends it.
     if (!observation.hearing && !this.clips.length) this.stretch = null;
-    if (this.stretch && now - this.stretch.lastSound > LISTEN_STRETCH_GAP_MS) this.stretch = null;
+    if (this.stretch && (now < this.stretch.start || now - this.stretch.lastSound > LISTEN_STRETCH_GAP_MS)) this.stretch = null;
     if (sound) {
       this.stretch ??= { start: now - dt, lastSound: now, musicMs: 0, otherMs: 0, otherRun: 0, otherRunMax: 0, cue: false };
       this.stretch.lastSound = now;
@@ -183,7 +188,7 @@ export class ListenKindJudge {
       return { kind: 'unsure', confidence: 0, source: 'beat' };
     }
     // Nothing fresh from the stage and no clips (the companion window hidden and throttled, or reloading): keep what was known a while.
-    if (!clips.length && now - this.lastEvidenceAt < LISTEN_HOLD_BLIND_MS) return { kind: this.view.kind, confidence: this.view.confidence, source: 'none' };
+    if (!clips.length && now >= this.lastEvidenceAt && now - this.lastEvidenceAt < LISTEN_HOLD_BLIND_MS) return { kind: this.view.kind, confidence: this.view.confidence, source: 'none' };
     // Only the clips (the rhythm switch off, a transcription switch on).
     if (clips.length < LISTEN_TAG_MIN) return { kind: 'unsure', confidence: 0, source: 'tags' };
     if (cue) return { kind: 'show', confidence: 0.6, source: 'tags' };
@@ -195,7 +200,7 @@ export class ListenKindJudge {
 
   private settle(now: number, candidate: ListenCandidate): ListenKindView {
     if (candidate.kind === this.view.kind) { this.pending = null; return { ...this.view }; }
-    if (!this.pending || this.pending.kind !== candidate.kind) this.pending = { kind: candidate.kind, since: now };
+    if (!this.pending || this.pending.kind !== candidate.kind || now < this.pending.since) this.pending = { kind: candidate.kind, since: now };
     const fromLoose = this.view.kind === 'quiet' || this.view.kind === 'unsure';
     // Taking a song back (the veto): quickly, so little of it is kept meanwhile; the listen-together core then drops it.
     const takeBack = candidate.takeBack === true && this.view.kind === 'music';

@@ -87,6 +87,8 @@ export interface ExpressionMood {
   primary?: string;
   companion?: string | null;
   values?: Partial<Record<'D' | 'O' | 'E' | 'N' | 'C', number>>;
+  /** What the face reads instead: the five around where its middle is for this card (src/mood/mood-face/centred-reading.ts). */
+  faceValues?: Partial<Record<'D' | 'O' | 'E' | 'N' | 'C', number>>;
 }
 const clamp = (value: number, low: number, high: number) => Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : 0;
 const channel = (values: ExpressionMood['values'], key: 'D' | 'O' | 'E' | 'N' | 'C') => {
@@ -128,7 +130,8 @@ const scratch = emptyExpression();
 function labelTargets(primary: string, companion: string | null, mood: ExpressionMood | null | undefined, face: number, drowsy: number, blushScale: number,
   wobble: ExpressionWobble, out: ExpressionChannels): ExpressionChannels {
   const row = TABLE[primary] ?? TABLE.calm;
-  const comfort = channel(mood?.values, 'E'), reward = channel(mood?.values, 'D'), tension = Math.max(0, channel(mood?.values, 'C'));
+  const five = mood?.faceValues ?? mood?.values;
+  const comfort = channel(five, 'E'), reward = channel(five, 'D'), tension = Math.max(0, channel(five, 'C'));
   const scale = clamp(face, 0, 2), sleepy = clamp(drowsy, 0, 1), awake = 1 - 0.6 * sleepy;
   const warm = 1 + 0.25 * Math.max(0, comfort) + 0.15 * Math.max(0, reward) + (companion === 'playful' ? 0.1 : 0);
   const smile = scale * warm * awake * (1 + 0.12 * wobble.smile);

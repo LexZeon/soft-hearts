@@ -217,7 +217,7 @@ test("a chat turn runs one isolated process in an empty folder and streams its t
   try {
     const { events, emit } = collect();
     await streamClaude({ kind: "chat", model: "haiku", workingDirectory: fake.root, writable: false, prompt: "你好", imageDataUrls: [image] },
-      new AbortController().signal, emit, process.execPath, [fake.script]);
+      new AbortController().signal, emit, process.execPath, [fake.script], { firstResponseTimeoutMs: 180_000 });
     assert.deepEqual(events, [["delta", "嗨，"], ["delta", "我在。"]]);
     const record = JSON.parse(await readFile(fake.record, "utf8"));
     assert.deepEqual(record.cwdEntries, []);
@@ -241,7 +241,7 @@ test("a chat turn that reports tools is stopped and shows nothing", async () => 
   try {
     const { events, emit } = collect();
     await assert.rejects(streamClaude({ kind: "chat", model: "", workingDirectory: fake.root, writable: false, prompt: "你好" },
-      new AbortController().signal, emit, process.execPath, [fake.script]), /关闭全部工具/);
+      new AbortController().signal, emit, process.execPath, [fake.script], { firstResponseTimeoutMs: 180_000 }), /关闭全部工具/);
     assert.deepEqual(events, []);
   } finally { await rm(fake.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); }
 });
@@ -254,7 +254,7 @@ test("a login failure from the CLI reaches the user as a short message", async (
   try {
     // Its own start gate: a lost login pauses the gate (I-202), which must not refuse the later tests of this file.
     await assert.rejects(streamClaude({ kind: "chat", model: "", workingDirectory: fake.root, writable: false, prompt: "你好" },
-      new AbortController().signal, () => {}, process.execPath, [fake.script], { gate: new ClaudeStartGate() }), /未登录/);
+      new AbortController().signal, () => {}, process.execPath, [fake.script], { firstResponseTimeoutMs: 180_000, gate: new ClaudeStartGate() }), /未登录/);
   } finally { await rm(fake.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); }
 });
 
@@ -267,7 +267,7 @@ test("stopping a turn ends the process without further text", async () => {
     const controller = new AbortController();
     const { events, emit } = collect();
     const turn = streamClaude({ kind: "chat", model: "", workingDirectory: fake.root, writable: false, prompt: "你好" },
-      controller.signal, (type, text) => { emit(type, text); if (text === "第一句") controller.abort(); }, process.execPath, [fake.script]);
+      controller.signal, (type, text) => { emit(type, text); if (text === "第一句") controller.abort(); }, process.execPath, [fake.script], { firstResponseTimeoutMs: 180_000 });
     await assert.rejects(turn);
     // Nothing after the stop, even while Windows taskkill is still ending the process.
     assert.deepEqual(events, [["delta", "第一句"]]);

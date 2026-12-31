@@ -15,7 +15,8 @@ import { AGENT_SETTINGS, settingAlwaysDialog, type AgentSettingSpec } from '../s
 import { BargeInDetector } from '../src/voice/voice-call/barge-in';
 import { CallFillerScheduler } from '../src/voice/voice-call/filler-scheduler';
 import { CallTurnClock } from '../src/voice/voice-call/turn-clock';
-import { VoiceCallController } from '../electron/voice/voice-call/controller';
+import { CALL_NOT_STARTED, VoiceCallController } from '../electron/voice/voice-call/controller';
+import type { VoiceRefusal } from '../shared/foundation/runtime-state';
 import { InterruptionLedger } from '../electron/voice/voice-call/interruption';
 import { CallFillerStore, callFillerVoiceKey, type CallFillerFs } from '../electron/voice/voice-call/fillers';
 import { VoiceCallHost } from '../electron/voice/voice-call/host';
@@ -24,11 +25,13 @@ import { AgentToolRegistry, type AgentConfirmRequest } from '../electron/safety/
 import { createAppTools, type AgentAppBridge } from '../electron/safety/agent-channel/app-tools';
 import { AGENT_HOST_OPERATIONS, AGENT_PET_OPERATIONS } from '../electron/safety/agent-channel/bridge';
 import { CompanionService } from '../electron/brain/companion';
+import { currentValueLabel, settingValueLabel } from '../electron/brain/chat-setting-words';
 import { VoiceChatHost } from '../electron/voice/voice-chat-host';
 import { PersistentClaudeChat } from '../electron/brain/claude-session';
 import { fakeClaudeStream } from './helpers/fake-claude-stream';
 import { encodeWav } from '../src/senses/MediaInput';
 import { CHUNK, RATE, chunk, echo, mic, mix, wavSeconds } from './helpers/call-mic';
+import { until as waitUntil } from './helpers/until';
 
 // ---------------------------------------------------------------- barge-in detector
 
@@ -205,7 +208,8 @@ test('filler choice reads her mood only: never the last sound, tense → less of
 
 // ---------------------------------------------------------------- the call on the host
 
-function controller(over: Partial<{ voice: { on: boolean; owner: 'pet' | 'controls' | null }; shown: boolean; asleep: boolean; turnOn: boolean }> = {}) {
+function controller(over: Partial<{ voice: { on: boolean; owner: 'pet' | 'controls' | null }; shown: boolean; asleep: boolean; turnOn: boolean | VoiceRefusal; hangUpMs: number | null }> = {}) {
+  const hangUp = { ms: over.hangUpMs === undefined ? 150_000 : over.hangUpMs }; // I-298: the setting as ms (null: 永不); this suite's calls used 150 s before it was a setting
   let now = 0;
   const state = { voice: over.voice ?? { on: false, owner: null as 'pet' | 'controls' | null }, shown: over.shown ?? true, asleep: over.asleep ?? false };
   const warm: boolean[] = [], views: boolean[] = [], journal: unknown[] = [], off: string[] = [];
@@ -214,13 +218,13 @@ function controller(over: Partial<{ voice: { on: boolean; owner: 'pet' | 'contro
     now: () => now,
     timers: { set: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; }, clear: handle => { (handle as { live: boolean }).live = false; } },
     voiceInput: () => ({ ...state.voice }),
-    turnOnVoice: owner => { if (over.turnOn === false) return false; state.voice = { on: true, owner }; return true; },
+    turnOnVoice: owner => { if (over.turnOn !== undefined && over.turnOn !== true) return over.turnOn; state.voice = { on: true, owner }; return true; },
     turnOffVoice: owner => { off.push(owner); state.voice = { on: false, owner: null }; },
     windowShown: () => state.shown, asleep: () => state.asleep, fillers: () => null,
-    keepWarm: on => warm.push(on), publish: view => views.push(view.on), journal: entry => journal.push(entry),
-  }, 150_000);
+    keepWarm: on => warm.push(on), silenceHangUpMs: () => hangUp.ms, publish: view => views.push(view.on), journal: entry => journal.push(entry),
+  });
   const advance = (ms: number) => { const end = now + ms; while (now < end) { now += 1000; for (const t of timers.splice(0)) if (t.live) t.fn(); } };
-  return { c, state, warm, views, journal, off, advance };
+  return { c, state, warm, views, journal, off, advance, hangUp };
 }
 
 test('call: starting opens the microphone and keeps her process warm; a long silence hangs up and closes what the call opened', async () => {
@@ -254,8 +258,13 @@ test('call: voice input off, her falling asleep, or the window leaving the scree
   await assert.rejects(asleep.c.start('pet', 'button'), /睡着/);
   assert.equal(asleep.state.voice.on, false, 'nothing opened');
   const refused = controller({ turnOn: false });
-  await assert.rejects(refused.c.start('pet', 'button'), /麦克风没有打开/);
+  await assert.rejects(refused.c.start('pet', 'button'), { message: '麦克风没有打开，通话没有开始。' }, 'no reason known: none is made up');
   assert.equal(refused.c.on, false);
+  for (const why of ['needs-component', 'preparing', 'unavailable'] as const) {
+    const h = controller({ turnOn: why });
+    await assert.rejects(h.c.start('controls', 'button'), { message: CALL_NOT_STARTED[why] }, 'the recogniser\'s own reason');
+    assert.equal(h.c.on, false); assert.deepEqual(h.warm, []);
+  }
 });
 
 test('interruption: marked once, only for the reply she is reading; the next turn gets one private line (I-204: where, said, rest, the user\'s line)', () => {
@@ -302,7 +311,7 @@ test('interruption reaches only her next voice request, once, and nothing is arc
       host.pipeline.submit(77, { captureSessionId: binding.captureSessionId, captureSeq: ++seq, wav: encodeWav(new Float32Array(4096).fill(0.1)) });
       host.pipeline.finishSpeaking(77, binding.captureSessionId);
       const before = personas.length;
-      for (let i = 0; i < 400 && personas.length === before; i++) await new Promise(resolve => setTimeout(resolve, 5));
+      await waitUntil(() => personas.length !== before);
       await host.drain();
     };
     await say('第一句');
@@ -316,7 +325,7 @@ test('interruption reaches only her next voice request, once, and nothing is arc
     assert.ok(!personas[2].includes(CUT), 'only once');
     const scope = service.currentScope();
     const archived = () => { const page = service.memory.list(scope); return page.total ? service.memory.read(scope, page.records[0].id)! : null; };
-    for (let i = 0; i < 100 && (archived()?.messages.length ?? 0) < 4; i++) { await new Promise(resolve => setTimeout(resolve, 5)); await host.drain(); await service.flush(); }
+    await waitUntil(async () => { await host.drain(); await service.flush(); return (archived()?.messages.length ?? 0) >= 4; });
     // (The conversation record catches up with the newest utterance on the next one; the first two are there.)
     assert.equal(service.memory.list(scope).total, 1);
     const users = archived()!.messages.filter(message => message.role === 'user').map(message => message.content);
@@ -368,7 +377,7 @@ test('filler clips: the system voice needs none and spends nothing; a paid voice
   assert.equal(store.status('c1', second).ready, false, 'a new voice needs its own clips');
   await store.generate('c1', second, callFillerVoiceKey(second));
   assert.equal(calls, CALL_FILLER_IDS.length * 2);
-  assert.equal(store.status('c1', first).ready, false, 'the old voice\'s clips were removed');
+  assert.equal(store.status('c1', first).ready, true, 'the old voice\'s clips are kept (关掉不等于删掉, 2026-12-25)');
   assert.ok([...fs.files.keys()].every(key => /\/voice-call-fillers\/[0-9a-f]{16}\/[0-9a-f]{16}\/[a-z]+\.pcm$/.test(key)), 'hashed folders, fixed ids: no voice name or key on disk');
   assert.ok(!JSON.stringify([...fs.files.keys()]).includes('Serena'));
   assert.match(callFillerPaidNotice('bailian', 8), /约 8 次很短的朗读调用（会产生少量费用）/);
@@ -419,6 +428,12 @@ test('channel: starting a call is sensitive (the dialog after the user\'s words)
   assert.equal(asked.length, 1, 'hanging up: no dialog, no words');
   assert.deepEqual(calls, [[true, 'agent'], [false, 'agent']]);
   assert.ok(AGENT_HOST_OPERATIONS.includes('setVoiceCall') && AGENT_PET_OPERATIONS.includes('setVoiceCall'), 'the pet window\'s own handler');
+});
+
+test('the call card says she is not in a call, in her language: "现在：挂断" read like something to do', () => {
+  const spec = AGENT_SETTINGS.find(item => item.id === 'voice_call')!;
+  assert.deepEqual([false, true].map(value => currentValueLabel(spec, value)), ['没在通话', '正在通话']);
+  assert.deepEqual([false, true].map(value => settingValueLabel(spec, value)), ['挂断', '开始通话（麦克风一直听）'], 'the buttons keep their words');
 });
 
 test('channel with the consent check removed would start the call without a dialog (mutation guard)', async () => {
@@ -487,13 +502,13 @@ test('Claude timing during a call: warm or not and the first delta, recorded onl
 test('her Claude process is never closed for idling while a call is on', async () => {
   const claude = await fakeClaudeStream();
   const timers = new Map<number, { callback: () => void; ms: number }>(); let next = 0;
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, idleMs: 600_000, hiddenIdleMs: 180_000,
     timers: { set: (callback: () => void, ms: number) => { timers.set(++next, { callback, ms }); return next; }, clear: (handle: unknown) => { timers.delete(handle as number); } } });
   const idle = () => [...timers.values()].filter(timer => timer.ms > 60_000);
   try {
     chat.noteVisible(true);
-    for (let i = 0; i < 200 && (await claude.spawns()).length === 0; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    await waitUntil(async () => (await claude.spawns()).length > 0);
     assert.equal(idle().length, 1, 'an idle clock runs normally');
     chat.holdWarm(true);
     assert.equal(idle().length, 0, 'held during the call');

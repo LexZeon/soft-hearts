@@ -4,12 +4,14 @@
 // can never make a profile or a diary unreadable because of it.
 //
 // Rules: written with the atomic writer; read strictly (a file that does not read is left exactly as it is and nothing is written over it);
-// not written when empty and deleted when it becomes empty; only changed while recording is on (asked at the moment the change runs, in
-// one queue with the hard delete, so a change that was waiting when the switch went off finds it off). The pure rules are
+// not written when empty and deleted when it becomes empty; only read and changed while recording is on (asked at the moment the change runs, in
+// one queue with the hard delete, so a change that was waiting when the switch went off finds it off). Off, every list stays as it is and nothing of it is
+// handed out; the two exceptions touch only what the user does elsewhere: a deleted chat takes its plans along, a chat found back brings them. The pure rules are
 // shared/behaviors/upcoming/state.ts. Never exported with a character card, never sent anywhere.
 
+import { lastWrites, makeFolder } from '../../foundation/at-once';
 import path from 'node:path';
-import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
+import { readFile, readdir, rm } from 'node:fs/promises';
 import { createAtomicFileWriter, type AtomicFileDependencies } from '../../foundation/atomic-file';
 import type { UpcomingShown, UpcomingStored } from '../../../shared/behaviors/upcoming/interface';
 import { clearUpcoming, compactUpcoming, dueUpcoming, emptyUpcoming, removeUpcoming, shownUpcoming, validateUpcoming } from '../../../shared/behaviors/upcoming/state';
@@ -26,15 +28,19 @@ export interface UpcomingPort {
   /** The user's own deletions in the panel. */
   remove(scopeId: string, id: string): Promise<boolean>;
   clear(scopeId: string): Promise<number>;
-  /** "允许记录" turned off by hand: every character's file is deleted. */
+  /** The user chose 「把已经记下的也删掉」: every character's file is deleted. */
   purgeAll(): Promise<void>;
   /** The character's profile was deleted: so is her list. */
   forget(scopeId: string): Promise<void>;
   /** I-144b: a single deletion's copy, and putting it back (UpcomingStore). */
   itemsCopy?(scopeId: string, select: UpcomingSelect): Promise<UpcomingPart | null>;
-  restoreItems?(part: UpcomingPart): Promise<number>;
+  restoreItems?(part: UpcomingPart, withChat?: boolean): Promise<number>;
+  /** The bin looks at this scope's file and replaces it as one step of this store's queue (recycle/one-step.ts). */
+  oneStep<R extends { touched: boolean }>(scopeId: string, run: () => Promise<R>): Promise<R>;
   /** Whether 「允许记录」 is on right now (changes are refused while it is not; T-615: a chat found back then comes without its plans). */
   recording?(): boolean;
+  /** Every queued change and delete is done (quitting). */
+  settled?(): Promise<void>;
 }
 
 export interface UpcomingStoreOptions {
@@ -56,6 +62,8 @@ export class UpcomingStore implements UpcomingPort {
   private readonly cache = new Map<string, UpcomingStored>();
   /** Scopes whose file did not read: never written over. */
   private readonly unreadable = new Set<string>();
+  /** Purges asked for and not done: until then nothing is held here, whatever a load or change under way still reads. */
+  private purging = 0;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
   constructor(readonly directory: string, private readonly options: UpcomingStoreOptions) {
@@ -84,10 +92,11 @@ export class UpcomingStore implements UpcomingPort {
   private async write(scopeId: string, state: UpcomingStored): Promise<void> {
     const kept = compactUpcoming(state);
     if (!kept) { await rm(this.file(scopeId), { force: true }); this.cache.delete(scopeId); return; }
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    await makeFolder(this.directory, lastWrites, 0o700);
     await createAtomicFileWriter({ ...this.options.atomic })(this.file(scopeId), JSON.stringify({ version: 1, scopeId, upcoming: kept }) + '\n');
-    this.cache.set(scopeId, structuredClone(kept));
+    this.hold(scopeId, structuredClone(kept));
   }
+  private hold(scopeId: string, state: UpcomingStored): void { if (this.purging) this.cache.delete(scopeId); else this.cache.set(scopeId, state); }
 
   private serial<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.queue.then(operation, operation);
@@ -99,25 +108,27 @@ export class UpcomingStore implements UpcomingPort {
   async load(scopeId: string): Promise<void> {
     await this.serial(async () => {
       const state = await this.read(scopeId);
-      if (state) this.cache.set(scopeId, state); else this.cache.delete(scopeId);
+      if (state) this.hold(scopeId, state); else this.cache.delete(scopeId);
     });
   }
-  shown(scopeId: string, now: number): UpcomingShown[] { return shownUpcoming(this.cache.get(scopeId), now); }
+  /** What may be read now: nothing at all while recording is off, whoever asks. */
+  private readable(scopeId: string): UpcomingStored | undefined { return this.options.recording() ? this.cache.get(scopeId) : undefined; }
+  shown(scopeId: string, now: number): UpcomingShown[] { return shownUpcoming(this.readable(scopeId), now); }
   /** Step 2 and 3: plans whose time has come and that nobody asked about yet (in memory). */
   due(scopeId: string, now: number): UpcomingShown[] {
-    const state = this.cache.get(scopeId);
-    return state ? dueUpcoming(state, now).map(({ id, what, said, dueAt, state: s }) => ({ id, what, said, dueAt, state: s })) : [];
+    const state = this.readable(scopeId);
+    return state ? dueUpcoming(state, now).map(({ id, what, said, dueAt, createdAt, state: s }) => ({ id, what, said, dueAt, createdAt, state: s })) : [];
   }
   /** I-087: ids of the plans still waiting that were noted at or after `since` (in memory; a pinky promise marks them). */
   recent(scopeId: string, since: number): string[] {
-    return (this.cache.get(scopeId)?.items ?? []).filter(item => item.state === 'waiting' && item.createdAt >= since).map(item => item.id);
+    return (this.readable(scopeId)?.items ?? []).filter(item => item.state === 'waiting' && item.createdAt >= since).map(item => item.id);
   }
 
-  /** Changes one character's list while recording is on. Resolves to whether it changed (and was saved); never throws. */
-  change(scopeId: string, change: UpcomingChange): Promise<boolean> {
+  /** Changes one character's list while recording is on (`off`: also while it is not). Resolves to whether it changed (and was saved); never throws. */
+  change(scopeId: string, change: UpcomingChange, off = false): Promise<boolean> {
     return this.serial(async () => {
       try {
-        if (!this.options.recording() || !hex(scopeId)) return false;
+        if (!(off || this.options.recording()) || !hex(scopeId)) return false;
         const known = this.cache.get(scopeId) ?? await this.read(scopeId);
         if (this.unreadable.has(scopeId)) return false;
         const next = change(known ?? emptyUpcoming(), this.now());
@@ -128,12 +139,12 @@ export class UpcomingStore implements UpcomingPort {
     });
   }
 
-  /** Every character's list (those cascades do not depend on which character is shown). Resolves to the sum of what `change` reports. */
-  changeAll(change: (state: UpcomingStored, at: number) => { state: UpcomingStored | null; count: number }): Promise<number> {
+  /** Every character's list (those cascades do not depend on which character is shown). `off`: also while recording is off. Resolves to the sum of what `change` reports. */
+  changeAll(change: (state: UpcomingStored, at: number) => { state: UpcomingStored | null; count: number }, off = false): Promise<number> {
     return this.serial(async () => {
       let total = 0;
       try {
-        if (!this.options.recording()) return 0;
+        if (!off && !this.options.recording()) return 0;
         for (const name of await readdir(this.directory)) {
           const match = UPCOMING_FILE.exec(name);
           if (!match) continue;
@@ -178,8 +189,9 @@ export class UpcomingStore implements UpcomingPort {
       return items.length ? { scopeId, items, added: [...new Set(items.map(item => item.value.from))].filter(from => !blocked.has(from)), removed: [] } : null;
     });
   }
-  /** Puts what itemsCopy copied back (an item here again is left as it is), and undoes its marks. Only while recording is on; resolves to how many came back. */
-  async restoreItems(part: UpcomingPart): Promise<number> {
+  /** Puts what itemsCopy copied back (an item here again is left as it is), and undoes its marks. Only while recording is on, except with the chat it came
+   *  from (`withChat`: kept again as it was, and not read until the switch is on). Resolves to how many came back. */
+  async restoreItems(part: UpcomingPart, withChat = false): Promise<number> {
     if (!part || !hex(part.scopeId) || !Array.isArray(part.items) || !Array.isArray(part.added) || !Array.isArray(part.removed)
       || part.items.some(item => !item?.value || typeof item.value.id !== 'string' || !Number.isInteger(item.at))) throw Error('回收站里这一项的数据不完整，原文件已保留。');
     let count = 0;
@@ -190,19 +202,36 @@ export class UpcomingStore implements UpcomingPort {
       const list = [...state.items];
       for (const { at, value } of [...items].sort((a, b) => a.at - b.at)) list.splice(Math.max(0, Math.min(list.length, at)), 0, value);
       return { items: list, blockedFrom: [...state.blockedFrom.filter(from => !added.has(from)), ...part.removed.map(String).filter(from => !state.blockedFrom.includes(from))] };
-    });
+    }, withChat);
     if (!ok) throw Error('现在放不回去：「允许记录」关着，或计划文件读不出来。回收站里还留着。');
     return count;
   }
 
+  /**
+   * 回收站 (electron/memory/recycle/one-step.ts): `run` looks at this scope's file and may replace it, as one step of the queue: a change is either before it (in
+   * the file `run` sees) or after it (made on the file it left). Nothing is held here that is not in the file (the cache follows the write).
+   */
+  oneStep<R extends { touched: boolean }>(scopeId: string, run: () => Promise<R>): Promise<R> {
+    return this.serial(async () => { const result = await run(); if (result.touched) { this.cache.delete(scopeId); this.unreadable.delete(scopeId); } return result; });
+  }
+
   /** Hard delete (no recycle bin): every `upcoming-*.json`, whatever it holds, even one that does not read. */
   purgeAll(): Promise<void> {
-    this.cache.clear();
+    this.cache.clear(); this.purging++;
     return this.serial(async () => {
-      this.cache.clear(); this.unreadable.clear();
-      let names: string[];
-      try { names = await readdir(this.directory); } catch { return; }
-      for (const name of names) if (UPCOMING_FILE.test(name)) { try { await rm(path.join(this.directory, name), { force: true }); } catch { /* left; deleted at the next switch-off */ } }
+      try {
+        this.cache.clear(); this.unreadable.clear();
+        let names: string[];
+        try { names = await readdir(this.directory); } catch { return; }
+        for (const name of names) {
+          const scopeId = UPCOMING_FILE.exec(name)?.[1], file = path.join(this.directory, name);
+          if (!scopeId) continue;
+          try { await (this.options.atomic?.rm ?? rm)(file, { force: true }); }
+          catch { // held open by something else: an empty list is written over it if it can be, so it holds no plan when it is read again
+            await createAtomicFileWriter({ ...this.options.atomic })(file, JSON.stringify({ version: 1, scopeId, upcoming: emptyUpcoming() }) + '\n').catch(() => undefined);
+          }
+        }
+      } finally { this.purging--; }
     });
   }
 

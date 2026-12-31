@@ -11,8 +11,10 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { CharacterCardStore } from '../electron/cards/character-cards';
+import { defaultCharacterMoodTemplate } from '../shared/cards/character-cards';
 import { MemoryRecycleBin, recycleCharacterFolder } from '../electron/memory/memory-recycle-bin';
-import { createRecycleHost, recycleRegistry, registerRecycleIpc, type RecycleHost } from '../electron/memory/recycle-wiring';
+import { createRecycleHost, recycleRegistry, registerRecycleIpc, type RecycleHost, profileExtraPorts } from '../electron/memory/recycle-wiring';
 import { forgetRecoverably, restoreRecoverably, PROFILE_EXTRA_ROWS } from '../electron/memory/recoverable-forget';
 import { createMemoryBridge } from '../electron/safety/agent-channel/memory-bridge';
 import { userProfileScopeId } from '../electron/memory/user-profile';
@@ -138,9 +140,9 @@ test('I-144 · Claude deleting 「画像和日记」 takes her plans, look-backs
     const registry = recycleRegistry(w.stores);
     w.stores.profiles!.closeScope(scope);
     const ports = { providerScopes: () => [scope.providerScope], chat: w.stores.memory as never, profiles: w.stores.profiles!, bin: w.stores.bin,
-      profileExtras: Object.fromEntries(PROFILE_EXTRA_ROWS.map(row => [row, registry[row]])) as never };
+      profileExtras: profileExtraPorts(registry, w.stores) as never };
     const forgot = await forgetRecoverably(w.kept, '小桃', ['profile'], ports);
-    assert.deepEqual(forgot.entries.map(entry => entry.label), ['画像 0 条、日记 1 天，连同计划、回顾和她的笔记']);
+    assert.deepEqual(forgot.entries.map(entry => entry.label), ['画像 0 条、日记 1 天，连同计划、回顾、她的笔记和她的一天']);
     const gone = await snapshot(directory);
     for (const rel of [...extras, `user-profiles/profile-${sid}.json`]) assert.equal(gone.has(rel), false, `${rel} left with the profile`);
     await restoreRecoverably(forgot.entries[0]!.id, ports);
@@ -169,4 +171,25 @@ test('I-144 · an entry written by the earlier version (version 1) is still list
     await restoreRecoverably(id, { providerScopes: () => [scope.providerScope], chat: w.stores.memory as never, profiles: null, bin });
     assert.equal(w.stores.memory.recordIds(scope).length, records.length, 'her chat memory is back');
   } finally { await w.dispose(); }
+}));
+
+test('restoring another card keeps the current conversation identity after reopening the profile', async () => withDirectory(async directory => {
+  const cards = new CharacterCardStore(directory, 'synthetic');
+  await cards.load();
+  const kept = cards.getActive().id;
+  const state = await cards.save({
+    name: 'Restored', description: '', personality: '', scenario: '', greeting: '',
+    examples: '', systemPrompt: '', mood: defaultCharacterMoodTemplate(),
+  });
+  const other = state.cards.find(card => card.name === 'Restored')!.id;
+  await cards.activate(kept);
+  const copy = cards.recycleCopy(other);
+  assert.ok(copy);
+  await cards.remove(other);
+  const restored = await cards.recycleRestore(other, copy);
+  assert.equal(restored.activeId, kept);
+  const reopened = new CharacterCardStore(directory, 'synthetic');
+  await reopened.load();
+  assert.equal(reopened.getActive().id, kept, 'opening the profile must keep the ongoing conversation scoped to the same card');
+  assert.ok(reopened.modelCards().some(card => card.id === other), 'the other card was restored under its original identity');
 }));

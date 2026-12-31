@@ -138,6 +138,16 @@ export class MusicReact {
     if (this.song && this.song.token === token && typeof id === 'string') this.recognizedId = id;
   }
 
+  /** When her scope changes (another character or session): a match already back, and the choice waiting for its beat, were for the one who went. Envelopes already running, spacing and the song stay. */
+  protected dropScope(): void {
+    this.recognizedId = null;
+    const p = this.pending;
+    if (!p) return;
+    this.pending = null;
+    this.record({ at: this.clock, sampleAt: this.sampleNow(), outcome: 'dropped', reason: 'new-scope',
+      trigger: p.trigger, intent: p.pick.intent, variant: p.pick.variant.id, startAt: p.startAt, aligned: p.aligned, period: p.beat, size: p.pick.size });
+  }
+
   /** The sample clock now (the last sample's time plus the frames since). */
   private sampleNow(): number { const t = this.hearing.time; return Number.isFinite(t) ? t + (this.clock - this.sampleClockAt) : Number.NaN; }
 
@@ -202,6 +212,15 @@ export class MusicReact {
     if (!known) song.reactions++;
     this.nextAllowed = this.clock + (startAt - now) + c.minGap + 8 * this.random();
     this.record({ at: this.clock, sampleAt: now, outcome: 'scheduled', trigger, intent, variant: pick.variant.id, startAt, aligned, period: beat, size: pick.size });
+  }
+
+  /** A mode switch retires only the choice waiting for its beat. Keep the song, spacing and active envelopes. */
+  cancelPendingForAlwaysDance(): void {
+    const p = this.pending;
+    if (!p) return;
+    this.pending = null;
+    this.record({ at: this.clock, sampleAt: this.sampleNow(), outcome: 'dropped', reason: 'always-dance',
+      trigger: p.trigger, intent: p.pick.intent, variant: p.pick.variant.id, startAt: p.startAt, aligned: p.aligned, period: p.beat, size: p.pick.size });
   }
 
   private startDue(ctx: MusicReactContext, now: number): void {

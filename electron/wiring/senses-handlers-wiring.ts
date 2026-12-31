@@ -12,6 +12,7 @@ import { registerLocalAsrControls } from '../senses/asr/electron-wiring';
 import type { PartIpc } from './ipc-wiring';
 import { faceCheck, localAsr, poseSensing, type SensesProvides } from './senses-wiring';
 import { field, type MemoryProvides } from './memory-wiring';
+import { voiceCallBecause } from './voice-cleanup-wiring';
 
 /** What the handlers read (the part table in electron/main.ts gives getters). */
 export interface SensesHandlersNeeds {
@@ -33,7 +34,7 @@ export function registerSensesHandlers(ipc: PartIpc, needs: SensesHandlersNeeds)
   registerPoseControls(host, () => poseSensing, async () => { const r = await dialog.showOpenDialog(needs.controls!, { title: t('导入离线感知组件'), properties: ['openFile', 'multiSelections'], filters: [{ name: t('感知组件'), extensions: ['zip', 'tgz', 'onnx'] }] }); return r.canceled ? [] : r.filePaths; });
   registerFaceControls(host, () => faceCheck?.host ?? null, async () => { const r = await dialog.showOpenDialog(needs.controls!, { title: t('导入离线感知组件'), properties: ['openFile', 'multiSelections'], filters: [{ name: t('感知组件'), extensions: ['onnx', 'zip', 'tgz'] }] }); return r.canceled ? [] : r.filePaths; }); // I-135
   registerLocalAsrControls(host, () => localAsr, async () => { const r = await dialog.showOpenDialog(needs.controls!, { title: t('导入离线识别组件'), properties: ['openFile', 'multiSelections'], filters: [{ name: t('识别组件'), extensions: ['onnx', 'txt', 'tgz'] }] }); return r.canceled ? [] : r.filePaths; },
-    () => { const { media, mediaChanged } = needs; /* read when called */ if (!media.state.voiceInput) return; const previous = { ...media.state }; media.update({ voiceInput: false }, media.state.voiceOwner ?? 'controls'); mediaChanged(previous); });
+    () => { const { media, mediaChanged } = needs; /* read when called */ if (!media.state.voiceInput) return; voiceCallBecause('recognizer-removed', () => { const previous = { ...media.state }; media.update({ voiceInput: false }, media.state.voiceOwner ?? 'controls'); mediaChanged(previous); }); });
   scopedHost('readListenKind', sender => sender === pet?.webContents.id ? listenKind.panelLine() : '', false); // I-016: the developer line
   scopedHost('songMemory', (sender, request) => controls && sender === controls.webContents.id && field(request, 'op') === 'clear' ? songsBin.clear().then(outcome => ({ cleared: outcome.count })) : songMemory.handle(sender === pet?.webContents.id ? 'pet' : sender === controls?.webContents.id ? 'control' : 'other', request), false); // I-077 step 2
 }

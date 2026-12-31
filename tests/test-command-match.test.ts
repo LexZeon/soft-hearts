@@ -4,8 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { asksTestCommand, normalizeTestText, parseTestCommand, TEST_COMMAND_MAX_BODY } from '../shared/safety/test-command';
-import { matchTestEntry, testHelpLines } from '../electron/safety/test-commands/match';
+import { asksTestCommand, normalizeTestText, parseTestCommand, TEST_COMMAND_MAX_BODY, TEST_NOTE_MAX } from '../shared/safety/test-command';
+import { matchTestEntry, testHelpLines, testHelpNotes } from '../electron/safety/test-commands/match';
 import { buildTestEntries } from '../electron/safety/test-commands/entries';
 import { fakeTestDeps } from './helpers/test-command-fixtures';
 
@@ -133,14 +133,14 @@ test('the first batch is exactly these features, and nothing that deletes, sends
     'F3.new', 'F3.warming', 'F3.familiar', 'F3.close', 'F3.old', 'F3.reset', 'F2.tired', 'F2.annoyed', 'F2.low', 'F2.happy', 'F2.excited', 'F2.clear',
     'MOOD.calm', 'MOOD.content', 'MOOD.close', 'MOOD.happy', 'MOOD.excited', 'MOOD.concerned', 'MOOD.disappointed', 'MOOD.upset', 'MOOD.longing',
     'MOOD.sad', 'MOOD.relieved', 'MOOD.tense', 'MOOD.drowsy', 'MOOD.sleepy', 'MOOD.asleep', 'MOOD.reset',
-    'L4.lonely', 'L4.dream', 'L4.lowEnergy', 'L4.chatty', 'M1.rejudge', 'E1.surprise', 'E1.shy', 'G1.invite', 'G1.start', 'L3.diary', 'P001.add', 'P001.due', 'I059.birthday', 'I059.anniversary',
+    'L4.lonely', 'L4.dream', 'L4.lowEnergy', 'L4.chatty', 'M1.rejudge', 'IDLE.hold', 'IDLE.free', 'CAUGHT.look', 'MOOD.fallingAsleep', 'MOOD.stirred', 'INSTRUMENT.square', 'INSTRUMENT.ocarina', 'INSTRUMENT.hum', 'INSTRUMENT.cello', 'E1.surprise', 'E1.shy', 'G1.invite', 'G1.start', 'L3.diary', 'P001.add', 'P001.due', 'I059.birthday', 'I059.anniversary',
     'P1.yawn', 'P1.stretch', 'P1.wave', 'P1.sat', 'P1.arrive', 'I006.busy', 'I006.pause', 'I006.video', 'I006.game', 'I066.away', 'I066.back', 'I066.meeting', 'I006.clear',
     'ACT.hello', 'ACT.goodbye', 'ACT.nod', 'ACT.shake', 'ACT.tilt', 'ACT.lean', 'ACT.coverFace', 'ACT.hideLaugh', 'ACT.openArms', 'ACT.hug', 'ACT.clap',
     'ACT.cheer', 'ACT.bow', 'ACT.apology', 'ACT.heart', 'ACT.point', 'ACT.akimbo', 'ACT.yawnCover', 'ACT.eat',
     'ACT.cheekPuff', 'ACT.pout', 'ACT.wink', 'ACT.tongue',
   ]);
   const features = new Set(entries.map(entry => entry.id.split('.')[0]));
-  assert.deepEqual([...features].sort(), ['ACT', 'E1', 'F2', 'F3', 'G1', 'I006', 'I059', 'I066', 'L1', 'L2', 'L3', 'L4', 'M1', 'MOOD', 'P001', 'P1']);
+  assert.deepEqual([...features].sort(), ['ACT', 'CAUGHT', 'E1', 'F2', 'F3', 'G1', 'I006', 'I059', 'I066', 'IDLE', 'INSTRUMENT', 'L1', 'L2', 'L3', 'L4', 'M1', 'MOOD', 'P001', 'P1']);
   // L4 (她也会需要你) came onto main while this was being made: one entry per small need.
   assert.equal(features.has('L4'), true);
   const text = entries.flatMap(entry => [entry.id, entry.name, entry.summary, ...entry.aliases]).join('\n');
@@ -152,4 +152,27 @@ test('the help list has one line per entry: id, name and the one-sentence summar
   const lines = testHelpLines(entries);
   assert.equal(lines.length, entries.length);
   assert.equal(lines[0], `${entries[0].id} · ${entries[0].name}：${entries[0].summary}`);
+});
+
+test('the help notes split the list between lines under the cap; nothing is cut or lost', () => {
+  assert.deepEqual(testHelpNotes('head', ['a1', 'b22', 'c333'], 8), ['head\na1', 'b22\nc333']);
+  assert.deepEqual(testHelpNotes('head', ['a1'], 100), ['head\na1']);
+  assert.deepEqual(testHelpNotes('head', [], 100), ['head']);
+  const lines = testHelpLines(entries), max = TEST_NOTE_MAX;
+  const notes = testHelpNotes('（测试：下面是所有的测试入口。）', lines, max);
+  assert.ok(notes.length >= 2, 'the list is longer than one note (that is why it is split)');
+  for (const note of notes) assert.ok([...note].length <= max);
+  assert.deepEqual(notes.join('\n').split('\n').slice(1), lines);
+});
+
+test('a help line longer than the cap is split over notes, never cut', () => {
+  const long = 'x'.repeat(25);
+  const notes = testHelpNotes('head', [long, 'b'], 8);
+  assert.deepEqual(notes, ['head', 'xxxxxxxx', 'xxxxxxxx', 'xxxxxxxx', 'x\nb']);
+  for (const note of notes) assert.ok([...note].length <= 8, `a note of ${[...note].length}`);
+  assert.equal(notes.slice(1).join('').replace(/\n/g, ''), `${long}b`, 'no character lost');
+  // The real list: every note under the cap, every line present, in order (the reason this was split: it outgrew one note).
+  const real = testHelpNotes('（测试：下面是所有的测试入口。）', testHelpLines(entries), TEST_NOTE_MAX);
+  for (const note of real) assert.ok([...note].length <= TEST_NOTE_MAX);
+  assert.equal(real.join('\n').split('\n').slice(1).join(''), testHelpLines(entries).join(''), 'every line, whole');
 });

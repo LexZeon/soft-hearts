@@ -39,6 +39,8 @@ export interface LookState {
   cameraHeld?: boolean;
   /** Which opening of screen sharing this is (electron/senses/media-runtime.ts MediaRuntime.openings.screen): a no lasts until it changes. */
   screenOpening?: number;
+  /** The face check says someone other than the user sits there (I-135, c639-12): their words ask her for no picture; a no and the buttons count as before. */
+  guest?: boolean;
 }
 /**
  * Every screen or camera decision takes a new frame right then; null: none this turn.
@@ -122,6 +124,9 @@ export class LookTurns {
    */
   readonly holds: boolean;
 
+  /** Called for every message that says no to looking, held or not (the screenshots' 「马上删」 follows it). */
+  onNo: (() => void) | null = null;
+
   /**
    * Her reply on `turnScope` (sharing on, no frame that turn) asked whether to look closer. Kept only while the conversation and
    * the media state are what they were when the turn started.
@@ -164,6 +169,7 @@ export class LookTurns {
   /** The message about to be sent: which frames it carries. Throws on a malformed hint before anything is taken. */
   decide(value: unknown, state: LookState): LookDecision {
     const hint = validateLookHint(value);
+    if (hint.text !== undefined && withheldLook(hint.text) === 'refused') try { this.onNo?.(); } catch { /* the turn goes on */ }
     return this.cameraPart(this.screenPart(hint, state), hint, state);
   }
 
@@ -188,6 +194,7 @@ export class LookTurns {
     if (hint.look) return state.screen ? this.looked({ screen: true, camera: false, via: 'button' }) : NONE;
     // I-084 「让她看看我」: one clear camera picture, exactly like saying "看看我" (only with 「发图片」 on; lifts a "别看" like the words do).
     if (hint.lookAtMe) return state.camera ? { screen: false, camera: true, via: 'button' } : NONE;
+    if (state.guest && withheldLook(hint.text) !== 'refused') return NONE; // only the user's own words ask her to look, or answer her offer
     const said = scanLookRequest(hint.text);
     // I-084: no look verb, but a question about the user's own looks ("评价下我的穿搭"): the camera, only with 「发图片」 on and not held
     // (a "别看" is lifted only by asking her to look, the button, or a yes to her offer).

@@ -32,6 +32,7 @@ import { MediaRuntime, type CameraPolicy } from '../electron/senses/media-runtim
 import { seeAndSay, wireSeeAndSay } from '../electron/wiring/see-and-say-wiring';
 import { fakeClaudeStream } from './helpers/fake-claude-stream';
 import { chatWorld, settle } from './helpers/chat-world';
+import { turns, watched } from './helpers/no-clock';
 
 const jpeg = (n: number) => 'data:image/jpeg;base64,' + Buffer.from([255, 216, 255, 224, n, 7, 7, 7, 7]).toString('base64');
 const data = (url: string) => url.slice(url.indexOf(',') + 1);
@@ -73,7 +74,7 @@ test('the haiku look judgment no longer gets camera or screen (hearing stays); t
   // The app's sense router reads its senses through that rule (electron/wiring/initiative-look-wiring.ts; read as text: 'electron/wiring/initiative-look-wiring.ts').
   assert.match(readFileSync('electron/wiring/initiative-look-wiring.ts', 'utf8'), /\n\s*on: \(\) => judgedSenses\(\{ camera:/);
   // Voice input and calls go through the same closer look (and its marker filter) as typed chat (read as text: 'electron/wiring/senses-voice-input-wiring.ts').
-  assert.match(readFileSync('electron/wiring/senses-voice-input-wiring.ts', 'utf8'), /claude: \{ stream: \(task, signal, emit, control\) => \(seeAndSay \? seeAndSay\.stream\(claudeChat\)\(task, signal, emit, control\)/);
+  assert.match(readFileSync('electron/wiring/senses-voice-input-wiring.ts', 'utf8'), /claude: \{ stream: \(task, signal, emit, control\) => herReply\(claudeChat, seeAndSay \? seeAndSay\.stream\(claudeChat\)/);
   assert.equal(chatSelfLookWanted(true, true), false, 'a fresh small frame: no second look');
   assert.equal(chatSelfLookWanted(true, false), true, 'no small frame: her own look as before');
   assert.equal(chatSelfLookWanted(false, false), false);
@@ -144,16 +145,21 @@ test('"别看" holds the small frames: the camera\'s and the screen\'s, also for
   assert.deepEqual(turn.current(), [], 'sharing off drops the screen\'s');
 });
 
-test('out in full-screen the kept camera frame is stale: one is taken now and shrunk; a frame that is not ready does not hold the turn', async () => {
+test('out in full-screen the kept camera frame is stale: one is taken now and shrunk; a frame that is not ready does not hold the turn', async t => {
   const stale = lookKit({ kept: false, screen: false });
   const turn = await stale.turn('嗨');
   assert.deepEqual(stale.smallCalls, ['fresh']);
   assert.equal(turn.current()[0]?.dataUrl, jpeg(91));
   assert.equal(turn.cameraGlance(), true, 'and it counts as the small frame');
-  const slow = lookKit({ kept: false, screen: false, smallWaitMs: 20, fresh: () => new Promise(resolve => setTimeout(() => resolve({ source: 'camera', dataUrl: jpeg(92) }), 500)) });
-  const started = Date.now();
-  const late = await slow.turn('嗨');
-  assert.ok(Date.now() - started < 400, 'waited at most smallWaitMs');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const slow = lookKit({ kept: false, screen: false, smallWaitMs: 20, fresh: () => new Promise(() => {}) });
+  const waiting = watched(slow.turn('嗨'));
+  await turns();
+  t.mock.timers.tick(19); await turns();
+  assert.equal(waiting.done, false, 'still inside smallWaitMs');
+  t.mock.timers.tick(1); await turns();
+  assert.equal(waiting.done, true, 'waited at most smallWaitMs');
+  const late = await waiting.promise;
   assert.deepEqual(late.current(), [], 'this turn goes without it');
 });
 
@@ -233,7 +239,7 @@ test('outside a call, small frames stay in the warm process (up to the cap); "�
 
 async function session() {
   const claude = await fakeClaudeStream();
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, callGlances: { stays: true, cap: 6, outside: true } });
   const messages: ChatMessage[] = [];
   let n = 0;
@@ -337,7 +343,7 @@ test('"别看" while she waits, a newer message (supersede) or a stop cancel it;
     assert.equal(b.outcome.superseded, true);
     assert.deepEqual(superseded.entries.map(entry => [entry.outcome, entry.why]), [['cancelled', 'superseded']]);
     resolveLate!({ dataUrls: () => [jpeg(6)] }); // the frame arrives after the cut
-    await wait(50);
+    await wait(50); // pause-ok: nothing more is written
     assert.equal((await s.claude.users()).length, before + 1, 'only her first part was written; no continuation, now or later');
     const controller = new AbortController();
     const stopped = continuationKit(s, { capture: () => new Promise(() => { controller.abort(); }) });
@@ -415,7 +421,7 @@ test('the app\'s wiring: a typed turn\'s mark asks the turn\'s own checks; her p
   const k = lookKit();
   const journal: unknown[] = [];
   let senses = { camera: true, screen: false };
-  const see = wireSeeAndSay({ seeing: () => senses, screenKey: () => 'k', thumbnail: async () => null, sampleCamera: async () => null, fromDataURL: () => { throw new Error('no image here'); }, language: () => 'zh-CN', journal: entry => journal.push(entry) });
+  const see = wireSeeAndSay({ seeing: () => senses, visitor: () => false, screenKey: () => 'k', thumbnail: async () => null, sampleCamera: async () => null, fromDataURL: () => { throw new Error('no image here'); }, language: () => 'zh-CN', journal: entry => journal.push(entry) });
   const part = see.finish(k.look);
   const frames = await k.turn('嗨');
   const mark = part.glanceMark(frames);

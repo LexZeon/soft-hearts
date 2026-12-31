@@ -19,6 +19,9 @@ import { DEFAULT_MOOD_PARAMETERS } from '../shared/foundation/mood';
 import { CompanionService } from '../electron/brain/companion';
 import type { MoodInput } from '../shared/mood/mood-runtime';
 import type { AudioCaptureState } from '../shared/senses/audio-capture';
+import { steadyClock } from './helpers/steady-clock';
+
+const clockNow = steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const sight = (patch: Partial<PerceptionTurn> = {}): PerceptionTurn => ({ screen: false, camera: 'off', attached: { screen: false, camera: false }, asked: null, ...patch });
 const hearing = (source: HearingNow['source'], music: StageMusicState | null, always = false, transcript = false): HearingNow =>
@@ -209,10 +212,10 @@ test('真实的心情宿主：摸头和喂食记下来；下一轮心情说明�
     const input = (value: Record<string, unknown>) => service.mood.interaction({ token: service.mood.get().token, ...value } as MoodInput);
     assert.deepEqual(service.mood.recentContacts(), []);
     input({ type: 'phase', sessionId: 'pat', phase: 'rua' });
-    await new Promise(resolve => setTimeout(resolve, 330));
+    clockNow.pass(330);
     input({ type: 'rua', sessionId: 'pat', id: 'pat-1', activeMs: 300 });
     input({ type: 'phase', sessionId: 'meal', phase: 'food-wait' });
-    await new Promise(resolve => setTimeout(resolve, 520));
+    clockNow.pass(520);
     input({ type: 'phase', sessionId: 'meal', phase: 'food-ready' });
     input({ type: 'food', sessionId: 'meal', id: 'release-meal' });
     assert.deepEqual(service.mood.recentContacts().map(item => item.kind), ['food', 'pat']);
@@ -234,7 +237,7 @@ test('真实的心情宿主：捏脸记成 pinch（和摸头分开）', async ()
     await service.load(); await service.context('gene', { kind: 'claude', baseUrl: 'https://her-state.invalid/v1', model: '' }, 'Gene');
     const input = (value: Record<string, unknown>) => service.mood.interaction({ token: service.mood.get().token, ...value } as MoodInput);
     input({ type: 'phase', phase: 'cheek', sessionId: 'squish' });
-    await new Promise(resolve => setTimeout(resolve, 230));
+    clockNow.pass(230);
     input({ type: 'cheek', sessionId: 'squish', id: 'squish-release', activeMs: 200 });
     assert.deepEqual(service.mood.recentContacts().map(item => item.kind), ['pinch']);
   } finally { await service.flush().catch(() => {}); await rm(directory, { recursive: true, force: true }); }

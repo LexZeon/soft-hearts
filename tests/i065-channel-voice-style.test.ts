@@ -8,7 +8,7 @@ import type { AppSettings } from '../shared/foundation/settings';
 import { AGENT_TOOLS } from '../shared/safety/agent-channel';
 import { TAKE_ME_THERE_IDS } from '../shared/initiative/take-me-there';
 import { AgentToolRegistry } from '../electron/safety/agent-channel/registry';
-import { createAppTools } from '../electron/safety/agent-channel/app-tools';
+import { createAppTools, voiceStyleOf } from '../electron/safety/agent-channel/app-tools';
 import { AGENT_HOST_OPERATIONS, createHostBridge, type IpcHandler } from '../electron/safety/agent-channel/bridge';
 
 const CARD = '0f8fad5b-d9cb-469f-a165-70867728950e', OTHER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
@@ -81,7 +81,8 @@ test('set_voice_style can be undone while nobody changed it since, and refuses b
   const h = host();
   assert.ok((await h.call('set_voice_style', { voice: 'longxiaochun_v2' })).ok);
   await h.undo()!.run(() => {});
-  assert.equal((h.settings().tts as any).styleBindings.find((b: any) => b.characterId === CARD).voice, 'longanlingxin_v3.1');
+  assert.deepEqual((h.settings().tts as any).styleBindings.map((b: any) => b.characterId), [OTHER], 'as before the call: she had no style of her own, and reads with the default again');
+  assert.equal(voiceStyleOf(h.settings(), CARD).voice, 'longanlingxin_v3.1');
   // Changed again by hand after the call: the undo of that call does not overwrite it.
   assert.ok((await h.call('set_voice_style', { voice: 'aaa' })).ok);
   const stale = h.undo()!;
@@ -94,4 +95,20 @@ test('set_voice_style can be undone while nobody changed it since, and refuses b
     assert.equal(refused.ok, false, JSON.stringify(bad));
   }
   assert.equal(h.calls.length, saves, 'nothing saved for refused input');
+});
+
+test('a provider of her own with no model on stage: refused in plain words, nothing saved; everything else still goes to the defaults', async () => {
+  const h = host();
+  h.set({ ...h.settings(), model: null });
+  const before = structuredClone(h.settings());
+  for (const provider of ['instrument', 'system']) {
+    const result = await h.call('set_voice_style', { provider, rate: 1.2 });
+    assert.equal(result.ok, false, provider);
+    assert.equal(result.error.code, 'unavailable');
+    assert.match(result.error.message, /没有载入模型.*什么都没有改.*set_character_voice/u);
+  }
+  assert.deepEqual([h.settings(), h.calls, h.undo()], [before, [], undefined]);
+  const follow = await h.call('set_voice_style', { provider: 'follow', rate: 1.2 });
+  assert.ok(follow.ok, JSON.stringify(follow));
+  assert.deepEqual([follow.result.ownProvider, follow.result.rate, h.settings().tts?.rate], ['', 1.2, 1.2], 'following the global one is what she does already');
 });

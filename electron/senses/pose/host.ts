@@ -26,7 +26,8 @@ export interface PoseHostDeps {
   fingerprint(): Promise<string>;
   publish(view: PoseSensingView): void;
   /** Turn the camera switch off (the sensing process gave up). */
-  disableCamera(): void;
+  /** `gaveUp`: the sensing stopped by itself (the camera could not be used, or it kept failing); absent when its component is being removed. */
+  disableCamera(gaveUp?: 'device' | 'failed'): void;
   /** The user tried to turn the camera on from this window while the component is missing. */
   promptRaised(owner: 'controls' | 'pet'): void;
   trayChanged(sensing: boolean): void;
@@ -52,7 +53,7 @@ export class PoseSensingHost {
       prepare: () => this.prepare(),
       fork: deps.fork, channel: deps.channel, openSensor: deps.openSensor,
       saveRoute: result => { void this.saveRoute(result); },
-      disableCamera: reason => { this.notice = reason === 'failed' ? 'crashed' : reason; this.deps.disableCamera(); this.publish(); },
+      disableCamera: reason => { this.notice = reason === 'failed' ? 'crashed' : reason; this.deps.disableCamera(reason === 'camera-unavailable' ? 'device' : 'failed'); this.publish(); },
       changed: () => this.publish(),
       signal: signal => this.deps.onSignal?.(signal),
       now: deps.now, setTimer: deps.setTimer, clearTimer: deps.clearTimer,
@@ -87,9 +88,11 @@ export class PoseSensingHost {
     return this.job || this.deps.store?.working ? 'preparing' : 'needs-component';
   }
 
+  private restsLocked = false;
   /** Follow the media runtime: local camera on ⇒ sensing on; anything else ⇒ off at once. */
   syncCamera(state: RuntimeState): void {
-    this.supervisor.setWanted(state.cameraSharing && state.cameraLocal === true && this.cameraMode() === 'local');
+    this.restsLocked = state.cameraLocal === true && state.locked === true;
+    this.supervisor.setWanted(state.cameraSharing && state.cameraLocal === true && state.locked !== true && this.cameraMode() === 'local');
   }
 
   /** Latest abstract signal while sensing runs (stage 2 hands it to mood and the inner loop). */
@@ -107,7 +110,7 @@ export class PoseSensingHost {
       route: this.supervisor.phase === 'running' ? this.supervisor.route : null,
       level: this.supervisor.phase === 'running' ? this.supervisor.level : null,
       componentVersion: POSE_COMPONENT_VERSION, notice: this.notice,
-      ...(this.asked && phase !== 'unsupported' ? { asked: this.asked } : {}),
+      ...(this.asked && phase !== 'unsupported' ? { asked: this.asked } : {}), ...(this.restsLocked ? { locked: true as const } : {}),
     };
   }
 
@@ -119,6 +122,9 @@ export class PoseSensingHost {
     this.published = view;
     this.deps.publish(view);
   }
+
+  /** The sensing was asked for and has given no reading yet: the camera is not known to be open (its window opens it only after the process is running). */
+  opening(): boolean { return this.supervisor.phase !== 'off' && !this.supervisor.latest; }
 
   private async prepare() {
     const store = this.deps.store;

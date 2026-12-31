@@ -1,4 +1,4 @@
-// I-186 step 0: the brain wiring's side of the per-character chat processes (electron/wiring/brain-wiring.ts): where the pool reads whose
+// I-186 step 0: the brain wiring's side of the per-character chat processes (electron/wiring/brain-wiring.ts and brain-companion-wiring.ts): where the pool reads whose
 // turn it is and who is on stage, and that a deleted chat reaches the pool (her warm process closes even when she is off stage).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,14 +33,15 @@ test('the wiring: the pool reads the turn from the companion and the stage from 
 });
 
 test('the wiring: a deleted chat tells the pool whose it was (null when the archive cannot say)', () => {
-  const told: (string | null)[] = [];
-  const listener = expression<(scope: string, turns: readonly string[]) => void>(callArguments('companion.memory.onTurnsRemoved')[0], {
+  const told: (string | null)[] = [], cards: (string | null)[] = [];
+  const listener = expression<(scope: string, turns: readonly string[]) => void>(callArguments('companion.memory.onTurnsRemoved', 'brain-companion-wiring.ts')[0], {
+    chatSettings: { chatGone: (id: string | null) => { cards.push(id); } },
     claudeChat: { forgetCharacter: (id: string | null) => { told.push(id); } },
     companion: { memory: { characterOfScope: (key: string) => (key === 'k-gene' ? 'gene' : null) } },
   });
   listener('k-gene', ['t1']);
   listener('k-unknown', ['t2']);
-  assert.deepEqual(told, ['gene', null]);
+  assert.deepEqual([told, cards], [['gene', null], ['gene', null]], 'and the setting cards, which forget what was said to them (I-316)');
 });
 
 test('the chat archive tells every listener about removed turns (the beats and the pool both hear it)', async () => {

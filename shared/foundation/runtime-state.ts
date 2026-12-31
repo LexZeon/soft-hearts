@@ -33,6 +33,11 @@ export interface RuntimeState {
   cameraImages?: boolean;
   /** 「发图片」 is on but the user said not to look (electron/senses/look-turns.ts): no frame is taken until the user asks her to look. */
   cameraHeld?: boolean;
+  /**
+   * The user locked the screen while the microphone or the camera was on (electron/senses/locked-screen.ts): the microphone and the camera are closed until it is
+   * unlocked. The switches above stay as the user set them; nothing here turns one on.
+   */
+  locked?: boolean;
   /** Only in the reply to the window that asked to turn the camera on and was refused (never in the broadcast state). */
   cameraRefused?: CameraRefusal;
   /** Only in the reply to the window that asked to turn voice input on and was refused (never in the broadcast state). */

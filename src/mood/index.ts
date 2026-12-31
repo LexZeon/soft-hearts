@@ -13,7 +13,8 @@ export { MoodJudgePanel } from './MoodJudgePanel';
 export { moodExtendedDifferences } from './MoodPanel';
 export { ReactionDispositionsPanel, ReactionsPanel } from './ReactionsPanel';
 // Touching her in the companion window: the interaction and its cursor.
-export type { PetInteractionFeedback } from './PetInteraction';
+export type { HairHold, PetInteractionFeedback } from './PetInteraction';
+export { cheekPinchOf } from './hair-hold';
 export { PetInteractionCursor } from './PetInteractionCursor';
 // I-154 follow-up: the same touch input and its mood inputs on full-screen Unbound (src/unbound/her/out-touch.ts), under companion names.
 export { PetInteraction as TouchInput } from './PetInteraction'; // no-pet-ok: the touch input's old class name stays inside this part
@@ -27,7 +28,12 @@ export { CheekPinchMotion } from './cheek-pinch-feedback';
 export type { CheekPinchMotionFrame } from './cheek-pinch-feedback';
 export { projectCheekRegions } from './cheek-pinch-region';
 // I-154 batch 3: her picked pinch face (I-136), for the cheek pinch on Unbound's window engine (src/unbound/window-mode/window-pinch.ts).
-export { pinchFacePick } from '../../shared/behaviors/touch-response/view';
+export { pinchFacePick, readTouchFace, tapHeadOf } from '../../shared/behaviors/touch-response/view';
+// How her body answers a tap (2026-12-22): the goals and their knobs, played by src/unbound/window-mode/window-tap-move.ts.
+export { tapGoals, tapReach, tapSide, tapTemper } from '../../shared/behaviors/touch-response/tap-move';
+export type { TapCharacter, TapReach, TapSpot } from '../../shared/behaviors/touch-response/tap-move';
+export { TAP_MOVE_KNOBS } from '../../shared/behaviors/touch-response/tap-move-knobs';
+export { cheekSessionOf, hitCheek } from './CheekPinch';
 export type { CheekRegion } from './CheekPinch';
 export { CryingTimeline } from './crying-timeline';
 export type { CryingFrame } from './crying-timeline';
@@ -39,6 +45,7 @@ export { MOOD_FACE_KNOBS } from './mood-face/knobs';
 export { LabelBlend } from './mood-face/label-blend';
 export type { LabelWeight } from './mood-face/label-blend';
 export { FaceMoodReading } from './mood-face/reading';
+export { faceMood, faceValues } from './mood-face/centred-reading';
 export { framesWholeBody, PoseReactionStage, sampleKeys } from './pose-reaction-stage';
 export type { PoseReactionPort } from './pose-reaction-stage';
 export { playReactionCue } from './reaction-performers';

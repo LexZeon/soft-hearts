@@ -5,6 +5,7 @@
 // as it is on the first entry and converted once, with the screen and her height, when the page reports her height (docs/claude/2026-11-24-i212-screen-terms.md).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { senseApi } from './helpers/panel-senses';
 import { mkdtemp, readFile, rm, writeFile, access } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -250,7 +251,7 @@ test('the full-screen panel: 「设为默认位置」 saves where she stands now
   document.body.append(button, root);
   let look: DefaultPlaceLook = { set: false, here: true };
   const sent: boolean[] = [];
-  const api = { senses: async () => ({ camera: true, microphone: true, screen: true, audio: true }), panel: async () => {},
+  const api = { ...senseApi(), panel: async () => {},
     screenSourceMenu: async () => ({ choice: null, entries: [] }), chooseScreenSource: async () => ({ choice: null }),
     defaultPlace: async () => look,
     setDefaultPlace: async (on: boolean) => { sent.push(on); look = { set: on, here: true }; return look; } };

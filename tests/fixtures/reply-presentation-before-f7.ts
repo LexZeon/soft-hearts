@@ -1,6 +1,7 @@
 // FROZEN REFERENCE, do not edit: src/brain/reply-presentation.ts exactly as it was before F7 停停说说 (commit bccbb60). Only
 // tests/f7-pause-talk.test.ts uses it, to prove that with no pause plan (the switch off) the paced reveal paints the same text at
 // the same moments as before, call for call.
+import { pacedWaitMs } from '../../shared/brain/reply-pace';
 import { IncrementalReplySegments, IncrementalReplyOverflow } from '../../shared/voice/incremental-reply-segments';
 import {
   AFTERTHOUGHT_EXTRA_MS, ELLIPSIS_PAUSE_MS, REPLY_RHYTHM_BUDGET_MS, REPLY_RHYTHM_FALLBACK_ENABLED, SHY_ELLIPSIS_PAUSE_MS,
@@ -212,7 +213,8 @@ export class ReplyPresentationState {
     if (!this.fallback) {
       // R27 as confirmed: the previous piece's code units × 70 ms + 250 ms, 0.65–4 s.
       const ends = this.ends(s), previous = ends.findIndex(end => end >= s.visible);
-      return Math.max(650, Math.min(4000, 250 + (s.visible - (previous > 0 ? ends[previous - 1] : 0)) * 70));
+      // 2026-12-21: a long reply rests less for everyone (shared/brain/reply-pace.ts); in all else this copy stays R27 before F7.
+      return pacedWaitMs(Math.max(650, Math.min(4000, 250 + (s.visible - (previous > 0 ? ends[previous - 1] : 0)) * 70)), s.raw, s.visible);
     }
     if (s.stop === 'ellipsis') return (s.shy ? SHY_ELLIPSIS_PAUSE_MS : ELLIPSIS_PAUSE_MS) * s.multiplier;
     if (s.stop === 'afterthought') return AFTERTHOUGHT_EXTRA_MS * s.multiplier;

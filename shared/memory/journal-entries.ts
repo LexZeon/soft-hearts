@@ -10,6 +10,8 @@
 // entry in each of the four slice tables of shared/memory/journal.ts, and its names on the part's index.ts.
 import { APP_STOP_CAUSES, APP_STOP_CAUSE_LABEL, type AppStopCause } from '../foundation/app-session';
 import { count, finite, has, type JournalTranslate } from '../foundation/journal-fields';
+import { DROP_REASONS, type DropReason } from './her-day/filter';
+import { ENTRY_SOURCES, type HerDayEntrySource } from './her-day/types';
 import { RELATIONSHIP_DIAGNOSTIC_KINDS, RELATIONSHIP_STAGES, type RelationshipDiagnosticKind, type RelationshipStage } from './relationship';
 import { SPECIAL_DAY_EVENTS, SPECIAL_DAY_FIRST, SPECIAL_DAY_KINDS, type SpecialDayEvent, type SpecialDayFirst, type SpecialKind } from './special-day';
 
@@ -23,6 +25,9 @@ const PERIOD_REVIEW_REASON: Readonly<Record<PeriodReviewJournalEvent, Readonly<R
   skipped: { week: '上一周的内容还不够，她没写回顾', month: '上个月的内容还不够，她没写回顾' },
   failed: { week: '写上一周的回顾时没有成功（连不上或出错），晚些再试', month: '写上个月的回顾时没有成功（连不上或出错），晚些再试' },
   invalid: { week: '她写的上一周的回顾不能用，晚些再试', month: '她写的上个月的回顾不能用，晚些再试' },
+};
+const HER_DAY_REASON: Readonly<Record<HerDayEntrySource, string>> = {
+  'inner-loop': '她写下了刚才屏幕上的这一小段', return: '她写下了没人看见她的那段时间', chat: '她在聊天里写下了一件自己的事', evening: '她睡前整理了今天',
 };
 /** P-001: she noted a plan of yours / asked about one / you spoke of it first / it expired unasked. Counts only, never the plan. */
 export const UPCOMING_JOURNAL_EVENTS = ['recorded', 'asked', 'user-said', 'expired'] as const;
@@ -72,7 +77,7 @@ function appStopText(entry: Extract<MemoryJournalInput, { type: 'app' }>, tr: Jo
 }
 
 /** The journal entry types of this part, in JOURNAL_TYPES order (shared/memory/journal.ts dispatches by it). */
-export const MEMORY_JOURNAL_TYPES = ['relationship', 'app', 'journal', 'truncated', 'upcoming', 'special-day', 'period-review'] as const;
+export const MEMORY_JOURNAL_TYPES = ['relationship', 'app', 'journal', 'truncated', 'upcoming', 'special-day', 'period-review', 'her-day'] as const;
 
 /** What a caller hands to the writer for this part's types (shared/memory/journal.ts JournalInput joins every part's). */
 export type MemoryJournalInput =
@@ -93,7 +98,9 @@ export type MemoryJournalInput =
   /** I-059 特别的日子: hinted / said / expired / user-first, the kind of day, and who brought it up first that day (null: not decided yet). Never a word of what was said. */
   | { type: 'special-day'; characterId: string | null; event: SpecialDayEvent; kind: SpecialKind; first: SpecialDayFirst | null }
   /** I-088 第 1 条 她的"这阵子"回顾: a week or a month, and one of four closed events. Never a word of the look-back. */
-  | { type: 'period-review'; characterId: string | null; kind: PeriodReviewJournalKind; event: PeriodReviewJournalEvent };
+  | { type: 'period-review'; characterId: string | null; kind: PeriodReviewJournalKind; event: PeriodReviewJournalEvent }
+  /** I-287 她的一天: one batch of entries she wrote about her day: where it came from, how many were kept, how many were dropped for each closed reason, and how many things are on her world page. Numbers only, never a word of an entry or the page. */
+  | { type: 'her-day'; characterId: string | null; source: HerDayEntrySource; kept: number; dropped: Partial<Record<DropReason, number>>; worldItems: number; unsaved?: number };
 
 // ---------------------------------------------------------------- the fixed plain-language reasons
 
@@ -108,6 +115,7 @@ export function memoryJournalReason(entry: MemoryJournalInput): string {
     case 'upcoming': return UPCOMING_REASON[entry.event];
     case 'special-day': return SPECIAL_DAY_REASON[entry.event];
     case 'period-review': return PERIOD_REVIEW_REASON[entry.event][entry.kind];
+    case 'her-day': return HER_DAY_REASON[entry.source];
   }
 }
 
@@ -162,6 +170,17 @@ export function buildMemoryJournalEntry(type: string, v: Record<string, unknown>
       if (!has(PERIOD_REVIEW_KINDS, v.kind) || !has(PERIOD_REVIEW_EVENTS, v.event)) return null;
       body = { type, characterId, kind: v.kind, event: v.event };
       break;
+    case 'her-day': {
+      // Closed words and numbers only: where the batch came from, counts, and a count for each of the known reasons. An entry's text is never an input.
+      const kept = count(v.kept, 100), worldItems = count(v.worldItems, 1000);
+      if (!has(ENTRY_SOURCES, v.source) || kept === undefined || worldItems === undefined) return null;
+      const given = v.dropped && typeof v.dropped === 'object' && !Array.isArray(v.dropped) ? v.dropped as Record<string, unknown> : {};
+      const dropped: Partial<Record<DropReason, number>> = {};
+      for (const reason of DROP_REASONS) { const n = count(given[reason], 100); if (n !== undefined && n > 0) dropped[reason] = n; }
+      const unsaved = count(v.unsaved, 100); // of `kept`, how many the disk had not taken yet (only when there were some)
+      body = { type, characterId, source: v.source, kept, dropped, worldItems, ...(unsaved ? { unsaved } : {}) };
+      break;
+    }
     case 'upcoming': {
       const n = count(v.count, 100);
       if (!has(UPCOMING_JOURNAL_EVENTS, v.event) || n === undefined || n < 1) return null;
@@ -190,6 +209,11 @@ export function describeMemoryJournalEntry(entry: MemoryJournalInput, reason: st
     case 'period-review':
       body = reason;
       break;
+    case 'her-day': {
+      const dropped = Object.values(entry.dropped).reduce((sum, n) => sum + (n ?? 0), 0);
+      body = tr('{0}（留下 {1} 条，没留 {2} 条，她的世界 {3} 项）', reason, String(entry.kept), String(dropped), String(entry.worldItems)) + (entry.unsaved ? tr('，其中 {0} 条还没写到盘上', String(entry.unsaved)) : '');
+      break;
+    }
     default: body = reason;
   }
   return body;

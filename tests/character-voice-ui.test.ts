@@ -2,55 +2,14 @@
 // the card voice, a paid provider is only a stored choice (no preview, no spending), and no key ever enters the page or what it sends.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CharacterVoiceControls, type CharacterVoicePorts } from '../src/cards/CharacterVoiceControls';
-import type { CharacterVoice } from '../shared/foundation/character-voice';
+import { normalizeCharacterVoice, withKeptVoices, type CharacterVoice } from '../shared/foundation/character-voice';
+import { DEFAULT_TTS_CONFIG, capturedCharacterVoice, characterTtsConfig, inheritedPace, newCharacterVoice } from '../shared/voice';
+import type { VoiceSettings } from '../shared/voice/character-voice-resolver';
+import type { BoundVoiceReading } from '../shared/foundation/bound-voice-reading';
+import { setUiLanguage } from '../shared/foundation/ui-language';
+import { boundVoiceNote, budgetBoundVoiceNote } from '../src/foundation/bound-voice-note';
+import { all, fixture, FISH, flush, Node, withDom } from './helpers/character-voice-page';
 import { setSystemVoiceWishSource, systemVoiceDelivery } from '../src/voice/voice-language';
-
-class Node {
-  children: Node[] = []; textContent = ''; className = ''; id = ''; value = ''; hidden = false; disabled = false; title = ''; type = ''; placeholder = '';
-  rows = 0; maxLength = 0; min = ''; max = ''; step = ''; autocomplete = ''; spellcheck = true; tabIndex = 0;
-  attributes = new Map<string, string>();
-  onclick: (() => void) | null = null; onchange: (() => void) | null = null; oninput: (() => void) | null = null;
-  constructor(readonly tag: string) {}
-  append(...nodes: Node[]): void { this.children.push(...nodes); }
-  replaceChildren(...nodes: Node[]): void { this.children = nodes; }
-  add(node: Node): void { this.children.push(node); }
-  setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
-  click(): void { this.onclick?.(); }
-}
-class FakeOption extends Node { constructor(text = '', value = '') { super('option'); this.textContent = text; this.value = value; } }
-const all = (node: Node): Node[] => [node, ...node.children.flatMap(all)];
-const flush = () => new Promise<void>(resolve => setImmediate(resolve));
-
-function withDom<T>(run: () => Promise<T>): Promise<T> {
-  const before = { document: Object.getOwnPropertyDescriptor(globalThis, 'document'), option: Object.getOwnPropertyDescriptor(globalThis, 'Option') };
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: (tag: string) => new Node(tag) } });
-  Object.defineProperty(globalThis, 'Option', { configurable: true, value: FakeOption });
-  return run().finally(() => {
-    for (const [name, descriptor] of [['document', before.document], ['Option', before.option]] as const) {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name);
-    }
-  });
-}
-
-function fixture(options: { ready?: boolean; active?: boolean; newDefault?: CharacterVoice } = {}) {
-  const calls: unknown[][] = [], previews: string[] = [], setups: string[] = [], errors: string[] = [];
-  const ports: CharacterVoicePorts = {
-    newDefault: () => options.newDefault ?? { provider: 'system', voiceId: '' },
-    systemVoices: () => [{ voiceURI: 'huihui', name: 'Microsoft Huihui', lang: 'zh-CN' }, { voiceURI: 'kangkang', name: 'Microsoft Kangkang', lang: 'zh-CN' }],
-    providerReady: () => options.ready ?? false,
-    isActive: () => options.active ?? true,
-    preview: async () => { previews.push('preview'); },
-    openSetup: provider => setups.push(provider),
-  };
-  const root = new Node('div');
-  const controls = new CharacterVoiceControls(root as unknown as HTMLElement, {
-    api: { saveCharacterVoice: async (id, voice) => { calls.push([id, voice]); return { cards: [], activeId: '' }; } }, ports, onError: message => errors.push(message) });
-  const by = (id: string) => all(controls.root as unknown as Node).find(node => node.id === id)!;
-  const button = (text: string) => all(controls.root as unknown as Node).find(node => node.tag === 'button' && node.textContent === text)!;
-  const choose = (id: string, value: string) => { const node = by(id); node.value = value; node.onchange?.(); };
-  return { controls, calls, previews, setups, errors, by, button, choose, root: controls.root as unknown as Node };
-}
 
 test('the section is built from her card: provider, voice, pace, description; pitch only for the system voice', async () => withDom(async () => {
   const f = fixture();
@@ -90,12 +49,36 @@ test('saving sends exactly the card voice to the host call; clearing sends null;
   f.choose('character-voice-provider', 'bailian');
   const description = f.by('character-voice-description'); description.value = '二十出头的女生，声音亮'; description.oninput?.();
   f.button('保存她的声音').click(); await flush();
-  assert.deepEqual(f.calls, [['akiko', { provider: 'bailian', voiceId: '', description: '二十出头的女生，声音亮' }]]);
-  assert.deepEqual(Object.keys(f.calls[0][1] as object).sort(), ['description', 'provider', 'voiceId']);
+  assert.deepEqual(f.calls, [['akiko', { provider: 'bailian', voiceId: '', description: '二十出头的女生，声音亮', kept: { system: { voiceId: 'huihui' } } }]]);
+  assert.deepEqual(Object.keys(f.calls[0][1] as object).sort(), ['description', 'kept', 'provider', 'voiceId']);
   assert.match(all(f.root).find(node => node.className === 'character-voice-status')!.textContent, /已保存/u);
   f.controls.select({ id: 'akiko', name: '艾琳', voice: { provider: 'bailian', voiceId: '' } }, false);
   f.button('恢复成新角色的默认声音').click(); await flush();
   assert.deepEqual(f.calls.at(-1), ['akiko', null]);
+}));
+
+test('her Drama 3 voice id and pace are on the page again after her instrument was saved and Drama 3 is chosen once more', async () => withDom(async () => {
+  const f = fixture({ ready: true });
+  f.controls.select({ id: 'akiko', name: '艾琳', voice: { provider: 'fish', voiceId: 'g6two', rate: 0.9 } }, false);
+  f.choose('character-voice-provider', 'instrument');
+  f.button('保存她的声音').click(); await flush();
+  f.controls.select({ id: 'akiko', name: '艾琳', voice: f.calls[0][1] as CharacterVoice }, false);
+  f.choose('character-voice-provider', 'fish');
+  assert.deepEqual([f.by('character-voice-id').value, f.by('character-voice-rate').value], ['g6two', '0.9']);
+  f.choose('character-voice-provider', 'instrument');
+  assert.equal(f.by('character-voice-save').disabled, true, 'back where it was saved: nothing to save');
+}));
+
+test('looking at another provider and coming back leaves the page as it opened: nothing to save, and her voice can be tried (DeepSeek C-519)', async () => withDom(async () => {
+  const hers: CharacterVoice = { provider: 'fish', voiceId: 'g6two', rate: 0.9 };
+  for (const voice of [hers, undefined]) { // her own voice, or a card that follows the default
+    const f = fixture({ ready: true, newDefault: hers });
+    f.controls.select({ id: 'a', name: 'A', ...(voice ? { voice } : {}) }, false);
+    f.choose('character-voice-provider', 'instrument');
+    assert.deepEqual([f.by('character-voice-save').disabled, f.button('试听她现在的声音').disabled], [false, true], 'a real change: save first');
+    f.choose('character-voice-provider', 'fish');
+    assert.deepEqual([f.by('character-voice-save').disabled, f.button('试听她现在的声音').disabled], [true, false], voice ? 'her own voice' : 'the default');
+  }
 }));
 
 test('choosing a paid provider only stores the choice: no preview runs, no key box exists, and a missing key is said with a way to fill it', async () => withDom(async () => {
@@ -146,4 +129,63 @@ test('the window applies her own pace and pitch to the system voice on top of th
   assert.deepEqual(systemVoiceDelivery({ gender: 'female', voiceURI: '', rate: 0.8, pitch: 1.2 }), { rate: 0.8, pitch: 1.2 });
   setSystemVoiceWishSource(() => ({ gender: 'female', voiceURI: '', rate: 0.7 }));
   try { assert.deepEqual(systemVoiceDelivery(), { rate: 0.7, pitch: 1 }); } finally { setSystemVoiceWishSource(() => null); }
+});
+
+test('T-1907: the character page re-reads its bound-voice note when told that usage, month or limit moved', async () => withDom(async () => {
+  let reading: BoundVoiceReading | undefined = { id: 'bound-voice-one' };
+  const f = fixture({ bound: () => reading });
+  f.controls.select({ id: 'akiko', name: '艾琳', voice: { provider: 'fish', voiceId: '' } }, false);
+  const note = () => all(f.root).find(node => node.className.includes('bound-voice-note'))!;
+  assert.equal(note().textContent, boundVoiceNote('bound-voice-one'));
+  reading = { id: 'bound-voice-one', budget: true }; // the month's usage reached the limit; nothing selected the card again
+  f.controls.refreshBoundNote();
+  assert.equal(note().textContent, budgetBoundVoiceNote('bound-voice-one'));
+}));
+
+test('English: the example in the description box is English', async () => withDom(async () => {
+  setUiLanguage('en');
+  try {
+    const f = fixture();
+    assert.match(f.by('character-voice-description').placeholder, /A young woman/);
+  } finally { setUiLanguage('zh-CN'); }
+}));
+
+test('her pace pulled back to 1.00× and saved is the pace she is read at, whatever was kept with her model or for everyone', async () => withDom(async () => {
+  for (const [kept, everyone] of [[0.85, 1], [undefined, 1.2]] as const) for (const own of [undefined, { provider: 'fish', voiceId: FISH } as CharacterVoice]) {
+    const settings = { model: { path: 'C:/m/her.pmx' }, tts: { ...DEFAULT_TTS_CONFIG, provider: 'fish', fishApiKey: 'x', fishVoiceId: FISH, rate: everyone,
+      ...(kept ? { styleBindings: [{ characterId: 'a', modelPath: 'C:/m/her.pmx', voice: 'longanhuan_v3.6', instruction: '', emotion: 'custom', rate: kept, fishVoiceId: FISH }] } : {}) } } as never as VoiceSettings;
+    const f = fixture({ ready: true, newDefault: () => newCharacterVoice(settings), inheritedPace: () => inheritedPace(settings, 'a', 'C:/m/her.pmx') });
+    f.controls.select({ id: 'a', name: '小测', ...(own ? { voice: own } : {}) }, false);
+    const slider = f.by('character-voice-rate');
+    assert.equal(slider.value, String(kept ?? everyone), 'what the page shows is what she is read at');
+    slider.value = '1'; slider.oninput?.();
+    assert.equal(f.by('character-voice-save').disabled, false);
+    f.by('character-voice-save').onclick?.();
+    await flush();
+    const saved = JSON.parse(JSON.stringify(f.calls[0]![1])) as CharacterVoice, read = (voice: CharacterVoice) => characterTtsConfig(settings, { id: 'a', voice: normalizeCharacterVoice(voice) }, 'C:/m/her.pmx').rate;
+    assert.equal(read(saved), 1);
+    assert.equal(read(withKeptVoices({ provider: 'bailian', voiceId: '' }, saved)), 1, 'also as the card store writes it');
+    f.controls.select({ id: 'a', name: '小测', voice: saved }, false);
+    assert.equal(slider.value, '1');
+  }
+}));
+
+test('a pace changed from her chat moves the slider of the open page, and never under a hand that is editing', async () => withDom(async () => {
+  let now = 1;
+  const f = fixture({ ready: true, newDefault: { provider: 'fish', voiceId: FISH }, inheritedPace: () => now }), slider = f.by('character-voice-rate');
+  f.controls.select({ id: 'a', name: '小测' }, false);
+  assert.equal(slider.value, '1');
+  now = 0.85;
+  f.controls.refreshBoundNote(); // what the settings of the window do as they arrive (src/wiring/settings-wiring.ts, boundVoiceHub)
+  assert.deepEqual([slider.value, f.by('character-voice-save').disabled], ['0.85', true]);
+  slider.value = '1.2'; slider.oninput?.();
+  now = 0.7;
+  f.controls.refreshBoundNote();
+  assert.equal(slider.value, '1.2');
+}));
+
+test('an ordinary pace nobody chose is not written: the voice moved onto a card, and a file that differs only by it', () => {
+  const settings = { tts: { ...DEFAULT_TTS_CONFIG, provider: 'fish', fishApiKey: 'x', fishVoiceId: FISH, rate: 1 } } as never as VoiceSettings;
+  assert.equal(capturedCharacterVoice(settings, 'a', '').rate, undefined);
+  assert.equal(normalizeCharacterVoice({ provider: 'system', voiceId: '', rate: 1 })?.rate, undefined);
 });

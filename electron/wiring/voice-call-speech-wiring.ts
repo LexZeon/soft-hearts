@@ -6,7 +6,7 @@ import { characterTtsConfig, type ReadingCancelBy } from '../../shared/voice';
 import { CallStreamingSpeech, characterSpeechPersona, type CompletedReplySpeech } from '../voice';
 import type { VoiceCallHost } from '../voice/voice-call/host';
 import { callPlaying } from '../voice/voice-call/playing';
-import { freezeTurnSpeechStyle, type ReplySpeechStyles } from '../mood';
+import { carryCare, freezeTurnSpeechStyle, type ReplySpeechStyles } from '../mood';
 import type { VoiceNeeds } from './voice-wiring';
 
 export interface CallSpeechLinks {
@@ -17,7 +17,7 @@ export interface CallSpeechLinks {
   /** Her reply reading is still held or queued (replySpeechBusy), and audio still plays (speechPlaybackActivity.busy). */
   holding(): boolean;
   playback(): boolean;
-  cancelled(by: ReadingCancelBy): void;
+  cancelled(by: ReadingCancelBy, replyId?: string): void;
 }
 
 export function callStreamingSpeechFor(links: CallSpeechLinks): CallStreamingSpeech {
@@ -30,7 +30,7 @@ export function callStreamingSpeechFor(links: CallSpeechLinks): CallStreamingSpe
       const { characterCards, companion, store, replyRhythm, completedFatigueFeeling } = needs; // read when called
       replySpeechStyles.begin(sender, replyId, scope);
       const card = characterCards.getActive();
-      freezeTurnSpeechStyle(replySpeechStyles, { owner: sender, replyId, scope, mood: companion.mood.get().snapshot, persona: characterSpeechPersona(card),
+      freezeTurnSpeechStyle(replySpeechStyles, { owner: sender, replyId, scope, mood: carryCare(companion.mood, card.id, companion.mood.get().snapshot), persona: characterSpeechPersona(card),
         fatigue: completedFatigueFeeling(scope, card.id), config: characterTtsConfig(store.current, card) });
       replyRhythm.freeze(() => ({ replyId, characterId: card.id, snapshot: companion.mood.get().snapshot, fatigue: completedFatigueFeeling(scope, card.id)?.phase ?? null,
         userText, userState: companion.userState.current(card.id)?.state ?? null, developerMode: companion.mood.isDeveloperMode() }));
@@ -38,6 +38,6 @@ export function callStreamingSpeechFor(links: CallSpeechLinks): CallStreamingSpe
     started: replyId => voiceCall.noteSpeech(replyId),
     // (the 16:55 cuts): her reading in a call still sounds or is queued (the gate counts it as her speaking), and who cut a reading.
     playing: callPlaying({ call: () => voiceCall.on, holding: () => links.holding(), playback: () => links.playback() }),
-    cancelled: by => links.cancelled(by),
+    cancelled: (by, replyId) => links.cancelled(by, replyId),
   });
 }

@@ -36,35 +36,38 @@ function rig(over: { texts?: readonly string[] | null; folderOn?: boolean; now?:
 const REPLY_TOUCHES = '早呀，今天是你的生日呢，生日快乐！';
 const REPLY_PLAIN = '早呀，今天想先喝点什么？';
 
-test('the first daytime turn of the day carries one private line; she decides; her shown reply that touches the day ends it', async () => {
+test('the first daytime turn of the day carries one private line; she decides; her word for it is noted and the fact stays', async () => {
   const { host, journal } = rig();
   const turn = host.beginHint('早上好');
   assert.ok(turn);
   assert.equal(turn!.line, specialDayHintLine('birthday'));
-  assert.match(turn!.line, /生日/u); assert.match(turn!.line, /心情(?:不好|明显很差)/u); assert.doesNotMatch(turn!.line, /记录了|已记录|提醒你/u);
+  assert.match(turn!.line, /生日/u); assert.doesNotMatch(turn!.line, /记录了|已记录|提醒你/u);
   // I-064 K11 let a small model skip the day twice; the day is the point of this turn now.
   assert.doesNotMatch(turn!.line, /可选|别硬凑/u);
   assert.equal(host.hintDone(turn, REPLY_TOUCHES), true);
-  assert.equal(host.beginHint('我想吃面'), null, 'done for today: later turns are ordinary');
+  // I-309: her word for the day no longer takes the fact away (a word check cannot tell whether she spoke of it).
+  assert.equal(host.beginHint('我想吃面')!.line, specialDayHintLine('birthday', 'zh-CN', 1));
   assert.deepEqual(journal.map(e => [e.event, e.first]), [['hinted', null], ['said', 'her']]);
 });
 
-test('a reply that does not touch it leaves up to two more chances that day, then it expires; later turns are ordinary', () => {
-  const { host, journal } = rig();
-  for (let i = 0; i < SPECIAL_DAY_LIMITS.maxHints; i++) {
+test('a reply that does not touch it: every daytime turn carries the fact (I-309, no cap), and the next day it expires once', () => {
+  const { host, state, journal } = rig();
+  for (let i = 0; i < 8; i++) {
     const turn = host.beginHint(`第${i}句`);
     assert.ok(turn, `turn ${i}`);
+    assert.equal(turn!.line, specialDayHintLine('birthday', 'zh-CN', i));
     assert.equal(host.hintDone(turn, REPLY_PLAIN), false);
   }
-  assert.equal(host.beginHint('还有吗'), null);
-  assert.deepEqual(journal.map(e => e.event), ['hinted', 'hinted', 'hinted', 'expired']);
-  assert.equal(journal.at(-1)!.first, null, 'nobody spoke of it');
+  assert.deepEqual(journal.map(e => e.event), Array(8).fill('hinted'));
+  state.now = at(9, 0, 11);
+  assert.equal(host.beginHint('第二天'), null);
+  assert.deepEqual(journal.slice(8).map(e => [e.event, e.first]), [['expired', null]], 'nobody spoke of it');
 });
 
-test('the user says it first: noted as theirs, nothing is added to her prompt, no second mention', () => {
+test('the user says it first: noted as theirs in the journal; the fact is carried like on any other turn', () => {
   const { host, journal } = rig();
-  assert.equal(host.beginHint('今天是我生日，你猜我几岁'), null);
-  assert.equal(host.beginHint('哈哈'), null);
+  assert.equal(host.beginHint('今天是我生日，你猜我几岁')!.line, specialDayHintLine('birthday'));
+  assert.equal(host.beginHint('哈哈')!.line, specialDayHintLine('birthday'));
   assert.deepEqual(journal.map(e => [e.event, e.first]), [['user-first', 'user']]);
 });
 
@@ -123,7 +126,7 @@ test('once per day and character, also across a restart; the next day starts cle
   await first.host.idle();
   const again = rig({ dir: first.dir });
   await again.host.load();
-  assert.equal(again.host.beginHint('我回来了'), null, 'the day is remembered');
+  assert.equal(again.host.beginHint('我回来了')!.line, specialDayHintLine('birthday', 'zh-CN', 1), 'the count is remembered');
   // a day whose chances were left unused: one expired line the next time anything looks, never twice
   const missed = rig();
   missed.host.hintDone(missed.host.beginHint('早')!, REPLY_PLAIN);
@@ -141,7 +144,7 @@ test('who spoke first: her line before the user\'s message is hers; the user\'s 
   assert.equal(a.host.line({ id: 'cue-1', characterId: 'c1' }), '生日快乐呀，今天想吃蛋糕吗');
   a.host.noteDelivered('cue-1');
   assert.deepEqual(a.journal.map(e => [e.event, e.first]), [['said', 'her']]);
-  assert.equal(a.host.beginHint('谢谢你'), null, 'the day is done');
+  assert.ok(a.host.beginHint('谢谢你'), 'it is still the day');
   assert.equal(a.host.peek('c1'), null);
   // hers: the hinted reply spoke of it before any message of the user's did
   const b = rig();
@@ -213,9 +216,9 @@ test('「测试：今天是生日」 follows the same switches and starts today 
   const turn = host.beginHint('早');
   assert.ok(turn); assert.match(turn!.line, /纪念日/u);
   host.hintDone(turn, '纪念日快乐');
-  assert.equal(host.beginHint('嗯'), null);
+  assert.equal(host.beginHint('嗯')!.line, specialDayHintLine('anniversary', 'zh-CN', 1));
   assert.equal(host.testPretend('anniversary'), 'ok', 'tried again');
-  assert.ok(host.beginHint('再来一次'));
+  assert.equal(host.beginHint('再来一次')!.line, specialDayHintLine('anniversary'), 'today starts over');
   assert.deepEqual(journal.map(e => e.kind), ['anniversary', 'anniversary', 'anniversary']);
 });
 
@@ -248,7 +251,8 @@ test('the day book and her own line are read strictly', () => {
     [`c1|2026-01-01`]: { kind: 'birthday', hints: 1 }, ['c1|bad']: { kind: 'birthday' }, [`c1|2026-11-10x`]: { kind: 'x' }, ['c2|2026-11-10']: { kind: 'dinner' },
   } }, at(9));
   assert.deepEqual(Object.keys(book.records), ['c1|2026-11-10']);
-  assert.equal(book.records['c1|2026-11-10'].hints, SPECIAL_DAY_LIMITS.maxHints);
+  assert.equal(book.records['c1|2026-11-10'].hints, 99, 'the count of turns is only a count (I-309: no cap)');
+  for (const hints of [-3, 1.5, '2']) assert.equal(readBook({ v: 1, records: { 'c1|2026-11-10': { kind: 'birthday', hints } } }, at(9)).records['c1|2026-11-10'].hints, 0);
   assert.equal(cleanSpokenLine('“生日快乐呀”\n（后面还有一句）'), '生日快乐呀');
   assert.equal(cleanSpokenLine('一'.repeat(SPECIAL_DAY_LIMITS.lineMaxChars + 1)), '');
   assert.equal(cleanSpokenLine('看 https://x.y'), ''); assert.equal(cleanSpokenLine(''), ''); assert.equal(cleanSpokenLine(5), '');

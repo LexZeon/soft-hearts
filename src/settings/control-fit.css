@@ -1,0 +1,62 @@
+/*
+ * A control shows its whole choice at the normal and the wide window too (2026-12-22, docs/claude/2026-12-22-control-window-leftovers.md).
+ * The rules follow the width of the row's own box (container queries), not the window: the column beside the list of sections is narrow
+ * in the default window as well, and a row is changed only where it would be cut. home.css keeps the rules of the smallest window.
+ */
+/* The action library's weight rows: two boxes, a number and 「移除」 do not fit one line there; what it is and 「移除」 share the first line,
+   the tag and its number the second. */
+.content-card .motion-weight-controls { container-type: inline-size; }
+@container (max-width: 420px) {
+  .content-card .motion-weight-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; margin: 10px 0; }
+  .content-card .motion-weight-row select { grid-area: 1 / 1 / auto / span 2; }
+  .content-card .motion-weight-row button { grid-area: 1 / 3; }
+  .content-card .motion-weight-row input { grid-row: 2; }
+  .content-card .motion-weight-row input[type="number"] { grid-column: 2 / -1; }
+}
+.content-card .motion-track-coverage { container-type: inline-size; }
+.content-card .motion-track-coverage button { max-width: 100%; white-space: normal; }
+@container (max-width: 330px) {
+  .content-card .motion-track-coverage select { width: 100%; font-size: 12px; padding: 7px 2px; }
+}
+/* The two filters stand side by side only while each has room for a tag's name. */
+.content-card .motion-filters { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+/* The three boxes of a mood reaction share the line while each shows its longest choice, else the line breaks. The smallest window
+   already stacks them (character-response.css). */
+@media (min-width: 1101px) {
+  .content-card .response-selectors { display: flex; flex-wrap: wrap; }
+  .content-card .response-selectors .field { flex: 1 1 0; min-width: max-content; }
+}
+.content-card #character-cards { container-type: inline-size; }
+/* Two columns of the normal window leave these boxes narrow; the smallest window stacks them, so nothing changes there. */
+@media (min-width: 1101px) {
+  @container (max-width: 350px) {
+    .content-card :is(#character-slips, .personalize-language select) { font-size: 12px; padding-inline: 6px; }
+  }
+}
+/* The long English choices of 眉眼 and 措辞 at 12px, the smallest window included: in a narrow column the group gives up its side frame
+   for the width, a line above and below stays. */
+@container (max-width: 350px) {
+  .content-card #character-cards .personalize-language { padding-inline: 0; border-inline-width: 0; border-radius: 0; }
+  .content-card #character-cards .personalize-language select:lang(en) { padding-inline: 2px; }
+}
+/* Narrower still, long button words take a second line and the blush row folds: nothing pushes the column sideways. */
+@container (max-width: 250px) {
+  .content-card #character-cards button { max-width: 100%; white-space: normal; }
+  .content-card #character-cards .character-blush-intensity { flex-wrap: wrap; }
+}
+/* Two long choices: the box is as wide as the choice, on a line under its label when the two do not fit one line. */
+.content-card .field.horizontal:has(> :is(#asr-engine, #voice-first-chunk, #voice-instrument-style)) { flex-wrap: wrap; row-gap: 6px; }
+.content-card :is(#asr-engine, #voice-first-chunk) { width: auto; min-width: 165px; max-width: 100%; }
+/* A checkbox row and its explanation are two lines (「只认你的声音」 ran into its own). */
+.content-card .voiceprint-panel > small.hint { display: block; margin-top: 4px; }
+
+/* The model and motion share one narrow column beside the full preview.
+   Keep each pair of actions together below its label in both languages. */
+@media (960px <= width <= 1100px) {
+  #tab-appearance #appearance-model-section .asset-row > div { flex-basis: 100%; }
+  #appearance-model-section :is(#model-path, #motion-name) {
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

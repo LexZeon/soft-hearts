@@ -23,11 +23,13 @@
  */
 import { acceptCollisionProxy, fitCollisionProxy, summarizeCollisionProxy, type CollisionProxy, type CollisionProxySummary } from '../foundation/collision-proxy'; // direct, not via ../actions: her-actions.ts (on that page) imports this file, so the page would close a runtime import cycle (docs/claude/2026-11-16-overhaul-parts-4.md)
 import {
-  CORE_BONES, FINGERS, FINGER_JOINTS, FINGER_SLOTS, MORPH_ALIASES, MORPH_SLOTS, NAMED_FACE_SHAPES, NAMED_FACE_SHAPE_IDS, REFERENCE_AMPLITUDE,
-  STANDARD_BONES, STANDARD_BONE_ALIASES, fingerPartOfName, fingerSlotSide, inHeads, isNamedFaceShape, normalizeProfileName, standardBoneOfName, standardParents,
+  CORE_BONES, FINGER_SLOTS, MORPH_ALIASES, MORPH_SLOTS, NAMED_FACE_SHAPES, NAMED_FACE_SHAPE_IDS, REFERENCE_AMPLITUDE,
+  STANDARD_BONES, fingerSlotSide, inHeads, isNamedFaceShape, normalizeProfileName, standardBoneOfName,
   type Finger, type FingerSlot, type MorphSlot, type NamedFaceShape, type SlotPolicy, type StandardBone, type Vec3,
 } from '../foundation/universal-skeleton'; // direct, for the same reason
 import { morphDictionary, resolveNamedFaceShapes } from '../foundation/face-morphs';
+import { mapBones } from './profile-bones';
+import { profileWrists } from './profile-wrists';
 import { ASSISTANT_NAME } from '../foundation/assistant-name';
 
 // The standard part table, the standard pose and the ruler live in shared/foundation/universal-skeleton.ts (one place); re-exported here
@@ -48,8 +50,26 @@ export type { Finger, FingerPart, FingerSlot, MorphSlot, SlotPolicy, StandardBon
  * 6: adds the mouthPucker slot (嘟嘴, checked by where the lips move: forward and in) and moves it out of faceShapes; adds the
  *    mouthCornersDown face shape (universal skeleton step 2, docs/claude/2026-11-06-skeleton-step2.md). A cached version 5
  *    profile has neither, so the card and the stage would disagree about 撅嘴 until it is computed again.
+ * 7: C-480: a VRM expression slot (or named shape) whose every bind weight is non-positive is no longer found (the stage clamps it
+ *    to 0), and a custom expression that shares a preset's name uses its own binds. eef97f5c2 (the custom-expression step) changed
+ *    which morphs a VRM profile finds too, so a version 6 cache is stale for both.
+ * 8: DeepSeek c599 #1: a name with a helper word (RightMiddle1Twist, Index1_R_roll, …) is no finger joint, so a finger that read as
+ *    'duplicate' beside its helper is now mapped (docs/claude/2026-12-15-arm-finger-root-mouth-cover.md).
+ * 9: finger ownership rounds 1 and 2 (docs/claude/2026-12-20-finger-ownership.md; DeepSeek c609 4.1, Codex T-1877): a finger is a bone of
+ *    its own hand, the wrist is the end of the arm chain (profile-wrists.ts), and a side with no wrist maps no finger. A profile saved by 8
+ *    could keep a real finger out as 'duplicate' (a helper under her chest shared its name) or name a helper as the wrist; the next load
+ *    computes it again (only on the user's computer, no model call) and saves it.
+ * 10: an unclear wrist is said, not dropped (docs/claude/2026-12-20-finger-ownership.md, "合入后"): when two bones could be a side's wrist,
+ *    version 9 mapped none and listed it nowhere, so the capability card and the action checks said "缺右手腕" on a model that has two.
+ *    Now that slot is in `duplicates` while still unmapped (no track binds either bone), and those pages say "右手腕（有重名骨骼）" again.
+ * 11: finger ownership round 3 (docs/claude/2026-12-20-finger-ownership.md「第三轮」; Codex T-1910): a bone hung alone on the wrist with a
+ *    finger joint's name while that finger's chain runs elsewhere in the hand is not in the finger (hand-ownership.ts offChain). Version 10
+ *    counted it as a second joint and left the whole finger out ('duplicate'), or mapped it as the joint when the real one is missing.
+ * 12: finger ownership round 4 (DeepSeek c611 §4, Codex T-1946): a cached profile's wrists must be exactly the ones a fresh build maps, no
+ *    wrist included (acceptCachedProfile); version 11 let a cache keep a wrist the model no longer has on its arm chain (its wrist moved under
+ *    her chest, same names and counts). Every model's profile is computed once more on the user's computer (no model call) and saved.
  */
-export const MODEL_PROFILE_VERSION = 6;
+export const MODEL_PROFILE_VERSION = 12;
 
 // ---------------------------------------------------------------- input
 
@@ -188,101 +208,15 @@ function percentile(values: number[], fraction: number): number {
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const round = (value: number, digits = 4) => { const factor = 10 ** digits; return Math.round(value * factor) / factor; };
 
-function mapBones(bones: readonly ProfileBone[], skinBone?: ArrayLike<number>): ModelProfile['bones'] {
-  const normalized = bones.map(bone => normalizeProfileName(bone.name));
-  const map: Partial<Record<StandardBone, BoneSlotEntry>> = {};
-  const missing: StandardBone[] = [], ambiguous: { bone: StandardBone; names: string[] }[] = [];
-  for (const key of STANDARD_BONES) {
-    const aliases = STANDARD_BONE_ALIASES[key].map(normalizeProfileName);
-    const matches: { index: number; rank: number }[] = [];
-    normalized.forEach((name, index) => { const rank = aliases.indexOf(name); if (rank >= 0) matches.push({ index, rank }); });
-    if (!matches.length) { missing.push(key); continue; }
-    matches.sort((a, b) => a.rank - b.rank || a.index - b.index);
-    map[key] = { index: matches[0].index, name: bones[matches[0].index].name };
-    if (matches.length > 1) ambiguous.push({ bone: key, names: matches.slice(0, 4).map(match => bones[match.index].name) });
-  }
-  // A left/right pair whose "left" lies on the model's right side is flagged, not silently swapped.
-  for (const key of ['eye', 'shoulder', 'arm', 'elbow', 'wrist', 'leg', 'knee', 'ankle'] as const) {
-    const left = map[`${key}Left`], right = map[`${key}Right`];
-    if (left && right && bones[left.index].position[0] < bones[right.index].position[0])
-      ambiguous.push({ bone: `${key}Left`, names: [left.name, right.name, 'left-right-mirrored'] });
-  }
-  const has = (key: StandardBone) => !!map[key];
-  const nameCount = new Map<string, number>();
-  for (const bone of bones) nameCount.set(bone.name, (nameCount.get(bone.name) ?? 0) + 1);
-  const duplicates = STANDARD_BONES.filter(key => map[key] && (nameCount.get(map[key]!.name) ?? 0) > 1);
-  const slots: Partial<Record<StandardBone, number>> = {};
-  for (const key of STANDARD_BONES) if (map[key]) slots[key] = map[key]!.index;
-  const fingers = mapFingers(bones, slots, nameCount, skinBone);
-  return {
-    map, missing, ambiguous, duplicates, fingers: fingers.map, fingerIssues: fingers.issues, parents: standardParents(bones, slots),
-    features: {
-      ik: bones.some(bone => bone.ik === true) || has('legIkLeft') || has('legIkRight'),
-      legIk: has('legIkLeft') && has('legIkRight'),
-      armTwist: has('armTwistLeft') && has('armTwistRight'),
-      wristTwist: has('wristTwistLeft') && has('wristTwistRight'),
-      groove: has('groove'),
-      eyes: has('eyeLeft') && has('eyeRight') ? 'pair' : has('eyes') ? 'both-only' : 'none',
-    },
-  };
-}
-
-/**
- * T-213: the finger joints, one group per hand and finger. A group is used only when it is clearly the MMD numbering: every
- * numbered joint inside the range (thumb 0–2, others 1–3) at most once, anything numbered past it only a bare tip (a leaf
- * with no skinned vertices), the joints a chain in number order, and the first under that side's wrist when the wrist is
- * known. Otherwise the whole finger is left out (never shifted or guessed) and the reason is kept.
- */
-function mapFingers(bones: readonly ProfileBone[], slots: Partial<Record<StandardBone, number>>, nameCount: ReadonlyMap<string, number>,
-  skinBone?: ArrayLike<number>): { map: ModelProfile['bones']['fingers']; issues: ModelProfile['bones']['fingerIssues'] } {
-  const groups = new Map<`${Finger}${'Left' | 'Right'}`, { joint: number | null; index: number }[]>();
-  bones.forEach((bone, index) => {
-    const part = fingerPartOfName(bone.name);
-    if (!part || part.tip) return;
-    const key = `${part.finger}${part.side === 'left' ? 'Left' : 'Right'}` as const;
-    groups.set(key, [...groups.get(key) ?? [], { joint: part.joint, index }]);
-  });
-  const children = new Set(bones.map(bone => bone.parent));
-  const skinned = new Set<number>();
-  if (skinBone) for (let vertex = 0; vertex < skinBone.length; vertex++) skinned.add(skinBone[vertex]);
-  const tipOnly = (index: number) => !!skinBone && !children.has(index) && !skinned.has(index);
-  const descends = (index: number, ancestor: number) => {
-    for (let at = bones[index]?.parent ?? -1, steps = 0; at >= 0 && steps <= bones.length; at = bones[at]?.parent ?? -1, steps++) if (at === ancestor) return true;
-    return false;
-  };
-  const map: ModelProfile['bones']['fingers'] = {}, issues: ModelProfile['bones']['fingerIssues'] = [];
-  for (const side of ['Left', 'Right'] as const) for (const finger of FINGERS) {
-    const key = `${finger}${side}` as const, entries = groups.get(key);
-    if (!entries) continue;
-    const range = FINGER_JOINTS[finger];
-    const joints = entries.filter(entry => entry.joint !== null && range.includes(entry.joint));
-    const extra = entries.filter(entry => !joints.includes(entry));
-    joints.sort((a, b) => a.joint! - b.joint!);
-    // Past the top only a bare tip may be numbered (Mixamo's Index4); a real joint there means the numbers are shifted (a thumb
-    // 1–3 whose 1 is the metacarpal), so nothing is guessed. Below the range (人指０) a metacarpal above the chain is fine.
-    const fits = (entry: { joint: number | null; index: number }) => entry.joint !== null && (entry.joint > range[range.length - 1]
-      ? tipOnly(entry.index) : !!joints.length && descends(joints[0].index, entry.index));
-    if (!joints.length || !extra.every(fits)) { issues.push({ finger: key, reason: 'numbering' }); continue; }
-    if (joints.some((entry, k) => k > 0 && entry.joint === joints[k - 1].joint) || joints.some(entry => (nameCount.get(bones[entry.index].name) ?? 0) > 1)) {
-      issues.push({ finger: key, reason: 'duplicate' }); continue;
-    }
-    const wrist = slots[`wrist${side}`];
-    if ((wrist !== undefined && !descends(joints[0].index, wrist)) || joints.some((entry, k) => k > 0 && !descends(entry.index, joints[k - 1].index))) {
-      issues.push({ finger: key, reason: 'chain' }); continue;
-    }
-    for (const entry of joints) map[`${finger}${entry.joint}${side}` as FingerSlot] = { index: entry.index, name: bones[entry.index].name };
-  }
-  return { map, issues };
-}
-
-
 /**
  * T-213, one rule for "can a motion track move this standard bone" (the capability card, the action checks, the stage):
- * true when the profile maps it and no other bone shares its name; 'duplicate' when it is there under a shared name.
+ * true when the profile maps it and no other bone shares its name; 'duplicate' when it is there under a shared name, or (a wrist) when two
+ * bones could be it and the profile maps neither (version 10).
  */
 export function profileBoneState(profile: { bones: { map: Partial<Record<StandardBone, unknown>>; duplicates?: readonly StandardBone[] } } | null | undefined, slot: StandardBone): boolean | 'duplicate' {
-  if (!profile?.bones.map[slot]) return false;
-  return (profile.bones.duplicates ?? []).includes(slot) ? 'duplicate' : true;
+  if (!profile) return false;
+  if ((profile.bones.duplicates ?? []).includes(slot)) return 'duplicate';
+  return !!profile.bones.map[slot];
 }
 /** Finger joints a motion's finger tracks can reach, per hand. */
 export function profileFingerCount(profile: Pick<ModelProfile, 'bones'> | null | undefined): { left: number; right: number } {
@@ -747,7 +681,32 @@ const nullableNumber = (value: unknown) => value === null || finite(value);
  * exact model content: counts and every referenced bone/morph name must match
  * the loaded mesh. Anything else is recomputed (never trusted, never thrown).
  */
-export function acceptCachedProfile(value: unknown, model: { vertices: number; bones: readonly string[]; morphs: readonly string[] }): ModelProfile | null {
+/**
+ * DeepSeek c610 §3: with the model's parents, a cached wrist must be the one a fresh build maps (profile-wrists.ts, the end of the arm chain):
+ * the side's wrist when there is one, none when two could be it. Finger ownership round 4 (DeepSeek c611 §4): none either when its chain has
+ * no wrist (a cache is only ever a computed profile, mapBones maps exactly this pick, and haiku's matches are merged after acceptance, never
+ * stored in it), so a wrist moved off the arm chain is no longer kept from an older read. Also round 4 (Codex T-1946): names alone never
+ * accept a cache. Eleven deliberately wrong-wrist v11 profiles passed a names-only check; every caller in the app passes the parents, and an identity without them (or of another length) is
+ * refused, so a caller that forgets them recomputes instead of trusting a wrist the names cannot vouch for.
+ */
+function cachedWristsFit(map: Record<string, unknown>, model: ProfileIdentity): boolean {
+  const parents = model.parents;
+  if (!Array.isArray(parents) || parents.length !== model.bones.length) return false;
+  const wrists = profileWrists(model.bones.map((name, index) => ({ name, parent: parents[index] })));
+  for (const key of ['wristLeft', 'wristRight'] as const) {
+    const entry = map[key], at = isObject(entry) ? entry.index as number : null, fresh = wrists[key];
+    if ((typeof at === 'number' ? at : null) !== fresh.index) return false;
+  }
+  return true;
+}
+
+/** What a cached profile is checked against: the loaded model's counts and names, and each bone's parent index (-1: none). */
+export interface ProfileIdentity { vertices: number; bones: readonly string[]; morphs: readonly string[]; parents: readonly number[] }
+
+/** This model's own part: a real place in its list with that very name (a row whose name is missing is not "the same" as no part there). */
+const isPart = (list: readonly string[], entry: Record<string, unknown>): boolean => name(entry.name) && Number.isInteger(entry.index) && list[entry.index as number] === entry.name;
+
+export function acceptCachedProfile(value: unknown, model: ProfileIdentity): ModelProfile | null {
   try {
     if (!isObject(value) || value.version !== MODEL_PROFILE_VERSION || !isObject(value.counts) || !isObject(value.bones)
       || !isObject(value.proportions) || !isObject(value.morphs)) return null;
@@ -755,17 +714,19 @@ export function acceptCachedProfile(value: unknown, model: { vertices: number; b
     if (counts.vertices !== model.vertices || counts.bones !== model.bones.length || counts.morphs !== model.morphs.length) return null;
     if (!isObject(bones.map) || !Array.isArray(bones.missing) || !Array.isArray(bones.ambiguous) || !isObject(bones.features)) return null;
     for (const [key, entry] of Object.entries(bones.map)) {
-      if (!STANDARD_BONES.includes(key as StandardBone) || !isObject(entry) || !Number.isInteger(entry.index)
-        || model.bones[entry.index as number] !== entry.name) return null;
+      if (!STANDARD_BONES.includes(key as StandardBone) || !isObject(entry) || !isPart(model.bones, entry)) return null;
     }
+    if (!cachedWristsFit(bones.map as Record<string, unknown>, model)) return null;
     if (!bones.missing.every(key => STANDARD_BONES.includes(key)) || bones.ambiguous.length > STANDARD_BONES.length * 2
       || !bones.ambiguous.every(entry => isObject(entry) && STANDARD_BONES.includes(entry.bone as StandardBone)
         && Array.isArray(entry.names) && entry.names.length <= 4 && entry.names.every(name))) return null;
     // T-213 (version 4): duplicate-named standard bones, finger joints (each this model's own bone), parents among the mapped bones.
-    if (!Array.isArray(bones.duplicates) || !bones.duplicates.every(key => STANDARD_BONES.includes(key) && isObject((bones.map as Record<string, unknown>)[key]))
+    // An unmapped duplicate is only an unclear wrist (version 10), never also listed as missing.
+    if (!Array.isArray(bones.duplicates) || !bones.duplicates.every(key => STANDARD_BONES.includes(key) && (isObject((bones.map as Record<string, unknown>)[key])
+      || ((key === 'wristLeft' || key === 'wristRight') && !(bones.missing as unknown[]).includes(key))))
       || !isObject(bones.fingers) || !Array.isArray(bones.fingerIssues) || bones.fingerIssues.length > 10 || !isObject(bones.parents)) return null;
     for (const [key, entry] of Object.entries(bones.fingers)) {
-      if (!FINGER_SLOTS.includes(key as FingerSlot) || !isObject(entry) || !Number.isInteger(entry.index) || model.bones[entry.index as number] !== entry.name) return null;
+      if (!FINGER_SLOTS.includes(key as FingerSlot) || !isObject(entry) || !isPart(model.bones, entry)) return null;
     }
     if (!bones.fingerIssues.every(row => isObject(row) && typeof row.finger === 'string' && /^(thumb|index|middle|ring|little)(Left|Right)$/.test(row.finger)
       && ['numbering', 'duplicate', 'chain'].includes(row.reason as string))) return null;
@@ -788,13 +749,12 @@ export function acceptCachedProfile(value: unknown, model: { vertices: number; b
       if (!isObject(entry) || !Number.isInteger(entry.index) || entry.policy !== SLOT_SPECS[slot].policy || !finite(entry.amplitude)
         || !finite(entry.scale) || (entry.scale as number) < MIN_SLOT_SCALE || (entry.scale as number) > MAX_SLOT_SCALE
         || !Array.isArray(entry.rejected) || entry.rejected.length > 6) return null;
-      if (entry.index === -1 ? entry.name !== null : model.morphs[entry.index as number] !== entry.name) return null;
+      if (entry.index === -1 ? entry.name !== null : !isPart(model.morphs, entry)) return null;
       if (!entry.rejected.every(row => isObject(row) && Number.isInteger(row.index) && name(row.name) && name(row.reason))) return null;
     }
     // Version 5: each named face shape is this model's own morph at that index.
     const shapes = value.faceShapes;
-    if (!isObject(shapes) || !Object.entries(shapes).every(([shape, entry]) => isNamedFaceShape(shape) && isObject(entry) && Number.isInteger(entry.index)
-      && (entry.index as number) >= 0 && model.morphs[entry.index as number] === entry.name)) return null;
+    if (!isObject(shapes) || !Object.entries(shapes).every(([shape, entry]) => isNamedFaceShape(shape) && isObject(entry) && isPart(model.morphs, entry))) return null;
     const map = bones.map;
     if (value.collision !== null && acceptCollisionProxy(value.collision, slot => isObject(map[slot])) === null) return null;
     return JSON.parse(JSON.stringify(value)) as ModelProfile;

@@ -19,6 +19,43 @@ const linear = (value: number) => Math.pow(Math.max(0, value), 2.2);
 const linearRgb = (color: readonly number[]): [number, number, number] => [linear(color[0]), linear(color[1]), linear(color[2])];
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
+/**
+ * Where _MainTex lies on her, and with it every texture of the material. A 0.x file writes the OFFSET first and the scale after it ([0, 0, 1, 1]: left as
+ * it is; every exporter's files do), not in the order of Unity's own _MainTex_ST, and counts v from the bottom, glTF from the top.
+ * Read the other way round (until 2026-12-28) that was a scale of nothing: one point of the picture all over her, no eyes, no mouth, one colour.
+ * A scale of nothing is never meant: the two are taken as swapped if the first pair could be a scale, and as left alone otherwise.
+ */
+function textureTransform(value: unknown): Obj {
+  let [offsetX, offsetY, scaleX, scaleY] = vec4(value, [0, 0, 1, 1]);
+  if (scaleX === 0 && scaleY === 0) [offsetX, offsetY, scaleX, scaleY] = offsetX && offsetY ? [0, 0, offsetX, offsetY] : [0, 0, 1, 1];
+  if (offsetX === 0 && offsetY === 0 && scaleX === 1 && scaleY === 1) return {};
+  return { extensions: { KHR_texture_transform: { offset: [offsetX, 1 - scaleY - offsetY], scale: [scaleX, scaleY] } } };
+}
+
+/** The properties lie in the order of the glTF's own materials; two of them may bear one name. -1: there is no such material. */
+export function vrm0MaterialIndex(materials: readonly unknown[], at: number, name: unknown): number {
+  return obj(materials[at])?.name === name ? at : materials.findIndex(material => obj(material)?.name === name);
+}
+
+/**
+ * Which of her see-through parts is drawn after which. A 0.x file numbers them as it likes (2501, 3000, 4500 …); 1.0 knows ten steps, -9 to 0, and
+ * ten more for those that also write depth, 0 to 9. So each group keeps its order, not its numbers: the last of the plain ones is 0, the first of the
+ * others. Cut to nine from 3000 on (until 2026-12-28) all below 2992 became one step. A group of more than ten shares its last step.
+ */
+function queueSteps(properties: readonly unknown[]): (property: Obj) => number {
+  const plain = new Set<number>(), deep = new Set<number>();
+  const groupOf = (property: Obj) => { const mode = num(obj(property.floatProperties)?._BlendMode, 0); return mode === 2 ? plain : mode === 3 ? deep : null; };
+  const queueOf = (property: Obj) => num(property.renderQueue, 3000);
+  for (const value of properties) { const property = obj(value); if (property?.shader === 'VRM/MToon') groupOf(property)?.add(queueOf(property)); }
+  const inOrder = new Map([plain, deep].map(group => [group, [...group].sort((a, b) => a - b)]));
+  return property => {
+    const group = groupOf(property);
+    if (!group) return 0;
+    const order = inOrder.get(group)!, at = order.indexOf(queueOf(property));
+    return group === plain ? Math.max(-9, at - order.length + 1) : Math.min(9, at);
+  };
+}
+
 export interface Vrm0MtoonResult { translated: number; skipped: number }
 
 /** Translates every 0.x MToon material of `json` (a parsed glTF with extensions.VRM) in place. */
@@ -27,21 +64,19 @@ export function translateVrm0Materials(json: Obj): Vrm0MtoonResult {
   const materials = Array.isArray(json.materials) ? json.materials as unknown[] : [];
   const properties = Array.isArray(vrm?.materialProperties) ? vrm!.materialProperties as unknown[] : [];
   const textureCount = Array.isArray(json.textures) ? json.textures.length : 0;
+  const queueStep = queueSteps(properties);
   let translated = 0, skipped = 0;
-  for (const value of properties) {
+  for (const [at, value] of properties.entries()) {
     const property = obj(value);
     if (!property || property.shader !== 'VRM/MToon') { skipped++; continue; }
-    const index = materials.findIndex(material => obj(material)?.name === property.name);
+    const index = vrm0MaterialIndex(materials, at, property.name);
     if (index < 0) { skipped++; continue; }
     const floats = obj(property.floatProperties) ?? {}, vectors = obj(property.vectorProperties) ?? {}, textures = obj(property.textureProperties) ?? {};
     const texture = (key: string, extra: Obj = {}): Obj | undefined => {
       const at = textures[key];
       return Number.isInteger(at) && (at as number) >= 0 && (at as number) < textureCount ? { index: at, ...extra } : undefined;
     };
-    // _MainTex's Unity scale/offset (x, y, z, w = scaleX, scaleY, offsetX, offsetY) applies to every texture: KHR_texture_transform.
-    const st = vec4(vectors._MainTex, [1, 1, 0, 0]);
-    const transform: Obj = st[0] !== 1 || st[1] !== 1 || st[2] !== 0 || st[3] !== 0
-      ? { extensions: { KHR_texture_transform: { offset: [st[2], st[3]], scale: [st[0], st[1]] } } } : {};
+    const transform = textureTransform(vectors._MainTex);
     const withTransform = (key: string, extra: Obj = {}) => texture(key, { ...transform, ...extra });
 
     const blendMode = num(floats._BlendMode, 0); // 0 opaque, 1 cutout, 2 transparent, 3 transparent with z-write
@@ -53,13 +88,12 @@ export function translateVrm0Materials(json: Obj): Vrm0MtoonResult {
     const shadingShiftFactor = -shadeShift - (1 - shadingToonyFactor);
     const outlineMode = num(floats._OutlineWidthMode, 0);
     const outlineWidthMode = outlineMode === 1 ? 'worldCoordinates' : outlineMode === 2 ? 'screenCoordinates' : 'none';
-    // 0.x world outline widths are centimetres; screen widths are a percentage of half the screen height.
-    const outlineWidthFactor = outlineMode === 1 ? num(floats._OutlineWidth, 0) * 0.01 : outlineMode === 2 ? num(floats._OutlineWidth, 0) * 0.005 : 0;
-    const renderQueue = num(property.renderQueue, transparent ? 3000 : 2000);
+    // World widths are centimetres; screen widths a hundredth of half the picture's height, which is how the MToon shader takes the 1.0 factor too.
+    const outlineWidthFactor = outlineWidthMode === 'none' ? 0 : num(floats._OutlineWidth, 0) * 0.01;
     const mtoon: Obj = {
       specVersion: '1.0',
       transparentWithZWrite: blendMode === 3,
-      renderQueueOffsetNumber: transparent ? Math.max(-9, Math.min(9, Math.round(renderQueue - 3000))) : 0,
+      renderQueueOffsetNumber: queueStep(property),
       shadeColorFactor: linearRgb(vec4(vectors._ShadeColor, [0.97, 0.81, 0.86, 1])),
       ...(texture('_ShadeTexture') ? { shadeMultiplyTexture: withTransform('_ShadeTexture') } : {}),
       shadingShiftFactor, shadingToonyFactor,

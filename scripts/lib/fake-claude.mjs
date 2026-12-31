@@ -40,6 +40,15 @@ export const FAKE_CLAUDE_PEER_SETTINGS = '{"permissions":{"deny":["SendMessage",
 const fixedFlags = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
   '--tools', '', '--strict-mcp-config', '--safe-mode', '--disable-slash-commands', '--no-session-persistence', '--setting-sources', '',
   '--settings', FAKE_CLAUDE_PEER_SETTINGS, '--system-prompt'];
+/** The settings when the app starts it with its own mod instead of `--safe-mode` (electron/brain/claude-quiet; tests/claude-quiet.test.ts checks they stay equal). */
+export const FAKE_CLAUDE_QUIET_SETTINGS = '{"env":{"CLAUDE_CODE_DISABLE_CLAUDE_MDS":"1","CLAUDE_CODE_DISABLE_AUTO_MEMORY":"1"},"permissions":{"deny":["SendMessage","ListAgents"]},"crossSessionInbound":"refuse"}';
+/** The mod's arguments read as the usual ones: only its own folder counts (`claude-quiet` + 16 hex digits). */
+function withoutQuietMod(args) {
+  const at = args.indexOf('--plugin-dir'), settings = args.indexOf('--settings') + 1;
+  if (at < 0 || args.includes('--safe-mode') || !/[\\/]claude-quiet[\\/][0-9a-f]{16}$/.test(args[at + 1] ?? '') || args[settings] !== FAKE_CLAUDE_QUIET_SETTINGS) return args;
+  const same = [...args]; same[settings] = FAKE_CLAUDE_PEER_SETTINGS; same.splice(at, 2, '--safe-mode');
+  return same;
+}
 
 /** The first words of the I-037 reaction judge system prompt (shared/behaviors/reactions/choose.ts reactionSystemPrompt). */
 export const REACTION_JUDGE_OPENING = '你是桌宠角色的"反应判定员"';
@@ -47,6 +56,7 @@ export const REACTION_JUDGE_OPENING = '你是桌宠角色的"反应判定员"';
 /** Accepts exactly the companion chat argv: every isolation flag, a system prompt, optionally `--model <name>`. */
 export function verifyArguments(args) {
   if (!Array.isArray(args) || !args.every(value => typeof value === 'string')) return { ok: false, reason: 'argv is not a string list' };
+  args = withoutQuietMod(args);
   for (let index = 0; index < fixedFlags.length; index++)
     if (args[index] !== fixedFlags[index]) return { ok: false, reason: `argv[${index}] is not ${JSON.stringify(fixedFlags[index])}` };
   const systemPrompt = args[fixedFlags.length];
@@ -55,6 +65,25 @@ export function verifyArguments(args) {
   if (rest.length === 0) return { ok: true, model: '', systemPromptLength: systemPrompt.length };
   if (rest.length === 2 && rest[0] === '--model' && rest[1] && rest[1].length <= 160) return { ok: true, model: rest[1], systemPromptLength: systemPrompt.length };
   return { ok: false, reason: 'unexpected extra arguments' };
+}
+
+/** The app's own first message to a fresh process (electron/brain/claude-lead.ts CLAUDE_LEAD_MESSAGE; tests/claude-lead.test.ts checks they stay equal). */
+export const FAKE_CLAUDE_LEAD = '（程序启动时自动写的一行，不是用户说的话。角色设定和聊天从下一条消息开始。）';
+/**
+ * The lead as Claude Code takes it: a start report, then the stop that came with it ends it; the line written as its answer is taken in
+ * silence. No turn and no log entry: nobody is asked. True when `message` was the lead's.
+ */
+export function takeLead(message, send) {
+  const text = message?.message?.content?.[0]?.text;
+  if (message?.type === 'assistant' && String(text).endsWith('（聊天从下一条消息开始。）')) return true;
+  if (message?.type === 'control_request' && message.request_id === 'soft-hearts-lead') {
+    send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id } });
+    send({ type: 'result', subtype: 'error_during_execution', is_error: true });
+    return true;
+  }
+  if (message?.type !== 'user' || text !== FAKE_CLAUDE_LEAD) return false;
+  send({ type: 'system', subtype: 'init', tools: [], mcp_servers: [] });
+  return true;
 }
 
 /** The app's `<conversation-data>` block (electron/brain/conversation-context.ts buildCodexChatPrompt), or null. */
@@ -175,6 +204,7 @@ export function createFakeClaude({ args, output, log, timers = { set: (fn, ms) =
       if (!raw.trim()) return;
       let message;
       try { message = JSON.parse(raw); } catch { log({ event: 'unexpected', type: 'not-json' }); return; }
+      if (takeLead(message, event => send({ ...event, session_id: session }))) return;
       if (message?.type === 'control_request') {
         const subtype = message.request?.subtype;
         send({ type: 'control_response', response: { subtype: subtype === 'interrupt' ? 'success' : 'error', request_id: message.request_id, ...(subtype === 'interrupt' ? {} : { error: 'unsupported' }) } });

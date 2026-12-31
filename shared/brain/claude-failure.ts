@@ -22,9 +22,18 @@ const DAY = 86_400_000;
 
 // ---- classification -------------------------------------------------------------------------------
 
-/** "You've hit your session limit", "usage limit reached", "5-hour limit reached", "Credit balance is too low". */
+/** Checked before QUOTA: the server is short of room, and the sentence itself says the allowance is not used up (it contains "usage limit"). */
+const NOT_YOUR_LIMIT = /not your usage limit/i;
+/**
+ * "You've hit your session limit", "usage limit reached", "5-hour limit reached", "Credit balance is too low"; 2026-12-25, Claude Code
+ * 2.1.316's own list: whose limit it is varies ("your org's monthly spend limit", "your team's shared budget"), and so does "out of".
+ */
 const QUOTA = [
-  /you['’]?ve hit your (?:(?:session|weekly|monthly|daily|usage|\d+-hour|opus|sonnet|haiku|fable)\s+)?limit/i,
+  /you(?:['’]?ve| have) (?:hit|reached) your (?:[\w'’-]+ ){0,5}(?:limit|budget)\b/i,
+  /\bout of (?:extra )?usage\b/i,
+  /\brequires usage credits\b/i,
+  /doesn['’]?t include (?:extra )?usage\b/i,
+  /usage allocation has been disabled/i,
   /usage limit/i,
   /(?:\d+-hour|weekly|session|daily|monthly) limit (?:reached|exceeded)/i,
   /credit balance is too low/i,
@@ -34,12 +43,16 @@ const LOGIN = [
   /please run \/login/i,
   /invalid api key/i,
   /invalid x-api-key/i,
-  /oauth token (?:has )?(?:expired|been revoked)/i,
+  /login expired/i,
+  /oauth token (?:has )?(?:expired|(?:been )?revoked)/i,
+  /(?<!proxy )authentication required/i,
+  /invalid auth token/i,
   /authentication_error/i,
   /failed to authenticate/i,
   /(?:error|status|http|code|api)\W{0,12}401\b/i,
 ];
 const RATE_LIMIT = [
+  /request rejected \((?:429|529)\)/i,
   /(?:error|status|http|code|api)\W{0,12}(?:429|529)\b/i,
   /\b(?:429|529)\W{0,3}(?:too many|rate|overloaded)/i,
   /rate[_ ]limit(?:_error|ed)?\b/i,
@@ -49,6 +62,7 @@ const RATE_LIMIT = [
 /** Checked before NETWORK: these messages also say "Unable to connect to API". */
 const CERTIFICATE = [
   /certificate verification failed/i,
+  /\bSSL (?:certificate|error)\b/i,
   /\b(?:UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT(?:_LOCALLY)?|SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|CERT_HAS_EXPIRED|CERT_NOT_YET_VALID|CERT_UNTRUSTED|ERR_TLS_CERT_ALTNAME_INVALID)\b/,
   /self[- ]signed certificate/i,
   /TLS[- ]inspecting/i,
@@ -57,6 +71,10 @@ const NETWORK = [
   /\b(?:ENOTFOUND|ECONNRESET|ETIMEDOUT|ECONNREFUSED|ECONNABORTED|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\b/,
   /can['’]?t reach the api server/i,
   /unable to connect to api/i,
+  /\bconnection (?:dropped|refused)\b/i,
+  /connection to the api was lost/i,
+  /no internet route/i,
+  /couldn['’]?t connect through your proxy/i,
   /\bconnection error\b/i,
   /socket hang up/i,
   /fetch failed/i,
@@ -78,9 +96,9 @@ const anyMatch = (patterns: readonly RegExp[], text: string) => patterns.some(pa
 export function classifyClaudeFailure(input: unknown, now = Date.now(), localZone?: string): ClaudeFailure {
   const text = typeof input === 'string' ? input.slice(0, MAX_TEXT) : '';
   if (!text.trim()) return { kind: 'other' };
-  if (anyMatch(QUOTA, text)) return withTime('quota', parseResetTime(text, now, localZone));
+  if (!NOT_YOUR_LIMIT.test(text) && anyMatch(QUOTA, text)) return withTime('quota', parseResetTime(text, now, localZone));
   if (anyMatch(LOGIN, text)) return { kind: 'login-expired' };
-  if (anyMatch(RATE_LIMIT, text)) {
+  if (NOT_YOUR_LIMIT.test(text) || anyMatch(RATE_LIMIT, text)) {
     const wait = parseRetryAfterMs(text);
     return withTime('rate-limited', wait === null ? parseResetTime(text, now, localZone) : now + wait);
   }
@@ -142,15 +160,23 @@ function zoneOffsetMs(ms: number, zone: string): number | null {
   if (!p) return null;
   return Date.UTC(p.y, p.m - 1, p.d, p.h, p.min, p.s) - Math.floor(ms / 1000) * 1000;
 }
-/** The instant at which a wall clock in `zone` reads y-m-d h:min. */
-function zonedInstant(y: number, m: number, d: number, h: number, min: number, zone: string): number | null {
+/** The next eligible reading of y-m-d h:min, including the current minute even when clocks go back. */
+function zonedInstant(y: number, m: number, d: number, h: number, min: number, zone: string, now: number): number | null {
   const guess = Date.UTC(y, m - 1, d, h, min);
   const first = zoneOffsetMs(guess, zone);
   if (first === null) return null;
   let instant = guess - first;
   const second = zoneOffsetMs(instant, zone);
   if (second !== null && second !== first) instant = guess - second;
-  return instant;
+  // Try both sides of the transition. Only an offset in force at its candidate instant counts.
+  // The transition need not be an hour. Keep the prior gap behaviour and the caller's one-minute grace.
+  const offsets = new Set([zoneOffsetMs(instant - DAY, zone), zoneOffsetMs(instant + DAY, zone)]);
+  const matches: number[] = [];
+  for (const offset of offsets) {
+    if (offset !== null && zoneOffsetMs(guess - offset, zone) === offset) matches.push(guess - offset);
+  }
+  matches.sort((a, b) => a - b);
+  return matches.find(ms => ms > now - 60_000) ?? matches.at(-1) ?? instant;
 }
 
 /**
@@ -192,7 +218,7 @@ export function parseResetTime(input: string, now = Date.now(), localZone?: stri
     for (const year of [today.y, today.y + 1]) {
       const probe = new Date(Date.UTC(year, month - 1, day));
       if (probe.getUTCMonth() !== month - 1) continue; // Feb 30 and the like.
-      const hit = accept(zonedInstant(year, month, day, hour, minute, zone));
+      const hit = accept(zonedInstant(year, month, day, hour, minute, zone, now));
       if (hit !== null) return hit;
     }
     return null;
@@ -201,7 +227,7 @@ export function parseResetTime(input: string, now = Date.now(), localZone?: stri
   for (let offset = 0; offset <= 7; offset++) {
     const date = calendar(offset);
     if (weekday >= 0 && date.w !== weekday) continue;
-    const hit = accept(zonedInstant(date.y, date.m, date.d, hour, minute, zone));
+    const hit = accept(zonedInstant(date.y, date.m, date.d, hour, minute, zone, now));
     if (hit !== null && (weekday >= 0 || offset <= 1)) return hit;
   }
   return null;

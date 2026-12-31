@@ -112,7 +112,7 @@ export class BlushCalibrationControls {
     const previous = this.view;
     this.view = { ...view, calibration: { ...view.calibration } };
     this.storageError = view.storageError ?? '';
-    if (support !== undefined) this.support.textContent = support;
+    if (support !== undefined) this.support.textContent = support.split('；').map(part => uiText(part)).join(uiText('；')); // the stage's own parts
     else if (modelChanged) this.support.textContent = uiText('定位能力尚未就绪；眼睛和嘴的参考点不等于精确皮肤位置。');
     try {
       const incoming = validateBlushCalibration(view.calibration);

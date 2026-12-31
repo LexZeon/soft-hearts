@@ -5,11 +5,12 @@
  * Where she looks is one gaze target (E1, docs/claude/2026-11-14-eye-head-fix.md): the figure's eye-head coordinator splits it
  * between eyes, head and upper body and keeps the pupils near the middle. A target behind her is not looked at.
  */
-import { REST_TARGETS, type ArmRot, type PoseTargets, type ShowcaseFace, type ShowcaseIntent } from './generator';
+import { REST_TARGETS, againstPosture, type ArmRot, type PoseTargets, type ShowcaseFace, type ShowcaseIntent } from './generator';
 import { layerIdle, type LearnedIdle } from './learned-idle';
 import { toHerFrame, type LensView, type V3 } from './lens-align';
 import type { MorphSlot } from '../../../shared/actions';
 import { CLOSE_MARK, POUT_NAMED, POUT_NAMED_SHARE } from '../../../shared/behaviors/part-mix/mouth';
+import { NO_HELD_LIDS, type HeldLids } from '../../../shared/behaviors/part-mix/held-lids';
 import { FaceArrival, type ArriveSense } from './arrive';
 
 /** Farther than this to one side (rad), a target is behind her: she does not try to look at it. */
@@ -34,7 +35,9 @@ export function faceSlots(face: ShowcaseFace): Partial<Record<MorphSlot, number>
   // open mouth; a big laugh closes the eyes.
   // Sly is a closed-mouth smirk (one corner, named below), so it adds almost nothing to the both-corners smile.
   add('mouthSmile', 0.55 * face.confirm + 0.8 * face.warm + 0.5 * face.laugh + 0.35 * face.shy + 0.1 * face.sly + 0.5 * face.content);
-  add('smileEyes', 0.2 * face.confirm + 0.75 * warmEyes + Math.min(1, 1.25 * face.laugh) + 0.2 * face.shy);
+  // Content: her eyes shut for its moment (contentShut), then its smile is in her eyes; a held laugh's and content's eyes come back in layer 3 (held-lids.ts).
+  const shut = face.contentShut ?? face.content, back = face.content > 1e-4 ? Math.max(0, 1 - shut / face.content) : 0;
+  add('smileEyes', 0.2 * face.confirm + 0.75 * warmEyes + Math.min(1, 1.25 * face.laugh) + 0.2 * face.shy + 0.45 * face.content * back * back);
   // Round 4: the murmur's mouth opens more (on the contact sheet it barely moved at this framing).
   add('a', 0.5 * face.laugh + 0.3 * face.surprise + 0.85 * face.mouth.a + 0.55 * face.yawn);
   add('o', 0.2 * face.surprise + 0.75 * face.mouth.o + 0.35 * face.yawn);
@@ -45,10 +48,17 @@ export function faceSlots(face: ShowcaseFace): Partial<Record<MorphSlot, number>
   add('surprise', 0.95 * face.surprise);
   add('browUp', 0.15 * face.laugh + 0.9 * face.surprise + 0.15 * face.pout + 0.15 * face.sly + 0.55 * face.stress + 0.3 * face.yawn);
   add('jitome', 0.7 * face.sly + 0.2 * face.shy);
-  // Sly: lids at about half (0.45 on top of the half-lidded shape); content and a yawn: eyes closed.
-  add('blink', 0.95 * face.closed + 0.42 * face.half + 0.45 * face.sly + 0.92 * face.content + 0.8 * face.yawn);
+  // Sly: layer 3 brings her lids to the sly level on this model (held-lids.ts); content and a yawn: eyes closed. Closed is 1 (I-281: a blink of 1 is
+  // exactly shut on every model, src/unbound/model/lid-closing.ts; it was 0.95, tuned on blinks that sank past shut).
+  add('blink', 1 * face.closed + 0.42 * face.half + 0.92 * shut + 0.8 * face.yawn);
   add('blinkLeft', face.wink ?? 0); // I-184: one eye (the after-beat's wink; the model's own wink shape)
   return out;
+}
+
+/** What a face says of her held lids (null: nothing to say). A sly look always does: its lids are a level, not a weight. */
+export function heldLidsOf(face: ShowcaseFace): HeldLids | undefined {
+  const held = face.held ?? NO_HELD_LIDS, sly = Math.max(held.sly, face.sly);
+  return held.settled > 0 || held.shut > 0 || sly > 0 ? { ...held, sly } : undefined;
 }
 
 /**
@@ -119,6 +129,7 @@ export class ShowcaseMotion {
     // so her eyes stay on what she looks at while her body drifts (the coordinator then lets the head settle back).
     const turn = (k: 'yaw' | 'pitch') => w * (frame.torso[k] + frame.neck[k] + frame.head[k]);
     out.eyes = { yaw: base.eyes.yaw - turn('yaw'), pitch: clamp(base.eyes.pitch - turn('pitch'), -1.2, 1.2) };
+    out.eyesAgainst = againstPosture(out); // the posture with the idle's share, all of it taken back out of the look
     return out;
   }
 
@@ -126,7 +137,7 @@ export class ShowcaseMotion {
   private arrive(base: PoseTargets, intent: ShowcaseIntent, dt: number, sense: ShowcaseSense): PoseTargets {
     const a = intent.arrive;
     if (!a || !sense.eyes || !sense.offsets || sense.tiptoeRise === undefined) { if (!a) this.arrival?.reset(); return base; }
-    const goals = (this.arrival ??= new FaceArrival()).goals(a, intent.lens, { eyes: sense.eyes, root: sense.root, offsets: sense.offsets, tiptoeRise: sense.tiptoeRise }, dt, base.pelvis);
+    const goals = (this.arrival ??= new FaceArrival()).goals(a, intent.lens, { eyes: sense.eyes, ...(sense.oneEye && sense.eyeStandIn ? { oneEye: sense.oneEye, eyeStandIn: sense.eyeStandIn } : {}), root: sense.root, offsets: sense.offsets, tiptoeRise: sense.tiptoeRise, gaitToCome: sense.gaitToCome }, dt, base.pelvis);
     return goals ? { ...base, pelvis: goals.pelvis, tiptoe: goals.tiptoe } : base;
   }
 
@@ -148,11 +159,11 @@ export class ShowcaseMotion {
     const head = { pitch: -0.7 * lean + 0.75 * nod + 0.7 * bias.pitch, yaw: 0.2 * bias.yaw + 0.7 * flick, roll: 0.65 * tilt };
     const eyes = { yaw: look.yaw - bias.yaw - flick, pitch: clamp(look.pitch - nod - bias.pitch, -1.2, 1.2) };
     return {
-      ...REST_TARGETS, torso, neck, head, eyes,
+      ...REST_TARGETS, torso, neck, head, eyes, eyesAgainst: againstPosture({ torso, neck, head }), // the look above has this posture taken out
       place: intent.place, facing: alongLens(intent.lens), walkSpeedMps: intent.walkSpeedMps, ...(intent.walkBrisk ? { walkBrisk: true } : {}),
       pelvis: { lateral: 0, forward: clamp(lean * LEAN_HIPS_M, -0.03, 0.12), vertical: 0 },
       breath: 1 - 0.3 * clamp(intent.stillness, 0, 1),
-      expr: applySlotGain(faceSlots(intent.face), slotGain), exprNamed: faceNamed(intent.face), hands: intent.hands, gazeRecenter: intent.gazeRecenter,
+      expr: applySlotGain(faceSlots(intent.face), slotGain), exprNamed: faceNamed(intent.face), heldLids: heldLidsOf(intent.face), hands: intent.hands, gazeRecenter: intent.gazeRecenter,
       blink: clamp(intent.blink, 0, 1), tempo: intent.tempo,
     };
   }

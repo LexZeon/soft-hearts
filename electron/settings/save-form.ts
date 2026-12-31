@@ -7,9 +7,15 @@
 //   handlers' "do not change, answer with the current state" (I-209). voiceInput and tts already kept the stored section when absent.
 // Only the save path reads this. SettingsStore.load and the validators the voice runtime shares (validateVoiceInput, validateTtsConfig)
 // keep their own behaviour: a missing key there must stay "" so the redacted value is never sent to a service.
-import type { AppSettings } from "../../shared/foundation/settings";
+// c638-7: a sender that says which settings it made its form from (`seen`) changes only what it changed; everything else keeps the latest value,
+// whichever window, tray item, chat command or channel call wrote it meanwhile (shared/settings/merge-changes.ts). No field is listed for this.
+import { APPEARANCE_PREFERENCES, type AppSettings } from "../../shared/foundation/settings";
+import { crisisRegionPreference } from "../../shared/safety";
+import { mergeChanges } from "../../shared/settings/merge-changes";
+import { callHangUpValues } from "../../shared/foundation/call-hang-up";
 import { savedHeadRhythm } from "../foundation/head-rhythm";
 import { KEY_SENTINEL } from "./key-sentinel";
+import { publicSettings } from "./public-settings";
 import { validateSettings } from "./validation";
 
 type Form = Record<string, unknown>;
@@ -24,9 +30,18 @@ const KEY_FIELDS: Record<(typeof KEYED_SECTIONS)[number], readonly string[]> = {
 const SWITCHES: Record<string, (value: unknown) => boolean> = {
   innerLoop: value => typeof value === "boolean",
   selfLook: value => typeof value === "boolean",
+  smileEyesOnReturn: value => typeof value === "boolean", // T-956: a window that does not send it keeps the stored choice
+  easyStand: value => typeof value === "boolean", // I-292: a window that does not send it keeps the stored choice
+  groundShadow: value => typeof value === "boolean", // 「脚下的影子」: the same
+  deleteShotsOnShareOff: value => typeof value === "boolean", // 「马上删截图」: the same
+  waitForAnswer: value => typeof value === "boolean", // I-304: a window that does not send it keeps the stored choice
   experienceJournal: value => typeof value === "boolean",
+  callHangUpMin: value => typeof value === "number" && callHangUpValues().includes(value), // I-298: a window that does not send it, or sends nonsense, keeps the stored choice
+  callEarlyThink: value => typeof value === "boolean", // I-257: a window that does not send it keeps the stored choice
   proactiveTalk: value => value === "normal" || value === "less" || value === "more",
   persona: value => typeof value === "string",
+  appearance: value => (APPEARANCE_PREFERENCES as readonly unknown[]).includes(value), // c638-14
+  crisisRegion: value => value === "auto" || crisisRegionPreference(value) !== "auto", // c638-14: a window that wants 自动 sends "auto"
 };
 
 /** The form with every value that is not valid replaced by "not sent" (see the head of this file). The value given is not changed. */
@@ -46,7 +61,11 @@ export function settingsSaveForm(value: unknown, current: AppSettings): unknown 
   return form;
 }
 
-/** What the saveSettings handler and SettingsStore.save read a form with (validateSettings itself stays the load path's reader). */
-export function validateSettingsSave(value: unknown, current: AppSettings): AppSettings {
-  return validateSettings(settingsSaveForm(value, current), current);
+/**
+ * What the saveSettings handler and SettingsStore.save read a form with (validateSettings itself stays the load path's reader).
+ * `seen`: the public settings the sender had when it made the form; absent (an older sender): the whole form counts, as before.
+ */
+export function validateSettingsSave(value: unknown, current: AppSettings, seen?: unknown): AppSettings {
+  const form = isObject(value) && isObject(seen) ? mergeChanges<unknown>(seen, value, publicSettings(current)) : value;
+  return validateSettings(settingsSaveForm(form, current), current);
 }

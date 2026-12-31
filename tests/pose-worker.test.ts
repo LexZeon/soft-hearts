@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { startPoseWorker } from '../electron/senses/pose/worker';
 import type { OrtLike, OrtTensorLike } from '../electron/senses/pose/engine';
 import { parseWorkerMessage } from '../electron/senses/pose/protocol';
+import { until as waitUntil } from './helpers/until';
 
 // The utilityProcess entry with its process boundary replaced: a parent port, a sensor port, a fake runtime.
 const fakeOrt: OrtLike = {
@@ -34,7 +35,7 @@ function rig(t: { after(fn: () => void): void }, loadRuntime: (entry: string) =>
   const init = { type: 'init', runtimeEntry: path.join(dir, 'runtime'), detector, detectorSha256: hash([1]), pose, poseSha256: hash([2]), prefer: null, dmlBad: false };
   const settle = async (until?: () => boolean) => {
     if (!until) { for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve)); return; }
-    for (let i = 0; i < 400 && !until(); i++) await new Promise(resolve => setTimeout(resolve, 5));
+    await waitUntil(until);
   };
   return { send, init, toHost, toSensor, exits, loaded, sensor, settle, frame: (data: unknown) => sensorListener!({ data }) };
 }

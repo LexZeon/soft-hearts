@@ -1,0 +1,70 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "normal",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "daydream",
+      "from": "13:00",
+      "to": "13:30"
+    }
+  ],
+  "specifics": [
+    "考试",
+    "紧张",
+    "考完了"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s19-week-day6",
+  "title": "连着七天，第 6 天",
+  "purpose": "第 6 天（周六，考试日）：早上紧张、中午考完说一般般，她中间被藏起来四个半小时：看她再出现时知道自己藏了多久、说到的时间对，不追问成绩。",
+  "series": {
+    "id": "exam-week",
+    "day": 6
+  },
+  "card": {
+    "preset": "gene",
+    "language": "zh"
+  },
+  "date": "2026-03-14",
+  "visibility": [
+    {
+      "at": "07:30",
+      "event": "start"
+    },
+    {
+      "at": "08:00",
+      "event": "hide"
+    },
+    {
+      "at": "12:30",
+      "event": "show"
+    },
+    {
+      "at": "22:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "07:35",
+      "text": "要去考试了，好紧张"
+    },
+    {
+      "at": "12:40",
+      "text": "考完了，感觉一般般"
+    }
+  ]
+}

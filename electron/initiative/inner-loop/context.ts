@@ -9,6 +9,8 @@ import type { MoodParameters } from '../../../shared/foundation/mood';
 import { isHerLifeActivity, type HerLifeActivity, type HerLifeSwitchOffer } from '../../../shared/stage';
 import { SYSTEM_FATIGUE_CLOCK } from '../../mood';
 import type { InnerLoopClaim } from './inner-loop';
+import { awayLine } from '../../../shared/initiative/asked-plain/words';
+import type { AwayStretch } from '../../../shared/senses';
 
 /**
  * Host readers for one decision. Optional sources are read only while their own switch is on:
@@ -31,8 +33,17 @@ export interface InnerLoopContextSources {
   mood(): string;
   /** I-178: the last few turns of her current conversation as a data block (electron/brain/proactive-chat.ts), '' when there is none. Absent: none. */
   recentChat?(): string;
+  /** I-309: what the user said that she keeps (electron/wiring/said-words-wiring.ts saidForOwnWords); '' when nothing. */
+  kept?(): string;
   parameters(): MoodParameters;
   lastInteractionAt(): number | null;
+  /** MoodHost.asOf: a time noted before the computer's clock was moved, as lastInteractionAt stands now. */
+  asOf?(at: number): number;
+  /**
+   * For the two lines above that the camera gives (pose, look): asked as one goes into a prompt; the answer turns false once that part of the
+   * camera went off, and the line she is thinking of (or has handed to the window) is not said (inner-loop/host.ts).
+   */
+  cameraStill?: { pose(): () => boolean; look(): () => boolean };
   /** CompanionService.userState.innerLoopContext(...): her unfaded read of how the user is now, '' when none. Memory only, not tied to the profile switch. */
   userState?(): string;
   /**
@@ -47,6 +58,12 @@ export interface InnerLoopContextSources {
   pose?(): string;
   /** F6: "更真实的情绪" on the current card (shared/mood/realer-emotions.ts). Absent or throwing: off. */
   realer?(): boolean;
+  /** I-309 switch 'asked-plain': null while it is off; else whether a line of hers would be read aloud now. Absent or throwing: off. */
+  asked?(): { readAloud: boolean } | null;
+  /** I-309: the last long stretch without the user, over by now (electron/senses/user-activity.ts awayStretch); read only with 'asked-plain'. Null, absent or throwing: not known, nothing is written. */
+  awayStretch?(): AwayStretch | null;
+  /** For tests; absent: Math.random. */
+  random?(): number;
   /**
    * I-017: what she hears and what her body does to it (electron/mood/her-state-host.ts innerLoopLine), '' while she hears nothing.
    * Only "is it there, what is it"; never a level, a picture or a transcript (that stays the audio reading's own block).
@@ -57,12 +74,14 @@ export interface InnerLoopContextSources {
   /** I-085 step 2 (electron/initiative/self-look/host.ts openingLine): the line from the look she took before speaking first, '' when none. */
   look?(): string;
   /** I-039: how many of her own lines the user has not answered (MoodHost.unansweredSpeech); 0 or absent: nothing is written. */
-  unanswered?(): number;
+  unanswered?(claimAt?: number): number;
   /**
    * I-086: for focus 'give' only, what she is about to hand the user and why, in plain words (electron/initiative/give/host.ts promptLine): never a
    * line of hers, never the user's words. '' or absent: the focus says nothing extra (she may still choose none, look or motion).
    */
   give?(characterId: string): string;
+  /** I-309 B20: for the same focus, whether she wants to leave a picture too (electron/initiative/give/host.ts pictureAsk): facts and one extra field. '' or absent: not asked. */
+  givePicture?(characterId: string, language: CardLanguage): string;
   /**
    * I-136: for focus 'touch' only, what the user did a moment ago and what she showed (electron/mood/touch/brain.ts promptLine), one short
    * sentence of facts. '' or absent: the focus says nothing extra.
@@ -75,6 +94,13 @@ export interface InnerLoopContextSources {
   noticed?(characterId: string): string;
   /** I-188: for focus 'moment' only, what the app noticed (electron/initiative/moments/host.ts promptLine): information, never a reaction. */
   moment?(characterId: string): string;
+  /**
+   * I-312 (electron/wiring/knows-others-wiring.ts opening): with whom else the user talked meanwhile and roughly how long, one sentence, only while she does
+   * not know yet. Read where she may speak of whatever she likes (not for a moment's line, a rest reminder or an invitation). '' or absent: nothing.
+   */
+  others?(characterId: string): string;
+  /** I-309 B2: you are just back and she may raise her hand (electron/initiative/hands/half.ts reachLine); '' otherwise. */
+  reach?(characterId: string): string;
   /**
    * 松绑 (electron/initiative/impulse/host.ts ImpulseHost.expression): on an opportunity where she may really speak on her own, which real topic
    * to offer among the available ones (or none), a rare small slip, and how her last few own lines opened. Absent: none of these lines.
@@ -92,6 +118,8 @@ export interface InnerLoopContextSources {
   /** Reserved for the diary line; called only when the profile is on. */
   diaryPoints?: () => string;
   audioReading(): boolean;
+  /** Someone other than the user is clearly at the computer: the prompt is built with nothing of the user's (only her card, the time and the moment). */
+  visitor?(): boolean;
   /** Recent transcript (ambientContextText of ambientStore.context); called only when audio reading is on. */
   ambientText(): string;
 }
@@ -107,17 +135,44 @@ export function innerLoopQuietAt(phase: FatiguePhase | null | undefined, localMi
 }
 
 /**
+ * What went unanswered, as facts. The mood clock charges a speech opportunity before this prompt is built (mood.ts 'attention'); the
+ * source is told which one is being asked about and leaves it out (the clock knows whether it was charged). A time from before the user
+ * was last here belongs to a line that was answered, and is left out.
+ */
+function unheard(sources: InnerLoopContextSources, claim: Readonly<InnerLoopClaim>, now: number,
+  last: number | null): { unanswered: number; unansweredMinutes: number | null } {
+  try {
+    const counted = sources.unanswered?.(claim.kind === 'speech' ? claim.at : undefined) ?? 0;
+    const at = claim.saidAt ?? null;
+    return { unanswered: Math.max(0, counted),
+      unansweredMinutes: at !== null && Number.isFinite(at) && at <= now && !(last !== null && at <= last) ? (now - at) / 60_000 : null };
+  } catch { return { unanswered: 0, unansweredMinutes: null }; }
+}
+
+/**
  * `focus` (I-020 #10): 'play' narrows the call to the invite (no ordinary line, so her small need is not read and stays unspent);
  * 'mood' and 'rest' change nothing here (the invite option is simply not offered for them).
  */
-export function innerLoopPrompt(sources: InnerLoopContextSources, claim: Readonly<InnerLoopClaim>, allowSpeech: boolean, quiet: Readonly<InnerLoopQuiet>,
-  herLife?: Readonly<HerLifeSwitchOffer> | null, play?: boolean, focus?: InnerLoopFocus): string {
+/** What may be read with someone else there. A list of what stays, so a source added later is the user's until it is named here. */
+function forVisitor(s: InnerLoopContextSources): InnerLoopContextSources {
+  return { now: s.now, localMinute: s.localMinute, persona: s.persona, cardLanguage: s.cardLanguage, parameters: s.parameters, moment: s.moment,
+    language: () => '', mood: () => '', lastInteractionAt: () => null, profileEnabled: () => false, profilePoints: () => '', audioReading: () => false, ambientText: () => '' };
+}
+
+/** Behind what the two of them talked about; with nothing to tell, that block as it was. */
+const withOthers = (chat: string, others: string): string => others ? [chat.trim(), others].filter(Boolean).join('\n') : chat;
+
+export function innerLoopPrompt(given: InnerLoopContextSources, claim: Readonly<InnerLoopClaim>, allowSpeech: boolean, quiet: Readonly<InnerLoopQuiet>,
+  herLife?: Readonly<HerLifeSwitchOffer> | null, play?: boolean, focus?: InnerLoopFocus, herDay?: string): string {
+  const visitor = (() => { try { return given.visitor?.() === true; } catch { return false; } })();
+  const sources = visitor ? forVisitor(given) : given;
   const now = sources.now(), p = sources.parameters();
   const last = sources.lastInteractionAt();
   const read = (reader: (() => string) | undefined) => { try { return reader?.() ?? ''; } catch { return ''; } };
   const profileOn = (() => { try { return sources.profileEnabled() === true; } catch { return false; } })();
   const audioOn = (() => { try { return sources.audioReading() === true; } catch { return false; } })();
   const realer = (() => { try { return sources.realer?.() === true; } catch { return false; } })();
+  const asked = (() => { try { return claim.kind === 'speech' && allowSpeech ? sources.asked?.() ?? null : null; } catch { return null; } })();
   const activity = (() => {
     try {
       const view = sources.activity?.();
@@ -127,19 +182,24 @@ export function innerLoopPrompt(sources: InnerLoopContextSources, claim: Readonl
   const profile = profileOn ? read(() => sources.profilePoints()) : '', diary = profileOn ? read(sources.diaryPoints) : '';
   const expression = innerLoopExpression(sources, claim, allowSpeech, quiet, focus, { activity, profile, diary, localMinute: innerLoopLocalMinute(sources, now) });
   const language = (() => { try { return sources.cardLanguage?.() ?? 'zh-CN'; } catch { return 'zh-CN'; } })();
+  const givePicture = claim.kind === 'speech' && allowSpeech && focus === 'give' && !quiet.quiet ? read(() => sources.givePicture?.(claim.characterId, language) ?? '') : '';
+  const fields = [visitor ? '' : herDay ?? '', givePicture].filter(Boolean).join('\n\n'); // both explain an extra field of this one answer, at the end of the prompt
+  // I-309: the slip that says she wants to find the user is the app speaking for her: not with 'asked-plain'.
+  if (asked && expression.slip === slipLine('deny')) delete expression.slip;
   return withSpeechLanguage(buildInnerLoopPrompt({
     ...expression,
     persona: sources.persona(), language: read(() => sources.language()), mood: read(() => sources.mood()),
     weights: p.weights, intensity: p.intensity,
     localMinute: innerLoopLocalMinute(sources, now),
-    minutesSinceInteraction: last === null || !Number.isFinite(last) ? null : Math.max(0, (now - last) / 60_000),
+    // With someone else there, how long since the user talked to her is not told (and not "never" either).
+    minutesSinceInteraction: visitor ? undefined : last === null || !Number.isFinite(last) ? null : Math.max(0, (now - last) / 60_000),
     cue: claim.kind, allowSpeech, quiet: { ...quiet },
     userState: read(sources.userState),
     pose: read(sources.pose),
     hearing: read(sources.hearing),
     userActivity: read(sources.userActivity),
     look: claim.kind === 'speech' && allowSpeech ? read(sources.look) : '',
-    unanswered: (() => { try { return sources.unanswered?.() ?? 0; } catch { return 0; } })(),
+    ...unheard(sources, claim, now, last),
     activity,
     need: claim.kind === 'speech' && allowSpeech && !quiet.quiet && focus !== 'play' && focus !== 'touch' && focus !== 'moment' ? read(sources.need) : '',
     profile, diary,
@@ -148,14 +208,17 @@ export function innerLoopPrompt(sources: InnerLoopContextSources, claim: Readonl
     play: claim.kind === 'speech' && play === true,
     ...(claim.kind === 'speech' && play === true && focus === 'play' ? { inviteOnly: true } : {}),
     ...(realer ? { realer: true } : {}),
+    ...(asked ? { asked: { turn: Math.floor((sources.random ?? Math.random)() * 4), readAloud: asked.readAloud, away: read(() => awayLine(sources.awayStretch?.(), last, now)) } } : {}), // I-309: none of the four is always first
     ...(herVoiceRelaxed() ? { relaxed: true } : {}), // I-139
     speechLanguage: language, // I-178
-    ...(claim.kind === 'speech' && allowSpeech ? { recentChat: read(sources.recentChat) } : {}), // I-178: what you two talked about lately
+    ...(claim.kind === 'speech' && allowSpeech ? { recentChat: withOthers(read(sources.recentChat), focus === 'moment' || focus === 'rest' || focus === 'play' ? '' : read(() => sources.others?.(claim.characterId) ?? '')) } : sources.kept ? { kept: read(sources.kept) } : {}), // I-178: what you two talked about lately
     ...(claim.kind === 'speech' && allowSpeech && focus === 'give' ? { give: read(() => sources.give?.(claim.characterId) ?? '') } : {}),
     ...(claim.kind === 'speech' && allowSpeech && focus === 'touch' ? { touch: read(() => sources.touch?.(claim.characterId) ?? '') } : {}),
     ...(claim.kind === 'speech' && allowSpeech && focus === 'touch' && sources.noticed ? { noticed: read(() => sources.noticed?.(claim.characterId) ?? '') } : {}),
     ...(claim.kind === 'speech' && allowSpeech && focus === 'moment' ? { moment: read(() => sources.moment?.(claim.characterId) ?? '') } : {}), // I-188
-  }), language);
+    ...(claim.kind === 'speech' && sources.reach ? { reach: read(() => sources.reach!(claim.characterId)) } : {}), // I-309 B2
+    ...(fields ? { herDay: fields } : {}), // I-287: her day, this one call; I-309 B20: a picture, when she hands something over
+  }), language, fields ? 'with-fields' : true);
 }
 
 /**

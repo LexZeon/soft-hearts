@@ -7,6 +7,9 @@
  * she starts moving and wobbles when she stops. The vertex shader (soft-shader.ts) pushes the region's vertices by the spring's
  * offset, masked by their skinning weights and a falloff from the region's centre.
  *
+ * On a model of many meshes (a VRM: soft-body.ts) it is the same springs on that model's own meshes: each gets its own vertex data, the
+ * materials that draw a soft vertex the shader's second form, and what the springs show is in the world.
+ *
  * Bounded: the shown offset is maxOffset · size · tanh(|x| / (maxOffset · size)) — always under the bound, smooth everywhere; a
  * vertex in several regions is averaged, never summed past it. Fades in and out over FADE_SECONDS; a cut (a too-fast step or a
  * reset) gives no impulse. Off: no material is patched and no attribute is added; turning it off puts both back exactly.
@@ -15,10 +18,12 @@
  * velocity (the touched point's surface normal times how hard, within the same bound), after which the same spring brings it
  * back; holding is moving the spring's rest point to the hand and back on release, from what is shown (no jump).
  */
-import { BufferAttribute, Matrix3, Matrix4, Vector3, type Bone, type SkinnedMesh } from 'three';
+import { Matrix3, Matrix4, Vector3, type Material, type SkinnedMesh } from 'three';
 import { SOFT_DEFAULTS, SOFT_REGIONS, type SoftRegion, type SoftRegionTuning, type SoftTuning } from '../../../shared/stage/jelly-tuning';
-import { MAX_SOFT_REGIONS, SLOTS, findSoftRegions, softRegionMap, type SoftRegionInfo, type SoftRegionMap } from './soft-regions';
-import { JELLY_REGION_ATTRIBUTE, JELLY_WEIGHT_ATTRIBUTE, JellyMaterialPatch, jellyUniformsFor, type JellyUniforms } from './soft-shader';
+import { MAX_SOFT_REGIONS, SLOTS, findSoftRegions, softRegionMaps, type SoftRegionInfo, type SoftRegionMap } from './soft-regions';
+import { softBodyOf, type SoftBody } from './soft-body';
+import { drawnSoft, type DrawnSoft } from './soft-drawn';
+import { JellyMaterialPatch, createJellyUniforms, jellyUniformsFor, type JellyUniforms } from './soft-shader';
 import { FADE_SECONDS } from './follow-through';
 
 const SUBSTEP = 1 / 240;
@@ -49,11 +54,32 @@ export interface SoftState {
   avgMs: number;
 }
 
+/** Where a model is soft and what that puts on each drawn mesh. A model of many meshes is read once for its life: a touch must not wait for it. */
+interface Found { regions: SoftRegionInfo[]; maps: readonly SoftRegionMap[] | null; drawn: readonly DrawnSoft[] | null }
+const kept = new WeakMap<SoftBody, Found>();
+function foundOn(mesh: SkinnedMesh, body: SoftBody, hasChestBones: boolean): Found {
+  const before = kept.get(body);
+  if (before) return before;
+  const found: Found = { regions: findSoftRegions(mesh, hasChestBones, body).slice(0, MAX_SOFT_REGIONS), maps: null, drawn: null };
+  if (body.form === 'parts') kept.set(body, found);
+  return found;
+}
+
+/** The materials a touch may patch on this figure, mesh by mesh, and that same patch for copies of them (compiled ahead, never drawn: src/unbound/jelly-warm.ts). */
+export function jellyCopies(mesh: SkinnedMesh): { mesh: SkinnedMesh; patch(copies: Material[]): void }[] {
+  const body = softBodyOf(mesh), on = () => new JellyMaterialPatch(createJellyUniforms(), body.form);
+  if (body.form === 'mesh') return [{ mesh, patch: copies => on().ensure(copies) }];
+  const found = foundOn(mesh, body, false);
+  found.drawn ??= drawnSoft(body, found.maps ??= softRegionMaps(body, found.regions));
+  return found.drawn.map(drawn => ({ mesh: drawn.mesh, patch: copies => drawn.patch(on(), copies) }));
+}
+
 const m4 = new Matrix4(), m3 = new Matrix3(), v1 = new Vector3();
 
 export class SoftJelly {
   readonly regions: SoftRegionInfo[];
-  private map: SoftRegionMap | null = null;
+  private readonly body: SoftBody;
+  private readonly found: Found;
   private readonly uniforms: JellyUniforms;
   private patch: JellyMaterialPatch | null = null;
   private readonly states: RegionState[];
@@ -73,7 +99,9 @@ export class SoftJelly {
 
   constructor(readonly mesh: SkinnedMesh, hasChestBones: boolean) {
     this.uniforms = jellyUniformsFor(mesh); // the mesh's one object, never a new one per touch (see jellyUniformsFor)
-    this.regions = findSoftRegions(mesh, hasChestBones).slice(0, MAX_SOFT_REGIONS);
+    this.body = softBodyOf(mesh);
+    this.found = foundOn(mesh, this.body, hasChestBones);
+    this.regions = this.found.regions;
     this.states = this.regions.map(info => ({ info, x: new Vector3(), v: new Vector3(), point: new Vector3(), prevPoint: new Vector3(), hasPoint: false,
       velocity: new Vector3(), prevVelocity: new Vector3(), hasVelocity: false, fade: 0, shown: new Vector3() }));
     this.scale = Math.max(1e-3, ...this.regions.map(region => region.radius * 3));
@@ -151,7 +179,7 @@ export class SoftJelly {
     if (dt > MAX_STEP_SECONDS) this.reset();
     const step = Math.min(dt, MAX_STEP_SECONDS);
     this.mesh.updateWorldMatrix(true, false);
-    m3.setFromMatrix4(m4.copy(this.mesh.matrixWorld)).invert();
+    if (this.body.form === 'mesh') m3.setFromMatrix4(m4.copy(this.mesh.matrixWorld)).invert(); else m3.identity(); // the parts' form takes it in the world
     let shown = 0;
     this.states.forEach((s, r) => {
       const knobs = this.tuning?.regions[s.info.kind];
@@ -178,10 +206,11 @@ export class SoftJelly {
       materials: this.patch?.count ?? 0, unsupported: this.patch?.unsupported ?? 0, avgMs: this.cost };
   }
 
-  /** The per-vertex region slots (built once per model on first use). */
-  regionMap(): SoftRegionMap { return this.map ??= softRegionMap(this.mesh, this.regions); }
+  /** The per-vertex region slots, one map per drawn mesh (built once per model on first use); an MMD model has the one. */
+  regionMaps(): readonly SoftRegionMap[] { return this.found.maps ??= softRegionMaps(this.body, this.regions); }
+  regionMap(): SoftRegionMap { return this.regionMaps()[0]; }
 
-  /** The offsets the shader gets this frame (mesh space), per region (tests read them). */
+  /** The offsets the shader gets this frame (mesh space; the parts' form: world), per region (tests read them). */
   shownOffsets(): Vector3[] { return this.uniforms.shJellyOffset.value.slice(0, this.regions.length).map(value => value.clone()); }
   uniformValues(): JellyUniforms { return this.uniforms; }
 
@@ -189,20 +218,15 @@ export class SoftJelly {
 
   /** Adds the region slots to the geometry and patches the materials (the materials again each frame: other layers clone them). */
   private install(): void {
-    const geometry = this.mesh.geometry;
-    if (!geometry.getAttribute(JELLY_REGION_ATTRIBUTE)) {
-      const map = this.regionMap();
-      geometry.setAttribute(JELLY_REGION_ATTRIBUTE, new BufferAttribute(map.slotRegion, SLOTS));
-      geometry.setAttribute(JELLY_WEIGHT_ATTRIBUTE, new BufferAttribute(map.slotWeight, SLOTS));
-    }
-    (this.patch ??= new JellyMaterialPatch(this.uniforms)).ensure(this.mesh.material);
+    this.found.drawn ??= drawnSoft(this.body, this.regionMaps());
+    this.patch ??= new JellyMaterialPatch(this.uniforms, this.body.form);
+    for (const drawn of this.found.drawn) drawn.install(this.patch);
   }
 
   /** Off: materials and geometry exactly as before the layer. */
   private release(): void {
     this.patch?.unpatch(); this.patch = null;
-    const geometry = this.mesh.geometry;
-    if (geometry.getAttribute(JELLY_REGION_ATTRIBUTE)) { geometry.deleteAttribute(JELLY_REGION_ATTRIBUTE); geometry.deleteAttribute(JELLY_WEIGHT_ATTRIBUTE); }
+    for (const drawn of this.found.drawn ?? []) drawn.release();
   }
 
   /** The region's point as its deform bone carries it (world), and the change of its velocity as an impulse on the spring. */
@@ -213,10 +237,9 @@ export class SoftJelly {
   regionAt(point: Vector3): number {
     let best = -1, distance = Infinity;
     this.states.forEach((s, r) => {
-      const bone = this.mesh.skeleton.bones[s.info.driver] as Bone | undefined, inverse = this.mesh.skeleton.boneInverses[s.info.driver];
-      if (!bone || !inverse) return;
-      bone.updateWorldMatrix(true, false);
-      const centre = v1.fromArray(s.info.center).applyMatrix4(m4.copy(bone.matrixWorld).multiply(inverse).multiply(this.mesh.bindMatrix));
+      const carried = this.body.carried(s.info.driver, m4);
+      if (!carried) return;
+      const centre = v1.fromArray(s.info.center).applyMatrix4(carried);
       const d = centre.distanceTo(point) / (s.info.radius * this.knobsOf(s).radius);
       if (d <= TOUCH_REACH && d < distance) { distance = d; best = r; }
     });
@@ -229,10 +252,9 @@ export class SoftJelly {
   }
 
   private drive(s: RegionState, dt: number, knobs: SoftRegionTuning | undefined): void {
-    const bone = this.mesh.skeleton.bones[s.info.driver] as Bone | undefined, inverse = this.mesh.skeleton.boneInverses[s.info.driver];
-    if (!bone || !inverse) return;
-    bone.updateWorldMatrix(true, false);
-    s.point.fromArray(s.info.center).applyMatrix4(m4.copy(bone.matrixWorld).multiply(inverse).multiply(this.mesh.bindMatrix));
+    const carried = this.body.carried(s.info.driver, m4);
+    if (!carried) return;
+    s.point.fromArray(s.info.center).applyMatrix4(carried);
     if (s.hasPoint && dt > 0) {
       s.velocity.copy(s.point).sub(s.prevPoint).divideScalar(dt);
       if (!Number.isFinite(s.velocity.x + s.velocity.y + s.velocity.z) || s.velocity.length() > 20 * this.scale) s.hasVelocity = false; // a cut

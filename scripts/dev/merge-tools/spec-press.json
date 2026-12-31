@@ -1,0 +1,28 @@
+{
+  "shared/stage/deform-tuning.ts": [
+    { "sub": ["'box', 'eyes']", "'box', 'press', 'eyes']"] },
+    { "dropLastBoth": "export interface DeformKnobs { enabled: boolean; grab: GrabKnobs; puff: PuffKnobs; spot: SpotKnobs; box: BoxKnobs; press: PressKnobs; eyes: EyesKnobs }" },
+    "T+O",
+    "T+O",
+    { "chain": " };" },
+    { "chain": " };" },
+    { "chain": " };" },
+    { "chain": " };" }
+  ],
+  "shared/stage/deform-settings.ts": [
+    { "sub": ["FEELS, PUFF_AMOUNT", "FEELS, PRESS_AMOUNT, PRESS_SPREAD, PUFF_AMOUNT"] },
+    { "between": ["  amount: number;", "}"] },
+    { "sub": ["box: BoxSettings; eyes: EyesSettings", "box: BoxSettings; press: PressSettings; eyes: EyesSettings"] },
+    { "sub": ["eyes: { enabled: false, amount: EYES_AMOUNT }", "press: { enabled: false, amount: PRESS_AMOUNT }, eyes: { enabled: false, amount: EYES_AMOUNT }"] },
+    { "chainHead": " } };" },
+    { "sub": ["box, eyes }", "box, press, eyes }"] },
+    { "chain": " });" }
+  ],
+  "shared/stage/deform-tool-copy.ts": [{ "between": ["  },"] }],
+  "src/stage/deform/README.md": ["T+O"],
+  "src/stage/physics-lab/soft-lab.ts": [
+    { "subT": [["box, press }", "box, press, eyes }"], ["press: { ...press, enabled: this.measured === 'press' } } }", "press: { ...press, enabled: this.measured === 'press' }, eyes: { ...eyes, enabled: this.measured === 'eyes' } } }"]] }
+  ],
+  "scripts/lib/gl-replay.mjs": ["T", "T"],
+  "scripts/dev/mutations/stage.json": [{ "between": ["  ]", " },", " {"] }]
+}

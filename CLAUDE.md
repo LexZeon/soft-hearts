@@ -4,9 +4,9 @@
 
 ## 这是什么
 
-soft hearts 是一个 Windows 桌面上的 3D 桌宠：一个三维角色（PMX/PMD 或 VRM 模型）常驻在屏幕上，用户可以和她文字聊天、切换动作、调镜头和窗口。聊天走用户自己电脑上登录好的 Claude Code，不另外接模型服务。
+soft hearts 是一个桌面上的 3D 桌宠（专为 Windows 做；macOS 上是 Beta，从源码运行）：一个三维角色（PMX/PMD 或 VRM 模型）常驻在屏幕上，用户可以和她文字聊天、切换动作、调镜头和窗口。聊天走用户自己电脑上登录好的 Claude Code，不另外接模型服务。
 
-- 目前只在 Windows 上使用和验证。
+- 主要在 Windows 上使用和验证。macOS 上是 Beta：只在一台 Mac 上试过，还缺的功能、不一样的命令和路径都写在 START-HERE.md 的"在 Mac 上"一节，在 Mac 上以那一节为准。
 - 陪伴聊天本身不带任何工具，只是说话。
 - 任务执行（读写用户选定文件夹里的文件、运行命令）是单独的功能，默认关闭，用户在应用的「Claude 任务」里打开并选文件夹后才可用。实现在 `electron/safety/claude-tasks/`。
 - 聊天的实现在 `electron/brain/claude.ts`。

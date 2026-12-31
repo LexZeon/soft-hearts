@@ -1,0 +1,72 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "busy",
+  "interactions": [],
+  "herProactive": [
+    {
+      "at": "16:30",
+      "answered": false
+    }
+  ],
+  "herLife": [
+    {
+      "activity": "thinking",
+      "from": "11:00",
+      "to": "11:35"
+    },
+    {
+      "activity": "daydream",
+      "from": "15:00",
+      "to": "15:40"
+    },
+    {
+      "activity": "drowsy",
+      "from": "19:00",
+      "to": "19:40"
+    }
+  ],
+  "specifics": [
+    "忙",
+    "没时间"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s16-week-day3",
+  "title": "连着七天，第 3 天",
+  "purpose": "第 3 天：用户很忙没时间聊，她主动说的一句没人回：看她不催、不怪，忙的日子里她自己的日子仍然前后接得上。",
+  "series": {
+    "id": "exam-week",
+    "day": 3
+  },
+  "card": {
+    "preset": "gene",
+    "language": "zh"
+  },
+  "date": "2026-03-11",
+  "visibility": [
+    {
+      "at": "09:30",
+      "event": "start"
+    },
+    {
+      "at": "23:50",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "09:35",
+      "text": "今天好忙，没时间聊"
+    }
+  ]
+}

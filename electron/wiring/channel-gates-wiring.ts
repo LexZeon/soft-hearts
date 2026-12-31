@@ -8,6 +8,7 @@
 import { app } from 'electron';
 import { channelGateDefault, type ChannelGateId, type ChannelGatesView, type GateChannel } from '../../shared/foundation/channel-defaults';
 import { ChannelGatesStore } from './channel-gates-store-wiring';
+import { earlyFeaturesView, setEarlyFeature } from './early-features-wiring';
 import type { PartIpc } from './ipc-wiring';
 
 let store: ChannelGatesStore | null = null;
@@ -31,13 +32,16 @@ export function unboundEntryAllowed(): boolean { return gateEnabled('unboundEntr
 /** Somebody who needs to follow a change (the tray, Unbound's control view, the windows that show her); returns the way to stop. */
 export function onChannelGatesChanged(listener: () => void): () => void { (listeners ??= new Set()).add(listener); return () => { listeners?.delete(listener); }; }
 
-/** The two window handlers; `directory` is the profile folder. A set tells everyone who follows (a failing listener never blocks the others). */
+/** The two window handlers; `directory` is the profile folder. A gate's set tells everyone who follows (a failing listener never blocks the others); an early row tells its own part through its binding. */
 export function registerChannelGates(host: PartIpc['host'], directory: string): void {
   const gates = channelGates(directory);
-  host('getChannelGates', () => gates.view());
+  // I-307: the section also shows what is on early, on the same two calls (ids `early:<row>`), so the preload does not grow.
+  const view = () => { const early = earlyFeaturesView(); return { ...gates.view(), ...(early ? { early } : {}) }; };
+  host('getChannelGates', view);
   host('setChannelGates', async (id, on) => {
-    const view = await gates.set(id, on);
+    if (typeof id === 'string' && id.startsWith('early:')) { await setEarlyFeature(id.slice(6), on); return view(); }
+    await gates.set(id, on);
     for (const listener of [...(listeners ?? [])]) { try { listener(); } catch { /* a follower's trouble is its own */ } }
-    return view;
+    return view();
   });
 }

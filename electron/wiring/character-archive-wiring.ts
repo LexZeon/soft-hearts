@@ -7,15 +7,21 @@ import { memoryProviderScope } from '../foundation/memory-provider-scope';
 import type { PartIpc } from './ipc-wiring';
 import type { MemoryNeeds } from './memory-wiring';
 
-export function registerCharacterArchive(ipc: PartIpc, needs: Pick<MemoryNeeds, 'store' | 'companion' | 'characterCards'>): void {
+export function registerCharacterArchive(ipc: PartIpc, needs: Pick<MemoryNeeds, 'store' | 'companion' | 'characterCards'>,
+  /** Resolved once no switch is under way (UserProfileManagement.settled). */
+  settled: () => Promise<void>,
+  /** 「允许记录」 now. */
+  recording: () => boolean): void {
   let reader: CharacterArchiveReader | null = null;
   const made = (): CharacterArchiveReader => reader ??= new CharacterArchiveReader({
     profileDirectory: needs.store.directory,
+    shown: async () => { await settled(); return needs.characterCards.getActive().id; },
     card: id => needs.characterCards.publicState().cards.find(card => card.id === id),
     providerScopes: id => characterProviderScopes(id, forgettableProviderScopes(needs.store.current.provider, memoryProviderScope), characterId => needs.companion.memory.providerScopesOf(characterId)),
     noteScope: scope => needs.companion.memory.noteScope(scope),
     noteSegments: now => needs.companion.memory.noteSegments(now),
     relationship: id => needs.companion.relationship.snapshot(id),
+    recording,
     now: () => Date.now(),
   });
   ipc.host('getCharacterArchive', (request: unknown) => made().read(request));

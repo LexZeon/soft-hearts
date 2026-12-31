@@ -28,13 +28,16 @@
 // No module-level side effects: nothing here runs before electron/main.ts has set the profile folder (app.setPath('userData')).
 import { app, screen, type BrowserWindow } from 'electron';
 import type { AppSettings } from '../../shared/contracts';
+import { runMs } from '../../shared/foundation/run-clock';
+import type { OwnLineCause } from '../../shared/voice';
 // 大脑's wiring (step 4h) hands the mood host the stage's visual-behavior source in the ready chain (startCompanion); it reads the Gene
 // hash through here, so that wiring reaches into no other part's inside.
 export { VISUAL_GENE_SHA } from '../../shared/stage/personalize-visual';
 import {
   EmojiSettingsStore, herLifeMotionAllowed, PetPointerInput, PetPresentation, PetTopmostGuard, PetWindowDrag, registerSingleEmojiControls,
-  relayExpressionPreview, resolveHerLifeMotionResource, shownWindowRect, SingleEmojiCues,
+  relayExpressionPreview, resolveHerLifeMotionResource, shownWindowRect, SingleEmojiCues, watchWindowDpi,
 } from '../stage';
+import { flingWatch } from '../mood'; // I-306
 import { SingleEmojiOut } from '../stage/single-emoji-out'; // 2026-11-30: the same emoji while she is out in full screen
 import { SingleEmojiWindow } from '../stage/single-emoji-window'; // direct, not via ../stage: it loads electron's BrowserWindow at import time (electron/stage/index.ts)
 import type { JournalInput } from '../../shared/memory';
@@ -56,7 +59,10 @@ import { bodyModelGeneration, registerStageAuthoringHandlers } from './stage-bod
 import { registerStageModelHandlers, registerStagePhysicsHandlers } from './stage-model-wiring';
 import { registerSoftLinkHandlers } from './soft-link-wiring'; // 2026-12-01: the soft layer's settings page
 import { registerStageWindowHandlers } from './stage-window-wiring';
+import { registerPageLife, watchBubblePage, type BubblePage } from './page-life-wiring';
+import { registerRealLooking } from './real-looking-wiring'; // I-107
 import { startControlAvoidance } from './stage-avoid-wiring';
+import { startKeepDrawing } from './stage-drawing-wiring';
 export { attachPetWindow, herHereNow, herOnScreen, nativeVisibility, onScreen, replySurface, startKeepInArea, syncPetWindow, syncWindowVisibility, togglePet } from './stage-window-wiring';
 export { bodyAuthoring, bodyModelGeneration, bumpBodyModelGeneration, startPersonalizeAuthoring, startPersonalizeStores, syncBodyModel, syncBodySelection,
   verifyVisualGeneTarget, visualAuthoring, visualBehaviors, visualGeneReceipt, withBodyPose } from './stage-body-wiring';
@@ -91,7 +97,7 @@ export interface StageNeeds {
   topmostJournal(outcome: TopmostOutcome, visible: boolean, nth: number): void;
   /** 恢复桌宠 resets click-through with the rest of the pet's presentation: one journal row says so (I-223). */ // no-pet-ok: the settings field is named pet
   readonly appJournal: ClickThroughJournal & { /** 2026-12-01: one row for every standalone emoji (shared/stage/emoji-journal.ts). */ record(input: JournalInput): unknown };
-  noteVisionUserActivity(): void;
+  noteVisionUserActivity(cause: OwnLineCause): void;
   /** 大脑: authoring holds the chat lease while it researches (electron/main.ts reserveCompanionAuthoring). */
   reserveCompanionAuthoring(owner: number, id: string, controller: AbortController, source: 'language-authoring' | 'visual-authoring'): () => void;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
@@ -103,12 +109,14 @@ export interface StageNeeds {
 }
 
 /** What the stage uses of the reply window (its own module is 大脑's: electron/brain/reply-window.ts). */
-export type ReplyWindowPort = ReplyProofSurface & {
+export type ReplyWindowPort = ReplyProofSurface & BubblePage & {
   sync(): void;
   emojiExclusions(): Array<{ x: number; y: number; width: number; height: number }>;
   /** Her head on the screen, or null while it is not in sight. */
   headOnScreen(): { x: number; y: number; r: number } | null;
   setEmojiLayoutListener(listener: () => void): void;
+  /** The bubble's own window, each time it is made (electron/wiring/stage-drawing-wiring.ts). */
+  setWindowListener(listener: (win: BrowserWindow) => void): void;
   /** T-253: the rectangle the bubble keeps clear of (the control window while shown; electron/wiring/stage-avoid-wiring.ts). */
   setAvoidSource(source: (() => ReadonlyArray<{ x: number; y: number; width: number; height: number }> | null) | null): void;
   /** A completion answers with its lifetime (#5). */
@@ -175,7 +183,7 @@ export async function startEmojiSettings(store: SettingsStore): Promise<void> {
 /** Ready-chain step, right after the windows and the reply window are made: the single-emoji window and its cues, dragging, the topmost guard (I-062). */
 export function startStageWindows(pet: BrowserWindow, petReply: ReplyWindowPort): void {
       const emojiImage = (id: EmojiId) => needs.characterStickerHost?.imageFor(id) ?? Promise.resolve(null);
-      singleEmojiWindow = new SingleEmojiWindow(pet, () => petReply?.emojiExclusions() ?? [], singleEmojiContext, Date.now, emojiImage, (id, way) => singleEmojiCues?.answered(id, true, { way }), () => petReply?.headOnScreen() ?? null, // no-pet-ok: startStageWindows' own parameter names
+      singleEmojiWindow = new SingleEmojiWindow(pet, () => petReply?.emojiExclusions() ?? [], singleEmojiContext, runMs, emojiImage, (id, way) => singleEmojiCues?.answered(id, true, { way }), () => petReply?.headOnScreen() ?? null, // no-pet-ok: startStageWindows' own parameter names
         () => { const shown = shownWindowRect(needs.controls); return shown ? [shown] : []; }, (id, why) => singleEmojiCues?.answered(id, false, { why }));
       // 2026-11-30 (docs/claude/2026-11-30-emoji-both-places.md): out in full screen her page draws it beside her head; the companion window is away then.
       const out = () => unbound?.state === 'unbound';
@@ -183,7 +191,7 @@ export function startStageWindows(pet: BrowserWindow, petReply: ReplyWindowPort)
         if (!unbound) return false; // (made after this step, so it is connected here)
         unbound.emoji.answered = (token, shown) => singleEmojiCues?.answered(token, shown, { why: 'no-place' });
         return unbound.emoji.show(value, replyId);
-      } }, emojiImage, Date.now, (id, why) => singleEmojiCues?.answered(id, false, { why }));
+      } }, emojiImage, runMs, (id, why) => singleEmojiCues?.answered(id, false, { why }));
       singleEmojiCues = new SingleEmojiCues({
         context: singleEmojiContext, settings: () => singleEmojiSettings.current,
         available: () => { const { store } = needs; /* read when called */ return !!store.current.model && (out()
@@ -195,14 +203,17 @@ export function startStageWindows(pet: BrowserWindow, petReply: ReplyWindowPort)
         report: row => { needs.appJournal.record({ type: 'emoji', characterId: needs.journalCharacterId(), ...row }); },
       });
       petReply.setEmojiLayoutListener(() => singleEmojiWindow?.sync());
+      watchBubblePage(petReply); // no-pet-ok: startStageWindows' own parameter names
       pet.on('hide', () => singleEmojiCues?.invalidate('hidden'));
       pet.on('minimize', () => singleEmojiCues?.invalidate('hidden'));
-      petWindowDrag = new PetWindowDrag(pet, screen);
+      petWindowDrag = new PetWindowDrag(pet, screen, flingWatch(() => needs.companion?.mood));
+      watchWindowDpi(pet, scale => petWindowDrag?.windowsRescaled(scale)); // DeepSeek c595: Windows says when it rescaled her; the drag undoes only that
       // I-062: she stays above ordinary windows and never fights a topmost window shown after her. The 2 s check only reads the style and
       // repairs a lost one with back-off; she goes to the top of the band only at her own moments: shown, restored, focused (click, drag, touch).
       const topmostGuard = new PetTopmostGuard({ window: () => pet ?? null, wanted: () => needs.store.current.pet.alwaysOnTop, journal: (outcome, visible, nth) => { needs.topmostJournal(outcome, visible, nth); } });
       const ownMoment = () => { topmostGuard.ownMoment(); };
       topmostGuard.start(); pet.on('show', ownMoment); pet.on('restore', ownMoment); pet.on('focus', ownMoment); pet.on('closed', () => topmostGuard.stop());
+      startKeepDrawing(pet, petReply); // no-pet-ok: startStageWindows' own parameter names
       startControlAvoidance(pet, petReply); // no-pet-ok: startStageWindows' own parameter names. T-253: the bubble keeps clear of the control window; she steps aside from its input area (electron/wiring/stage-avoid-wiring.ts)
 }
 
@@ -263,6 +274,8 @@ export function wireStage(given: StageNeeds): PartHandle<Record<string, never>> 
       registerStagePhysicsHandlers(host); // the physics switches (electron/wiring/stage-model-wiring.ts)
       registerSoftLinkHandlers(host, scopedHost); // the soft layer's settings page: what her stage can do, 「试一下」 (electron/wiring/soft-link-wiring.ts)
       registerStageWindowHandlers(host, scopedHost, mutate); // the companion window (electron/wiring/stage-window-wiring.ts)
+      registerRealLooking(scopedHost, { her: () => needs.pet, followsMouse: () => needs.store.current.pet.followMouse, note: kind => needs.companion?.mood.moments.note(kind) ?? false }); // I-107. no-pet-ok: her window's and settings' existing names
+      registerPageLife({ scopedHost }); // each window's page says when its stage is there (electron/wiring/page-life-wiring.ts)
     },
     provides: {},
   };

@@ -12,6 +12,7 @@ import {
   compileCharacterPersona, defaultCharacterMoodTemplate, validateCharacterDraft,
   type CharacterCard, type CharacterDraft, type CharacterTextDraft,
 } from '../shared/cards/character-cards';
+import type { CharacterCardChange } from '../shared/cards/card-fields';
 import { CharacterCardStore, parseCharacterCardText } from '../electron/cards/character-cards';
 import { CharacterCardUpdater, readCharacterCardFile } from '../electron/cards/character-card-update';
 import { CharacterResponseStore } from '../electron/cards/character-response';
@@ -323,7 +324,7 @@ const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(resolv
 function hostFixture(card: CharacterCard = cardOf(LINXI, { slowWarmUp: false })) { // off, so the discussion has a switch to suggest (a card that never named it is)
   const { calls, stream } = fakeStream();
   const published: (UnderstandingView | null)[] = [];
-  const saved: { id: string; draft: CharacterDraft; expected: string }[] = [];
+  const saved: { id: string; draft: CharacterCardChange; expected: string }[] = [];
   let current = card, fingerprint = 'fp-1', n = 0;
   const host = new CharacterUnderstandingHost({
     card: id => id === current.id ? structuredClone(current) : undefined,
@@ -392,7 +393,7 @@ test('saving: the user\'s notes, only the ticked extended values, the warm-up ch
   assert.equal(Object.hasOwn(draft, 'realerEmotions'), false, 'the discussion never turns it on');
   assert.equal(draft.mood!.parameters.weights.close, 1.3);
   assert.equal(draft.mood!.parameters.longing.graceMs, 4 * 3_600_000, 'not ticked: back inside the typical range');
-  assert.equal(draft.personality, LINXI.personality, 'the card\'s own text is never changed');
+  assert.deepEqual(Object.keys(draft).sort(), ['mood', 'slowWarmUp', 'understandingNotes'], 'the change names nothing else: the card\'s own text is never changed');
   assert.equal(f.host.current()!.phase, 'saved');
   // A second discussion; the card changes meanwhile: nothing is saved.
   const again = f.host.start(LINXI_ID, 'manual');

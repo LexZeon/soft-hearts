@@ -16,7 +16,7 @@ import type { UpcomingPart } from '../upcoming/store';
 import { userProfileScopeId } from '../user-profile';
 import type { RecycleStores } from '../recycle-wiring';
 import { captureFiles, type CapturedFiles } from './ports';
-import { restoreFailed, stepFailed } from './safe-steps';
+import { openedAtStart, restoreFailed, stepFailed } from './safe-steps';
 import { movingRel, restoreMovingIfUnchanged, restorePeopleJoined } from './items-wiring';
 
 /** What one connection's chat entry keeps beside its records (every field optional; absent on entries made before 2026-11-26). */
@@ -28,6 +28,7 @@ export interface ChatPartExtras {
   /** The moving memory's file as it was; absent when her profile goes in the same deletion (it rides in the profile entry then). */
   moving?: CapturedFiles;
   peopleJoined?: JoinedPair[];
+  peopleApart?: JoinedPair[];
 }
 
 export interface ChatPartPort {
@@ -41,10 +42,13 @@ const bad = () => new Error('回收站里这一项的数据不完整，原文件
 
 export async function captureChatPart(s: RecycleStores, scope: MemoryScope, recordIds: readonly string[], options: { moving: boolean }): Promise<ChatPartExtras | null> {
   if (!recordIds.length) return null;
+  openedAtStart('memory-notes', s.notes);
   const out: ChatPartExtras = {};
   // Before the notes go. Notes that cannot be told are not pruned either, so nothing is cleared then.
   const joined = await s.notes?.people.joinedClearedWith(scope.characterId, recordIds).catch(() => []) ?? [];
   if (joined.length) out.peopleJoined = joined;
+  const apart = await s.notes?.people.joinedClearedWith(scope.characterId, recordIds, 'apart').catch(() => []) ?? [];
+  if (apart.length) out.peopleApart = apart;
   const notes = s.notes?.recycleCopy(recordIds) ?? null;
   if (notes) out.notes = notes;
   if (s.keywords) {
@@ -64,8 +68,8 @@ export async function captureChatPart(s: RecycleStores, scope: MemoryScope, reco
 }
 
 /**
- * After the records are back. Each step is safe to repeat (a retry after a failure part-way brings nothing twice). Plans and marks come back only
- * while 「允许记录」 is on (off, there are none at all: the switch deleted every list and mark). The merged names come last; what the user decided
+ * After the records are back. Each step is safe to repeat (a retry after a failure part-way brings nothing twice). Plans, marks
+ * and the thing that moved her come back also while 「允许记录」 is off: kept again as they were, and not read until it is on. The merged names come last; what the user decided
  * about the same names since stays (and is said).
  */
 export async function restoreChatPart(s: RecycleStores, scope: MemoryScope, extras: unknown, say?: (code: RecycleRestoreSaid) => void): Promise<void> {
@@ -77,12 +81,12 @@ export async function restoreChatPart(s: RecycleStores, scope: MemoryScope, extr
     await s.notes.recycleRestore(e.notes).catch(stepFailed('memory-notes'));
   }
   if (e.keywords?.length && s.keywords && !await s.keywords.restoreEntries(scope.characterId, e.keywords)) throw restoreFailed(['memory-keywords']);
-  const recording = s.upcomingStore?.recording?.() !== false;
-  if (recording && e.marks && s.upcoming) await s.upcoming.marks.recycleRestore(e.marks).catch(stepFailed('upcoming-marks'));
+  if (e.marks && s.upcoming) await s.upcoming.marks.recycleRestore(e.marks).catch(stepFailed('upcoming-marks'));
   const plans = s.upcomingStore;
-  if (recording && e.plans && e.plans.items.length + e.plans.removed.length && plans?.restoreItems) await plans.restoreItems(e.plans).catch(stepFailed('upcoming-plans'));
+  if (e.plans && e.plans.items.length + e.plans.removed.length && plans?.restoreItems) await plans.restoreItems(e.plans, true).catch(stepFailed('upcoming-plans'));
   if (e.moving) await restoreMovingIfUnchanged(s, scope, e.moving).catch(stepFailed('moving-memory'));
   await restorePeopleJoined(scope.characterId, e.peopleJoined, s, say);
+  await restorePeopleJoined(scope.characterId, e.peopleApart, s, say, true);
 }
 
 /** The port recoverable-forget.ts takes, over the live stores (read at the moment of each call). */

@@ -3,26 +3,12 @@
 // about block of the real control page; never inside the chat itself. Record: docs/claude/2026-11-13-stance-notice.md.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import fs from 'node:fs';
-import ts from 'typescript';
 import { setUiLanguage } from '../shared/foundation/ui-language';
-import { uiHtml, uiMarkup, uiTemplate, uiText } from '../src/foundation/ui-language';
+import { uiText } from '../src/foundation/ui-language';
+import { renderControlsHtml as renderControls } from './helpers/settings-layout';
 import { STANCE_NOTICE } from '../shared/foundation/stance-notice';
 
-// Same extraction as tests/ui-language-entry.test.ts: run the real renderControls without a browser.
-function renderControls(): string {
-  const file = '../src/settings/layout.ts';
-  const raw = fs.readFileSync(new URL(file, import.meta.url), 'utf8');
-  const tree = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true);
-  const declarations = tree.statements.filter(ts.isFunctionDeclaration)
-    .filter(node => ['button', 'toggle', 'number', 'range', 'renderControls'].includes(node.name?.text ?? ''))
-    .map(node => node.getText(tree).replace(/^export /, ''));
-  const body = ts.transpileModule(`${declarations.join('\n')}\nreturn renderControls;`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-  const render = Function('icon', 'renderControlNavigation', 'renderPanelNavigation', 'uiText', 'uiHtml', 'uiMarkup', 'uiTemplate', body)(() => '', () => '', () => '', uiText, uiHtml, uiMarkup, uiTemplate);
-  const app = { innerHTML: '' };
-  render(app);
-  return app.innerHTML;
-}
+// The real renderControls, imported (tests/helpers/settings-layout.ts), runs without a browser.
 
 const count = (text: string, sentence: string) => text.split(sentence).length - 1;
 function between(html: string, from: string, to: string): string {
@@ -35,7 +21,7 @@ function places(html: string, sentence: string) {
   return {
     total: count(html, sentence),
     welcome: count(between(html, 'class="welcome"', 'class="composer-wrap"'), sentence),
-    brain: count(between(html, 'id="providers-connection"', 'id="character-cards-moved"'), sentence),
+    brain: count(between(html, 'id="providers-connection"', 'id="providers-asr"'), sentence),
     about: count(between(html, 'class="about"', 'class="statusbar"'), sentence),
   };
 }

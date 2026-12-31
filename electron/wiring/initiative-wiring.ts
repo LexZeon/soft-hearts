@@ -35,15 +35,17 @@ import { publicSettings, type SettingsStore } from '../settings';
 import type { PartIpc } from './ipc-wiring';
 import type { PartHandle } from './parts-wiring';
 import { registerPrivacyStores, textMemorialHost } from './memory-wiring';
+import { secretSignals, secretSignalStore } from './secret-signal-wiring';
 import { ambientComments, visionGeneration, type SensesNeeds, type SensesProvides } from './senses-wiring';
 import type { SafetyProvides } from './safety-wiring';
 import type { VoiceProvides } from './voice-wiring';
 import { broadcast } from './shell-wiring';
+import { lockRests } from './call-locked-wiring'; // the user locked the screen with the microphone on: no small motion of hers is asked for
 import { unboundNoticedClaims } from './unbound-wiring';
 import { selfLook, senseRouter, wireInitiativeLook } from './initiative-look-wiring';
 import { feeding, give, hands, herFolder, keepsake, ownTime, rps, specialDay, takeMeThere, wireInitiativeTogether } from './initiative-together-wiring';
 import { impulse, innerLoopHost, r20ProactiveOffers, wireInitiativeInnerLoop } from './initiative-inner-loop-wiring';
-import { moments, momentsChatTurn, momentsReplyDone, registerHerAlarms, wireInitiativeMoments } from './initiative-moments-wiring';
+import { moments, momentsChatTurn, momentsNotTold, momentsReplyDone, momentsSpokenTurn, registerHerAlarms, spokenNotTaken, spokenWordsTaken, wireInitiativeMoments } from './initiative-moments-wiring';
 
 type RpsWiring = Parameters<typeof createRps>[0];
 type R20Options = ConstructorParameters<typeof R20ProactiveOffers>[0];
@@ -80,6 +82,8 @@ export interface InitiativeNeeds {
   readonly speechRuntime: VoiceProvides['speechRuntime'];
   readonly ambientSpeakingOwners: SensesProvides['ambientSpeakingOwners'];
   readonly speechPlaybackActivity: VoiceProvides['speechPlaybackActivity'];
+  readonly journalExtras?: { readonly readingLedger?: { readonly waiting: number } }; // I-304: replies of hers still to be read
+  readonly foregroundAsr: Pick<SensesProvides['foregroundAsr'], 'foregroundBusy'>; // I-304: what the user said is being recognised
   // the other parts' functions (electron/main.ts's wrappers; taken once)
   speechScope(): string;
   journalCharacterId(): string | null;
@@ -95,7 +99,7 @@ export interface InitiativeNeeds {
   readonly captureSharedCamera: SensesProvides['captureSharedCamera'];
   lookState: SensesProvides['lookState'];
   visionEligible(): boolean;
-  cancelReplyStyle(id: string): boolean;
+  cancelReplyStyle(id: string, by?: import('../../shared/voice').ReadingCancelBy): boolean;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
   agentInterconnected: SensesNeeds['agentInterconnected'];
   openCodexTaskConfirmation: SafetyProvides['openCodexTaskConfirmation'];
@@ -108,7 +112,7 @@ export interface InitiativeProvides {
   /** One mood publish's claim: the owner of its cue, asked along CUE_CHAIN; the clock reads it as moodCueOwner. */
   claimMoodCue(view: MoodView): MoodCueOwner | null;
   /** Her proactive line and what goes with it go back (inputOnly: the user only typed; the memorial, her hand, what she holds out and R20 stay). */
-  cancelProactiveVision(inputOnly?: boolean, keepLine?: boolean): void;
+  cancelProactiveVision(inputOnly?: boolean, keepLine?: boolean | 'touch'): void;
 }
 
 // ---- state other parts read (live bindings electron/main.ts imports) ----
@@ -117,7 +121,8 @@ export let proactiveSpeechGate!: ProactiveSpeechGate;
 /** Who the last mood publish gave its cue to (electron/initiative/inner-loop/claim.ts); the screen chat starts only on its own. */
 export let moodCueOwner: { id: string; owner: MoodCueOwner | null } | null = null;
 /** The feature files' state, re-exported (live bindings): electron/main.ts and the other parts import 主动's state from here. */
-export { senseRouter, selfLook, rps, feeding, takeMeThere, herFolder, keepsake, ownTime, specialDay, give, hands, innerLoopHost, impulse, r20ProactiveOffers, moments, momentsChatTurn, momentsReplyDone };
+export { senseRouter, selfLook, rps, feeding, takeMeThere, herFolder, keepsake, ownTime, specialDay, give, hands, innerLoopHost, impulse, r20ProactiveOffers, moments, momentsChatTurn, momentsNotTold, momentsReplyDone, momentsSpokenTurn, spokenNotTaken, spokenWordsTaken };
+export { replyShown, setStageAlarms, setStageFollowUp, userTurnBegan, waitNotePort } from './initiative-moments-wiring'; // I-304
 /** Her own proactive line being read (the voice reads it: VoiceNeeds.lastVisionSpeech; the inner loop's lines carry their own guard). */
 export let lastVisionSpeech: { owner: number; id: string; guard?: SensesProvides['visionPresentation'] | ReturnType<typeof createInnerLoopHost>['presentation'] | StageLineGuard } | null = null;
 /** I-209 stage voice: a chime-in's own proof (her bubble on the stage shows exactly this line). */
@@ -146,14 +151,14 @@ export function wireInitiative(given: InitiativeNeeds): PartHandle<InitiativePro
   needs = given;
   const { speechScope, beginInitiativeSpeech, visionEligible, cancelReplyStyle, mutate } = given;
   // T-209: asleep, a line still out is dropped and none commits (the opening choice's own reading of her sleep: "睡着时谁都不开口").
-  proactiveSpeechGate = new ProactiveSpeechGate(Date.now, { resting: () => innerLoopHost.loop.asleep() });
+  proactiveSpeechGate = new ProactiveSpeechGate(() => needs.companion?.mood.clock() ?? Date.now(), { resting: () => innerLoopHost.loop.asleep() });
   // I-040 看一眼、听一下 and I-085 her own look (electron/wiring/initiative-look-wiring.ts).
   wireInitiativeLook(given);
   // G1 猜拳, I-019 喂食, I-051 带我去, I-050 her folder and keepsakes, I-059 special days, I-086 递东西, I-087 牵手 (electron/wiring/initiative-together-wiring.ts).
   wireInitiativeTogether(given);
   // 数据地图 (wiring rewrite step 4d): the stores 主动 owns, handed over once (G1 猜拳, I-087 牵手拉钩, I-086 我们的小东西, I-050 留给你的).
-  registerPrivacyStores('initiative', { recycle: () => ({ rps: rps.store, hands: hands.store, ourThings: give.store, keepsakes: keepsake }),
-    recordingOff: () => ({ rps: rps.store, hands: typeof hands !== 'undefined' ? hands.host : null, reminders: moments?.reminderStore ?? null }) }); // I-188: reminders go with a deleted character
+  registerPrivacyStores('initiative', { recycle: () => ({ rps: rps.store, hands: hands.store, ourThings: give.store, keepsakes: keepsake, secretSignals: secretSignalStore }),
+    recordingOff: () => ({ rps: rps.store, hands: typeof hands !== 'undefined' ? hands.host : null }) });
   // L1 the inner loop, 松绑 her urge; R20 offers are made later, by the ready chain (electron/wiring/initiative-inner-loop-wiring.ts).
   const { initR20ProactiveOffers } = wireInitiativeInnerLoop(given);
   // I-188 她认出的时刻: the moments read the inner loop's sleep and rest-reminder night (electron/wiring/initiative-moments-wiring.ts).
@@ -182,7 +187,7 @@ export function wireInitiative(given: InitiativeNeeds): PartHandle<InitiativePro
   function claimMoodCue(view: MoodView): MoodCueOwner | null {
     const cue = view.snapshot.cue;
     let claimant: MoodCueOwner | null = null;
-    for (const step of CUE_CHAIN) { claimant = step.claims(cue, view); if (claimant !== null) break; }
+    if (cue?.kind !== 'motion' || !lockRests()) for (const step of CUE_CHAIN) { claimant = step.claims(cue, view); if (claimant !== null) break; }
     moodCueOwner = cue ? { id: cue.id, owner: claimant } : null;
     return claimant;
   }
@@ -194,8 +199,11 @@ export function wireInitiative(given: InitiativeNeeds): PartHandle<InitiativePro
     lastVisionSpeech = { owner: sender, id, guard: innerLoopHost.presentation };
     return true;
   }
-  /** `keepLine` (I-174 item 3: your input, a touch): her line being said now goes on; what has not started yet is still dropped. */
-  function cancelProactiveVision(inputOnly = false, keepLine = false): void {
+  /**
+   * `keepLine` (I-174 item 3: your input, a touch): her line being said now goes on; what has not started yet is still dropped. 'touch': your
+   * hand again while she is thinking of her answer to a touch: that answer goes on too (2026-12-21: pinching her twice threw it away).
+   */
+  function cancelProactiveVision(inputOnly = false, keepLine: boolean | 'touch' = false): void {
     if(!inputOnly)textMemorialHost?.cancel();
     if(!inputOnly&&typeof hands!=='undefined')hands.host.cancel(); // I-087: her reach goes back quietly
     if(!inputOnly&&typeof give!=='undefined')give.host.cancel(); // I-086: what she holds out goes back quietly (nothing is written); the guard keeps tests that lift this function out working
@@ -208,7 +216,7 @@ export function wireInitiative(given: InitiativeNeeds): PartHandle<InitiativePro
       cancelReplyStyle(previous.id);
       broadcast('desk:vision-initiative', { type: 'cancel', id: previous.id });
     }
-    proactiveSpeechGate.cancel();
+    if (keepLine !== 'touch' || !innerLoopHost?.loop.answeringTouch) proactiveSpeechGate.cancel();
     needs.proactiveVision.cancel();
     needs.cameraSamples.cancel();
   }
@@ -234,7 +242,7 @@ export function wireInitiative(given: InitiativeNeeds): PartHandle<InitiativePro
       host('setInnerLoop', value => mutate(async () => {
         const { store } = needs; // read when called
         if (typeof value !== 'boolean') throw new Error('内心循环开关不正确。');
-        if (store.current.innerLoop !== value) await store.persist({ ...store.current, innerLoop: value });
+        if (store.current.innerLoop !== value) await store.update(current => ({ ...current, innerLoop: value }));
         if (!value) innerLoopHost.loop.cancel();
         broadcast('desk:settings', publicSettings(store.current));
         const view = innerLoopHost.view(); broadcast('desk:inner-loop', view); return view;
@@ -261,6 +269,6 @@ export function wireInitiative(given: InitiativeNeeds): PartHandle<InitiativePro
         return true;
       }, false);
     },
-    provides: { initR20ProactiveOffers, claimMoodCue, cancelProactiveVision },
+    provides: { initR20ProactiveOffers: () => { secretSignals?.start(); initR20ProactiveOffers(); }, claimMoodCue, cancelProactiveVision }, // 暗号: read once the profile folder is known
   };
 }

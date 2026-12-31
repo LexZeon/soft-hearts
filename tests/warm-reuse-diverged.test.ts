@@ -15,6 +15,7 @@ import { sessionIdleRule } from '../electron/brain/claude-session-idle';
 import { longChatMessages } from '../electron/brain/long-chat/host';
 import { isLeakedDraft } from '../electron/brain/long-chat/history';
 import { i139ChatEdge } from '../electron/brain/i139-chat';
+import { cardLanguageOf } from '../shared/foundation/character-card';
 import { MemoryStore } from '../electron/memory/memory';
 import { LONG_CHAT_KNOBS } from '../shared/behaviors/long-chat/knobs';
 import { UnboundBubbleHold, type HeldBubbleEvent } from '../electron/unbound/bubble-hold';
@@ -33,8 +34,9 @@ process.stdin.on("data", chunk => {
 function handle(message) {
   if (message.type !== "user") return;
   turn++;
-  const said = JSON.stringify(message.message.content);
-  const text = said.includes("#en") ? "Hah? Turn " + turn + " and you are still here. Fine, I suppose I can keep you company a little longer."
+  const said = JSON.stringify(message.message.content).slice(-400);
+  const text = said.includes("#note") && turn === 1 ? "用户想听安慰，回复要轻一点。" : said.includes("#mix") ? "好呀，那就 mix 一下：I was waiting by the window for you the whole evening, you know."
+    : said.includes("#en") ? "Hah? Turn " + turn + " and you are still here. Fine, I suppose I can keep you company a little longer."
     : "第" + turn + "轮回复。今天也辛苦了，慢慢说，我在听。";
   if (turn === 1) out({ type: "system", subtype: "init", tools: [], mcp_servers: [] });
   out({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } });
@@ -61,7 +63,7 @@ async function withWorld(language: string | undefined, run: (world: World) => Pr
   await memory.load();
   const infos: ClaudeTimingInfo[] = [];
   const dispatched = new Map<string, number>(), first = new Map<string, number>();
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {},
     timing: { dispatched: (id, info) => { infos.push(info); dispatched.set(id, performance.now()); }, firstDelta: id => { first.set(id, performance.now()); } }, ...extra });
   let turn = 0;
@@ -107,16 +109,43 @@ test('One (English): her English replies stay in the window, so every next turn 
   });
 });
 
-test('the cause: without the card language an English reply is judged a leaked draft, the window ends before it and the turn starts cold', async () => {
-  const reply = { role: 'assistant' as const, content: 'Hah? Turn 1 and you are still here. Fine, I suppose I can keep you company a little longer.' };
-  assert.equal(isLeakedDraft(reply), true, 'a Chinese chat keeps the English-run rule (measured on her real chat)');
-  assert.equal(isLeakedDraft(reply, { language: 'en' }), false, 'an English card is not judged by it');
-  assert.equal(isLeakedDraft({ role: 'assistant', content: 'Fine. <sh-state-abc>x' }, { language: 'en' }), true, 'internal tags still count for an English card');
-  await withWorld(undefined, async world => {
+// 2026-12-30 (docs/claude/2026-12-30-english-asked.md). The rule "a long run of English letters is a
+// leaked draft" is gone: whatever language she answers in, on whatever card, her words stay.
+test('a Chinese card asked to speak English: four English turns, a mixed one and back to Chinese are all warm, and she sees her own words', async () => {
+  await withWorld('zh-CN', async world => {
     const turns: Sent[] = [];
-    for (let index = 0; index < 3; index++) turns.push(await world.send(`#en 第${index + 1}句`));
-    assert.deepEqual(world.infos.map(info => info.reuse), ['first', 'diverged-short', 'diverged-short'], 'what the dev journal showed on 11-21');
-    console.info(`[warm-reuse] without the language (the 11-21 build), first char (fake claude): turn 1 ${turns[0].firstCharMs.toFixed(0)} ms, turns 2-3 median ${median(turns.slice(1).map(turn => turn.firstCharMs)).toFixed(0)} ms`);
+    for (const text of ['#en 用英文说', '#en again', '#en 再说一遍那句', '#en ok', '#mix 中英混着说', '说回中文吧', '好']) turns.push(await world.send(text));
+    assert.deepEqual(world.infos.map(info => info.reuse), ['first', 'warm', 'warm', 'warm', 'warm', 'warm', 'warm']);
+    const last = turns.at(-1)!.messages;
+    for (const earlier of turns.slice(0, -1)) assert.ok(last.some(message => message.role === 'assistant' && message.content === earlier.output), earlier.output);
+  });
+});
+
+test('her words in any language are kept by the sieve; tags and notes to herself are not, and cost no cold start', async () => {
+  for (const said of ['Hah? You are still here. Fine, I suppose I can keep you company a little longer.', "Je t'attendais toute la soirée près de la fenêtre, tu sais.",
+    'Te estuve esperando junto a la ventana toda la tarde, ya lo sabes.', '我刚才一直在窗边等你，等了好久好久呀。'])
+    assert.equal(isLeakedDraft({ role: 'assistant', content: said }), false, said);
+  assert.equal(isLeakedDraft({ role: 'assistant', content: 'Fine. <sh-state-abc>x' }), true);
+  assert.equal(isLeakedDraft({ role: 'assistant', content: '用户想听安慰，回复要轻一点。' }), true);
+  await withWorld('zh-CN', async world => {
+    await world.send('#note');
+    const second = await world.send('嗯');
+    await world.send('然后呢');
+    assert.ok(!second.messages.some(message => message.role === 'assistant'), 'the note stays out of the window');
+    assert.deepEqual(world.infos.map(info => info.reuse), ['first', 'warm', 'warm'], 'and the process that wrote it is kept');
+  });
+});
+
+// 2026-12-27 (docs/claude/2026-12-27-cards-elsewhere.md): an imported English card names no language; its own words say it is English.
+test('an imported English card with no language: six turns, she sees all her own replies and only the first starts cold', async () => {
+  const card = { name: 'Mira', description: 'She is the keeper of a small lighthouse and you are the one who comes to visit her at night.', personality: 'dry, kind' };
+  await withWorld(cardLanguageOf(card), async world => {
+    const turns: Sent[] = [];
+    for (let index = 1; index <= 6; index++) turns.push(await world.send(`line ${index} #en`));
+    const mine = turns.at(-1)!.messages.filter(message => message.role === 'assistant').length;
+    console.info(`[warm-reuse] unlabelled English card: replies of hers in the sixth window ${mine}/5, starts ${world.infos.map(info => info.reuse).join(' ')}`);
+    assert.equal(mine, 5);
+    assert.deepEqual(world.infos.map(info => info.reuse), ['first', 'warm', 'warm', 'warm', 'warm', 'warm']);
   });
 });
 

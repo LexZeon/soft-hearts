@@ -15,13 +15,13 @@ export const memory = (initial: Record<string, string> = {}) => { const map = ne
 
 export const RUNTIME: RuntimeState = { voiceInput: false, screenSharing: false, cameraSharing: false, voiceOwner: null, cameraOwner: null };
 
-export function smallWindow(t: TestContext) {
+export function smallWindow(t: TestContext, desktop: Record<string, unknown> = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const observers: Array<{ run(): void }> = [];
   Object.defineProperty(globalThis, 'MutationObserver', { configurable: true, writable: true, value: class { constructor(readonly run: () => void) { observers.push(this); } observe() {} disconnect() {} } });
   t.after(() => { Reflect.deleteProperty(globalThis, 'MutationObserver'); });
   const calls: string[] = [];
-  const dom = installPetWindow(t, { openControls: async () => { calls.push('openControls'); }, updatePetReply: async () => undefined, setPetWindowOperation: async () => undefined });
+  const dom = installPetWindow(t, { openControls: async () => { calls.push('openControls'); }, updatePetReply: async () => undefined, setPetWindowOperation: async () => undefined, ...desktop });
   renderPet(dom.app as unknown as HTMLElement);
   let cameraPanelOpen = false;
   const handle = (name: string) => ({ isOpen: () => name === 'camera' && cameraPanelOpen, close() { calls.push(`close:${name}`); } });

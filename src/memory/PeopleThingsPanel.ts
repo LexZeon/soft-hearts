@@ -17,7 +17,7 @@ registerUiMessages({
     '待确认': 'To confirm', '她拿不准这两个是不是同一个，你说了算：': 'She is not sure these are the same one; you decide:',
     '是同一个': 'Same one', '不是': 'Not the same', '「{0}」和「{1}」是同一个吗？': 'Are “{0}” and “{1}” the same one?',
     '人': 'person', '事': 'thing', '叫法：': 'Also called: ', '{0} 次聊天 · 最近 {1}': 'in {0} chats · last {1}',
-    '改名': 'Rename', '合并…': 'Merge…', '删掉': 'Delete', '确定删掉？': 'Really delete?', '确定': 'OK', '取消': 'Cancel',
+    '改名': 'Rename', '合并…': 'Merge…', '删掉': 'Delete', '确定删掉？': 'Really delete?', '只从这一页和按叫法想起里去掉；聊天和笔记都不动，她还可能提到。去掉以后撤不回来。': 'This only takes it off this page and out of recalling by name. The chats and notes stay as they are, so she may still bring it up. It cannot be undone.', '确定': 'OK', '取消': 'Cancel',
     '拆出': 'Split off', '合并到这个': 'Merge into this one', '选一个要和「{0}」合并的：': 'Pick the one to merge with “{0}”:',
     '新名字（最多 24 个字）': 'New name (up to 24 characters)',
   },
@@ -135,6 +135,7 @@ export class PeopleThingsPanel {
       text.append(names);
     }
     text.append(this.el('div', 'people-things-meta', words.meta, 'meta'));
+    if (this.confirming === row.key) text.append(this.el('div', 'people-things-meta', uiText('只从这一页和按叫法想起里去掉；聊天和笔记都不动，她还可能提到。去掉以后撤不回来。'), 'delete-reaches')); // it only records that the names are not to be used (people-things/host.ts)
     box.append(text);
     const actions = this.el('div', 'people-things-actions');
     if (this.mergeFrom && this.mergeFrom.key !== row.key) {

@@ -79,19 +79,19 @@ test('impulse: relative to the card baseline, by the card personality, and each 
 
 const OPEN: FloorInput = { asleep: false, quiet: false, presence: 'ok', canExpress: true, unanswered: 0 };
 
-test('floor: night, not now, a meeting, away and an unanswered line each stop talk; a glance only stops for night and not now', () => {
+test('floor: night, not now, a meeting, away each stop talk (an unanswered line does not, I-309); a glance only stops for night and not now', () => {
   assert.equal(initiativeFloor('talk', OPEN), null);
   assert.equal(initiativeFloor('talk', { ...OPEN, quiet: true }), 'night');
   assert.equal(initiativeFloor('talk', { ...OPEN, canExpress: false }), 'not-now');
   assert.equal(initiativeFloor('talk', { ...OPEN, presence: 'meeting' }), 'meeting');
   assert.equal(initiativeFloor('talk', { ...OPEN, presence: 'no' }), 'away');
-  assert.equal(initiativeFloor('talk', { ...OPEN, unanswered: 1 }), 'unanswered');
+  assert.equal(initiativeFloor('talk', { ...OPEN, unanswered: 1 }), null);
   assert.equal(initiativeFloor('glance', { ...OPEN, quiet: true }), 'night');
   assert.equal(initiativeFloor('glance', { ...OPEN, canExpress: false }), 'not-now');
   assert.equal(initiativeFloor('glance', { ...OPEN, presence: 'meeting', unanswered: 3 }), null);
   // Through the whole regulation: whatever she rolls, a blocked talk is never chosen.
   const strong = impulseNow(input({ ...warm(), values: { ...base(), O: at(95), D: at(90) }, longing: 95 }));
-  for (const floor of [{ ...OPEN, quiet: true }, { ...OPEN, canExpress: false }, { ...OPEN, presence: 'meeting' as const }, { ...OPEN, presence: 'no' as const }, { ...OPEN, unanswered: 1 }]) {
+  for (const floor of [{ ...OPEN, quiet: true }, { ...OPEN, canExpress: false }, { ...OPEN, presence: 'meeting' as const }, { ...OPEN, presence: 'no' as const }]) {
     const random = seeded(7);
     for (let i = 0; i < 300; i++) {
       const decision = regulateInitiative({ impulse: strong, floor, balance: 1, busy: false, humOffered: true }, random);
@@ -146,7 +146,7 @@ function fakeHost(over: Partial<Fake> = {}, seed = 11) {
   return { f, host, run };
 }
 
-test('host floor: asleep there is no reach at all; at night, in a meeting, away, typing or hidden, or unanswered she never asks to talk', () => {
+test('host floor: asleep there is no reach at all; at night, in a meeting, away, typing or hidden she never asks to talk; unanswered she asks less', () => {
   const asleep = fakeHost({ asleep: true });
   asleep.run(6 * HOUR);
   assert.deepEqual([asleep.f.talks.length, asleep.f.glances.length, asleep.f.rows.length], [0, 0, 0]);
@@ -160,11 +160,19 @@ test('host floor: asleep there is no reach at all; at night, in a meeting, away,
     assert.equal(h.f.talks.length, 0, name);
     assert.ok(h.f.rows.some(row => row.why === 'floor' && row.floor === name), `${name}: ${JSON.stringify(h.f.rows.slice(0, 3))}`);
   }
-  const unanswered = fakeHost();
-  unanswered.f.mood = { ...unanswered.f.mood, unanswered: 1 };
-  unanswered.run(6 * HOUR);
-  assert.equal(unanswered.f.talks.length, 0, 'no chasing after an unanswered line');
-  assert.ok(unanswered.f.glances.length > 0, 'a glance is not chasing');
+  // I-309: an unanswered line is no hard stop; each one presses the wish, so over many days she asks, and clearly less.
+  const count = (unanswered: number) => {
+    let talks = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const h = fakeHost({}, seed);
+      h.f.mood = { ...h.f.mood, unanswered };
+      h.run(12 * HOUR);
+      talks += h.f.talks.length;
+    }
+    return talks;
+  };
+  const none = count(0), one = count(1), two = count(2);
+  assert.ok(one > 0 && one < none * 0.7 && two < one, `${none} > ${one} > ${two}`);
   // The same "held back" again and again is one journal row, not a stream.
   const night = fakeHost({ quiet: true });
   night.run(8 * HOUR);
@@ -511,4 +519,24 @@ test('journal: the initiative row is closed values only, in both languages', () 
       assert.ok(!/[一-鿿]/u.test(english), english);
     }
   } finally { setUiLanguage('zh-CN'); }
+});
+
+test('the clock set back: she still comes to you, instead of staying away for the jump', () => {
+  const h = fakeHost({});
+  h.run(12 * HOUR);
+  const before = h.f.talks.length;
+  assert.ok(before > 0);
+  h.f.now -= 30 * 24 * HOUR;
+  h.run(12 * HOUR);
+  assert.ok(h.f.talks.length > before, `${before} then ${h.f.talks.length}`);
+});
+
+test('the clock set back while her line waits for an answer: your answer is not taken for silence', () => {
+  const h = fakeHost({});
+  h.run(MINUTE);
+  h.host.spoke('在忙什么呀', 'line-9');
+  h.f.now -= HOUR; h.run(MINUTE);
+  h.f.mood = { ...h.f.mood, lastInteractionAt: h.f.now }; // you answered her
+  h.run(3 * HOUR);
+  assert.ok(!h.f.lifts.some(l => JSON.stringify(l).includes('spoke-unanswered') && JSON.stringify(l).includes('line-9')), JSON.stringify(h.f.lifts));
 });

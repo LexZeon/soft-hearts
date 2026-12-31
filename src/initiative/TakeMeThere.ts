@@ -1,6 +1,7 @@
 // 「带我去」 button (I-051, shared/initiative/take-me-there.ts): shown under her reply where a setting card would be. DOM by textContent only;
 // the one thing a tap does is ask the host to open a page (the host decides, a closed set of ids). It never changes a setting.
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { focusBack } from '../foundation/focus-back';
 import { TAKE_ME_THERE, isTakeMeThereAnchor, isTakeMeThereCharacter, isTakeMeThereId, type TakeMeThereRequest, type TakeMeThereView } from '../../shared/initiative/take-me-there';
 import { CONTROL_NAVIGATION, isNavigationGroup, type ControlNavigationLeaf, type ControlNavigationNode } from '../settings';
 
@@ -62,16 +63,26 @@ export class TakeMeThereOffers {
     if (this.ports.prepend) container.prepend(root); else container.append(root);
   }
 
-  clear(): void { this.shown?.root.remove(); this.shown = null; }
+  clear(): void {
+    const root = this.shown?.root, back = focusBack(root, root?.ownerDocument?.getElementById('chat-input'));
+    root?.remove(); this.shown = null;
+    back();
+  }
 
   private async tap(view: TakeMeThereView, button: HTMLButtonElement): Promise<void> {
     const shown = this.shown;
     if (!shown || shown.offerId !== view.offerId || shown.busy) return;
-    shown.busy = true; button.disabled = true;
+    shown.busy = true;
+    const back = focusBack(shown.root, shown.root.ownerDocument?.getElementById('chat-input')); // a disabled button loses the focus
+    button.disabled = true;
     try {
       if (!await this.ports.go({ offerId: view.offerId, destination: view.destination })) this.clear(); // Expired or stale: the button goes.
     } catch (error) { this.ports.error?.(String(error instanceof Error ? error.message : error)); }
-    finally { shown.busy = false; button.disabled = false; }
+    finally {
+      shown.busy = false; button.disabled = false;
+      if (this.shown !== shown) back(); // the button is gone
+      else if (button.ownerDocument?.activeElement === button.ownerDocument?.body) button.focus?.({ preventScroll: true });
+    }
   }
 }
 

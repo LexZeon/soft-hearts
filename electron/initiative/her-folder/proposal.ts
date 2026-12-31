@@ -4,6 +4,7 @@
 //   the whole text…</sh-file-NONCE>
 // The first line is a strict JSON header; everything after it is the file's text as she wrote it (no escaping to get wrong).
 import { HER_FOLDER_FILE_MAX_BYTES } from '../../../shared/initiative/her-folder';
+import type { HerFolderShown } from './store';
 
 export type HerFileOp = 'write' | 'append' | 'delete';
 export interface HerFileProposal { op: HerFileOp; name: string; content: string }
@@ -39,18 +40,28 @@ const escapeData = (text: string) => text.replace(/[<>&]/gu, c => ({ '<': '\\u00
 
 export interface HerFolderTurnData {
   files: readonly { name: string; bytes: number; hers: boolean }[];
-  /** A file the user's message names, with its text (cut), so she can change it. */
-  named?: { name: string; text: string } | null;
+  /** A file the user's message names, with its text (all of it, or the start and the full length), or why none is given. */
+  named?: ({ name: string } & HerFolderShown) | null;
+  /** The folder could not be listed this turn: what is in it is not known (never "empty"). */
+  unreadable?: boolean;
   /** I-247: this is the folder she asked for and the app made for her (hers alone), not the one the user chose for every character. */
   own?: boolean;
 }
 
+const NO_TEXT = { long: '超过 200 KB', encoding: '读不出（不是 UTF-8 文字）', unreadable: '这次没读出来' } as const;
+
+function namedFact(named: NonNullable<HerFolderTurnData['named']>): string {
+  if ('why' in named) return `用户提到的文件「${named.name}」${NO_TEXT[named.why]}，内容这次没有给你${named.why === 'unreadable' ? '' : '，应用不会改它'}。`;
+  const cut = named.total === undefined ? '' : `（这只是开头 ${named.text.length} 字，全文 ${named.total} 字，后面的这次没有给你；对它整篇换（write）应用不会执行，原文件不会动）`;
+  return `用户提到的文件「${named.name}」现在的内容${cut}：\n${named.text}`;
+}
+
 /** This turn's instruction; `start`/`end` carry the turn's nonce. */
 export function herFolderInstruction(start: string, end: string, data: HerFolderTurnData): string {
-  const files = data.files.length
+  const files = data.unreadable ? '（这会儿打不开这个文件夹，里面有什么看不到）' : data.files.length
     ? data.files.map(file => `${file.name}（${Math.max(1, Math.round(file.bytes / 1024))} KB，${file.hers ? '你写的' : '用户放的'}）`).join('；')
     : '（还是空的）';
-  const named = data.named ? `\n用户提到的文件「${data.named.name}」现在的内容：\n${data.named.text}` : '';
+  const named = data.named ? `\n${namedFact(data.named)}` : '';
   return (data.own ? '【她的文件夹】这是你开口要、用户点了「好」以后应用给你新建的文件夹，只归你。你自己没有工具，由应用替你放文件。' : '【她的文件夹】用户给了你一个只属于你的文件夹。你自己没有工具，由应用替你放文件。')
     + '用户让你写、记、留点什么，或你自己想留下点什么时：正文里自然地告诉用户你放了什么（只说一次，不要说路径）；'
     + `然后紧接在状态尾注之后附加且仅附加一次：${start}{"op":"write","name":"给你的信.md"}\n文件全文${end}。`

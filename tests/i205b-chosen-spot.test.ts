@@ -11,18 +11,20 @@ import type { LifeSpot } from '../shared/unbound/life/action';
 
 const MIN = 60_000;
 
-function world() {
+type At = { xM: number; depthM: number };
+function world(stage?: { stand(spot: LifeSpot, link: LifeLink): At | null; heard(at: At): void; arrived(): void }) {
   const state = { now: 1_000_000, here: { across: 0.5, size: 4.275 / (8 + 0.55) } as LifeSpot, sleepy: 0, sent: [] as LifeCommand[],
     readings: { idleSeconds: 5, state: 'busy', pose: null, activity: null, talkedAt: null, sound: null } as Partial<LifeReadings> };
   const ports: LifePorts = {
     clock: () => state.now, random: () => 0.5, readings: () => state.readings,
-    asleep: () => false, inCall: () => false, waiting: () => false, typing: () => false, readingAloud: () => false, playing: () => false,
+    asleep: () => false, inCall: () => false, waiting: () => false, typing: () => false, readingAloud: () => false,
     mood: () => ({ ...NEUTRAL_MOOD, A: state.sleepy }), lastInteractionAt: () => null, answered: () => true, every: () => () => {}, journal: () => {},
   };
   const link: LifeLink = {
     shown: () => true, fullscreen: () => false, out: () => true, send: command => state.sent.push(command), here: () => state.here,
     toWorld: spot => ({ xM: (spot.across - 0.5) * 3, depthM: 4.275 / spot.size - 0.55 }), arrived: () => {}, peekActive: () => false, interruptPeek: () => {}, changed: () => {}, taskbar: () => true,
   };
+  if (stage) { link.stand = spot => stage.stand(spot, link); link.heard = stage.heard; link.arrived = stage.arrived; }
   const host = new LifeHost(ports, link);
   const run = (seconds: number) => { for (let i = 0; i < seconds; i++) { state.now += 1_000; host.tick(); } };
   const starts = () => state.sent.filter((c): c is Extract<LifeCommand, { type: 'start' }> => c.type === 'start');
@@ -99,4 +101,18 @@ test('tired (sleepy corner): the rule still applies during the window, as today'
   assert.notEqual(w.placeNotNow(), null);
   w.state.sleepy = 0.95; w.run(2);
   assert.equal(w.placeNotNow(), null, 'the tired corner is not blocked by her choice');
+});
+
+// 2026-12-25 review: you tell her where to go while she is still walking. The walk she breaks off ends where it brakes (the stage forgets what was asked
+// there, electron/unbound/her-place.ts arrived); the walk that then starts is still the one you asked for, so she is not sent aside from it.
+test('a go-word while she walks: the walk that starts after it is still marked as the one you asked for', () => {
+  let told: { xM: number; depthM: number } | null = null;
+  const w = world({ stand: (spot, link) => (told = link.toWorld(spot)), heard: at => { told = at; }, arrived: () => { told = null; } });
+  w.run(2);
+  assert.equal(w.host.goAsk({ goBeat: 'go-left' }), 'go'); w.run(1); // she walks
+  assert.equal(w.host.goAsk({ goBeat: 'go-right' }), 'go'); // she brakes first
+  w.finish(); w.run(1); // the broken-off walk ends; the new one starts
+  assert.equal(w.starts().length, 2);
+  const walk = w.starts().at(-1)!.plan.walk!;
+  assert.deepEqual(told, { xM: walk.xM, depthM: walk.depthM });
 });

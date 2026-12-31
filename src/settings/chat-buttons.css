@@ -1,0 +1,73 @@
+/* The secondary actions follow readable.css. Only the chat tab gets these sizes:
+   the small window also uses the voice controls. Keep hidden, disabled and focus
+   behaviour from style.css, and the call's active colour. */
+#tab-chat {
+  & :is(#new-chat, .suggestions button, #attach-screen, #attach-camera, #stop-chat,
+        .voice-talk-actions button, .voice-call-button, .voice-call-devices button) {
+    min-height: 32px;
+    max-width: 100%;
+    padding: 5px 8px;
+    gap: 5px;
+    font-size: 12px;
+    line-height: 1.5;
+    border-radius: var(--sh-radius-s);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  & :is(#new-chat, .suggestions button, #attach-screen, #attach-camera) {
+    background: var(--sh-raise);
+    border: 1px solid var(--sh-line);
+    color: var(--sh-text);
+  }
+  & :is(#new-chat, .suggestions button, #attach-screen, #attach-camera):hover:not(:disabled) {
+    background: var(--sh-hover-solid);
+    border-color: var(--sh-line-strong);
+  }
+  & #send-chat:hover:not(:disabled) { background: var(--sh-accent-hover); }
+  & #stop-chat:hover:not(:disabled) { border-color: var(--sh-danger); }
+
+  & .panel-heading > div { min-width: 0; overflow-wrap: anywhere; }
+  & #new-chat { flex: none; max-width: 48%; }
+  & .suggestions { max-width: 100%; justify-content: center; }
+
+  /* The attachment group wraps within the remaining width. Send/stop keeps
+     its place at the end, including when the English labels need two rows. */
+  & .composer-tools { gap: 8px; padding-top: 6px; }
+  & .composer-tools > div { flex: 1 1 0; gap: 6px; }
+  & :is(#send-chat, #stop-chat) { flex: none; }
+  & :is(#new-chat, #attach-screen, #attach-camera, #stop-chat) svg { width: 14px; height: 14px; }
+  & .voice-action-slot { min-width: 0; }
+  & .voice-talk-actions { gap: 6px; }
+  & .attachment button { min-width: 32px; min-height: 32px; }
+}
+
+/* The smallest window with the mood observer open (developer mode): the English buttons take a second row, so the text box gives up that
+   much, and the input row stays inside the page (tests/control-chat-layout.test.mjs, 948×620). */
+@media (max-height: 660px) {
+  .mood-observer-host #tab-chat .composer-wrap textarea { height: 56px; padding-top: 8px; }
+}
+
+/* Navigation gives the log temporary focus, including on programmatic entry.
+   Show the reading edge, not a frame touching the composer. Keep the system
+   outline in forced colours and the buttons' own rings in all modes. */
+@media (forced-colors: none) {
+  #tab-chat .messages[tabindex="-1"]:focus-visible {
+    outline: none;
+    box-shadow: inset 3px 0 var(--sh-accent);
+  }
+}
+
+/* Leave the welcome note above the composer on shorter control windows. */
+@media (max-height: 720px) {
+  #tab-chat .welcome { padding-bottom: 4px; }
+  #tab-chat .welcome-mark { width: 32px; height: 32px; margin-bottom: 8px; }
+  #tab-chat .welcome-mark svg { width: 18px; height: 18px; }
+  #tab-chat .welcome p { margin-top: 4px; }
+  #tab-chat .welcome :is(.suggestions, .welcome-note) { margin-top: 8px; }
+}
+
+/* Three lines of English welcome copy fit without scrolling the star out of view. */
+@media (960px <= width <= 1100px) and (max-height: 720px) {
+  #tab-chat .messages:has(> .welcome) { padding-bottom: 5px; }
+}

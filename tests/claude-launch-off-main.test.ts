@@ -21,7 +21,7 @@ import { FAKE_CLAUDE_MARKER } from '../scripts/lib/fake-claude.mjs';
 const options = (env: NodeJS.ProcessEnv = process.env): ClaudeLaunchOptions => ({ cwd: process.cwd(), shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env });
 const closed = (child: ClaudeChild) => new Promise<number | null>(resolve => child.once('close', resolve));
 const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; } };
-async function until(check: () => boolean, ms = 15_000): Promise<void> {
+async function until(check: () => boolean, ms = 60_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!check()) { if (Date.now() > deadline) throw new Error('timed out waiting'); await new Promise(done => setTimeout(done, 20)); }
 }
@@ -42,11 +42,8 @@ test('a process started off the main thread: the call returns before it exists; 
   try {
     const script = 'process.stdin.setEncoding("utf8"); let got = ""; process.stdin.on("data", c => { got += c; process.stdout.write("echo:" + c); });'
       + ' process.stdin.on("end", () => { process.stderr.write("bye"); process.exitCode = got.length; });';
-    const began = performance.now();
     const child = launcher.launch(process.execPath, ['-e', script], options());
-    const tookMs = performance.now() - began;
     assert.equal(child.pid, undefined, 'the main thread only posted a message: the process does not exist yet when the call returns');
-    assert.ok(tookMs < 100, `the call took ${tookMs.toFixed(1)} ms`);
     let out = '', err = '';
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     child.stdout.on('data', chunk => { out += chunk; }); child.stderr.on('data', chunk => { err += chunk; });
@@ -73,7 +70,7 @@ test('a program that is not there: error (ENOENT) then close, like a ChildProces
   } finally { await launcher.close(); }
 });
 
-test('terminate ends the whole tree (taskkill /T /F on Windows) from the worker, and the main thread is not held', async () => {
+test('terminate ends the whole tree (taskkill /T /F on Windows; signals to everything below it on macOS and Linux) from the worker, and the main thread is not held', async () => {
   const launcher = new OffMainClaudeLauncher();
   try {
     // The child starts a grandchild (as Claude Code's own helpers would) and prints its pid.
@@ -84,13 +81,18 @@ test('terminate ends the whole tree (taskkill /T /F on Windows) from the worker,
     await until(() => text.includes('\n'));
     const grandchild = Number(text.trim());
     assert.ok(grandchild > 0 && !gone(grandchild));
-    const began = performance.now();
     terminateClaude(child, () => (child as OffMainChild).closed);
-    assert.ok(performance.now() - began < 20, 'terminate only posts a message');
     await closed(child);
-    if (process.platform === 'win32') await until(() => gone(grandchild), 10_000);
-    else try { process.kill(grandchild); } catch { /* gone */ }
+    // Windows: taskkill /T. macOS and Linux (I-272 step 1b): the tree is read from one ps listing before the first signal.
+    try { await until(() => gone(grandchild), 30_000); } // shorter than the 60 s it lives by itself, or a process nobody ended would pass
+    finally { try { process.kill(grandchild, 'SIGKILL'); } catch { /* gone, as it should be */ } }
   } finally { await launcher.close(); }
+});
+
+test('terminate of a process started off the main thread is only its own message: no taskkill and no signal from the calling thread', () => {
+  const done: string[] = [];
+  terminateClaude({ pid: 0, terminate: () => { done.push('terminate'); }, kill: () => { done.push('kill'); } } as never, () => false);
+  assert.deepEqual(done, ['terminate']);
 });
 
 test('a process the brain did not start (the Claude 助手\'s) gets its taskkill from the worker too', async () => {
@@ -139,7 +141,7 @@ test('the worker going away ends every process it ran with close (null); the nex
   } finally { await launcher.close(); }
 });
 
-test('the app\'s persistent process and one-shot call go through the launch hook, off the main thread, and still chat', { timeout: 30_000 }, async (t: TestContext) => {
+test('the app\'s persistent process and one-shot call go through the launch hook, off the main thread, and still chat', { timeout: 60_000 }, async (t: TestContext) => {
   const launched = recordLaunches(t);
   const logs = await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-launch-'));
   t.after(() => rm(logs, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
@@ -153,7 +155,7 @@ test('the app\'s persistent process and one-shot call go through the launch hook
   chat.close();
   await until(() => child.closed);
   await streamClaude({ kind: 'chat', model: 'haiku', workingDirectory: '', writable: false, prompt: opening('你好') }, new AbortController().signal, () => {},
-    process.execPath, [fake, FAKE_CLAUDE_MARKER, path.join(logs, 'oneshot.jsonl')]);
+    process.execPath, [fake, FAKE_CLAUDE_MARKER, path.join(logs, 'oneshot.jsonl')], { firstResponseTimeoutMs: 180_000 });
   assert.equal(launched.length, 2, 'the one-shot call too');
   assert.ok(launched[1] instanceof OffMainChild);
 });

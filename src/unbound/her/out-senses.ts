@@ -30,6 +30,8 @@ import type { HerFactKind } from '../../../shared/unbound/sense-relay';
 import { WindowReactions } from '../window-mode/window-reactions';
 import { WindowMusic, type WindowMusicEnv, type WindowMusicPorts } from '../window-mode/window-music';
 import { musicEnvOf } from '../window-mode/window-own-life';
+import { musicShoulders } from '../window-mode/window-music-body';
+import type { MusicFace } from '../../stage';
 import type { WindowMotionEnv } from '../window-mode/window-motions';
 import { figureBone } from '../model/figure-bones';
 import type { UnboundFigure } from '../figure';
@@ -42,6 +44,8 @@ export interface HerSenseApi {
   /** 2026-11-24: the user's music settings (strength, "一直跟着跳"), before the first music frame and on every change. */
   onMusicSettings?(callback: (settings: unknown) => void): () => void;
   herFact?(kind: HerFactKind, value: unknown): Promise<boolean>;
+  /** I-107: where the things she may look at are. */
+  sights?(): Promise<unknown>;
 }
 /**
  * Frames silent this long are off (ms). 2026-11-22: it was 250 ms (the companion window's refreshDance), and a host busy for longer than that
@@ -50,7 +54,8 @@ export interface HerSenseApi {
 export const DANCE_FRESH_MS = MUSIC_STALL_GRACE_MS;
 
 /** Who the dance yields to out here: the window's owners (a pull is a touch there) and her walk (batch F: no dance while she walks). */
-export function outMusicEnv(env: WindowMotionEnv, walking: boolean): WindowMusicEnv { return { ...musicEnvOf(env), walking }; }
+/** `said`: you just wrote to her and she has not begun to answer (her thinking look itself only comes after a while): the song leaves her face at once. */
+export function outMusicEnv(env: WindowMotionEnv, walking: boolean, said = false): WindowMusicEnv { return { ...musicEnvOf(env), walking, ...(said ? { answering: true } : {}) }; }
 
 /** The show's own gate (the window's): hidden, a camera adjust (a peek, a pull, her walk back), a touch. */
 export function showBlockedBy(env: WindowMotionEnv): boolean {
@@ -61,6 +66,8 @@ export interface HerSensesFrameInput {
   /** The window's motion environment now (out-motions.ts env()) and her mood view. */
   env: WindowMotionEnv; view: MoodView | null;
   walking: boolean;
+  /** You wrote to her and she has not begun to answer (out-page.ts userSaid). */
+  said?: boolean;
   /** The games' face (the reactions lay over it), the 猜拳 holding her arm and face, her collision proxy. */
   base: LifeActivity | null; game: boolean; proxy: CollisionProxy | null;
   /** Her yawn (哈欠捂嘴, window-motions.ts) and the sleep body's own cue, the owners her own life gives way to. */
@@ -74,7 +81,7 @@ export interface HerSensesFrame {
   /** The activity procedural life reads (the reactions over the games' face). */
   activity: LifeActivity | null;
   show: { clip: string; elapsedMs: number; strength: number } | null; showBlocked: boolean;
-  beat: { headX: number; headZ: number; bodyZ: number } | null; dancing: boolean;
+  beat: { headX: number; headZ: number; bodyZ: number } | null; dancing: boolean; musicFace: Readonly<MusicFace> | null;
   /** The reaction's chest, shoulders and waving arm (the figure's overlay), or null. */
   overlay: ((remember: (bone: Bone) => void) => void) | null;
 }
@@ -96,7 +103,7 @@ export class HerOutSenses {
     const fact = (kind: HerFactKind, value: unknown) => { void api?.herFact?.(kind, value).catch(() => {}); };
     this.music = new WindowMusic({ face: () => face.musicFace(), hasFace: () => face.hasSpeechFace, danceStarts,
       told: (intent, scale) => fact('music-reaction', scale === 1 ? { intent } : { intent, scale }), tier: (tier, score) => fact('music-tier', { tier, score }),
-      verdict: flip => fact('music-verdict', flip), now });
+      verdict: flip => fact('music-verdict', flip), ended: () => fact('music-reaction', { intent: 'ending' }), now });
     this.hearing = new MusicHearing({ now, enabled: on => { this.music.setEnabled(on); if (!on) this.fusion.clear(); } }, DANCE_FRESH_MS); // ticked each frame
     this.music.setSettings({}); // her own choice to dance (M1), as the companion window before its settings come
     void loadMusicForEngine().then(lib => this.music.load(lib), () => { /* no music then */ });
@@ -114,7 +121,7 @@ export class HerOutSenses {
     if (!figure) { this.music.attach(null); return; }
     const mesh = figure.mesh, bone = (names: string[]) => figureBone(mesh, names);
     // ui-zh-ok: MMD bone names inside the model file, not interface text
-    this.music.attach({ center: bone(['センター', 'center']), chest: bone(['上半身2', 'chest', '上半身']), head: figure.head, height: figure.heightUnits });
+    this.music.attach({ center: bone(['センター', 'center']), chest: bone(['上半身2', 'chest', '上半身']), head: figure.head, height: figure.heightUnits, shoulders: musicShoulders(figure.mesh) });
   }
 
   /** 惊喜 / 害羞 now on her model (the preview buttons; a later reaction cue the same way). */
@@ -138,11 +145,11 @@ export class HerOutSenses {
     this.hearing.tick(); // a stall shorter than DANCE_FRESH_MS keeps her hearing; longer, she heard nothing
     const fused = this.hearing.hearing ? this.fusion.read(now) : null;
     if (fused) this.music.setSample(fused.sample);
-    if (input.env.shown) this.music.frame(delta, outMusicEnv(input.env, input.walking)); else this.music.notShown();
+    if (input.env.shown) this.music.frame(delta, outMusicEnv(input.env, input.walking, input.said === true)); else this.music.notShown();
     if (this.reporter && now - this.reportedAt >= HER_STATE_REPORT_CHECK_MS) { this.reportedAt = now; this.reporter.tick(); }
     const activity = this.reactions.frame(delta, { owner: this.owner, pose: input.view?.pose ?? null, yawn: input.yawn, sleepCue: input.sleepCue, gates: input.gates,
       game: input.game, proxy: input.proxy, fullBody: input.fullBody, cover: cue => input.cover(cue), nowMs: Date.now() }, input.base);
-    return { activity, show: this.reactions.preview(), showBlocked: showBlockedBy(input.env), beat: this.music.beat, dancing: this.music.moving,
+    return { activity, show: this.reactions.preview(), showBlocked: showBlockedBy(input.env), beat: this.music.beat, dancing: this.music.moving, musicFace: this.music.face,
       overlay: this.reactions.overlay() };
   }
 

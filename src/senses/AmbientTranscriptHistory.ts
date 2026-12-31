@@ -32,8 +32,8 @@ function language(value: AmbientLanguage): string {
   const labels = { zh: uiText('中文'), ja: uiText('日语'), en: uiText('英语') };
   const source = value.source === 'provider' ? uiText('转写服务返回') : value.source === 'verified-detector' ? uiText('已验证的语言检测') : uiText('未验证语言检测');
   const result = value.status === 'detected' ? labels[value.language]
-    : value.status === 'mixed' ? uiTemplate`混合：${value.languages.map(code => labels[code]).join('、')}`
-      : value.status === 'unsupported' ? uiTemplate`不支持的语言${value.language ? `：${value.language}` : ''}` : uiText('语言未知');
+    : value.status === 'mixed' ? uiTemplate`混合：${value.languages.map(code => labels[code]).join(uiText('、'))}`
+      : value.status === 'unsupported' ? uiTemplate`不支持的语言${value.language ? uiText('：{0}', value.language) : ''}` : uiText('语言未知');
   return `${result} · ${source}`;
 }
 

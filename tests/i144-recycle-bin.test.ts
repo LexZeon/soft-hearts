@@ -80,6 +80,28 @@ test('I-144 · mutation: a restore that does nothing for any one row is caught b
   assert.equal(caught.length, recycleIds().length);
 });
 
+test('C816 · a failed switch after the active card left must keep the recoverable copy', async () => withDirectory(async directory => {
+  const w = await world(directory);
+  try {
+    await w.stores.cards!.activate(w.doomed);
+    const ports = w.ports();
+    let caught: unknown;
+    try {
+      await recycleCharacter(w.doomed, w.doomedName, false, { ...ports, removeCard: async id => {
+        await ports.removeCard(id);
+        throw new Error('switch interrupted');
+      } });
+    } catch (error) { caught = error; }
+    assert.equal(ports.cardExists(w.doomed), false);
+    const entry = ports.bin.summaries(w.doomed).find(row => row.part === 'character');
+    assert.ok(entry, 'keep the entry after the card itself has gone');
+    assert.match(String(caught), /角色卡已放进回收站.*切换/);
+    const back = await restoreCharacterEntry(entry.id, ports);
+    assert.deepEqual(back.failed, []);
+    assert.ok(ports.cardExists(w.doomed));
+  } finally { await w.dispose(); }
+}));
+
 test('I-144 · unticked: only the card, its reaction settings and its picture go in; her memories stay where they are', async () => withDirectory(async directory => {
   const w = await world(directory);
   try {

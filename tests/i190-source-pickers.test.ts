@@ -4,6 +4,7 @@
 // window; a missing device falls back to the default. docs/claude/2026-11-22-i190-source-pickers.md.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { senseLooks } from './helpers/panel-senses';
 import { installPetWindow, type FakeElement } from './helpers/pet-window-dom'; // no-pet-ok: the existing helper's names
 import { FOLLOW_DEFAULT, chooseSource, deviceMenu, promote, screenMenu, systemAudioMenu, parseScreenSourceId, DeviceSources, createSourceChoices, type DeviceSourcePorts } from '../shared/senses';
 import { localCallDeviceStorage, type DeviceInfo } from '../shared/voice';
@@ -37,20 +38,23 @@ function profile() {
   return { storage, windowPorts, plug: (next: DeviceInfo[]) => { plugged = next; } };
 }
 
-test('device menus: "跟着系统默认" first, the names plugged in now, the one in use checked; a missing device falls back to the default', () => {
+test('device menus: "跟着系统默认" first, microphone preference stays checked even if absent', () => {
   const menu = deviceMenu('microphone', ['Desk Mic', 'AirPods Pro'], ['Array Mic', 'AirPods Pro'], true);
-  assert.deepEqual(menu.items.map(item => [item.label, item.checked]), [['跟着系统默认', false], ['Array Mic', false], ['AirPods Pro', true]]);
+  assert.deepEqual(menu.items.map(item => [item.label, item.checked]), [['跟着系统默认', false], ['Desk Mic（未接入）', true], ['Array Mic', false], ['AirPods Pro', false]]);
+  assert.equal(menu.items[1].id, 'name:Desk Mic', 'choosing it again chooses the microphone, not the words beside it');
   assert.equal(menu.items[0].id, FOLLOW_DEFAULT);
   assert.ok(menu.items.slice(1).every(item => item.own), 'device names are shown as the user\'s own text');
   const gone = deviceMenu('microphone', ['Desk Mic'], ['Array Mic'], true);
-  assert.equal(gone.items.find(item => item.checked)?.id, FOLLOW_DEFAULT, 'nothing in the list plugged in: the default is in use');
-  assert.match(deviceMenu('camera', [], [], false).note ?? '', /开过一次摄像头后/);
-  assert.match(deviceMenu('camera', [], ['USB Camera'], true).note ?? '', /姿势识别/, 'the camera menu says honestly that posture sensing keeps the default');
+  assert.equal(gone.items.find(item => item.checked)?.label, 'Desk Mic（未接入）');
+  assert.equal(deviceMenu('microphone', ['Desk Mic'], [], false).items.find(item => item.checked)?.label, 'Desk Mic', 'names not readable yet: nobody knows whether it is plugged in');
+  assert.equal(deviceMenu('camera', ['Gone'], ['Array'], true).items.find(i => i.checked)?.id, FOLLOW_DEFAULT);
+  assert.match(deviceMenu('camera', [], [], false).notes?.join(' ') ?? '', /开过一次摄像头后/);
+  assert.match(deviceMenu('camera', [], ['USB Camera'], true).notes?.join(' ') ?? '', /姿势识别/, 'the camera menu says honestly that posture sensing keeps the default');
   assert.deepEqual(promote(['A', 'B', 'C'], 'C'), ['C', 'A', 'B']);
   assert.deepEqual(promote(['A', 'B'], null), [], '"跟着系统默认" empties the list (the default, as before)');
   const audio = systemAudioMenu();
   assert.deepEqual(audio.items.map(item => [item.label, item.checked]), [['电脑的全部声音', true]]);
-  assert.match(audio.note ?? '', /选不了单个程序/, 'Electron 45 on Windows: only the whole system loopback, said honestly');
+  assert.match(audio.notes?.join(' ') ?? '', /选不了单个程序/, 'Electron 45 on Windows: only the whole system loopback, said honestly');
 });
 
 test('one store for both windows: a choice in one window reorders the shared 「说」 list, the other window hears it and reads it', async () => {
@@ -267,8 +271,8 @@ test('Unbound senses panel: opens from its button and from a right click, mirror
   const p = profile();
   await new DeviceSources(p.windowPorts(1)).read(); // the companion window wrote down what is plugged in
   const sizes: boolean[] = [], switches: unknown[] = [];
-  let senses = { camera: true, microphone: true, screen: false, audio: true };
-  const api = { senses: async () => senses, panel: async (open: boolean) => { sizes.push(open); },
+  let looks = senseLooks({ screen: { on: false } });
+  const api = { senseSwitches: async () => looks, setSense: async (row: string, on: boolean) => { switches.push([row, on]); return looks; }, panel: async (open: boolean) => { sizes.push(open); },
     screenSourceMenu: async () => ({ choice: null, entries: [] }), chooseScreenSource: async () => ({ choice: null }), setRuntimeState: async (x: unknown) => { switches.push(x); } };
   const { SensesPanel } = await import('../src/unbound/input-senses');
   const panel = new SensesPanel(document as unknown as Document, root as unknown as HTMLElement, button as unknown as HTMLElement, api,
@@ -279,14 +283,14 @@ test('Unbound senses panel: opens from its button and from a right click, mirror
   assert.equal(button.getAttribute('aria-expanded'), 'true');
   const rows = root.querySelectorAll('.senses-row');
   assert.deepEqual(rows.map(row => [row.dataset.sense, row.querySelector('.senses-state')?.textContent]), [['microphone', '开着'], ['camera', '开着'], ['screen', '关着'], ['audio', '开着']]);
-  assert.match(root.querySelector('.senses-note')?.textContent ?? '', /一直开着/, 'out here there is no switch; the line says how to turn one off');
+  assert.match(root.querySelector('.senses-note')?.textContent ?? '', /你关掉的不会自己再打开/, 'the line says an off stays off');
   (root.querySelector('.senses-pick[data-kind="microphone"]') as FakeElement).click(); await flush();
   const items = root.querySelectorAll('.senses-list[data-kind="microphone"] .source-list-item');
   assert.deepEqual(items.map(item => [item.textContent, item.getAttribute('aria-checked')]), [['跟着系统默认', 'true'], ['Array Mic', 'false'], ['AirPods Pro', 'false']]);
   items[2].click(); await flush();
   assert.deepEqual(new DeviceSources(p.windowPorts(1)).order('microphone'), ['AirPods Pro'], 'the toolbar\'s store has the choice');
   assert.deepEqual(switches, [], 'the panel never touched a switch');
-  senses = { ...senses, screen: true };
+  looks = senseLooks();
   await panel.refresh();
   assert.equal(root.querySelector('.senses-row[data-sense="screen"] .senses-state')?.textContent, '开着', 'a sense turned on elsewhere shows');
   await panel.close();

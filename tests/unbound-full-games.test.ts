@@ -10,7 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Scene } from 'three';
+import { Bone, Scene, SkinnedMesh } from 'three';
 import { UNBOUND_GAME_EVENTS, UNBOUND_GAME_REQUESTS, isPlayEnding, playSurface } from '../shared/unbound/games';
 import { UnboundGamesBridge, type UnboundGamesPorts } from '../electron/unbound/games-bridge';
 import { UnboundHost, type UnboundHostPorts, type UnboundIpcEvent, type UnboundWindowLike } from '../electron/unbound/host';
@@ -34,6 +34,7 @@ import { NEUTRAL_HAND_STYLE } from '../shared/behaviors/hands/knobs';
 import type { WindowFaceFrame } from '../src/unbound/window-mode/window-face';
 import type { WindowGamesFrame } from '../src/unbound/window-mode/window-games';
 import { NEUTRAL_GAZE } from '../src/unbound/window-mode/window-face';
+import { bodyOf } from './helpers/body-hold';
 
 const R = UNBOUND_GAME_REQUESTS;
 
@@ -52,6 +53,7 @@ test('an answer that only stops is an ending (taken even when she cannot be touc
   for (const outcome of ['not-taken', 'interrupted']) assert.equal(isPlayEnding(R.giveAnswer, { id: 'g', outcome }), true, outcome);
   assert.equal(isPlayEnding(R.giveAnswer, { id: 'g', outcome: 'taken' }), false, 'taking what she holds out (a mood moment)');
   for (const outcome of ['not-taken', 'interrupted', 'let-go']) assert.equal(isPlayEnding(R.handsAnswer, { id: 'h', outcome }), true, outcome);
+  assert.equal(isPlayEnding(R.handsAnswer, { id: 'h', back: true }), true, 'her hand is back at rest: her body is free again, whoever is in front of her');
   assert.equal(isPlayEnding(R.handsAnswer, { id: 'h', outcome: 'taken' }), false, 'touching her hand (a mood moment)');
   assert.equal(isPlayEnding(R.handsRequest, { use: 'hold' }), false, 'asking for her hand');
   assert.equal(isPlayEnding(R.giveAnswer, null), false); assert.equal(isPlayEnding('unbound:other', { outcome: 'interrupted' }), false);
@@ -185,7 +187,7 @@ test('life host: while a game, an offer or her reach is on, her action eases out
   const ports: LifePorts = {
     clock: () => state.now, random: () => 0.5, readings: () => ({ idleSeconds: 120, state: 'pause' }), asleep: () => false, inCall: () => false, waiting: () => false,
     typing: () => false, readingAloud: () => false, mood: () => ({ ...NEUTRAL_MOOD }), lastInteractionAt: () => null, answered: () => true, every: () => () => {},
-    playing: () => state.playing,
+    body: bodyOf({ game: () => state.playing }), // I-279: a game is read into her body's ledger (the old `playing` port)
   };
   const link: LifeLink = { shown: () => true, fullscreen: () => false, out: () => true, send: command => state.sent.push(command), here: () => ({ across: 0.78, size: 4.275 / (8 + 0.55) }),
     toWorld: spot => ({ xM: (spot.across - 0.5) * 3, depthM: 4.275 / spot.size - 0.55 }), arrived: () => {}, peekActive: () => false, interruptPeek: () => {}, changed: () => {} };
@@ -242,6 +244,12 @@ test('the games\' arms over her: the side they hold takes their arm, the free ha
 test('holding hands keeps her hand and arm from a pull (the rest can be pulled); a start tells the page once; the controls own their press', () => {
   const her = new HerOut({} as HTMLElement, null, { camera: null as never, pixels: () => 0, canTouch: () => true });
   assert.equal(her.pullRefused('arm'), false);
+  assert.equal(her.games.stage.startHands({ use: 'hold', style: NEUTRAL_HAND_STYLE }), false, 'no model: no reach (its hand could not carry it)');
+  // A stand-in body whose right hand can carry the hold (WindowGames.startHands asks it, 2026-12-14).
+  const mesh = new SkinnedMesh();
+  Object.assign(her, { figure: { mesh, canAim: () => true } });
+  her.games.attach(mesh); her.games.games.frame(1 / 60, { mesh, pointer: { x: 0, y: 0 }, follow: false, camera: null });
+  Object.assign(her.games.games.hands.reach, { wristOn: () => new Bone() });
   let started = 0;
   her.games.onStart = () => started++;
   assert.equal(her.games.stage.startHands({ use: 'hold', style: NEUTRAL_HAND_STYLE }), true);

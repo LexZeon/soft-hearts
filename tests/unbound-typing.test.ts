@@ -50,7 +50,8 @@ test('the page report and the host question are parsed strictly', () => {
   assert.deepEqual(parseUnboundTouch({ part: 'hand', side: 'left', head }), { part: 'hand', side: 'left', head });
   assert.deepEqual(parseUnboundTouch({ part: 'torso', side: null, head: null }), { part: 'torso', side: null, head: null });
   assert.deepEqual(parseUnboundTouch({ part: 'torso', head: { x: 'a', y: 1, r: 1 } }), { part: 'torso', side: null, head: null }, 'a bad head is dropped, the touch stays');
-  for (const bad of [null, 'x', [], {}, { part: 'tail', side: null }, { part: 'hand', side: 'middle' }, { part: 'hand', side: 3 }]) assert.equal(parseUnboundTouch(bad), null, JSON.stringify(bad));
+  assert.deepEqual(parseUnboundTouch({ part: 'head', side: null, again: true }), { part: 'head', side: null, head: null, again: true });
+  for (const bad of [{ part: 'head', side: null, again: 1 }, { part: 'head', side: null, again: true, menu: true }, { part: 'head', side: null, again: true, hold: true }, null, 'x', [], {}, { part: 'tail', side: null }, { part: 'hand', side: 'middle' }, { part: 'hand', side: 3 }]) assert.equal(parseUnboundTouch(bad), null, JSON.stringify(bad));
   for (const part of TOUCH_PARTS) assert.ok(parseUnboundTouch({ part, side: null }), part);
   assert.deepEqual(parseUnboundAnchor({ id: 'h3', head }), { id: 'h3', head });
   assert.equal(parseUnboundAnchor({ id: '../x', head }), null);
@@ -134,14 +135,14 @@ test('the page: one click on her sends exactly one report with the part and her 
   assert.equal(t.sent.length, 4);
 });
 
-test('the page: nothing is reported for a press off her, a hold, a drag, a double click\'s second click, or while she cannot be clicked', () => {
+test('the page: nothing counts as a click for a press off her, a hold, a drag, a double click\'s second click, or while she cannot be clicked', () => {
   const t = reporterSetup();
   t.reporter.down(900, 700); t.tick(50); assert.equal(t.reporter.up(900, 700), false, 'off her');
   t.reporter.down(105, 100); t.tick(700); assert.equal(t.reporter.up(105, 100), false, 'held');
   t.tick(2000); t.reporter.down(105, 100); t.tick(50); assert.equal(t.reporter.up(160, 100), false, 'dragged');
   t.tick(2000); t.reporter.down(105, 100); t.tick(50); assert.equal(t.reporter.up(105, 100), true);
   t.tick(150); t.reporter.down(105, 100); t.tick(50); assert.equal(t.reporter.up(105, 100), false, 'double click: once');
-  assert.equal(t.sent.length, 1);
+  assert.deepEqual(t.sent.map(report => report.again === true), [false, true], 'its second click goes out marked, for the host to judge: only the host knows whether somebody else was clicked in between');
   // The edge of her counts within the margin only.
   const edge = reporterSetup();
   edge.reporter.down(100 + 30 + CLICK_MARGIN_PX, 100); edge.tick(50); assert.equal(edge.reporter.up(100 + 30 + CLICK_MARGIN_PX, 100), true, 'at the edge');
@@ -268,8 +269,10 @@ test('Enter: the line goes through the chat path once, shows near her, and the b
   assert.deepEqual(await t.typing.submit('   '), { ok: false, hint: '' });
   assert.deepEqual(await t.typing.submit(42), { ok: false, hint: '' });
   assert.equal(t.said.length, before, 'blank lines are not sent');
-  t.say = 'sent'; await t.typing.submit('x'.repeat(5000));
-  assert.equal(t.said.at(-1)!.length, 2000, 'cut to what the chat takes');
+  t.say = 'sent'; await t.typing.submit('x'.repeat(2000));
+  assert.equal(t.said.at(-1)!.length, 2000, 'what the chat takes');
+  assert.deepEqual(await t.typing.submit('x'.repeat(2001)), { ok: false, hint: SUBMIT_HINTS.long });
+  assert.equal(t.said.length, before + 1, 'longer is not sent cut off: it stays in the box (2026-12-25)');
   t.state = 'normal';
   assert.deepEqual(await t.typing.submit('她回小窗了'), { ok: false, hint: SUBMIT_HINTS.away });
   assert.ok(!t.said.includes('她回小窗了'));
@@ -479,6 +482,7 @@ function fakeIpc() {
 
 test('the Unbound window gets exactly the new calls and events, on fixed channels, without the IPC event', async () => {
   // Step 4 added two: lifeReport (her own action's beat) and onLife (start / ease out / her gaze is yours). Step 5c added pull (拉她).
+  // 2026-12-21 also added floor (I-297: the page stands on another screen now; a number). Before it, showAll (you clicked her bubble while it waited for her voice; no argument).
   // I-154 follow-up added five: getMood, onMood (her mood view, as the companion window has it), moodInteraction (a touch's mood input),
   // getModelCard, onModelCard (the model's capability record, read only: her face follows your choices).
   // 2026-11-20 also added onFillerMouth (her short sounds in a call move her mouth).
@@ -486,7 +490,7 @@ test('the Unbound window gets exactly the new calls and events, on fixed channel
   // Batches D, F (docs/claude/2026-11-21-unbound-full-D.md) added four for her senses out here: onUserGaze, onDance, onExpressionPreview, herFact.
   // I-209 step 1 added the frame-cost guard (companyGuard); step 3 (each one her own full screen) her body on the shared stage and the shared
   // world: stageBody, stageLeft, onStage, and (2026-11-24) stageFrames, her frame times once a minute (their own unbound:stage* channels; step 1's companyGet, companyPlace, onCompany went with its page extras).
-  assert.deepEqual([...UNBOUND_API_KEYS].sort(), ['anchor', 'getModelCard', 'getMood', 'getScene', 'lifeReport', 'loading', 'moodInteraction', 'onBubble', 'onFillerMouth', 'onLife', 'onModelCard', 'onMood', 'onPeek', 'onSaid', 'onScene', 'onSenses', 'onSpeaking', 'onTyping', 'peekReport', 'pull', 'ready', 'report', 'setInteractive', 'shown', 'touch',
+  assert.deepEqual([...UNBOUND_API_KEYS].sort(), ['anchor', 'call', 'onCall', 'edge', 'floor', 'getModelCard', 'getMood', 'getScene', 'lifeReport', 'loading', 'moodInteraction', 'onBubble', 'onFillerMouth', 'onLife', 'onModelCard', 'onMood', 'onPeek', 'onSaid', 'onScene', 'onSenses', 'onSpeaking', 'onTyping', 'peekReport', 'pull', 'ready', 'report', 'setInteractive', 'shown', 'showAll', 'touch',
     'getBlushCalibration',
     'onBlushCalibration',
     'onSpeechFace',
@@ -510,7 +514,7 @@ test('the Unbound window gets exactly the new calls and events, on fixed channel
     'onDance',
     'onExpressionPreview',
     'onMusicSettings',
-    'herFact',
+    'herFact', 'sights', // I-107: where the things she may look at are
     // I-209 (electron/unbound/company/preload-api.ts): the guard, tests/i209-company-presence.test.ts; step 3: tests/i209-stage-instances.test.ts.
     'companyGuard',
     'stageBody',
@@ -524,6 +528,7 @@ test('the Unbound window gets exactly the new calls and events, on fixed channel
     // 2026-12-01 (electron/unbound/soft-preload-api.ts): the 「软软的」 page's 试一下 and what her stage can do, tests/deform-page.test.ts
     'onSoftTry',
     'softReport',
+    'cameraView', 'onCameraView', // I-271 (camera-view/preload-api.ts UNBOUND_CAMERA_API_KEYS)
   ].sort());
   const { ipc, invoked, emit } = fakeIpc();
   const api = createUnboundApi(ipc);

@@ -66,6 +66,8 @@ export const isTouchEnding = (value: unknown): boolean =>
 
 export class UnboundMoodBridge<W extends MoodBridgeWindow> {
   private last: unknown = null;
+  /** The last touch input taken from her window whose end has not come yet. */
+  private open: Record<string, unknown> | null = null;
   /** Batch C: her motions out here, by the same window rules (motion-bridge.ts). */
   private readonly motions: UnboundMotionBridge<W>;
   /** Batches D, F: where pose says you are and the music samples, while each is on, to the window she is shown in (sense-bridge.ts). */
@@ -98,8 +100,21 @@ export class UnboundMoodBridge<W extends MoodBridgeWindow> {
       const ports = this.ports();
       if (!ports) throw new Error('心情尚未接入。');
       if (!this.accepts(win, value)) throw new Error('只有正在显示、可以碰的 Unbound 窗口可以提交直接互动。');
-      return ports.interaction(value);
+      const view = ports.interaction(value);
+      const input = value as Record<string, unknown>;
+      if (!isTouchEnding(value)) this.open = input;
+      else if (input.sessionId === this.open?.sessionId) this.open = null;
+      return view;
     });
+  }
+
+  /** Her window is gone (left full screen, its page crashed): its page can no longer say that the hand let go, so a touch still open ends here. */
+  left(): void {
+    const open = this.open;
+    this.open = null;
+    if (!open) return;
+    const { token, conversation, sessionId } = open;
+    try { this.ports()?.interaction({ token, ...(conversation === undefined ? {} : { conversation }), sessionId, type: 'phase', phase: 'idle' }); } catch { /* another context: that touch ended with its own */ }
   }
 
   /** Whether a touch's input from `win` is taken now (exported for the test of each rule). */

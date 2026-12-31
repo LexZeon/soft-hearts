@@ -1,9 +1,13 @@
+import { EraseRecordedOption } from '../src/memory/EraseRecordedOption';
+import { closeDrawerOnEscape } from '../src/memory/drawer-escape';
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
+import { focusBack } from '../src/foundation/focus-back';
 import { transformSync } from 'esbuild';
 import { uiText, uiTemplate } from '../src/foundation/ui-language';
 import { ProfileViewGate } from '../src/memory/ProfileViewGate';
+import { refusalSentence } from '../src/foundation/remote-error';
 
 // Same light DOM stand-in as tests/diary-panel.test.ts.
 class Element {
@@ -20,7 +24,7 @@ const tick = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); 
 function PanelCtor() {
   const source = readFileSync(new URL('../src/memory/UserProfilePanel.ts', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '').replace('export class UserProfilePanel', 'class UserProfilePanel');
   const js = transformSync(source, { loader: 'ts', target: 'es2022' }).code;
-  return new Function('ProfileViewGate', 'uiText', 'uiTemplate', `${js};return UserProfilePanel`)(ProfileViewGate, uiText, uiTemplate);
+  return new Function('ProfileViewGate', 'focusBack', 'uiText', 'uiTemplate', 'refusalSentence', 'EraseRecordedOption', 'closeDrawerOnEscape', `${js};return UserProfilePanel`)(ProfileViewGate, focusBack, uiText, uiTemplate, refusalSentence, EraseRecordedOption, closeDrawerOnEscape);
 }
 const view = { scopeId: 'A', generation: 1, revision: 0, enabled: false, entries: [], diary: [{ date: '2026-11-01', text: '昨天抢布丁没抢到。', writtenAt: 1, meme: '最后一个布丁' }] };
 

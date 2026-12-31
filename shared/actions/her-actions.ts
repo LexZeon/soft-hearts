@@ -24,6 +24,7 @@ import { HAND_FINGER_WORDS, MORPH_ALIASES, NAMED_FACE_SHAPES, STANDARD_PART_WORD
 import { resolveFaceMorphs, type FaceApproximation, type HerFaceMorph, type HerFaceStandIn } from '../foundation/face-morphs'; // foundation since the wiring rewrite step 1 (docs/claude/2026-11-16-wiring-steps-0-2.md)
 export type { HerFaceMorph, HerFaceStandIn };
 import { readHerActionHow, type HerActionHow } from '../foundation/her-action-how';
+import { herActionOnBody } from './her-action-side';
 
 export const HER_ACTION_PACK = 'soft-hearts-actions' as const;
 export const HER_ACTIONS = ['hello-wave', 'goodbye-wave', 'nod', 'shake', 'tilt', 'lean', 'cover-face', 'hide-laugh', 'open-arms', 'air-hug',
@@ -170,6 +171,15 @@ export const HER_ACTION_FINGER_PARTS = HAND_FINGER_WORDS;
 export const HER_ACTION_DETAILS = Object.freeze({
   hidden: '桌宠现在没显示', contact: '你正在摸她或喂她', adjusting: '正在调整窗口或镜头', game: '她正在和你猜拳', music: '她正在听音乐',
   manual: '动作库里手选的动作优先', preview: '正在预览别的动作', previous: '她还在做上一个动作',
+  // T-971: she is holding the user's hand (her hands are theirs); yielded: the action ended before its first frame for a reason that is gone by now.
+  hands: '你正牵着她的手', yielded: '这时有更要紧的事占着她',
+  // 2026-12-20 (one wrist, one owner): a hand beat still held that hand (or it had not come down yet) when this action waited at most its knob;
+  // turnWords (full screen): the reply's words were still held back while she turned to the user.
+  turnHand: '她的手还没从前一个动作里放下来', turnWords: '她这句话还没说出来',
+  // Third round (window-turn-order.ts): a newer reply began before this one's action had started (its words have moved on).
+  turnGone: '她已经在回下一句话了',
+  // DeepSeek c608 2.2 (window-action-life.ts): its clip was still loading when the cue's life ran out.
+  slow: '动作载入得太慢，过了时间',
   noModel: '还没有载入模型', resource: '动作资源不对', noTracks: '这个模型没有能播放的动作轨', load: '动作没能载入',
   // T-215 face actions: the mouth and the eyelids have owners above a short face shape.
   speaking: '她正在说话', eyesClosed: '她正闭着眼', blinking: '她正在眨眼', reaction: '她正在做别的表情', manualFace: '手选的表情优先',
@@ -182,8 +192,12 @@ export const HER_ACTION_DETAILS = Object.freeze({
   structure: '骨架层级和标准不同',
 } as const);
 
-/** One request, host → every window. Lives a few seconds; a window plays each id at most once. */
-export interface HerActionCue { id: string; action: HerActionId; at: number; expiresAt: number }
+/**
+ * One request, host → every window. Lives a few seconds; a window plays each id at most once. `turn` (2026-12-20, Codex T-1738): the reply that
+ * asked for it (the host's request id, which her reply's beats carry too), only on her own tail's and the judgment's pick; the stage then
+ * keeps one owner per wrist within that reply (src/unbound/window-mode/window-turn-hands.ts). Absent: an independent ask, as before.
+ */
+export interface HerActionCue { id: string; action: HerActionId; at: number; expiresAt: number; turn?: string }
 /** What the stage gets for a cue (the host checked the bytes against the pinned hash). */
 export interface HerActionResource { cueId: string; action: HerActionId; packId: typeof HER_ACTION_PACK; motionId: HerActionId; url: string; sha256: string; durationMs: number }
 /** The companion stage's answer, stage → host (the test note says what happened). */
@@ -198,7 +212,8 @@ const CUE_ID = /^[a-zA-Z0-9_-]{1,160}$/;
 export function isHerActionCue(value: unknown): value is HerActionCue {
   if (!value || typeof value !== 'object') return false;
   const cue = value as Record<string, unknown>;
-  return Object.keys(cue).every(key => ['id', 'action', 'at', 'expiresAt'].includes(key)) && typeof cue.id === 'string' && CUE_ID.test(cue.id)
+  return Object.keys(cue).every(key => ['id', 'action', 'at', 'expiresAt', 'turn'].includes(key)) && typeof cue.id === 'string' && CUE_ID.test(cue.id)
+    && (cue.turn === undefined || (typeof cue.turn === 'string' && CUE_ID.test(cue.turn)))
     && isHerActionId(cue.action) && typeof cue.at === 'number' && typeof cue.expiresAt === 'number' && Number.isFinite(cue.at)
     && Number.isFinite(cue.expiresAt) && cue.expiresAt > cue.at && cue.expiresAt - cue.at <= HER_ACTION_CUE_MS;
 }
@@ -258,7 +273,8 @@ export function herActionSupport(profile: ModelProfile | null | undefined, haiku
   for (const id of HER_ACTIONS) {
     const spec = HER_ACTION_SPECS[id];
     const face = profile && spec.face ? faceSupport(spec.face, profile, haikuMorphs, soft) : null;
-    const missing = !profile ? ['模型档案'] : face ? face.missing : herActionMissing(spec, has, undefined, fingers);
+    // Finger ownership round 4 (her-action-side.ts; Codex T-1946): a wave the right arm cannot play is offered on the left when that arm is whole, as the stage plays it.
+    const missing = !profile ? ['模型档案'] : face ? face.missing : herActionMissing(herActionOnBody(spec, has).spec, has, undefined, fingers);
     out[id] = { id, ok: missing.length === 0, missing, ...(face?.approximations.length ? { approximate: face.approximations } : {}) };
   }
   return out;

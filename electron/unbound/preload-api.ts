@@ -4,12 +4,15 @@
  * the peek's report and command), plain values in and out. No Node, no file paths, no keys, no general invoke or send, and
  * listeners never see the IPC event object.
  */
+import type { Placement } from '../../shared/unbound/world';
 import { UNBOUND_EVENTS, UNBOUND_REQUESTS, type UnboundBubble, type UnboundInteractiveAck, type UnboundReady, type UnboundScene, type UnboundStats } from '../../shared/unbound/scene';
 import type { PeekCommand, PeekReport } from '../../shared/unbound/director';
-import type { ChatCloseAnswer, CloseBeatAsk, FrameBeatAsk } from '../../shared/unbound/close-moments';
+import type { BodyActReport } from '../../shared/unbound/body-acts';
+import type { ChatCloseAnswer, CloseBeatAsk, ForeheadWaitAnswer, ForeheadWaitReport, FrameBeatAsk } from '../../shared/unbound/close-moments';
 import type { GoBeatAnswer, GoBeatAsk } from '../../shared/unbound/her-position';
-import type { UnboundAnchorReport, UnboundTouchReport } from '../../shared/unbound/typing';
+import type { HostAsk, UnboundAnchorReport, UnboundTouchReport } from '../../shared/unbound/typing';
 import type { UnboundSenses } from '../../shared/unbound/senses';
+import type { CallSays } from '../../shared/voice';
 import type { UnboundShownReport } from '../../shared/unbound/shown';
 import type { LifeCommand, LifeReport } from '../../shared/unbound/life/types';
 import type { UnboundPullMessage } from '../../shared/unbound/pull';
@@ -24,6 +27,7 @@ import { createUnboundSenseApi, type UnboundSenseApi } from './sense-preload-api
 import { createUnboundEmojiApi, type UnboundEmojiApi } from './emoji-preload-api'; // 2026-11-30: the standalone emoji
 import { createUnboundCompanyApi, type UnboundCompanyApi } from './company/preload-api'; // I-209 step 1: the others on stage
 import { createUnboundSoftApi, type UnboundSoftApi } from './soft-preload-api'; // 2026-12-01: the soft layer's settings page
+import { createUnboundCameraApi, type UnboundCameraApi } from './camera-view/preload-api'; // I-271: the user's camera
 
 export interface UnboundIpc {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>;
@@ -31,10 +35,11 @@ export interface UnboundIpc {
   removeListener(channel: string, listener: (event: unknown, value: unknown) => void): unknown;
 }
 
-export interface UnboundApi extends UnboundGamesApi, UnboundSenseApi, UnboundCompanyApi, UnboundEmojiApi, UnboundSoftApi {
+export interface UnboundApi extends UnboundGamesApi, UnboundSenseApi, UnboundCompanyApi, UnboundEmojiApi, UnboundSoftApi, UnboundCameraApi {
   getScene(): Promise<UnboundScene>;
   /** Her model is on screen (or it failed): the host may now show this window and hide the companion. */
-  ready(report: UnboundReady): Promise<void>;
+  /** Answers where she stands instead when she may not stand where she was drawn (not shown yet; electron/unbound/ready-answer.ts). */
+  ready(report: UnboundReady): Promise<Placement | undefined | void>;
   /** How far her first load has got (numbers and a step name only; the host keeps waiting while it moves forward). */
   loading(progress: LoadProgress): Promise<void>;
   /** The cursor is on her (true) or not (false): the host switches click-through. */
@@ -42,20 +47,29 @@ export interface UnboundApi extends UnboundGamesApi, UnboundSenseApi, UnboundCom
   /** Numbers only, for the developer view. */
   report(stats: UnboundStats): Promise<void>;
   /** U2: where a peek is now (the host parses it). I-185: or "her reply reached a kiss / hug": the host answers play or lighter. */
-  peekReport(report: PeekReport | CloseBeatAsk | GoBeatAsk | FrameBeatAsk): Promise<ChatCloseAnswer | GoBeatAnswer | void>; // I-185 kiss/hug, I-193 go, I-203 frames
+  peekReport(report: PeekReport | CloseBeatAsk | GoBeatAsk | FrameBeatAsk | BodyActReport | ForeheadWaitReport): Promise<ChatCloseAnswer | GoBeatAnswer | ForeheadWaitAnswer | void>; // I-185 kiss/hug, I-193 go, I-203 frames
   /** Step 2: she was clicked (a single click, checked by the page): where on her, and where her head is. */
   touch(report: UnboundTouchReport): Promise<void>;
   /** Step 2: the answer to the host's "where is your head". */
   anchor(report: UnboundAnchorReport): Promise<void>;
+  /** I-297: she was pushed against this display's left (-1) or right (1) edge for a while. `ask`: only whether there is a screen beyond it she could go to; else she goes. False: she stays. */
+  edge(side: -1 | 1, ask?: boolean): Promise<boolean>;
+  /** I-297: the page stands on this floor (the scene's world.floor): its places are that screen's metres from here on. */
+  floor(floor: number): Promise<void>;
   /** Read-aloud: which text the reply bubble has painted (docs/claude/2026-11-15-unbound-read-aloud.md). */
   shown(report: UnboundShownReport): Promise<void>;
+  /** You clicked her bubble: its held text comes now; her voice reads on. */
+  showAll(): Promise<void>;
+  /** Where the call stands now (null: none); with `true`, hang it up first. */
+  call(hangUp?: true): Promise<CallSays | null>;
+  onCall(callback: (says: CallSays | null) => void): () => void;
   onScene(callback: (scene: UnboundScene) => void): () => void;
   onBubble(callback: (bubble: UnboundBubble) => void): () => void;
   /** U2: the host starts or cancels a peek. */
   onPeek(callback: (command: PeekCommand) => void): () => void;
   /** Step 2: the line the user sent (shown briefly), the host's question, the senses in use, and whether a voice is sounding. */
   onSaid(callback: (text: string | { notice: string }) => void): () => void;
-  onTyping(callback: (command: { type: 'where'; id: string }) => void): () => void;
+  onTyping(callback: (command: HostAsk) => void): () => void;
   onSenses(callback: (senses: UnboundSenses) => void): () => void;
   onSpeaking(callback: (on: boolean) => void): () => void;
   /** 2026-11-20: a short sound of hers in a call sounds (its mouth scale) or ended (null). */
@@ -94,7 +108,7 @@ export interface UnboundApi extends UnboundGamesApi, UnboundSenseApi, UnboundCom
 }
 
 /** The exact key set, for the test and for anyone reading the preload. */
-export const UNBOUND_API_KEYS = Object.freeze(['getScene', 'ready', 'loading', 'setInteractive', 'report', 'peekReport', 'touch', 'anchor', 'shown', 'onScene', 'onBubble', 'onPeek', 'onSaid', 'onTyping', 'onSenses', 'onSpeaking', 'lifeReport', 'onLife', 'pull', 'getMood', 'onMood', 'moodInteraction', 'getModelCard', 'onModelCard', 'onFillerMouth',
+export const UNBOUND_API_KEYS = Object.freeze(['getScene', 'ready', 'loading', 'setInteractive', 'report', 'peekReport', 'touch', 'anchor', 'edge', 'floor', 'shown', 'showAll', 'onScene', 'onBubble', 'onPeek', 'onSaid', 'onTyping', 'onSenses', 'call', 'onCall', 'onSpeaking', 'lifeReport', 'onLife', 'pull', 'getMood', 'onMood', 'moodInteraction', 'getModelCard', 'onModelCard', 'onFillerMouth',
   'getBlushCalibration',
   'onBlushCalibration',
   'onSpeechFace',
@@ -121,6 +135,7 @@ export const UNBOUND_API_KEYS = Object.freeze(['getScene', 'ready', 'loading', '
   'onExpressionPreview',
   'onMusicSettings',
   'herFact',
+  'sights',
   // I-209 (company/preload-api.ts UNBOUND_COMPANY_API_KEYS): the frame-cost guard; step 3: her body on the shared stage, the shared world.
   'companyGuard',
   'stageBody',
@@ -134,6 +149,7 @@ export const UNBOUND_API_KEYS = Object.freeze(['getScene', 'ready', 'loading', '
   // 2026-12-01 (soft-preload-api.ts UNBOUND_SOFT_API_KEYS): the soft layer's settings page.
   'onSoftTry',
   'softReport',
+  'cameraView', 'onCameraView', // I-271 (camera-view/preload-api.ts UNBOUND_CAMERA_API_KEYS)
 ] as const);
 
 export function createUnboundApi(ipc: UnboundIpc): UnboundApi {
@@ -152,10 +168,15 @@ export function createUnboundApi(ipc: UnboundIpc): UnboundApi {
       return ipc.invoke(UNBOUND_REQUESTS.interactive, on) as Promise<UnboundInteractiveAck>;
     },
     report: stats => ipc.invoke(UNBOUND_REQUESTS.stats, stats) as Promise<void>,
-    peekReport: report => ipc.invoke(UNBOUND_REQUESTS.peekReport, report) as Promise<ChatCloseAnswer | GoBeatAnswer | void>,
+    peekReport: report => ipc.invoke(UNBOUND_REQUESTS.peekReport, report) as Promise<ChatCloseAnswer | GoBeatAnswer | ForeheadWaitAnswer | void>,
     touch: report => ipc.invoke(UNBOUND_REQUESTS.touch, report) as Promise<void>,
     anchor: report => ipc.invoke(UNBOUND_REQUESTS.anchor, report) as Promise<void>,
+    edge: (side, ask) => ipc.invoke(UNBOUND_REQUESTS.edge, side, ask === true) as Promise<boolean>,
+    floor: floor => ipc.invoke(UNBOUND_REQUESTS.floor, floor) as Promise<void>,
     shown: report => ipc.invoke(UNBOUND_REQUESTS.shown, report) as Promise<void>,
+    showAll: () => ipc.invoke(UNBOUND_REQUESTS.showAll) as Promise<void>,
+    call: hangUp => ipc.invoke(UNBOUND_REQUESTS.call, hangUp === true) as Promise<CallSays | null>,
+    onCall: callback => subscribe(UNBOUND_EVENTS.callLine, callback),
     onScene: callback => subscribe(UNBOUND_EVENTS.scene, callback),
     onBubble: callback => subscribe(UNBOUND_EVENTS.bubble, callback),
     onPeek: callback => subscribe(UNBOUND_EVENTS.peek, callback),
@@ -190,6 +211,7 @@ export function createUnboundApi(ipc: UnboundIpc): UnboundApi {
     ...createUnboundCompanyApi((channel, ...args) => ipc.invoke(channel, ...args), subscribe), // I-209 step 1
     ...createUnboundEmojiApi((channel, ...args) => ipc.invoke(channel, ...args), subscribe), // 2026-11-30: the standalone emoji
     ...createUnboundSoftApi((channel, ...args) => ipc.invoke(channel, ...args), subscribe), // 2026-12-01: the soft layer's settings page
+    ...createUnboundCameraApi((channel, ...args) => ipc.invoke(channel, ...args), subscribe), // I-271
   };
   return Object.freeze(api);
 }

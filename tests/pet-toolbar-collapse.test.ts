@@ -37,7 +37,7 @@ function fixture(t: TestContext) {
   const input = byId('chat-input'); chat.children.push(input);
   const actionCalls: unknown[] = [];
   const document = { documentElement: root, body: { classList: new Classes() }, activeElement: null,
-    getElementById: byId, querySelector: (selector: string) => selector === '.pet-chat' ? chat : null,
+    addEventListener() {}, removeEventListener() {}, getElementById: byId, querySelector: (selector: string) => selector === '.pet-chat' ? chat : null,
     querySelectorAll: (selector: string) => selector.startsWith('#pet-toolbar,') ? [toolbar, chat] : [] };
   const view = Object.assign(new EventTarget(), { innerWidth: 400, innerHeight: 560, desktop: {
     openControls: async () => actionCalls.push('open'), updatePetReply: async () => {}, setPetWindowOperation: async (operation: unknown) => actionCalls.push(operation),
@@ -72,7 +72,7 @@ test('the native button starts expanded and manually switches direction and read
 test('microphone-only rhythm has its own truthful toolbar status without enabling system capture', t => {
   const f = fixture(t);
   f.ui.setAudioDanceState(true, '音频律动 · 麦克风 · 仅本机分析');
-  assert.equal(f.byId('pet-system-audio-sharing').attributes.get('aria-pressed'), 'true');
+  assert.equal(f.byId('pet-system-audio-sharing').attributes.get('aria-pressed'), 'false', '「和她一起听」 is the computer\'s sound: its switch is off, so its button is not lit (2026-12-30)');
   assert.match(f.byId('pet-media-indicator').textContent, /麦克风/);
   f.ui.setAudioDanceState(false, '');
   assert.equal(f.byId('pet-system-audio-sharing').attributes.get('aria-pressed'), 'false');
@@ -100,7 +100,7 @@ test('collapsed hover uses the browser-reported small footprint and never expand
 test('manual folding preserves capture, music, camera editing, window mode and chat draft', t => {
   const f = fixture(t); f.input.value = '未发送草稿';
   f.ui.applyRuntime({ voiceInput: true, screenSharing: true, cameraSharing: true, voiceOwner: 'pet', cameraOwner: 'pet' });
-  f.ui.setSystemAudioState({ active: true }); f.ui.setEditing(true);
+  f.ui.setListenState({ on: true, tooltip: '和她一起听：开着，点开面板可以关掉' }); f.ui.setEditing(true);
   const before = ['pet-voice-input', 'pet-screen-sharing', 'pet-camera-sharing', 'pet-system-audio-sharing', 'pet-camera-edit'].map(id => f.byId(id).attributes.get('aria-pressed'));
   f.toggle.click(); f.toggle.click();
   assert.deepEqual(['pet-voice-input', 'pet-screen-sharing', 'pet-camera-sharing', 'pet-system-audio-sharing', 'pet-camera-edit'].map(id => f.byId(id).attributes.get('aria-pressed')), before);
@@ -164,10 +164,11 @@ test('和她一起看 (I-187): one button, on while the screen and the dialogue 
   assert.deepEqual([watch.attributes.get('aria-pressed'), watch.dataset.notHeard], ['true', 'true'], 'on, the dialogue paused: still marked');
   f.ui.watchButton.setView(reading(true));
   assert.deepEqual([watch.attributes.get('aria-pressed'), watch.dataset.notHeard], ['true', 'false']);
-  assert.match(watch.dataset.tooltip, /在听台词/);
+  assert.match(watch.dataset.tooltip, /在听台词/); assert.equal(watch.dataset.live, 'false');
   assert.deepEqual([f.ui.watchButton.look.seeing, f.ui.watchButton.look.dialogue], [true, true]);
   f.ui.applyRuntime({ voiceInput: false, screenSharing: false, cameraSharing: false, voiceOwner: 'pet', cameraOwner: 'pet' });
   assert.equal(watch.attributes.get('aria-pressed'), 'false', 'the dialogue alone is not watching together');
+  assert.equal(watch.dataset.live, 'true', 'yet the computer\'s sound is listened to: the button says something of it is on (2026-12-30)');
   assert.match(watch.dataset.tooltip, /画面没在看/);
   watch.click();
   assert.equal(f.actionCalls.at(-1), 'watch');

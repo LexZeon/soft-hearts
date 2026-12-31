@@ -7,6 +7,10 @@
  * asked for. Pure: no clock, no Electron, no Claude.
  */
 
+import { MOOD_CHANNELS, type MoodValues } from '../../../shared/foundation/mood';
+import { moodNowCompact } from '../../../shared/foundation/mood-guide';
+import { HORMONE_LEGEND } from '../../../shared/behaviors/pause-talk/choose';
+
 /** One line said on stage. `speaker`: her card id, null for the user. `to`: the card the user clicked for this line (a user line only). */
 export interface StageLine { id: string; speaker: string | null; text: string; at: number; to?: string | null }
 
@@ -26,6 +30,12 @@ export interface ChimeFacts {
   /** The existing user signals: true only when known (null and false say nothing). */
   userBusy: boolean | null;
   userAway: boolean | null;
+  /** I-304: she waited for the user's answer and none came (shared/behaviors/alarms/wait.ts waitedLine); her own line only. It says itself how long it has been, without a number. */
+  waited?: string;
+  /** I-312: the user had a hand on someone else on stage (shared/behaviors/wants-you/touched.ts); told once. */
+  touched?: string;
+  /** I-195: her own alarm came due (shared/behaviors/alarms/prompt.ts alarmWokeLine); her own line only. */
+  alarm?: string;
 }
 
 export const CHIME_RECENT = 6;
@@ -59,17 +69,29 @@ export function chimeFactsBlock(facts: ChimeFacts): string {
     '- 刚才台上的话（从早到晚）：',
     ...facts.recent.slice(-CHIME_RECENT).map(line => `  · ${whoSaid(facts, line)}：${clip(line.text)}`),
     `- 用户上一句之后，台上接着说了 ${Math.max(0, Math.floor(facts.streak))} 句。`,
-    ...(facts.sinceUserMs === null ? [] : [`- 用户上一次开口：${agoWords(facts.sinceUserMs)}。`]),
+    ...(facts.sinceUserMs === null || facts.waited ? [] : [`- 用户上一次开口：${agoWords(facts.sinceUserMs)}。`]),
     ...(facts.userAway === true ? ['- 用户现在看起来不在电脑前。'] : facts.userBusy === true ? ['- 用户现在看起来在忙。'] : []),
+    ...(facts.touched ? [`- ${facts.touched}`] : []),
+    ...(facts.waited ? [`- ${facts.waited}`] : []),
+    ...(facts.alarm ? [`- ${facts.alarm}`] : []),
   ];
   return lines.join('\n');
 }
 
-/** The decision (one haiku call): her card's persona summary as context, the facts, the answer's shape. */
-export function chimeDecisionPrompt(persona: string, facts: ChimeFacts): string {
+/**
+ * I-306: her five against her own baseline, for the decision. '' at her usual (the prompt is then what it was) and when it cannot be read.
+ */
+export function chimeNumbers(values: MoodValues | null | undefined, baseline: MoodValues | null | undefined): string {
+  const line = moodNowCompact(values, baseline);
+  return line && MOOD_CHANNELS.some(c => Math.round(values![c]) !== Math.round(baseline![c])) ? `${line}${HORMONE_LEGEND}` : '';
+}
+
+/** The decision (one haiku call): her card's persona summary as context, the facts, how she is (`numbers`), the answer's shape. */
+export function chimeDecisionPrompt(persona: string, facts: ChimeFacts, numbers = ''): string {
   return [
     clipPersona(persona),
     chimeFactsBlock(facts),
+    numbers,
     ['【回答】', '现在开不开口接话，由你自己定。', '只输出一个 JSON 对象：{"speak":true} 或 {"speak":false}，没有别的字。'].join('\n'),
   ].filter(Boolean).join('\n\n');
 }
@@ -88,7 +110,7 @@ export function parseChimeDecision(raw: unknown): boolean {
   try { const data = JSON.parse(objects[objects.length - 1]!); return !!data && typeof data === 'object' && !Array.isArray(data) && data.speak === true; } catch { return false; }
 }
 
-export interface ChimeLineInput { persona: string; language?: string; mood?: string; history?: string; facts: ChimeFacts; sight?: string }
+export interface ChimeLineInput { persona: string; language?: string; mood?: string; history?: string; /** What the user said that she keeps (I-309). */ kept?: string; facts: ChimeFacts; sight?: string; /** The numbers on the help card (electron/wiring/help-here-wiring.ts). */ help?: string }
 
 /** Her line (one call with her chat model): who she is, how she feels, what was said on stage lately, the facts. Whether and what: hers. */
 export function chimeLinePrompt(input: ChimeLineInput): string {
@@ -96,8 +118,10 @@ export function chimeLinePrompt(input: ChimeLineInput): string {
     input.persona.trim(),
     (input.language ?? '').trim(),
     (input.mood ?? '').trim(),
+    (input.kept ?? '').trim(),
     (input.history ?? '').trim() ? `【台上之前的话】\n${(input.history ?? '').trim()}` : '',
     (input.sight ?? '').trim(),
+    (input.help ?? '').trim(),
     chimeFactsBlock(input.facts),
     ['【怎么说】', '- 说不说、说多少、怎么说，都由你定；不想说时 text 留空。',
       '只输出一个 JSON 对象，只有 text 一个字段，不想说时是 {"text":""}。没有其他字段、解释或代码块。'].join('\n'),

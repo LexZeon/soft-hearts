@@ -188,7 +188,7 @@
  {
   "id": "B2-touch-port",
   "part": "mood",
-  "file": "electron/wiring/brain-wiring.ts",
+  "file": "electron/wiring/brain-companion-wiring.ts",
   "find": "  companion.mood.setTouchPort(touchBrain.moodPort);",
   "replace": "",
   "what": "捏脸的表情不经心情宿主（不设 touchPort）",
@@ -277,7 +277,7 @@
  {
   "id": "S1-talk-source-missing",
   "part": "mood",
-  "file": "electron/wiring/brain-wiring.ts",
+  "file": "electron/wiring/brain-companion-wiring.ts",
   "find": "  companion.mood.setProactiveTalkSource(() => store?.current.proactiveTalk);",
   "replace": "",
   "what": "心情宿主拿不到「少一点」（I-039）",
@@ -289,7 +289,7 @@
  {
   "id": "S2-talk-source-constant",
   "part": "mood",
-  "file": "electron/wiring/brain-wiring.ts",
+  "file": "electron/wiring/brain-companion-wiring.ts",
   "find": "setProactiveTalkSource(() => store?.current.proactiveTalk)",
   "replace": "setProactiveTalkSource(() => undefined)",
   "what": "「少一点」永远是默认",
@@ -554,7 +554,7 @@
   "id": "M4-judge-observer",
   "part": "mood",
   "file": "electron/wiring/mood-wiring.ts",
-  "find": "companion.mood.setJudgeObserver(note => moodJudge.noteMood(note));",
+  "find": "companion.mood.setJudgeObserver(note => { moodJudge.noteMood(note); bodyActsNoted(note); });",
   "replace": "",
   "what": "心情调整员看不到被接受的心情事件",
   "tests": [
@@ -576,7 +576,7 @@
   "id": "M6-expressions-activity",
   "part": "mood",
   "file": "electron/wiring/mood-wiring.ts",
-  "find": "if (!view.expressions) noteVisionUserActivity();",
+  "find": "if (!view.expressions) noteVisionUserActivity('app');",
   "replace": "",
   "what": "关掉自动表现不算一次用户活动",
   "tests": [
@@ -587,7 +587,7 @@
   "id": "M7-interaction-activity",
   "part": "mood",
   "file": "electron/wiring/mood-wiring.ts",
-  "find": "const view = companion.mood.interaction(value);\n        noteVisionUserActivity();\n",
+  "find": "const view = companion.mood.interaction(value);\n        noteVisionUserActivity('touch');\n",
   "replace": "const view = companion.mood.interaction(value);\n",
   "what": "直接互动不算一次用户活动",
   "tests": [
@@ -931,8 +931,8 @@
   "id": "OPEN-reminder-last-line",
   "part": "mood",
   "file": "electron/brain/conversation-context.ts",
-  "find": "</conversation-data>${closed.closing ? '\\n' + closed.closing : ''}`;",
-  "replace": "</conversation-data>`;",
+  "find": "${closed.closing ? '\\n' + closed.closing : ''}`;",
+  "replace": "`;",
   "what": "开头标记提醒句不再放在整段提示的最后一行（挪到末尾后只剩一处写它，丢了就没有提醒）",
   "tests": [
    "tests/opening-reminder-end.test.ts"
@@ -953,8 +953,8 @@
   "id": "I179-aux-keeps-extra-fields",
   "part": "mood",
   "file": "shared/mood/journal-state.ts",
-  "find": "  const B = pair(v.B), M = pair(v.M), aux: MoodAux = { ...bodyOf(v), ...(B ? { B } : {}), ...(M ? { M } : {}) };",
-  "replace": "  const B = pair(v.B), M = pair(v.M), aux: MoodAux = { ...(v as MoodAux), ...bodyOf(v), ...(B ? { B } : {}), ...(M ? { M } : {}) };",
+  "find": "aux: MoodAux = { ...bodyOf(v),",
+  "replace": "aux: MoodAux = { ...(v as MoodAux), ...bodyOf(v),",
   "what": "心情记录的数值附加项：带进来的多余字段（可能是文字）原样写进记录",
   "tests": [
    "tests/i179-mood-journal.test.ts"
@@ -997,8 +997,8 @@
   "id": "i205-reaction-judge-gets-chat",
   "part": "mood",
   "file": "electron/mood/reactions/host.ts",
-  "find": "recentChat: this.safe(() => this.options.recentChat?.() ?? '', '') }, this.table, this.knobs);",
-  "replace": "recentChat: '' }, this.table, this.knobs);",
+  "find": "withRows(this.safe(() => this.options.recentChat?.(again ? id : undefined) ?? '', ''), ",
+  "replace": "withRows('', ",
   "what": "反应判定员（haiku）的提示词不再带最近几句聊天，只看心情数值和这一句（不能只看心情数值）",
   "tests": [
    "tests/i205-judge-chat.test.ts"
@@ -1030,8 +1030,8 @@
   "id": "I209-mood-line-reads-active",
   "part": "mood",
   "file": "electron/mood/mood.ts",
-  "find": "const view = options.characterId ? this.liveOf(options.characterId) : this.get(), s = view?.snapshot",
-  "replace": "const view = this.get(), s = view?.snapshot",
+  "find": ": options.characterId ? this.liveOf(options.characterId) : this.get()), s = view?.snapshot",
+  "replace": ": this.get()), s = view?.snapshot",
   "what": "台上 B 那一轮的心情一行读的是当前角色（A）的心情（I-209 第 2 步：每人活着的心情）",
   "tests": [
    "tests/i209-turn-owner.test.ts"
@@ -1073,7 +1073,7 @@
  {
   "id": "rules-removed-numeric-directive",
   "part": "mood",
-  "file": "electron/mood/mood.ts",
+  "file": "electron/mood/mood-numbers-text.ts",
   "find": "；不声称这些数值",
   "replace": "；关切或失落时不因先前舒适而强行欢快，不声称这些数值",
   "what": "数值版心情句里\"不强行欢快\"又被写回来",
@@ -1107,8 +1107,8 @@
   "id": "L02-1-blush-flush",
   "part": "mood",
   "file": "electron/mood/blush-calibration.ts",
-  "find": "        await flushFile(temporary); // L-02\n",
-  "replace": "",
+  "find": "await atomicWriteFile(this.file, JSON.stringify(stored, null, 2));",
+  "replace": "await (async (to: string, what: string | Uint8Array) => { const fs = await import('node:fs/promises'); await fs.writeFile(`${to}.own.tmp`, what); await fs.rename(`${to}.own.tmp`, to); })(this.file, JSON.stringify(stored, null, 2));",
   "what": "L-02 #1：脸红校准改名前不落盘",
   "tests": [
    "tests/l02-power-cut-flush.test.ts"
@@ -1117,8 +1117,8 @@
  {
   "id": "L02-1-mood-flush",
   "part": "mood",
-  "file": "electron/mood/mood.ts",
-  "find": "      await flushFile(temp); // L-02: at most once a second (scheduleSave), off the main thread\n",
+  "file": "electron/mood/mood-file.ts",
+  "find": "  await flushFile(temp); // L-02: at most once a second (scheduleSave), off the main thread\n",
   "replace": "",
   "what": "L-02 #1：心情状态改名前不落盘，断电后 mood-state.json 变空，心情从此无法保存",
   "tests": [
@@ -1128,10 +1128,10 @@
  {
   "id": "L02-1-fatigue-flush",
   "part": "mood",
-  "file": "electron/mood/fatigue-host.ts",
-  "find": "await flushFile(temp); await rename(temp, this.file);",
-  "replace": "await rename(temp, this.file);",
-  "what": "L-02 #1：疲倦状态改名前不落盘",
+  "file": "electron/mood/mood-file.ts",
+  "find": "    await flushFile(temp); // L-02: at most once a second (scheduleSave), off the main thread\n",
+  "replace": "",
+  "what": "L-02 #1：心情和疲倦状态改名前不落盘",
   "tests": [
    "tests/l02-power-cut-flush.test.ts"
   ]
@@ -1377,5 +1377,4302 @@
   "find": "|| !view.expressions || !face || face.characterId !== characterId) return;\n      this.repickPinch",
   "replace": "|| !face || face.characterId !== characterId) return;\n      this.repickPinch",
   "what": "自动表现关着也按台阶换脸"
+ },
+ {
+  "id": "C597-pinch-without-hit-point",
+  "part": "mood",
+  "file": "src/mood/PetInteraction.ts",
+  "find": "pinch: pinch.pinching ? { ...pinch, spot: this.cheek.spot } : pinch });",
+  "replace": "pinch });",
+  "what": "捏脸：触摸输入交出去的捏脸不带按下的命中点：窗口的松眼试验认不出是哪一按（c597 起这样的按从不松眼）",
+  "tests": [
+   "tests/cheek-pinch-dom.test.ts"
+  ]
+ },
+ {
+  "id": "W1-wake-held-back-not-noted",
+  "part": "mood",
+  "file": "electron/mood/fatigue-host.ts",
+  "find": "else if (from === 'falling-asleep' && (this.blockers.chat || this.blockers.tts || this.blockers.manualMotion)) this.retreated.add(id);",
+  "replace": "else if (false) this.retreated.add(id);",
+  "what": "醒醒：将睡被忙碌退回困时不再记下她只是被拦住",
+  "tests": [
+   "tests/wake-word-falling-asleep.test.ts"
+  ]
+ },
+ {
+  "id": "W2-wake-words-ignore-held-back",
+  "part": "mood",
+  "file": "shared/mood/sleep-wake-words.ts",
+  "find": "(phase === 'drowsy' && heldBack)",
+  "replace": "false",
+  "what": "醒醒：被拦住的困不再算可叫醒",
+  "tests": [
+   "tests/wake-word-falling-asleep.test.ts"
+  ]
+ },
+ {
+  "id": "W3-wake-words-any-drowsy",
+  "part": "mood",
+  "file": "shared/mood/sleep-wake-words.ts",
+  "find": "(phase === 'drowsy' && heldBack)",
+  "replace": "(phase === 'drowsy')",
+  "what": "醒醒：普通的困也被叫醒（放得太宽）",
+  "tests": [
+   "tests/wake-word-falling-asleep.test.ts",
+   "tests/i078-sleep-step2.test.ts"
+  ]
+ },
+ {
+  "id": "c602-wake-offline-activate",
+  "part": "mood",
+  "file": "electron/mood/fatigue-host.ts",
+  "find": "      this.noteRetreat(id, before.phase, state.phase); // the offline clamp",
+  "replace": "      // the offline clamp",
+  "what": "叫醒词：启动时读到快睡着、被忙事压回犯困，没有记成「被拦住的困」（DeepSeek c602）",
+  "tests": [
+   "tests/c602-wake-offline.test.ts"
+  ]
+ },
+ {
+  "id": "c602-wake-offline-pause",
+  "part": "mood",
+  "file": "electron/mood/fatigue-host.ts",
+  "find": "      this.noteRetreat(id, before.phase, profile.state.phase);\n      this.noteRest(id, 'paused'",
+  "replace": "      this.noteRest(id, 'paused'",
+  "what": "叫醒词：长停顿里快睡着被压回犯困，没有记成「被拦住的困」（DeepSeek c602）",
+  "tests": [
+   "tests/c602-wake-offline.test.ts"
+  ]
+ },
+ {
+  "id": "c613-view-stamps-conversation",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "token: this.token, ...(conversation ? { conversation } : {}),",
+  "replace": "token: this.token,",
+  "what": "心情视图不再自己带对话标识：摸她、切自动表现、存参数的回复里没有它，窗口当成换了对话，把这句话的动作撤掉（DeepSeek c613 §2）",
+  "tests": [
+   "tests/mood-view-conversation-key.test.ts",
+   "tests/conversation-key.test.ts"
+  ]
+ },
+ {
+  "id": "c613-revision-per-conversation",
+  "part": "mood",
+  "file": "electron/mood/view-scope.ts",
+  "find": "if (made && !sameMoodContext(made, context) && revision <= made.revision) revision = made.revision + 1;",
+  "replace": "",
+  "what": "同一个修订号下出现两段对话的心情（窗口分不清哪个是新的）（DeepSeek c613 §2）",
+  "tests": [
+   "tests/mood-view-conversation-key.test.ts"
+  ]
+ },
+ {
+  "id": "c613-same-context-conversation",
+  "part": "mood",
+  "file": "shared/mood/mood-context.ts",
+  "find": " && (a.conversation ?? null) === (b.conversation ?? null);",
+  "replace": ";",
+  "what": "「同一个上下文」又只看角色和令牌：新对话里旧对话举着的表情、等着的动作、全屏没演的拍子都留着（DeepSeek c613 §3、§7）",
+  "tests": [
+   "tests/conversation-context-face-beats.test.ts",
+   "tests/new-conversation-show-wait.test.ts"
+  ]
+ },
+ {
+  "id": "c613-lifetime-same-revision",
+  "part": "mood",
+  "file": "src/mood/mood-view-lifetime.ts",
+  "find": "if (view.revision === this.revision && this.context && !sameMoodContext(view, this.context)) return false;",
+  "replace": "",
+  "what": "窗口收下同一修订号下另一段对话的心情（DeepSeek c613 §3）",
+  "tests": [
+   "tests/conversation-context-face-beats.test.ts"
+  ]
+ },
+ {
+  "part": "mood",
+  "id": "quit-tired-waits-for-mood-file",
+  "file": "electron/mood/mood.ts",
+  "find": "    const tired = this.fatigue.flush();\n    try { await this.saveMoodFile(); } finally { if (!await tired && this.characterId) this.publish(); }",
+  "replace": "    await this.saveMoodFile(); if (!await this.fatigue.flush() && this.characterId) this.publish();",
+  "what": "心情文件写不进去时，退出就不写疲倦存档了",
+  "tests": [
+   "tests/companion-flush-every-store.test.ts"
+    ]
+  },
+  {
+  "id": "c614-host-ends-left-touch",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "    if (this.activeSession && !sameMoodContext(this.activeSession.context, this.scope.context(this.characterId, this.token))) this.cancelInteraction();\n",
+  "replace": "",
+  "what": "点新对话后主机不结束上一段的摸：她一直是被摸着的，旧的一下还算进新对话的心情（DeepSeek c614 §2）",
+  "tests": [
+   "tests/touch-context.test.ts"
+  ]
+ },
+ {
+  "id": "c614-input-other-conversation",
+  "part": "mood",
+  "file": "electron/mood/input-context.ts",
+  "find": "conversation: conversation as string | undefined }",
+  "replace": "conversation: now.conversation }",
+  "what": "上一段对话里做的触摸，晚到了照样在新对话里算、照样开一次没人结束的摸（DeepSeek c614 §2）",
+  "tests": [
+   "tests/touch-context.test.ts"
+  ]
+ },
+ {
+  "id": "c614-queue-same-context",
+  "part": "mood",
+  "file": "src/mood/MoodCompanion.ts",
+  "find": "    if (sameMoodContext(view, this.context)) return false;",
+  "replace": "    if (view?.token === this.context?.token) return false;",
+  "what": "令牌没变就当作没换对话：排着队的旧触摸照样发出去（DeepSeek c614 §3）",
+  "tests": [
+   "tests/touch-context.test.ts",
+   "tests/mood-companion-layout.test.ts"
+  ]
+ },
+ {
+  "id": "c614-queue-names-conversation",
+  "part": "mood",
+  "file": "src/mood/MoodCompanion.ts",
+  "find": ", ...(context.conversation ? { conversation: context.conversation } : {}) } as MoodInput);",
+  "replace": " } as MoodInput);",
+  "what": "窗口发触摸时不写是哪段对话的，主机认不出晚到的（DeepSeek c614 §2）",
+  "tests": [
+   "tests/touch-context.test.ts",
+   "tests/mood-companion-layout.test.ts"
+  ]
+ },
+ {
+  "id": "c614-small-hand-goes-on",
+  "part": "mood",
+  "file": "src/mood/MoodCompanion.ts",
+  "find": "    if (handStays(before, this.view) && this.input?.renew()) return;",
+  "replace": "",
+  "what": "小窗里摸着她点新对话：手还在头上，摸却断了，工具栏闪回来（DeepSeek c614 §3）",
+  "tests": [
+   "tests/mood-companion-layout.test.ts"
+  ]
+ },
+ {
+  "id": "c614-hand-same-character",
+  "part": "mood",
+  "file": "shared/mood/mood-context.ts",
+  "find": "  return !!before && !!after && before.characterId === after.characterId;",
+  "replace": "  return !!before && !!after;",
+  "what": "换了角色，手还算在摸：摸上一位的手接着算到下一位身上",
+  "tests": [
+   "tests/touch-context.test.ts",
+   "tests/mood-companion-layout.test.ts"
+  ]
+ },
+ {
+  "id": "c614-renew-new-pat",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/interaction-tracker.ts",
+  "find": "\"rua\" : \"feeding-wait\", this.newId());",
+  "replace": "\"rua\" : \"feeding-wait\", this.current.sessionId);",
+  "what": "新对话里手接着摸，却还用旧那一次的编号：主机已经结束了它，后面怎么摸都不算",
+  "tests": [
+   "tests/touch-context.test.ts"
+  ]
+ },
+ {
+  "id": "c614-renew-drops-measured",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/interaction-tracker.ts",
+  "find": "    this.pending = [];\n    const phase = this.current.phase;",
+  "replace": "    const phase = this.current.phase;",
+  "what": "换对话前量到、还没发的那点抚摸，在新对话里发出去",
+  "tests": [
+   "tests/touch-context.test.ts"
+  ]
+ },
+ {
+  "id": "c614-renew-new-pinch",
+  "part": "mood",
+  "file": "src/mood/CheekPinch.ts",
+  "find": "    pressSessions.set(hold.spot, hold.id);\n    this.setState(",
+  "replace": "    this.setState(",
+  "what": "捏着脸点新对话：她对这一捏的表情认不出是哪一次捏，不显示",
+  "tests": [
+   "tests/touch-context.test.ts"
+  ]
+ },
+ {
+  "id": "c614-face-carried",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "const goesOn = held?.characterId === characterId && at < held.view.until ? held : null;",
+  "replace": "const goesOn = null as typeof held | null;",
+  "what": "捏着脸换对话，主机给续上的捏重新挑表情：她忽然换一张脸（复查）",
+  "tests": [
+   "tests/pinch-goes-on.test.ts"
+  ]
+ },
+ {
+  "id": "c614-face-same-character",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "const goesOn = held?.characterId === characterId && at < held.view.until",
+  "replace": "const goesOn = held && at < held.view.until",
+  "what": "续上的捏拿到另一个角色挑的表情（复查）",
+  "tests": [
+   "tests/pinch-goes-on.test.ts"
+  ]
+ },
+ {
+  "id": "c614-press-named",
+  "part": "mood",
+  "file": "src/mood/touch-session.ts",
+  "find": "...(phase === 'cheek' && state.press ? { press: state.press } : {})",
+  "replace": "",
+  "what": "续上的捏不说是哪次按住的，主机当成新的一次重新挑表情（复查）",
+  "tests": [
+   "tests/touch-context.test.ts",
+   "tests/pinch-goes-on.test.ts"
+  ]
+ },
+ {
+  "id": "c614-one-hold-steps",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/PetInteraction.ts",
+  "find": "this.stepper.tick(this.now(), held.press ?? held.sessionId)",
+  "replace": "this.stepper.tick(this.now(), held.sessionId)",
+  "what": "用力捏着换对话，力度又报一遍，她又挑一次表情（复查）",
+  "tests": [
+   "tests/touch-context.test.ts"
+  ]
+ },
+ {
+  "id": "c614-stage-view-context",
+  "part": "mood",
+  "file": "electron/mood/stage-moods.ts",
+  "find": "? { ...view, ...this.host.stampOf(view.characterId, token), snacks: false } : view;",
+  "replace": "? view : view;",
+  "what": "台上另一位的心情不说是哪个上下文的，她的页面一概不收：脸不跟心情，摸她捏她都不开始（复查）",
+  "tests": [
+   "tests/stage-other-touch-context.test.ts"
+  ]
+ },
+ {
+  "id": "c614-stage-input-context",
+  "part": "mood",
+  "file": "electron/mood/stage-touch.ts",
+  "find": "input = context && inputOf(value as Record<string, unknown>, context)",
+  "replace": "input = value as Record<string, unknown>",
+  "what": "台上另一位：上一段对话里做的触摸晚到了照样算（复查）",
+  "tests": [
+   "tests/stage-other-touch-context.test.ts"
+  ]
+ },
+ {
+  "id": "c614-stage-touch-follows",
+  "part": "mood",
+  "file": "electron/mood/stage-touch.ts",
+  "find": "relay(view.characterId, touch.follow(view))",
+  "replace": "relay(view.characterId, view)",
+  "what": "台上另一位换了对话，旧的那次摸不结束（复查）",
+  "tests": [
+   "tests/stage-other-touch-context.test.ts"
+  ]
+ },
+ {
+  "id": "c614-stage-left",
+  "part": "mood",
+  "file": "electron/mood/stage-touch.ts",
+  "find": "    source().stageMoods?.onLeft(id => touch.forget(id));\n",
+  "replace": "",
+  "what": "摸着台上另一位时她下台，她一直是被摸着的（复查）",
+  "tests": [
+   "tests/stage-other-touch-context.test.ts"
+  ]
+ },
+ {
+  "id": "TW-satisfied-refuses",
+  "part": "mood",
+  "file": "shared/foundation/mood.ts",
+  "find": "if (state.cue && state.cue.kind !== 'satisfied') return 'cue';",
+  "replace": "if (state.cue) return 'cue';",
+  "what": "捏完她满足的样子又挡住她回应这次捏",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-cap-loosened",
+  "part": "mood",
+  "file": "shared/foundation/mood.ts",
+  "find": "return !attentionAllowed({ ...state, cue: null }, 'speech', now, p, true, stretch) ? 'cap' : null;",
+  "replace": "return null;",
+  "what": "小窗里回应你碰她不再受次数和间隔的上限",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-under-lost",
+  "part": "mood",
+  "file": "shared/foundation/mood.ts",
+  "find": "...(event.touch && next.cue ? { under: next.cue } : {}),",
+  "replace": "",
+  "what": "她开口回应时，满足的样子被掐断",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-interaction-is-words",
+  "part": "mood",
+  "file": "electron/wiring/mood-wiring.ts",
+  "find": "noteVisionUserActivity('touch');",
+  "replace": "noteVisionUserActivity();",
+  "what": "捏她又被当成你在打字，她 15 秒不能回应这次捏",
+  "tests": [
+   "tests/mood-gates.test.ts"
+  ]
+ },
+ {
+  "id": "TW-thrown-away",
+  "part": "mood",
+  "file": "electron/mood/touch/wish.ts",
+  "find": "if (!isTouchWait(why)) {",
+  "replace": "if (why) {",
+  "what": "她想回应但这会儿没空时，又直接丢掉",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-stop-waits",
+  "part": "mood",
+  "file": "electron/mood/touch/wish.ts",
+  "find": "if (!isTouchWait(why)) {",
+  "replace": "if (!why) {",
+  "what": "睡觉、开会、到上限时也等着，过后突然说",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-no-end",
+  "part": "mood",
+  "file": "electron/mood/touch/wish.ts",
+  "find": "(this.clock.now() >= wait.until || wait.left <= 0)",
+  "replace": "false",
+  "what": "等多久都会说，过了很久才提你刚才捏她",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-two-wishes",
+  "part": "mood",
+  "file": "electron/mood/touch/wish.ts",
+  "find": "    this.drop('newer');\n",
+  "replace": "",
+  "what": "两次碰她各等一句，后面接连说两句",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-said-twice-pinch",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "        for (const one of recent) if (contactOf(one) === contact) this.toldInTurn(one);\n",
+  "replace": "",
+  "what": "你先说话、她在回复里接了这次捏，过后又单独说一遍",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-said-twice-click",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": " this.toldInTurn(item.episode); }",
+  "replace": " }",
+  "what": "你先说话、她在回复里接了点和拉，过后又单独说一遍",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-answered-told-again",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "return upTo === undefined || item.at > upTo;",
+  "replace": "return true;",
+  "what": "她刚回应过的捏，下一次回复又告诉她一遍",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-unsaid-counted-told",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "if (!delivered || !episode || offered.count === null) return;",
+  "replace": "if (!episode || offered.count === null) return;",
+  "what": "她的回应没说出来，下一次回复也不接了",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-reroll-while-waiting",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "if (extra.spoke || this.wish.episodeId === episode.id) return;",
+  "replace": "if (extra.spoke) return;",
+  "what": "等着说的时候又掷一次，同一次捏换成没开口或写两行",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-other-character",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "if (view?.characterId !== episode.characterId) return 'character';",
+  "replace": "",
+  "what": "换了角色，等着的话由另一个角色说出来",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-room-stop-order",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/room.ts",
+  "find": "  if (f.cap) return 'cap';\n",
+  "replace": "",
+  "what": "到了小窗上限也当成有空",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-room-call",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/room.ts",
+  "find": "  if (f.call) return 'call';\n",
+  "replace": "",
+  "what": "通话里轮到你说时她插进来",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-room-speaking",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/room.ts",
+  "find": "  if (f.speaking) return 'speaking';\n",
+  "replace": "",
+  "what": "她上一句还没读完就叠着说",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-room-typing",
+  "part": "mood",
+  "file": "electron/wiring/touch-room-wiring.ts",
+  "find": "typing: Date.now() < userTypingUntil || boxTypingNow(),",
+  "replace": "typing: Date.now() < userTypingUntil,",
+  "what": "全屏里你在小框里打字时她插进来",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-room-playback",
+  "part": "mood",
+  "file": "electron/wiring/touch-room-wiring.ts",
+  "find": " || n.speechPlaybackActivity.busy,",
+  "replace": ",",
+  "what": "声音还在放就当成说完了",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-journal-text",
+  "part": "mood",
+  "file": "shared/mood/journal-entries.ts",
+  "find": "has(TOUCH_HELD_WHYS, v.why)",
+  "replace": "typeof v.why === 'string'",
+  "what": "体验记录的原因栏能写进任意文字",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-refused-as-asked",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "return ok && claimed && (this.ports.taken?.() ?? true);",
+  "replace": "return ok && claimed;",
+  "what": "内心循环没接，体验记录却写她想说了",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-pinch-owed-untold",
+  "part": "mood",
+  "file": "shared/mood/her-state.ts",
+  "find": "(item.owed || !said(item.kind))",
+  "replace": "!said(item.kind)",
+  "what": "她想回应的那次捏，你先开口，这一轮却只有心情说明里的原因，没有「用户刚才捏了」",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-owed-undecided",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "extra && (extra.owed || extra.timer !== null) ?",
+  "replace": "extra && extra.owed ?",
+  "what": "刚捏完一秒内你就发消息，这一轮没说捏的事",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TW-owed-never",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "extra.owed = extra.turnCount < episode.count;",
+  "replace": "extra.owed = false;",
+  "what": "夜里、到上限、通话里没说成的捏，下一句回复也不知道",
+  "tests": [
+   "tests/touch-speech-waits.test.ts"
+  ]
+ },
+ {
+  "id": "TA-answer-counted-as-own",
+  "part": "mood",
+  "file": "shared/foundation/mood.ts",
+  "find": "else if (event.kind === \"speech\") {",
+  "replace": "if (event.kind === \"speech\") {",
+  "what": "回应你碰她又占掉她主动找你的次数和间隔",
+  "tests": [
+   "tests/touch-answer-count.test.ts"
+  ]
+ },
+ {
+  "id": "TA-own-cap-refuses-answer",
+  "part": "mood",
+  "file": "shared/foundation/mood.ts",
+  "find": "if (answer) return !(",
+  "replace": "if (answer && !answer) return !(",
+  "what": "小窗里回应你碰她又按她自己开口的上限挡掉",
+  "tests": [
+   "tests/touch-answer-count.test.ts"
+  ]
+ },
+ {
+  "id": "TA-gap-lost",
+  "part": "mood",
+  "file": "shared/foundation/mood-touch-answer.ts",
+  "find": "now - state.lastTouchAnswerAt < cap.gapMs) return true;",
+  "replace": "now - state.lastTouchAnswerAt < 0) return true;",
+  "what": "小窗里回应你碰她两次之间不再隔开",
+  "tests": [
+   "tests/touch-answer-count.test.ts"
+  ]
+ },
+ {
+  "id": "TA-hour-lost",
+  "part": "mood",
+  "file": "shared/foundation/mood-touch-answer.ts",
+  "find": ".length >= cap.perHour;",
+  "replace": ".length > cap.perHour;",
+  "what": "小窗里一小时能回应第七次",
+  "tests": [
+   "tests/touch-answer-count.test.ts"
+  ]
+ },
+ {
+  "id": "TW-said-in-another-conversation",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "if (!sameConversation(episode.context, contextOf(view))) return why && !isTouchWait(why) ? why : 'context';",
+  "replace": "",
+  "what": "等着的回应跑到新对话里才说",
+  "tests": [
+   "tests/touch-answer-fresh.test.ts"
+  ]
+ },
+ {
+  "id": "TW-decided-in-another-conversation",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": " || !sameConversation(episode.context, contextOf(view))) return;",
+  "replace": ") return;",
+  "what": "换了新对话，她还为之前那一下开口",
+  "tests": [
+   "tests/touch-answer-fresh.test.ts"
+  ]
+ },
+ {
+  "id": "TW-full-screen-lets-go",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "ConversationContext => ({ characterId: view.characterId,",
+  "replace": "ConversationContext => ({ characterId: view.characterId + view.token,",
+  "what": "碰了她马上进全屏，她本来要回应的那句没了",
+  "tests": [
+   "tests/touch-answer-fresh.test.ts"
+  ]
+ },
+ {
+  "id": "TW-old-touch-decided",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "at - episode.lastAt > this.knobs.decideAfterMs + this.knobs.speakWaitMs || ",
+  "replace": "",
+  "what": "电脑睡了一小时醒来，她说\"你刚才碰了我\"",
+  "tests": [
+   "tests/touch-answer-fresh.test.ts"
+  ]
+ },
+ {
+  "id": "TW-merged-across-conversations",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/merge.ts",
+  "find": " && sameConversation(item.context, context)",
+  "replace": "",
+  "what": "新对话里碰她，被算进上一个对话的那次，她没反应",
+  "tests": [
+   "tests/touch-answer-fresh.test.ts"
+  ]
+ },
+ {
+  "id": "TW-end-asked-after-room",
+  "part": "mood",
+  "file": "electron/mood/touch/wish.ts",
+  "find": "this.clock.now() >= wait.until || wait.left",
+  "replace": "wait.left",
+  "what": "电脑睡过去以后，过了时间的回应又说出来",
+  "tests": [
+   "tests/touch-answer-fresh.test.ts"
+  ]
+ },
+ {
+  "id": "TW-clock-back-waits-on",
+  "part": "mood",
+  "file": "electron/mood/touch/wish.ts",
+  "find": " || wait.left <= 0",
+  "replace": "",
+  "what": "时钟往回拨，她等一小时才提你刚才碰她",
+  "tests": [
+   "tests/touch-answer-fresh.test.ts"
+  ]
+ },
+ {
+  "id": "NT-noticed-loud",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/night.ts",
+  "find": "return byHand === true && !quiet.asleep",
+  "replace": "return !quiet.asleep",
+  "what": "夜里她自己注意到你做了什么，也开口说话了",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+  "id": "NT-asleep",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/night.ts",
+  "find": "byHand === true && !quiet.asleep && ",
+  "replace": "byHand === true && ",
+  "what": "睡着时碰她，也当成可以轻声回应",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+  "id": "NT-unknown-clock",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/night.ts",
+  "find": "return quiet.asleep || (quiet.quiet && !quiet.night && !quiet.drowsy);",
+  "replace": "return quiet.asleep;",
+  "what": "钟点读不到时不再算安静",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+  "id": "NT-own-lines",
+  "part": "mood",
+  "file": "electron/initiative/inner-loop/inner-loop.ts",
+  "find": "(!quiet.quiet || soft || reminderNight",
+  "replace": "(true || soft || reminderNight",
+  "what": "夜里她自己起头的话也放开了",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+  "id": "NT-night-invite",
+  "part": "mood",
+  "file": "electron/initiative/inner-loop/inner-loop.ts",
+  "find": " && !pending.quiet.softTouch && this.deps.play",
+  "replace": " && this.deps.play",
+  "what": "夜里回应碰她时顺带邀请玩游戏",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+  "id": "NT-usual-returns",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/night.ts",
+  "find": "return { ...voice, volume: voice.volume * 10 ** (Math.min(0, db) / 20) };",
+  "replace": "return Object.assign(voice, { volume: voice.volume * 10 ** (Math.min(0, db) / 20) });",
+  "what": "轻声改到了你的设置上，之后每句都变小",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+  "id": "NT-all-soft",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/night.ts",
+  "find": "if (soft !== true) return voice;",
+  "replace": "",
+  "what": "每一句都按轻声读",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+  "id": "NT-held-loud",
+  "part": "mood",
+  "file": "src/brain/held-lines.ts",
+  "find": "() => this.ports.speak(text, context, soft));",
+  "replace": "() => this.ports.speak(text, context));",
+  "what": "全屏里夜里回应碰她的那句按平常音量读",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+  "id": "NT-mark-lost",
+  "part": "mood",
+  "file": "electron/initiative/inner-loop/line-event.ts",
+  "find": "...(soft ? { soft: true as const } : {})",
+  "replace": "",
+  "what": "交给页面时丢了轻声记号，夜里按平常音量读",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+  "id": "NT-hour-not-read-again",
+  "part": "mood",
+  "file": "electron/initiative/inner-loop/inner-loop.ts",
+  "find": "pending.quiet.softTouch !== undefined || (pending.focus === 'touch' && this.softTouch(pending.claim.id, this.quietNow()))",
+  "replace": "pending.quiet.softTouch !== undefined",
+  "what": "入夜前碰她、入夜后才说出来的那句，按平常音量读",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+  "id": "NT-window-drops-mark",
+  "part": "mood",
+  "file": "src/voice/say-initiative.ts",
+  "find": "event.soft === true",
+  "replace": "false",
+  "what": "小窗念的时候丢了轻声记号",
+  "tests": [
+   "tests/night-touch.test.ts"
+  ]
+ },
+ {
+   "id": "TAP1-moved-still-tap",
+   "part": "mood",
+   "file": "src/mood/tap-watch.ts",
+   "find": "> CLICK_RULES.maxMovePx) this.cancel();",
+   "replace": "> Infinity) this.cancel();",
+   "what": "拖出去又拖回来也算点了一下",
+   "tests": [
+     "tests/tap-watch.test.ts"
+   ]
+ },
+ {
+   "id": "TAP-time-when-seen",
+   "part": "mood",
+   "file": "src/mood/tap-watch.ts",
+   "find": "event => eventTime(event, this.view.performance.now())",
+   "replace": "() => this.view.performance.now()",
+   "what": "窗口卡了一下，点她的那一下被当成按住，她没反应",
+   "tests": [
+     "tests/mood-companion-layout.test.ts"
+   ]
+ },
+ {
+   "id": "TAP2-used-ignored",
+   "part": "mood",
+   "file": "src/mood/tap-watch.ts",
+   "find": "  readonly used = (): void => { this.cancel(); };",
+   "replace": "  readonly used = (): void => {};",
+   "what": "捏脸或拉她的那一下松手时又算一次点",
+   "tests": [
+     "tests/tap-watch.test.ts"
+   ]
+ },
+ {
+   "id": "TAP3-control-counts",
+   "part": "mood",
+   "file": "src/mood/tap-watch.ts",
+   "find": "this.ports.blocks(event.clientX, event.clientY)) { this.run.cancel(); return; }",
+   "replace": "false) { this.run.cancel(); return; }",
+   "what": "点在盖着她的按钮上也算点她",
+   "tests": [
+     "tests/tap-watch.test.ts"
+   ]
+ },
+ {
+   "id": "TAP4-untouchable",
+   "part": "mood",
+   "file": "src/mood/tap-watch.ts",
+   "find": "|| !this.ports.canTouch()) return; // it may",
+   "replace": ") return; // it may",
+   "what": "按住的时候已经不能碰她了，松手仍算点一下",
+   "tests": [
+     "tests/tap-watch.test.ts"
+   ]
+ },
+ {
+   "id": "TAP5-host-takes-page-fields",
+   "part": "mood",
+   "what": "（no-pet-ok: 下一行是现有的文件名）页面的点能自己填地点、种类",
+   "file": "electron/mood/touch/pet-touch.ts",
+   "find": "at, part: raw.part, side: raw.side ?? null })",
+   "replace": "at, side: null, ...raw })",
+   "tests": [
+     "tests/tap-watch.test.ts"
+   ]
+ },
+ {
+   "id": "TAP6-cheek-not-face",
+   "part": "mood",
+   "file": "src/unbound/window-mode/window-pull.ts",
+   "find": "hit.part !== 'hair' && hitCheek(x, y, cheeks)",
+   "replace": "false",
+   "what": "点脸颊不算点脸",
+   "tests": [
+     "tests/tap-watch.test.ts"
+   ]
+ },
+ {
+   "id": "TAP7-deep-mouth-box",
+   "part": "mood",
+   "file": "src/mood/cheek-pinch-region.ts",
+   "find": "{ outline: [[-0.56, 0], [-0.30, -0.05], [0.30, -0.05], [0.56, 0], [0.30, 0.42], [-0.30, 0.42]], y: [-2.02, -0.04] },",
+   "replace": "{ outline: box([-0.54, 0.54], [-0.64, 0.51]), y: [-2.02, -0.04] },",
+   "what": "嘴部保护区又伸到脸里面，她一转头两边脸颊中间都捏不到",
+   "tests": [
+     "tests/r05-cheek-region.test.ts"
+   ]
+ },
+ {
+  "id": "TAP8-face-not-drawn",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-face.ts",
+  "find": "const tap = this.tapped.frame(dt, view,",
+  "replace": "const tap = this.tapped.frame(dt, null,",
+  "what": "点她挑的脸没有画出来（只进日记，脸上什么都不变）",
+  "tests": [
+   "tests/window-touch-face.test.ts"
+  ]
+ },
+ {
+  "id": "TAP9-replayed",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-touch-face.ts",
+  "find": "answer.id !== this.seen",
+  "replace": "true",
+  "what": "同一下点的脸一直重放",
+  "tests": [
+   "tests/window-touch-face.test.ts"
+  ]
+ },
+ {
+  "id": "TAP10-head-only-face",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-touch-face.ts",
+  "find": "pitch: head?.pitch ?? 0, roll: head?.roll ?? 0, left",
+  "replace": "pitch: 0, roll: 0, left",
+  "what": "点她头不动：没有表情变形的模型点了没有任何反应",
+  "tests": [
+   "tests/window-touch-face.test.ts"
+  ]
+ },
+ {
+  "id": "TAP11-only-the-face",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-face.ts",
+  "find": "if (moved) Object.assign(frame, layTap(",
+  "replace": "if (false) Object.assign(frame, layTap(",
+  "what": "戳她只有脸变：One、Mumi 看不出来",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "TAP12-asleep-answers",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-tap-move.ts",
+  "find": "if (gates.off) {",
+  "replace": "if (false) {",
+  "what": "睡着、被捏、被拉时点她，头还在动",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "TAP13-picked-head",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-tap-move.ts",
+  "find": "head: gates.head ? ZERO : scale(g.head)",
+  "replace": "head: scale(g.head)",
+  "what": "手选的头部动作被点一下打断",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "TAP14-her-words",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-tap-move.ts",
+  "find": "!(gates.speaking && slot === 'mouthSmile')",
+  "replace": "true",
+  "what": "说话时点她，嘴被笑抢走",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "TAP15-own-angles",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/tap-move.ts",
+  "find": "Math.asin(clamp(Math.abs(share) * reach.headM / reach.upM, 0, 0.9))",
+  "replace": "Math.abs(share)",
+  "what": "每个模型歪一样的角度，不按看得见多少",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "TAP16-never-away",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/tap-move.ts",
+  "find": "- K.towardShy * shy",
+  "replace": "+ 0 * shy",
+  "what": "害羞的她也往手上凑",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "TAP17-looks-away",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/tap-move.ts",
+  "find": "(1 - (1 - K.eyesKept) * s5((at - K.eyesFullS) / K.eyesEaseS))",
+  "replace": "1.8",
+  "what": "点她一下她扭头看别处",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "TAP18-eyes-always-shut",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-touch-face.ts",
+  "find": "shut = shuts && this.sinceShut >= TAP_EYES.every - 1",
+  "replace": "shut = shuts",
+  "what": "每次点她都闭眼（闭眼太多）",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "TAP19-eyes-stay-shut",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-touch-face.ts",
+  "find": "const open = this.playing !== null && this.playing.squeeze <= 0;",
+  "replace": "const open = false;",
+  "what": "点她以后眼睛一直闭到最后",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "TAP20-cheek-press",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-tap-move.ts",
+  "find": "if (now.begun || this.since > K.waitS) this.now = null;",
+  "replace": "this.now = null;",
+  "what": "点脸颊没反应：按下时算捏脸，把回应取消了",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "TAP21-swings-side-to-side",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-tap-move.ts",
+  "find": "again ? this.side : this.side === 1 ? -1 : 1",
+  "replace": "this.side === 1 ? -1 : 1",
+  "what": "连着点她正中间，头左右来回甩",
+  "tests": [
+   "tests/window-tap-move.test.ts"
+  ]
+ },
+ {
+  "id": "H1-hurt-cause-recorded",
+  "part": "mood",
+  "file": "electron/mood/journal-change.ts",
+  "find": "return kind ? { H: { before: was, after: now, kind } } : {};",
+  "replace": "return kind ? { H: { before: was, after: now, kind, cause: after.hurt?.cause ?? before.hurt?.cause } } : {};",
+  "what": "委屈的缘由文字写进体验记录",
+  "tests": [
+   "tests/i263-hurt-journal.test.ts"
+  ]
+ },
+  {
+    "id": "tap-pinch-face-not-shown",
+    "part": "mood",
+    "file": "electron/mood/touch/brain.ts",
+    "find": "if (note.kind === 'click' && note.part === 'face') this.forgetTappedPinch(view.characterId, at);",
+    "replace": "",
+    "what": "点脸颊时挑的捏脸脸不算演过",
+    "tests": [
+      "tests/review-tap-taste.test.ts"
+    ]
+  },
+  {
+    "id": "taste-ways-per-character",
+    "part": "mood",
+    "file": "electron/mood/reactions/wiring.ts",
+    "find": "if (characterId !== tastedBy) { tasted.clear(); tastedBy = characterId; }",
+    "replace": "",
+    "what": "换角色后味道的演法重新挑",
+    "tests": [
+      "tests/review-tap-taste.test.ts"
+    ]
+  },
+ {
+  "id": "c619-broken-baseline-reads-nan",
+  "part": "mood",
+  "file": "shared/foundation/mood-level.ts",
+  "find": "baseline) || 0;",
+  "replace": "baseline);",
+  "what": "基线坏到顶端时，她的心情读数全是 NaN",
+  "tests": [
+   "tests/mood-reading.test.ts"
+  ]
+ },
+ {
+  "id": "TG1-touch-no-ease",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "...(ease ? { boredomEase: ease } : {})",
+  "replace": "",
+  "what": "I-306：点和拉不再解无聊",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "TG2-lift-drops-ease",
+  "part": "mood",
+  "file": "shared/foundation/mood.ts",
+  "find": "next.boredom = clamp(next.boredom - lift.boredomEase!);",
+  "replace": "next.boredom = clamp(next.boredom);",
+  "what": "I-306：心情抬升不落无聊",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "TG3-ease-no-cap",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/boredom.ts",
+  "find": "perHour: 20",
+  "replace": "perHour: 2000",
+  "what": "I-306：点她解无聊没有每小时上限",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "TG4-company-not-wired",
+  "part": "mood",
+  "file": "electron/wiring/senses-listen-wiring.ts",
+  "find": "companyNow({ watching: () => watchConditions().watch }));",
+  "replace": "companyNow({ watching: () => false }));",
+  "what": "I-306：看完一起看不记",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "TG5-touched-says-less",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "Math.min(100, view.snapshot.boredom + this.ease.eased(view.characterId, at))",
+  "replace": "view.snapshot.boredom",
+  "what": "I-306：点她解了无聊，她被点以后反而更少开口",
+  "tests": [
+   "tests/i306-confirmed-stays.test.ts"
+  ]
+ },
+ {
+  "id": "TG6-company-not-ticked",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "this.company.tick(this.characterId, this.clock(), this.herLifeFor(this.characterId), this.fatigue?.view(this.characterId)?.sleeping === true);",
+  "replace": "",
+  "what": "I-306：看完一起看和她自己的事都不记",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "TG7-back-flat",
+  "part": "mood",
+  "file": "electron/mood/mood-moments.ts",
+  "find": "this.apply('back', backSpec(away), null, id)",
+  "replace": "this.note('back', id)",
+  "what": "I-306：回来不分离开长短（在场）",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "TG8-back-flat-pose",
+  "part": "mood",
+  "file": "electron/mood/mood-moments.ts",
+  "find": "this.apply('back', backSpec(awayMs / 60_000), null, characterId)",
+  "replace": "this.note('back', characterId)",
+  "what": "I-306：回来不分离开长短（摄像头）",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "TG9-wave-uncaught",
+  "part": "mood",
+  "file": "electron/brain/companion.ts",
+  "find": "caughtWave: id => { this.mood.moments.note('waved', id); }, ",
+  "replace": "",
+  "what": "I-306：接住挥手不记",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "TG10-drag-not-watched",
+  "part": "mood",
+  "file": "electron/wiring/stage-wiring.ts",
+  "find": "flingWatch(() => needs.companion?.mood)",
+  "replace": "undefined",
+  "what": "I-306：猛甩窗口没人听见",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "TG11-slow-is-fling",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/fling.ts",
+  "find": "strokeDip: 90, speed: 1,",
+  "replace": "strokeDip: 90, speed: 0,",
+  "what": "I-306：慢慢来回挪也算甩",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "TG12-diagonal-counts-twice",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/fling.ts",
+  "find": "this.strokes.some(times => times.length >= FLING_KNOBS.strokes)",
+  "replace": "this.strokes.flat().length >= FLING_KNOBS.strokes",
+  "what": "I-306：斜着来回两下就算甩",
+  "tests": [
+   "tests/mood-together.test.ts"
+  ]
+ },
+ {
+  "id": "I306-links-no-entry",
+  "part": "mood",
+  "file": "shared/mood/links/touch.ts",
+  "find": "at: ['shared/behaviors/hands', 'electron/initiative/hands']",
+  "replace": "at: ['electron/initiative/hands']",
+  "what": "I-306：行为文件夹没有条目也过",
+  "tests": [
+   "tests/mood-links.test.ts"
+  ]
+ },
+ {
+  "id": "I306-links-points-nowhere",
+  "part": "mood",
+  "file": "shared/mood/links/body.ts",
+  "find": "at: ['shared/behaviors/stance', W",
+  "replace": "at: ['shared/behaviors/stanz', W",
+  "what": "I-306：条目指向不存在的东西也过",
+  "tests": [
+   "tests/mood-links.test.ts"
+  ]
+ },
+ {
+  "id": "I306-links-unprobed-grows",
+  "part": "mood",
+  "file": "shared/mood/links/body.ts",
+  "find": "reads: [], writes: [], scale: 'none',\n    why: '只看在不在对话' }",
+  "replace": "reads: ['D'], writes: [], scale: 'centre',\n    why: '只看在不在对话', unprobed: OLD }",
+  "what": "I-306：没探针的读条目变多也过",
+  "tests": [
+   "tests/mood-links.test.ts"
+  ]
+ },
+ {
+  "id": "I306-links-window-raw",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-arbiter.ts",
+  "find": "(view: MoodView | null): MoodReading | null => herOwnThingsNow(view);",
+  "replace": "(view: MoodView | null): MoodReading | null => view ? { ...view.snapshot.values, A: 0.2, B: 0, M: 0 } : null;",
+  "what": "I-306：小窗小事又收不到困、无聊、想念，登记探针看得出",
+  "tests": [
+   "tests/mood-links.test.ts"
+  ]
+ },
+ {
+  "id": "I306-links-stage-numbers",
+  "part": "mood",
+  "file": "electron/wiring/brain-stage-chat-wiring.ts",
+  "find": "return view ? chimeNumbers(view.snapshot.values, view.parameters.baseline) : ''; },",
+  "replace": "return ''; },",
+  "what": "I-306：接话的决定又看不到心情",
+  "tests": [
+   "tests/mood-links.test.ts"
+  ]
+ },
+ {
+  "id": "I306-links-tone-send",
+  "part": "mood",
+  "file": "electron/wiring/voice-wiring.ts",
+  "find": "send('desk:speech', { id, type: 'tone', tone, ...(now ? { now } : {}) })",
+  "replace": "send('desk:speech', { id, type: 'tone', tone: null })",
+  "what": "I-306：整段朗读又不带语气",
+  "tests": [
+   "tests/mood-links.test.ts"
+  ]
+ },
+ {
+  "id": "I306-links-care",
+  "part": "mood",
+  "file": "electron/wiring/voice-call-speech-wiring.ts",
+  "find": "mood: carryCare(companion.mood, card.id, companion.mood.get().snapshot)",
+  "replace": "mood: companion.mood.get().snapshot",
+  "what": "I-306：通话里又忘了刚才的担心",
+  "tests": [
+   "tests/mood-links.test.ts"
+  ]
+ },
+ {
+  "id": "I306-links-moment-empty",
+  "part": "mood",
+  "file": "shared/foundation/mood-moments.ts",
+  "find": "watched: { delta: { O: 1.5, E: 1 },",
+  "replace": "watched: { delta: { O: 1.5 },",
+  "what": "I-306：登记的写回和实际改的对不上也过",
+  "tests": [
+   "tests/mood-links.test.ts"
+  ]
+ },
+ {
+  "id": "I306-links-touch-ease",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "...(ease ? { boredomEase: ease } : {}) },",
+  "replace": "},",
+  "what": "I-306：点和拉不再解无聊，登记的写回证明看得出",
+  "tests": [
+   "tests/mood-links.test.ts"
+  ]
+ },
+ {
+  "id": "I306-tried-test-drowsy-body",
+  "part": "mood",
+  "file": "electron/mood/fatigue-host.ts",
+  "find": "A: Math.max(base.A, FATIGUE_TEST_F[test.phase]),",
+  "replace": "A: base.A,",
+  "what": "「测试：困了」只换脸，身体和声音看不到她困",
+  "tests": [
+   "tests/test-command-features.test.ts"
+  ]
+ },
+ {
+  "id": "merge2-hurt-has-her-shoulders",
+  "part": "mood",
+  "file": "shared/mood/manner.ts",
+  "find": "hurtShowing(view) ? 0 : now.M",
+  "replace": "now.M",
+  "what": "她闹别扭时想念的下垂又叠上来：头和肩压得过低，嘴硬的那位两头拉",
+  "tests": [
+   "tests/mood-clashes.test.ts"
+  ]
+ },
+ {
+  "id": "merge2-wordless-answer",
+  "part": "mood",
+  "file": "electron/mood/unheard.ts",
+  "find": " || (mood.moments.answeredAt(characterId) ?? 0) > at",
+  "replace": "",
+  "what": "你伸手、挥手不算回应",
+  "tests": [
+   "tests/mood-clashes.test.ts"
+  ]
+ },
+ {
+  "id": "merge2-only-her-touch",
+  "part": "mood",
+  "file": "electron/mood/unheard.ts",
+  "find": "(view.characterId === characterId && (view.snapshot.lastInteractionAt ?? 0) > at)",
+  "replace": "(view.snapshot.lastInteractionAt ?? 0) > 0",
+  "what": "她转圈以前的互动也被当成对转圈的回应",
+  "tests": [
+   "tests/mood-clashes.test.ts"
+  ]
+ },
+ {
+  "id": "c623-hurt-yields-deep",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "const left = Math.min(hurtDepth(next.hurt, now, p) * HURT_KNOBS.yield, HURT_KNOBS.show - 1);",
+  "replace": "const left = hurtDepth(next.hurt, now, p) * HURT_KNOBS.yield;",
+  "what": "委屈很深时用户自己难过：她只收起 30 秒，又自己冒出来",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "c623-hurt-off-not-read",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "  if (!enabled) return undefined;\n",
+  "replace": "",
+  "what": "委屈的开关关着，存档里的委屈还是读了回来",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "c623-hurt-off-not-written",
+  "part": "mood",
+  "file": "shared/foundation/mood-saved.ts",
+  "find": "if (!hurtFeelingsOn()) delete saved.hurt;",
+  "replace": "",
+  "what": "委屈的开关关着，心情存档里还写着委屈",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "c623-hurt-evidence",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "moodValueForLevel(level, p.baseline[c], p.evidence.level)",
+  "replace": "moodValueForLevel(level, p.baseline[c], 1)",
+  "what": "「当前水平响应」不是 1 的卡：委屈着却读成平静",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "c623-hurt-off-lets-go",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "if (!state.hurt) return state; const { hurt: _old, ...rest } = state; return rest;",
+  "replace": "return state;",
+  "what": "用着的时候关掉委屈再打开，关之前的那份又冒出来",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+  {
+    "id": "C624-hurt-shown",
+    "part": "mood",
+    "file": "shared/mood/reading.ts",
+    "find": "view?.expressions === true && view.fatigue?.sleeping !== true ?",
+    "replace": "view ?",
+    "what": "委屈看不出来时（自动表现关着、睡着）照样当它显着，想念不再让她垂下来",
+    "tests": [
+      "tests/review-c624.test.ts"
+    ]
+  },
+ {
+  "id": "c625-hurt-put-away-inherited",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "const held = state.hurt?.putAway ? undefined : state.hurt,",
+  "replace": "const held = state.hurt,",
+  "what": "她放下的那份委屈，被下一件新的小失望接着算成旧的气",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "c625-hurt-put-away-forgotten",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "...(h.putAway === true ? { putAway: true as const } : {}) };",
+  "replace": "};",
+  "what": "重启以后，放下了的委屈又算回旧账",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "caught-off",
+  "part": "mood",
+  "file": "electron/mood/caught-looking.ts",
+  "find": "|| !caughtLookingOn()) return false;",
+  "replace": ") return false;",
+  "what": "偷看被抓：开关关着，窗口报来的词也写进她的心情",
+  "tests": [
+   "tests/caught-looking.test.ts"
+  ]
+ },
+ {
+  "id": "caught-window",
+  "part": "mood",
+  "file": "electron/mood/caught-looking.ts",
+  "find": "!fact || !fromHer ||",
+  "replace": "!fact ||",
+  "what": "偷看被抓：别的窗口也能替她报「对上眼」",
+  "tests": [
+   "tests/caught-looking.test.ts"
+  ]
+ },
+ {
+  "id": "caught-closed-word",
+  "part": "mood",
+  "file": "shared/behaviors/caught-looking/fact.ts",
+  "find": "|| Object.keys(value).length !== 1) return null;",
+  "replace": ") return null;",
+  "what": "偷看被抓：报告里可以夹带别的东西（比如光标位置）",
+  "tests": [
+   "tests/caught-looking.test.ts"
+  ]
+ },
+ {
+  "id": "caught-unseen-tells",
+  "part": "mood",
+  "file": "shared/behaviors/caught-looking/script.ts",
+  "find": "    if (stillThere(input.spot)) this.tell('met');",
+  "replace": "    this.tell('met');",
+  "what": "偷看被抓：你已经没在看，也算对上眼",
+  "tests": [
+   "tests/caught-looking.test.ts"
+  ]
+ },
+ {
+  "id": "caught-least-gap",
+  "part": "mood",
+  "file": "shared/behaviors/caught-looking/script.ts",
+  "find": "this.gap - (this.clock - this.lastAt))",
+  "replace": "0)",
+  "what": "偷看：你停停忙忙，她就一直偷看（打扰你）",
+  "tests": [
+   "tests/caught-looking.test.ts"
+  ]
+ },
+ {
+  "id": "caught-still-there",
+  "part": "mood",
+  "file": "shared/behaviors/caught-looking/script.ts",
+  "find": "if (stillThere(input.spot)) this.own(input)",
+  "replace": "if (onFace(input.spot)) this.own(input)",
+  "what": "偷看被抓：你的鼠标没动，她别开脸后却当你走了",
+  "tests": [
+   "tests/caught-looking.test.ts"
+  ]
+ },
+ {
+  "id": "c627-sliders-for-whoever-is-here",
+  "part": "mood",
+  "file": "electron/mood/reactions/wiring.ts",
+  "find": "if (here && characterId !== here) throw",
+  "replace": "if (false) throw",
+  "what": "给上一个角色调的反应倾向，写给了刚换上来的角色",
+  "tests": [
+   "tests/review-c627-second-look.test.ts"
+  ]
+ },
+ {
+  "id": "c627-sliders-stay-after-a-switch",
+  "part": "mood",
+  "file": "src/mood/ReactionsPanel.ts",
+  "find": "{ this.drop(); this.inputs.clear(); }",
+  "replace": "{ }",
+  "what": "换了角色，没发出去的滑杆改动留到了下一个角色的页上",
+  "tests": [
+   "tests/review-c627-second-look.test.ts"
+  ]
+ },
+ {
+  "id": "c627-sliders-late-answer",
+  "part": "mood",
+  "file": "src/mood/ReactionsPanel.ts",
+  "find": "if (current()) this.show(view); }",
+  "replace": "this.show(view); }",
+  "what": "上一个角色的滑杆结果晚到，显示在下一个角色的页上",
+  "tests": [
+   "tests/review-c627-second-look.test.ts"
+  ]
+ },
+ {
+  "id": "hurt-words-default",
+  "part": "mood",
+  "file": "electron/mood/hurt-words.ts",
+  "find": "export const HURT_WORDS_DEFAULT = 'brief';",
+  "replace": "export const HURT_WORDS_DEFAULT = 'now';",
+  "what": "选定的写法悄悄退回旧的：她委屈时，用户没底也不先让用户安心",
+  "tests": [
+   "tests/hurt-words.test.ts"
+  ]
+ },
+ {
+  "id": "hurt-words-plain-alone",
+  "part": "mood",
+  "file": "electron/mood/hurt-words.ts",
+  "find": "plain: parts.includes('plain')",
+  "replace": "plain: parts.length > 0",
+  "what": "没选「答事情时只答事情」，也收走了她那点小脾气",
+  "tests": [
+   "tests/hurt-words.test.ts"
+  ]
+ },
+ {
+  "id": "LN-sad-pushes-away",
+  "part": "mood",
+  "file": "shared/unbound/close-moments/chooser.ts",
+  "find": "upset: -0.4, sad: 0,",
+  "replace": "upset: -0.4, sad: -0.2,",
+  "what": "想你想到难过，抱、亲的机会又变少",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-missing-hurt-pulls",
+  "part": "mood",
+  "file": "shared/foundation/missing-you.ts",
+  "find": "pull: hurt ? 0 : missingPull(s?.longing)",
+  "replace": "pull: missingPull(s?.longing)",
+  "what": "委屈的时候因为想你又变得更黏",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-under-dropped",
+  "part": "mood",
+  "file": "shared/foundation/mood.ts",
+  "find": "...(under ? { under } : {}),",
+  "replace": "",
+  "what": "本来亲近着，名字变成想念就少看你、少抱",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-close-hurt-pulls",
+  "part": "mood",
+  "file": "shared/unbound/close-moments/chooser.ts",
+  "find": "isHurtLabel(label) ? 0.1 * Math.min(60, Math.max(0, mood.M)) / 60 : MISSING_WARMTH",
+  "replace": "MISSING_WARMTH",
+  "what": "委屈的时候因为想你更想抱、想亲",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-tempo-slowed",
+  "part": "mood",
+  "file": "src/stage/procedural-life.ts",
+  "find": "out.momentTempo = clamp(near.speed * tempo",
+  "replace": "out.momentTempo = clamp(temper.speed * tempo",
+  "what": "名字一变成难过，看你的次数就少下来",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-bored-cancels",
+  "part": "mood",
+  "file": "shared/behaviors/gaze-attention/choose.ts",
+  "find": "boredomLeft(mood.B, 100 * mood.M, mood.hurt)",
+  "replace": "mood.B",
+  "what": "又想你又无聊，看你和看鼠标又抵消",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-gaze-hurt-forgotten",
+  "part": "mood",
+  "file": "shared/behaviors/gaze-attention/choose.ts",
+  "find": "...(hurtNow(view.snapshot) ? { hurt: true as const } : {})",
+  "replace": "",
+  "what": "委屈的时候因为想你更多看你",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-tense-talks",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/knobs.ts",
+  "find": "tense: { perC: -0.004,",
+  "replace": "tense: { perC: 0.002,",
+  "what": "紧张时被碰反而更爱开口",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-touch-hurt-forgotten",
+  "part": "mood",
+  "file": "electron/mood/touch/brain.ts",
+  "find": "hurt: hurtNow(view.snapshot), ",
+  "replace": "",
+  "what": "委屈时被碰，开口的机会跟着紧张那条变了",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-head-bored-cancels",
+  "part": "mood",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "boredomLeft(finite(mood?.boredom), mood?.longing, hurtNow(mood))",
+  "replace": "finite(mood?.boredom)",
+  "what": "又想你又无聊，待着时头又东张西望，少看你",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-head-not-told",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-head-rhythm.ts",
+  "find": "headTemper(input.temper, snapshot, view",
+  "replace": "headTemper(input.temper, snapshot ? { values: snapshot.values, boredom: snapshot.boredom } : null, view",
+  "what": "头的节奏不知道她在想你",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-head-hurt-forgotten",
+  "part": "mood",
+  "file": "src/stage/head-rhythm.ts",
+  "find": "mood?.longing, hurtNow(mood))",
+  "replace": "mood?.longing, false)",
+  "what": "委屈的时候因为想你，头更多朝着你",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-hurt-unnamed",
+  "part": "mood",
+  "file": "shared/foundation/missing-you.ts",
+  "find": "const label = hurt ? (isHurtLabel(s?.primary)",
+  "replace": "const label = hurt && missing ? (isHurtLabel(s?.primary)",
+  "what": "名字没叫出委屈的时候，委屈着还因为想你更黏",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-tense-alert",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/speak.ts",
+  "find": "(channel === 'N' && by > 0 ? Math.max(0, 1 - tense / k.tense.alertUntil) : 1)",
+  "replace": "1",
+  "what": "很警觉又紧张时，碰她又更爱开口",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-tense-calm",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/speak.ts",
+  "find": "channel === 'C' && tense > 0 ? k.tense.perC",
+  "replace": "channel === 'C' && !input.hurt ? k.tense.perC",
+  "what": "比平常放松时，碰她开口的机会跟着变了",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "LN-sad-looks-up-less",
+  "part": "mood",
+  "file": "shared/behaviors/idle-gesture/knobs.ts",
+  "find": "longing: 1.8, close: 1.4, sad: 1.8,",
+  "replace": "longing: 1.8, close: 1.4, sad: 1.2,",
+  "what": "想你想到难过，抬眼看你反而少了",
+  "tests": [
+   "tests/longing-near.test.ts"
+  ]
+ },
+ {
+  "id": "RL7-any-teller",
+  "part": "mood",
+  "file": "electron/mood/real-looking.ts",
+  "find": "!on || !fromHer ||",
+  "replace": "!on ||",
+  "what": "看是真的看：别的窗口也能写她的心情",
+  "tests": [
+   "tests/real-looking.test.ts"
+  ]
+ },
+ {
+  "id": "hair-hold-tells-nothing",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/PetInteraction.ts",
+  "find": "if (hair !== HAIR_SHIELD && !this.cheek.press(point.x, point.y, at, hairRegion(point, this.options.getHeadRegion())))",
+  "replace": "if (false)",
+  "what": "捏头发：手势提示不出来，她也不知道被捏了头发（没有触碰会话、没有心情）",
+  "tests": [
+   "tests/hair-pinch-mood.test.ts"
+  ]
+ },
+ {
+  "id": "hair-gone-hand-stays",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/PetInteraction.ts",
+  "find": "this.hair.held?.() === false",
+  "replace": "false",
+  "what": "捏头发：舞台那边已经松了（关开关、换模型），手势和触碰还挂着",
+  "tests": [
+   "tests/hair-pinch-mood.test.ts"
+  ]
+ },
+ {
+  "id": "hair-shield-false-hint",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/PetInteraction.ts",
+  "find": "if (hair !== HAIR_SHIELD && !this.cheek.press(",
+  "replace": "if (!this.cheek.press(",
+  "what": "捏头发：按在挡着脸颊的头发上没捏到，也显示捏住的手势、也算碰了她",
+  "tests": [
+   "tests/hair-pinch-mood.test.ts"
+  ]
+ },
+ {
+  "id": "hair-strength-from-cheek",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/PetInteraction.ts",
+  "find": "(this.hair ? this.hair.strength?.() : this.options.pinchStrength?.())",
+  "replace": "this.options.pinchStrength?.()",
+  "what": "捏头发：力度读成了脸颊的，拉多远对心情没区别",
+  "tests": [
+   "tests/hair-pinch-mood.test.ts"
+  ]
+ },
+ {
+  "id": "hair-part-any",
+  "part": "mood",
+  "file": "electron/mood/pinch-step.ts",
+  "find": " || Object.hasOwn(value, 'part') && value.part !== 'hair'",
+  "replace": "",
+  "what": "捏脸捏头发的输入：部位字段不再检查，页面能送任意值进来",
+  "tests": [
+   "tests/hair-pinch-mood.test.ts"
+  ]
+ },
+ {
+  "id": "hair-reason-cheek",
+  "part": "mood",
+  "file": "electron/mood/pinch-step.ts",
+  "find": "part ? '有效捏头发' : '有效捏脸'",
+  "replace": "'有效捏脸'",
+  "what": "捏头发被记成、说成捏脸",
+  "tests": [
+   "tests/hair-pinch-mood.test.ts"
+  ]
+ },
+ {
+  "id": "hair-hold-pinches-cheek",
+  "part": "mood",
+  "file": "src/mood/hair-hold.ts",
+  "find": "pinch && !pinch.part ? pinch : null",
+  "replace": "pinch ?? null",
+  "what": "捏着头发时，脸颊的软形变也跟着被捏",
+  "tests": [
+   "tests/hair-pinch-mood.test.ts"
+  ]
+ },
+ {
+  "id": "hair-judged-as-cheek",
+  "part": "mood",
+  "file": "shared/behaviors/mood-judge/choose.ts",
+  "find": "held = note.reason === HAIR_REASON ? 'hair' : 'pinch';",
+  "replace": "held = 'pinch' as const;",
+  "what": "捏头发：替她看心情的那次判断里被说成捏了脸",
+  "tests": [
+   "tests/i027-mood-judge.test.ts"
+  ]
+ },
+ {
+  "id": "hair-idle-forgets",
+  "part": "mood",
+  "file": "shared/behaviors/idle-gesture/choose.ts",
+  "find": " || within('hair', knobs.moments.pinch.withinMs)",
+  "replace": "",
+  "what": "捏头发后她的小动作不当自己刚被捏过",
+  "tests": [
+   "tests/idle-gesture.test.ts"
+  ]
+ },
+ {
+  "id": "calm-face-fixed",
+  "part": "mood",
+  "file": "src/mood/mood-face/centred-reading.ts",
+  "find": "export const FACE_CENTRE: FaceCentre = 'between';",
+  "replace": "export const FACE_CENTRE: FaceCentre = 'fixed';",
+  "what": "脸又拿 50 当中点：平常低落的角色平静时一脸愁",
+  "tests": [
+   "tests/calm-face-centre.test.ts"
+  ]
+ },
+ {
+  "id": "calm-face-no-temper",
+  "part": "mood",
+  "file": "src/mood/mood-face/centred-reading.ts",
+  "find": "const keep = use === 'between' ? temperKept(view.parameters.baseline) : 0;",
+  "replace": "const keep = use === 'between' ? 1 : 0;",
+  "what": "气质全加回去：平静的脸又被推回愁或笑",
+  "tests": [
+   "tests/calm-face-centre.test.ts"
+  ]
+ },
+ {
+  "id": "calm-face-all-of-her",
+  "part": "mood",
+  "file": "src/mood/mood-face/centred-reading.ts",
+  "find": "{ ...view.snapshot, faceValues: values }",
+  "replace": "{ ...view.snapshot, values }",
+  "what": "不只改脸：小动作、眨眼、呼吸也跟着换了中点（它们定好以 50 为中心）",
+  "tests": [
+   "tests/calm-face-centre.test.ts"
+  ]
+ },
+ {
+  "id": "calm-face-window-raw",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-face.ts",
+  "find": "values: faceValues(view), longing",
+  "replace": "values: s.values, longing",
+  "what": "脸的另一半（软层、摸头眯眼）还读旧的中点，两半对不上",
+  "tests": [
+   "tests/calm-face-centre.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-MOVE",
+  "part": "mood",
+  "file": "electron/mood/mood-clock.ts",
+  "find": "      this.moved(wall - from);",
+  "replace": "      void this.moved;",
+  "what": "电脑的钟被拨：她记的时间不跟着走（拨回停住，往前跳白过几天）",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-UPTIME",
+  "part": "mood",
+  "file": "electron/mood/mood-clock.ts",
+  "find": "clock === systemNow ? systemUptimeMs : null",
+  "replace": "null",
+  "what": "软件里不拿开机时长核对：往前跳认不出来",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-FILE",
+  "part": "mood",
+  "file": "electron/mood/mood-clock.ts",
+  "find": "savedAt > now && savedAt <= 8.64e15 ? savedAt : now",
+  "replace": "savedAt > now && savedAt <= 8.64e15 ? now : now",
+  "what": "关着时拨回：存盘的时间在「以后」，她停到那时",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-TIRED-FILE",
+  "part": "mood",
+  "file": "electron/mood/fatigue-host.ts",
+  "find": "wallMs: inside(wallMs, this.clock.wallMs())",
+  "replace": "wallMs",
+  "what": "疲倦存盘的时间在「以后」：到那时之前都不算休息",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-CLAIM",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "{ ...claimed, at: this.asOf(claimed.at, turnOf(p.state)) });",
+  "replace": "claimed);",
+  "what": "拨钟前占用、拨钟后退回的说话次数退不回来",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-ANSWER",
+  "part": "mood",
+  "file": "electron/mood/unheard.ts",
+  "find": "  if (!current) at = mood.asOf?.(at) ?? at;\n",
+  "replace": "",
+  "what": "拨钟后用户回了她，还当没回",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-WHOLE",
+  "part": "mood",
+  "file": "electron/brain/companion.ts",
+  "find": "this.mood.onClockMoved(this.herLife, this.budget, this.herNeeds);",
+  "replace": "",
+  "what": "她自己的事、余额、小需要听不到拨钟，和心情的时间对不上",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-IMPULSE",
+  "part": "mood",
+  "file": "electron/initiative/impulse/wiring.ts",
+  "find": "mood.onClockMoved?.(host);",
+  "replace": "",
+  "what": "想不想开口的那份等待听不到拨钟",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-BODY",
+  "part": "mood",
+  "file": "electron/actions/body-motion.ts",
+  "find": "      this.lastNow = now;\n      this.cancel('clock-break')",
+  "replace": "      this.lastNow = Math.max(this.lastNow, now);\n      this.cancel('clock-break')",
+  "what": "拨回后身体的小动作停到钟追上来",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-FACE",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "[this.fatigue, this.behavior, this.moments,",
+  "replace": "[this.fatigue, this.moments,",
+  "what": "拨回后每个表情都写着「以后」，舞台不演",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "BASELINE-FINITE",
+  "part": "mood",
+  "file": "shared/foundation/mood.ts",
+  "find": "      if (!finite(value)) throw new Error(`Invalid mood parameter ${path}`);\n",
+  "replace": "",
+  "what": "卡的数不是数也收下：心情和脸变成 NaN",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+   "id": "c637-13-rest",
+   "part": "mood",
+   "file": "electron/mood/fatigue-host.ts",
+   "find": "Math.min(stop.closedMs, since)",
+   "replace": "stop.closedMs",
+   "what": "估出来的关机时间比她上次在场还久，也全算成休息",
+   "tests": [
+     "tests/c637-recall-app.test.ts"
+   ]
+ },
+{
+ "id": "WORDS-company-away-counts",
+ "part": "mood",
+ "file": "electron/mood/company.ts",
+ "find": "presence === 'away' || ((presence === undefined || presence === 'unknown') && !cameraSeesSomebody);",
+ "replace": "presence === 'away';",
+ "what": "关着「知道你是不是在忙」时，用户走开的时间算成安静地待在一起",
+ "tests": [
+  "tests/company-needs-you.test.ts"
+ ]
+},
+ {
+  "id": "CLOCK-BESIDE-SINCE",
+  "part": "mood",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "sat.since += by;",
+  "replace": "void sat;",
+  "what": "坐在用户旁边的开始时间不跟着拨钟走",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-BESIDE-QUIET",
+  "part": "mood",
+  "file": "electron/mood/company.ts",
+  "find": " moveTimes(by, this.broken, 'at', 'lookedUp');",
+  "replace": "",
+  "what": "安静了多久不跟着拨钟走",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-LOOP",
+  "part": "mood",
+  "file": "electron/initiative/inner-loop/inner-loop.ts",
+  "find": "    this.lastNow = -Infinity;\n    if (this.pending) {",
+  "replace": "    if (this.pending) {",
+  "what": "钟拨回以后内心循环停在旧的那个钟点：每个开口的时机都当过期，一直不问她",
+  "tests": [
+   "tests/mood-clock-speaking.test.ts"
+  ]
+ },
+ {
+  "id": "CLOCK-GATE",
+  "part": "mood",
+  "file": "electron/initiative/proactive-speech-gate.ts",
+  "find": "    this.lastNow = -Infinity;\n    if (this.active)",
+  "replace": "    if (this.active)",
+  "what": "钟拨回以后开口的闸还按旧钟点：纪念邀请、听到的点评都进不来",
+  "tests": [
+   "tests/mood-clock-speaking.test.ts"
+  ]
+ },
+  {
+    "id": "c643-30-verdict-message",
+    "part": "mood",
+    "file": "electron/mood/reactions/host.ts",
+    "find": "scoring, turn.characterId, turn.id);",
+    "replace": "scoring, turn.characterId);",
+    "what": "反应表的结论不说是哪句话的，她转完圈就分不清你夸的是不是这一圈",
+    "tests": [
+      "tests/i037-reactions.test.ts"
+    ]
+  },
+ {
+   "id": "sleep-night-same-night",
+   "part": "mood",
+   "file": "electron/mood/sleep-night.ts",
+   "find": "if (down && kept?.night !== tonight && !(kept && this.down.has(id)))",
+   "replace": "if (down && !(kept && this.down.has(id)))",
+   "what": "同一晚再睡着、重开后再睡着，还是同一种睡姿",
+   "tests": [
+     "tests/going-to-bed-night.test.ts"
+   ]
+ },
+ {
+   "id": "sleep-night-not-under-her",
+   "part": "mood",
+   "file": "electron/mood/sleep-night.ts",
+   "find": "if (down && kept?.night !== tonight && !(kept && this.down.has(id)))",
+   "replace": "if (down && kept?.night !== tonight)",
+   "what": "她睡过中午也不会在睡着时换姿势",
+   "tests": [
+     "tests/going-to-bed-night.test.ts"
+   ]
+ },
+ {
+   "id": "sleep-night-ahead",
+   "part": "mood",
+   "file": "electron/mood/sleep-night.ts",
+   "find": "bed: bed?.order ?? BED_POSES });",
+   "replace": "...(bed ? { bed: bed.order } : {}) });",
+   "what": "第一次睡以前，窗口就知道要提前备好，动身时不当场编着色器",
+   "tests": [
+     "tests/going-to-bed-night.test.ts"
+   ]
+ },
+ {
+   "id": "sleep-night-off",
+   "part": "mood",
+   "file": "electron/mood/sleep-night.ts",
+   "find": "if (!fatigue || !bedNightOn()) return fatigue;",
+   "replace": "if (!fatigue) return fatigue;",
+   "what": "开关关着：视图不变，不写文件",
+   "tests": [
+     "tests/going-to-bed-night.test.ts"
+   ]
+ },
+ {
+   "id": "sleepy-way-wound-up",
+   "part": "mood",
+   "file": "shared/behaviors/going-to-bed/sleepy.ts",
+   "find": "0.2 * up(E) - 0.25 * N",
+   "replace": "0.2 * up(E)",
+   "what": "困法跟着心情走：兴奋着的时候头抬得更高",
+   "tests": [
+     "tests/going-to-bed-sleepy.test.ts"
+   ]
+ },
+ {
+   "id": "sleepy-way-hurt-no-yawn",
+   "part": "mood",
+   "file": "shared/behaviors/going-to-bed/sleepy.ts",
+   "find": "- 0.5 * shy - 0.7 * tight",
+   "replace": "- 0.5 * shy",
+   "what": "困法跟着心情走：受了委屈不对着你打哈欠",
+   "tests": [
+     "tests/going-to-bed-sleepy.test.ts"
+   ]
+ },
+ {
+  "id": "sleepy-way-character",
+  "part": "mood",
+  "file": "shared/behaviors/going-to-bed/sleepy.ts",
+  "find": "- 0.08 * clingy + 0.06 * shy",
+  "replace": "",
+  "what": "困法跟着性格走：黏人的惊醒时抬头多一点，害羞的少一点",
+  "tests": [
+   "tests/going-to-bed-sleepy.test.ts"
+  ]
+ },
+ {
+  "id": "bed-times-mood",
+  "part": "mood",
+  "file": "shared/behaviors/going-to-bed/down.ts",
+  "find": "k.satMinS + times.sitDwell * k.sat",
+  "replace": "k.satMinS + 9 * k.sat",
+  "what": "坐着打盹多久跟着她的心情走，再夹在上下限里",
+  "tests": [
+   "tests/going-to-bed-down.test.ts"
+  ]
+ },
+ {
+   "id": "sleepy-way-weight",
+   "part": "mood",
+   "file": "shared/behaviors/going-to-bed/sleepy.ts",
+   "find": "gain(E, 0.15, 0.85, 1.15) * (1 - 0.35 * tight), 0.45",
+   "replace": "1, 0.45",
+   "what": "安心时步子更松，绷着时收着",
+   "tests": [
+     "tests/going-to-bed-down.test.ts"
+   ]
+ },
+ {
+  "id": "C651-REASON-NONE",
+  "part": "mood",
+  "file": "shared/foundation/mood-reason.ts",
+  "find": "? reason.text : '';",
+  "replace": "? reason.text : '安静陪伴';",
+  "what": "没有事的时候也告诉她「起因是……」，是假话",
+  "tests": [
+   "tests/audit-c651-mood.test.ts"
+  ]
+ },
+ {
+  "id": "C651-REASON-WORN-OFF",
+  "part": "mood",
+  "file": "shared/foundation/mood-reason.ts",
+  "find": "reason && now - reason.at < WORN_OFF_HALF_LIVES * Math.max(...Object.values(p.halfLifeMs)) ?",
+  "replace": "reason ?",
+  "what": "昨晚的事早就过去了，第二天还说她现在的心情是因为它",
+  "tests": [
+   "tests/audit-c651-mood.test.ts"
+  ]
+ },
+ {
+  "id": "C651-EASE-AT-THE-TOP",
+  "part": "mood",
+  "file": "shared/foundation/mood-longing.ts",
+  "find": "Math.max(0, Math.min(TOP, hours) - (state.longingEase ?? 0));",
+  "replace": "Math.min(TOP, Math.max(0, hours - (state.longingEase ?? 0)));",
+  "what": "离开很多天回来，碰一次额头，想念下一秒又弹回 100",
+  "tests": [
+   "tests/audit-c651-mood.test.ts"
+  ]
+ },
+ {
+  "id": "C651-EASE-GROWS-BACK",
+  "part": "mood",
+  "file": "shared/foundation/mood-longing.ts",
+  "find": "  if (state.longingEase) state.longingEase = ",
+  "replace": "  if (false) state.longingEase = ",
+  "what": "想念到顶以后被碰一次额头就再也涨不回去，她不再接着想用户",
+  "tests": [
+   "tests/audit-c651-mood.test.ts"
+  ]
+ },
+ {
+  "id": "C651-RETURN-CLOCK",
+  "part": "mood",
+  "file": "electron/mood/mood-moments.ts",
+  "find": "this.apply('back', backSpec(away), null, id);",
+  "replace": "this.apply('back', backSpec(away), null, id, `away${away}`);",
+  "what": "离开一样久的第二次回来被当成同一次，她不高兴",
+  "tests": [
+   "tests/audit-c651-mood.test.ts"
+  ]
+ },
+ {
+  "id": "C651-RETURN-CAMERA",
+  "part": "mood",
+  "file": "electron/mood/mood-moments.ts",
+  "find": "this.apply('back', backSpec(awayMs / 60_000), null, characterId);",
+  "replace": "this.apply('back', backSpec(awayMs / 60_000), null, characterId, 'pose');",
+  "what": "摄像头看见的回来只有第一次算数，以后都不算",
+  "tests": [
+   "tests/audit-c651-mood.test.ts"
+  ]
+ },
+ {
+  "id": "C651-STAGE-REVISION",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "const { revision } = this.scope.stamp(characterId, token, ++this.revision);",
+  "replace": "const revision = ++this.revision;",
+  "what": "台上另一位的心情和当前这位的共用一个修订号，分不清是谁的",
+  "tests": [
+   "tests/audit-c651-mood.test.ts"
+  ]
+ },
+ {
+  "id": "C651-SLEPT-THROUGH",
+  "part": "mood",
+  "file": "electron/initiative/inner-loop/inner-loop.ts",
+  "find": "    this.release(claim);\n    this.record({ at: claim.at, cue: 'speech', called: false, decision: 'none', result: 'asleep'",
+  "replace": "    this.record({ at: claim.at, cue: 'speech', called: false, decision: 'none', result: 'asleep'",
+  "what": "她睡着时放过去的开口时机也算说过没人理，醒来更安静",
+  "tests": [
+   "tests/audit-c651-mood.test.ts"
+  ]
+ },
+ {
+  "id": "C651-EASE-OLD-FILE",
+  "part": "mood",
+  "file": "shared/foundation/mood-longing.ts",
+  "find": "return Math.min(saved, TOP - longing);",
+  "replace": "return Math.min(saved, TOP);",
+  "what": "旧版本存下的减轻读回来以后，更新那一下她的想念凭空掉下去",
+  "tests": [
+   "tests/audit-c651-mood.test.ts"
+  ]
+ },
+ {
+  "id": "HELD-mood-notes-asked-again",
+  "part": "mood",
+  "file": "electron/mood/mood-word-notes.ts",
+  "find": "    if (this.shut) return;\n",
+  "replace": "",
+  "what": "这张卡的心情说法没读到，又花一次用量重写，还盖掉原来的",
+  "tests": [
+   "tests/readings-held-stores.test.ts"
+  ]
+ },
+ {
+  "id": "whose-her-touches",
+  "part": "mood",
+  "file": "electron/mood/her-state-host.ts",
+  "find": "const mine = other === undefined && !visitor,",
+  "replace": "const mine = true,",
+  "what": "桌面那位被摸的事告诉了台上另一位或客人那一轮，并且用掉了",
+  "tests": [
+   "tests/c650-whose.test.ts"
+  ]
+ },
+ {
+  "id": "whose-her-activity",
+  "part": "mood",
+  "file": "electron/mood/her-state-host.ts",
+  "find": "const user = visitor ? '' : activityNow(scope);",
+  "replace": "const user = activityNow(scope);",
+  "what": "客人那一轮说了用户在做什么",
+  "tests": [
+   "tests/c650-whose.test.ts"
+  ]
+ },
+ {
+  "id": "whose-her-body",
+  "part": "mood",
+  "file": "electron/mood/her-state-host.ts",
+  "find": "if (other !== undefined) heard.stage = null;",
+  "replace": "",
+  "what": "桌面那位身体在做的事说成台上另一位的",
+  "tests": [
+   "tests/c650-whose.test.ts"
+  ]
+ },
+ {
+  "id": "C646-told-whole-loop",
+  "part": "mood",
+  "file": "electron/wiring/mood-wiring.ts",
+  "find": "innerLoopHost.clockMoved(by)",
+  "replace": "innerLoopHost.loop.clockMoved(by)",
+  "what": "拨钟只告诉了内心循环，她手上的时刻、等待、留着的话没人告诉",
+  "tests": [
+   "tests/audit-c646-648-clock.test.ts"
+  ]
+ },
+ {
+  "id": "C646-away-minutes",
+  "part": "mood",
+  "file": "electron/wiring/mood-wiring.ts",
+  "find": "userActivity?.clockMoved(by)",
+  "replace": "void by",
+  "what": "拨钟被算成用户离开了几小时",
+  "tests": [
+   "tests/audit-c646-648-clock.test.ts"
+  ]
+ },
+ {
+  "id": "C646-away-since",
+  "part": "mood",
+  "file": "shared/behaviors/user-activity/presence.ts",
+  "find": "    if (this.awaySince !== null) this.awaySince += by;\n",
+  "replace": "",
+  "what": "用户离开了多久，拨钟以后说错",
+  "tests": [
+   "tests/audit-c646-648-clock.test.ts"
+  ]
+ },
+ {
+  "id": "C646-same-hour-twice",
+  "part": "mood",
+  "file": "electron/mood/mood-clock.ts",
+  "find": "return (hers && found.find(hers)) ?? found[0] ?? at;",
+  "replace": "return found[0] ?? at;",
+  "what": "同一个钟点走了两遍（电脑醒来、拨回）以后，她没用上的那次开口退不回来，多算一句没人接",
+  "tests": [
+   "tests/mood-clock.test.ts"
+  ]
+ },
+  {
+    "id": "SAVED-UNANSWERED",
+    "part": "mood",
+    "file": "shared/foundation/mood-saved.ts",
+    "find": "within(input.unansweredSpeech, 0, Number.MAX_SAFE_INTEGER, 0)",
+    "replace": "within(input.unansweredSpeech, 0, 30, 0)",
+    "what": "没人回的话超过三十句，重开以后少算",
+    "tests": [
+      "tests/downgrade-keeps-hers.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-HOUR",
+    "part": "mood",
+    "file": "shared/foundation/mood.ts",
+    "find": "next.speechTimes = [...next.speechTimes, now].slice(-MOOD_KEPT.hour);",
+    "replace": "next.speechTimes = [...next.speechTimes, now];",
+    "what": "一小时里第三十一句写进存档，读回来和写的不一样",
+    "tests": [
+      "tests/readings-mood-saved.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-CLAMP",
+    "part": "mood",
+    "file": "shared/foundation/mood-saved.ts",
+    "find": "  return Math.min(high, Math.max(low, value));",
+    "replace": "  return value >= low && value <= high ? value : refuse();",
+    "what": "存档里一个数越界一点，她的心情整份作废",
+    "tests": [
+      "tests/readings-mood-saved.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-NOT-A-NUMBER",
+    "part": "mood",
+    "file": "shared/foundation/mood-saved.ts",
+    "find": "if (typeof value !== \"number\" || !Number.isFinite(value)) return refuse();",
+    "replace": "if (typeof value !== \"number\" || !Number.isFinite(value)) return low;",
+    "what": "坏掉的数当成最低，她的心情被改成假的，原文也不留",
+    "tests": [
+      "tests/readings-mood-saved.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-NO-TIME",
+    "part": "mood",
+    "file": "shared/foundation/mood-saved.ts",
+    "find": "return at > LAST_DATE ? updatedAt : at;",
+    "replace": "return at;",
+    "what": "上次开口的时间是个不可能的时刻，她从此不再开口",
+    "tests": [
+      "tests/readings-mood-saved.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-CARD-WHOLE",
+    "part": "mood",
+    "file": "shared/foundation/mood-saved.ts",
+    "find": "return { parameters: kept as unknown as MoodParameters, whole: false };",
+    "replace": "return { parameters: kept as unknown as MoodParameters, whole: true };",
+    "what": "存档里角色卡的数坏了一部分，盖掉以前没留底",
+    "tests": [
+      "tests/readings-mood-saved.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-ONE-ROW",
+    "part": "mood",
+    "file": "electron/mood/mood-file.ts",
+    "find": "catch { state = createMoodState(now, parameters); lost = true; restarted.add(row.characterId); }",
+    "replace": "catch (error) { throw error; }",
+    "what": "一位的心情读不出来，所有角色的都不要了",
+    "tests": [
+      "tests/readings-mood-saved.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-OWE",
+    "part": "mood",
+    "file": "electron/mood/mood-file.ts",
+    "find": "if (lost) this.aside.owe(); else this.aside.clear();",
+    "replace": "",
+    "what": "读不出来的那位的原文没留底就被盖掉",
+    "tests": [
+      "tests/readings-mood-saved.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-KEEP",
+    "part": "mood",
+    "file": "electron/mood/mood-file.ts",
+    "find": "await this.aside.keep(); ",
+    "replace": "",
+    "what": "心情存档写之前不留底，读不出来的那位的原文没了",
+    "tests": [
+      "tests/readings-mood-saved.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-TIRED-KEEP",
+    "part": "mood",
+    "file": "electron/mood/fatigue-host.ts",
+    "find": "        await this.aside.keep();\n",
+    "replace": "",
+    "what": "疲倦存档写之前不留底，读不出来的那位的原文没了",
+    "tests": [
+      "tests/readings-saved-stores.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-TIRED-OWE",
+    "part": "mood",
+    "file": "electron/mood/fatigue-host.ts",
+    "find": "lost ||= !saved || Object.keys(row as object).length !== 6;",
+    "replace": "",
+    "what": "疲倦有一位读不出来，没记着要留底",
+    "tests": [
+      "tests/readings-saved-stores.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-TIRED-RANGE",
+    "part": "mood",
+    "file": "electron/mood/fatigue-host.ts",
+    "find": "F: inside(F)",
+    "replace": "F",
+    "what": "疲倦的数越界一点，她重新开始",
+    "tests": [
+      "tests/readings-saved-stores.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-NEEDS-DAY",
+    "part": "mood",
+    "file": "shared/mood/her-needs.ts",
+    "find": "!Array.isArray(v.used) || ",
+    "replace": "!Array.isArray(v.used) || v.used.length > 16 || ",
+    "what": "一天里想要的超过十六次，重开以后今天的次数全忘",
+    "tests": [
+      "tests/readings-saved-stores.test.ts"
+    ]
+  },
+  {
+    "id": "SAVED-NEEDS-ALL",
+    "part": "mood",
+    "file": "electron/mood/her-needs/host.ts",
+    "find": "Object.entries(rows as Record<string, unknown>))",
+    "replace": "Object.entries(rows as Record<string, unknown>).slice(0, 128))",
+    "what": "角色多了，排在后面的那几位想要什么的记录下次存盘就没了",
+    "tests": [
+      "tests/readings-saved-stores.test.ts"
+    ]
+  },
+ {
+  "id": "TOLD-touch-follows-clock",
+  "part": "mood",
+  "file": "electron/wiring/mood-wiring.ts",
+  "find": ", { clockMoved: by => touchBrain?.clockMoved(by) }",
+  "replace": "",
+  "what": "拨钟时摸她的那一下不跟着挪：刚摸的被当成一小时前的，没有回应",
+  "tests": [
+   "tests/told-touch-clock.test.ts"
+  ]
+ },
+ {
+  "id": "TOLD-touch-episode-moves",
+  "part": "mood",
+  "file": "shared/behaviors/touch-response/merge.ts",
+  "find": "for (const episode of this.episodes) { episode.firstAt += by; episode.lastAt += by; }",
+  "replace": "for (const episode of this.episodes) { episode.firstAt += 0; }",
+  "what": "拨钟时记着的那一下时间没挪",
+  "tests": [
+   "tests/told-touch-clock.test.ts"
+  ]
+ },
+ {
+  "id": "TOLD-touch-wish-moves",
+  "part": "mood",
+  "file": "electron/mood/touch/wish.ts",
+  "find": "if (this.waiting) this.waiting.until += by;",
+  "replace": "if (this.waiting) this.waiting.until += 0;",
+  "what": "拨钟时等着说的那一下被当成过期",
+  "tests": [
+   "tests/told-touch-clock.test.ts"
+  ]
+ },
+ {
+  "id": "TOLD-started-over-marked",
+  "part": "mood",
+  "file": "electron/mood/mood-file.ts",
+  "find": "return this.restarted.has(characterId) ? { startedOver: true } : {};",
+  "replace": "return {};",
+  "what": "一位的心情读坏从头开始，界面上又什么都不说",
+  "tests": [
+   "tests/told-mood-started-over.test.ts"
+  ]
+ },
+ {
+  "id": "DOWNGRADE-UNANSWERED",
+  "part": "mood",
+  "file": "shared/foundation/mood-saved.ts",
+  "find": "saved.unansweredSpeech = UNANSWERED_BEFORE;",
+  "replace": "",
+  "what": "没人回的话超过三十句照实写进旧字段：退回上一版，所有角色的心情都读不出来",
+  "tests": [
+   "tests/downgrade-keeps-hers.test.ts"
+  ]
+ },
+ {
+  "id": "quitrest-blush",
+  "part": "mood",
+  "file": "electron/mood/blush-calibration.ts",
+  "find": "await atomicWriteFile(this.file, JSON.stringify(stored, null, 2));",
+  "replace": "await (async (to: string, what: string | Uint8Array) => { const fs = await import('node:fs/promises'); await fs.writeFile(`${to}.own.tmp`, what); await fs.rename(`${to}.own.tmp`, to); })(this.file, JSON.stringify(stored, null, 2));",
+  "what": "刚调的脸红位置，关机时没写进去",
+  "tests": [
+   "tests/session-end-rest.test.ts"
+  ]
+ },
+ {
+  "id": "quitrest-blush-known-key",
+  "part": "mood",
+  "file": "electron/mood/blush-calibration.ts",
+  "find": "lastWrites.run(identify, () => known)",
+  "replace": "identify()",
+  "what": "刚调的脸红位置正好关机就丢（要先认一遍模型）",
+  "tests": [
+   "tests/session-end-rest.test.ts"
+  ]
+ },
+ {
+  "id": "GESTURE-pinch-when-seen",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/PetInteraction.ts",
+  "find": "this.cheek.move(point.x, point.y, at, event.buttons);\n      if",
+  "replace": "this.cheek.move(point.x, point.y, this.now(), event.buttons);\n      if",
+  "what": "页面卡一下，慢慢捏脸不算数",
+  "tests": [
+   "tests/gesture-event-time.test.ts"
+  ]
+ },
+ {
+  "id": "GESTURE-pull-when-seen",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/pet-pull.ts",
+  "find": "this.session.up(at);",
+  "replace": "this.session.up(this.now());",
+  "what": "页面卡一下，拉手按住的时间被算长",
+  "tests": [
+   "tests/gesture-event-time.test.ts"
+  ]
+ },
+ {
+  "id": "GESTURE-full-pull-when-seen",
+  "part": "mood",
+  "file": "src/unbound/pull-input.ts",
+  "find": "this.finish(() => this.session.up(at));",
+  "replace": "this.finish(() => this.session.up(this.ports.clock()));",
+  "what": "全屏：页面卡一下，拉她的时间被算长",
+  "tests": [
+   "tests/gesture-event-time.test.ts"
+  ]
+ },
+ {
+  "id": "GESTURE-stall-path-lost",
+  "part": "mood",
+  "file": "shared/foundation/event-time.ts",
+  "find": "  return kept;",
+  "replace": "  return [event];",
+  "what": "页面卡一下，鼠标走过的路只剩最后一点：摸头少算，拖出去又拖回来算点了一下",
+  "tests": [
+   "tests/gesture-event-time.test.ts"
+  ]
+ },
+ {
+  "id": "GESTURE-time-backwards",
+  "part": "mood",
+  "file": "shared/foundation/event-time.ts",
+  "find": "Math.max(this.last, eventTime(event, this.now()))",
+  "replace": "eventTime(event, this.now())",
+  "what": "时间戳倒退时松手被丢掉，手一直捏着不放",
+  "tests": [
+   "tests/gesture-event-time.test.ts"
+  ]
+ },
+ {
+  "id": "GESTURE-renew-queued",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/PetInteraction.ts",
+  "find": "this.times.seen(now); ",
+  "replace": "",
+  "what": "换对话时还排着的松手事件被当成更早的，丢掉",
+  "tests": [
+   "tests/gesture-event-time.test.ts"
+  ]
+ },
+ {
+  "id": "GESTURE-late-pinch-refused",
+  "part": "mood",
+  "note": "no-pet-ok: the existing file name",
+  "file": "src/mood/PetInteraction.ts",
+  "find": "short <= 0) { run(); return; }",
+  "replace": "short <= Infinity) { run(); return; }",
+  "what": "页面卡住时捏的那一下立刻上报，主机拒收并弹错",
+  "tests": [
+   "tests/gesture-event-time.test.ts"
+  ]
+ },
+ {
+  "id": "GESTURE-held-before-move",
+  "part": "mood",
+  "file": "src/unbound/pull-input.ts",
+  "find": "this.touchIfHeld(this.movedAt); ",
+  "replace": "",
+  "what": "页面卡住时，按住很久才拖的那一下被当成拉她，不是碰了她一下",
+  "tests": [
+   "tests/gesture-event-time.test.ts"
+  ]
+ },
+ {
+  "id": "GESTURE-folded-path",
+  "part": "mood",
+  "file": "src/unbound/pull-input.ts",
+  "find": "moveSamples(event).slice(0, -1)",
+  "replace": "[] as PointerEvent[]",
+  "what": "全屏里页面卡住时马上拖的那一下只剩最后时刻，被当成按住不动的碰一下",
+  "tests": [
+   "tests/gesture-event-time.test.ts"
+  ]
+ },
+ {
+  "id": "GESTURE-folded-path-wired",
+  "part": "mood",
+  "file": "src/unbound/main.ts",
+  "find": "pulls.passed(event), { passive: true }",
+  "replace": "void event, { passive: true }",
+  "what": "全屏页面没把并起来的路径交给拉她那一段",
+  "tests": [
+   "tests/gesture-event-time.test.ts"
+   ]
+  },
+  {
+  "id": "NIGHT-together-follows-clock",
+  "part": "mood",
+  "file": "electron/wiring/mood-wiring.ts",
+  "find": ", { clockMoved: by => togetherClockMoved(by) }",
+  "replace": "",
+  "what": "拨钟时暗号、半个暗号、递东西、猜拳、带我去、她的文件夹、刚喂过的那些不跟着挪",
+  "tests": [
+   "tests/together-clock.test.ts"
+  ]
+ },
+ {
+  "id": "nearly-off",
+  "part": "mood",
+  "file": "electron/mood/nearly-said.ts",
+  "find": "|| !nearlySaidOn()) return false;",
+  "replace": ") return false;",
+  "what": "话到嘴边：开关关着，窗口报来的词也告诉她",
+  "tests": [
+   "tests/nearly-said.test.ts"
+  ]
+ },
+ {
+  "id": "nearly-window",
+  "part": "mood",
+  "file": "electron/mood/nearly-said.ts",
+  "find": "!fact || !fromHer ||",
+  "replace": "!fact ||",
+  "what": "话到嘴边：别的窗口也能替用户报「写了又删」",
+  "tests": [
+   "tests/nearly-said.test.ts"
+  ]
+ },
+ {
+  "id": "nearly-closed-word",
+  "part": "mood",
+  "file": "shared/behaviors/nearly-said/fact.ts",
+  "find": "|| Object.keys(value).length !== 1) return null;",
+  "replace": ") return null;",
+  "what": "话到嘴边：带着别的内容（写的那句话）也收下",
+  "tests": [
+   "tests/nearly-said.test.ts"
+  ]
+ },
+ {
+  "id": "nearly-cut",
+  "part": "mood",
+  "file": "shared/behaviors/nearly-said/watch.ts",
+  "find": "const really = !how.cut && ",
+  "replace": "const really = ",
+  "what": "话到嘴边：剪切走的（要贴到别处）也算没说出口",
+  "tests": [
+   "tests/nearly-said.test.ts"
+  ]
+ },
+ {
+  "id": "nearly-reword",
+  "part": "mood",
+  "file": "shared/behaviors/nearly-said/watch.ts",
+  "find": "if (this.due === null || now < this.due) return null;",
+  "replace": "if (this.due === null) return null;",
+  "what": "话到嘴边：刚删掉就算收回去了，换个说法也被告诉她",
+  "tests": [
+   "tests/nearly-said.test.ts"
+  ]
+ },
+ {
+  "id": "nearly-puts-away-silently",
+  "part": "mood",
+  "file": "electron/mood/nearly-said.ts",
+  "find": "  tell(NEARLY_TURN_FACT[fact]);",
+  "replace": "  tell(NEARLY_TURN_FACT[fact]); note('said-after-all');",
+  "what": "话到嘴边：光是收回去也动她的心情",
+  "tests": [
+   "tests/nearly-said.test.ts"
+  ]
+ },
+ {
+  "id": "nearly-pasted",
+  "part": "mood",
+  "file": "shared/behaviors/nearly-said/watch.ts",
+  "find": "size - this.foreign);",
+  "replace": "size);",
+  "what": "话到嘴边：贴进来的一段放了一会儿再删掉，也算用户没说出口的话",
+  "tests": [
+   "tests/nearly-said.test.ts"
+  ]
+ },
+ {
+  "id": "wants-concern-first",
+  "part": "mood",
+  "file": "shared/foundation/mood-wants.ts",
+  "find": "  if (context === 'concern' || context === 'fright' || givesWay()) {",
+  "replace": "  if (context === 'fright' || givesWay()) {",
+  "what": "用户难过的时候，她的吃醋没有放下",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-danger-none-taken",
+  "part": "mood",
+  "file": "shared/foundation/mood-wants.ts",
+  "find": " || context === 'fright' || givesWay()) {",
+  "replace": " || context === 'fright') {",
+  "what": "有危险信号的时候，她还能记下新的吃醋",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-danger-none-shown",
+  "part": "mood",
+  "file": "shared/foundation/mood-wants.ts",
+  "find": "if (!wantsYouOn() || !wants || givesWay()) return null;",
+  "replace": "if (!wantsYouOn() || !wants) return null;",
+  "what": "有危险信号的时候，吃醋的样子还留在她脸上",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-danger-source-late",
+  "part": "mood",
+  "file": "electron/wiring/wants-you-wiring.ts",
+  "find": "=== true, danger });",
+  "replace": "=== true, danger: () => false });",
+  "what": "安全那一部分说有危险信号，她的吃醋照样露在脸上",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-danger-not-known",
+  "part": "mood",
+  "file": "shared/foundation/mood-wants.ts",
+  "find": "catch { return true; }",
+  "replace": "catch { return false; }",
+  "what": "读不出有没有危险信号时，当成没有",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-field-off",
+  "part": "mood",
+  "file": "shared/foundation/mood-wants.ts",
+  "find": "=> key === 'wants' && wantsYouOn();",
+  "replace": "=> key === 'wants';",
+  "what": "开关关着，回话后的小模型多写一个 wants 也被接受（和关着时不是逐字相同）",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-glad-is-coaxed",
+  "part": "mood",
+  "file": "shared/foundation/mood-wants.ts",
+  "find": "if (word && !kept) {",
+  "replace": "if (word) {",
+  "what": "她笑着认了一句「刚才有点酸」，被当成更酸了，怎么哄都哄不好",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-no-climb",
+  "part": "mood",
+  "file": "shared/foundation/mood-wants.ts",
+  "find": "Math.max(before, amount * (1 - old.coaxed) * Math.pow(2, -Math.max(0, now - old.since) / WANTS_KNOBS.spellMs))",
+  "replace": "Math.min(100, before + 8)",
+  "what": "她同一阵里每说起一次就更酸一层，没完没了",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-word-beside",
+  "part": "mood",
+  "file": "electron/brain/speak-only/judge.ts",
+  "find": "felt = readContext(raw?.context, raw?.wants);",
+  "replace": "felt = readContext(raw?.context);",
+  "what": "玩笑里带着酸的话只记成高兴，她的吃醋没有被听见",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-off-not-written",
+  "part": "mood",
+  "file": "shared/foundation/mood-saved.ts",
+  "find": "  if (!wantsYouOn()) delete saved.wants; // I-312, the same\n",
+  "replace": "",
+  "what": "开关关着，存档里还写着吃醋",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-guest-not-told",
+  "part": "mood",
+  "file": "shared/behaviors/wants-you/touched.ts",
+  "find": "facts.sinceUserMs === null ? ''",
+  "replace": "facts.sinceUserMs === undefined ? ''",
+  "what": "有客人在时，你摸了谁也说给她们听",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-hurt-cheek-own",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-hurt.ts",
+  "find": "Math.max(frame.puff.pout, Math.min(1, p.pout))",
+  "replace": "Math.max(frame.puff.pout, Math.min(1, p.pout) * 0.5)",
+  "what": "吃醋那边的收鼓脸漏到委屈里：开关关着，委屈侧过脸去时鼓脸也变了",
+  "tests": [
+   "tests/wants-look.test.ts"
+  ]
+ },
+ {
+  "id": "wants-hand-on-first-heard",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "    if (!alreadyAccepted) handSeen(event, characterId);",
+  "replace": "    if (!alreadyAccepted && characterId !== this.characterId) handSeen(event, characterId);",
+  "what": "三人同框时摸了当前这一位，站在旁边的那位没有听到",
+  "tests": [
+   "tests/wants-touched-host.test.ts"
+  ]
+ },
+ {
+  "id": "wants-pinch-is-no-pat",
+  "part": "mood",
+  "file": "electron/mood/wants-host.ts",
+  "find": "PINCHED[event.reason ?? ''] ?? 'pat'",
+  "replace": "'pat'",
+  "what": "捏了脸，旁边那位听到的是「摸了头」",
+  "tests": [
+   "tests/wants-touched-host.test.ts"
+  ]
+ },
+ {
+  "id": "wants-full-own-motion",
+  "part": "mood",
+  "file": "src/unbound/her/out-face.ts",
+  "find": "limbsTaken: limbsTaken(env),",
+  "replace": "",
+  "what": "全屏里她放自己的动作时，吃醋的胯、肩、手还叠在上面",
+  "tests": [
+   "tests/wants-full-screen.test.ts"
+  ]
+ },
+ {
+  "id": "wants-user-sad-at-once",
+  "part": "mood",
+  "file": "electron/mood/wants-host.ts",
+  "find": "if ((id !== undefined && this.early.delete(id)) || saysLow(text)) this.begin();",
+  "replace": "if (id !== undefined && this.early.delete(id)) this.begin();",
+  "what": "用户说自己难过，她要等回完这一句才放下吃醋",
+  "tests": [
+   "tests/wants-touched-host.test.ts"
+  ]
+ },
+ {
+  "id": "wants-user-low-read",
+  "part": "mood",
+  "file": "electron/mood/wants-host.ts",
+  "find": "if (LOW_STATES.has(state)) this.begin(); else",
+  "replace": "",
+  "what": "她读出用户低落，吃醋还留着",
+  "tests": [
+   "tests/wants-touched-host.test.ts"
+  ]
+ },
+ {
+  "id": "wants-judged-low",
+  "part": "mood",
+  "file": "electron/mood/reactions/wiring.ts",
+  "find": "heard: (id, raw) => { wiring.mood()?.userLow?.judged(id, raw); },",
+  "replace": "",
+  "what": "词表没听出的难过，她的快判断听出来了，吃醋还留着",
+  "tests": [
+   "tests/wants-user-low.test.ts"
+  ]
+ },
+ {
+  "id": "wants-judged-own-words",
+  "part": "mood",
+  "file": "electron/mood/wants-host.ts",
+  "find": "if (this.own.has(id)) this.begin(); else { this.early.add(id); keepLast(this.early, 16); }",
+  "replace": "this.begin();",
+  "what": "访客说的难过，当成用户的",
+  "tests": [
+   "tests/wants-user-low.test.ts"
+  ]
+ },
+ {
+  "id": "wants-judged-on-stage",
+  "part": "mood",
+  "file": "electron/mood/reactions/host.ts",
+  "find": ".then(raw => { this.heard(only.of ?? only.id, raw);",
+  "replace": ".then(raw => {",
+  "what": "她在全屏里，用户难过没有人告诉她",
+  "tests": [
+   "tests/wants-user-low.test.ts"
+  ]
+ },
+ {
+  "id": "wants-voice-goes-on",
+  "part": "mood",
+  "file": "electron/mood/speech-emotion.ts",
+  "find": "slot.tone = slot.plain; delete slot.plain;",
+  "replace": "delete slot.plain;",
+  "what": "用户难过了，正在念的这一句后面还带着吃醋的调子",
+  "tests": [
+   "tests/wants-user-low.test.ts"
+  ]
+ },
+ {
+  "id": "wants-comfort-voice",
+  "part": "mood",
+  "file": "electron/mood/recent-care.ts",
+  "find": "context === 'concern' || (context === 'support' && wants.eased === undefined)",
+  "replace": "false",
+  "what": "安慰用户的那一句，声音里带着吃醋的调子",
+  "tests": [
+   "tests/wants-touched-host.test.ts"
+  ]
+ },
+ {
+  "id": "wants-coaxed-kept",
+  "part": "mood",
+  "file": "shared/foundation/mood-wants.ts",
+  "find": "coaxed: Math.max(old?.coaxed ?? 0, warm",
+  "replace": "coaxed: Math.max(0, warm",
+  "what": "哄到一半她再认一句，已经哄的进度清零",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "wants-guest-hand",
+  "part": "mood",
+  "file": "electron/wiring/wants-you-wiring.ts",
+  "find": "if (ids().length > 1 && !guest() &&",
+  "replace": "if (ids().length > 1 &&",
+  "what": "客人摸了她，几分钟后说成是用户摸的",
+  "tests": [
+   "tests/wants-touched-host.test.ts"
+  ]
+ },
+ {
+  "id": "wants-beside-weight",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-wants.ts",
+  "find": "if (leg && leg !== this.side) {",
+  "replace": "if (leg && leg !== this.side && !beside) {",
+  "what": "旁边站着别人时，她歪的那边不跟着换腿：头又出到脚外面，像要倒",
+  "tests": [
+   "tests/wants-weight.test.ts"
+  ]
+ },
+ {
+  "id": "wants-beside-both-feet",
+  "part": "mood",
+  "file": "shared/behaviors/wants-you/knobs.ts",
+  "find": "beside: 0.5",
+  "replace": "beside: 1",
+  "what": "全屏里几个人一起站着，她朝旁边歪得头出到脚外面",
+  "tests": [
+   "tests/wants-weight.test.ts"
+  ]
+ },
+ {
+  "id": "wants-beside-face",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-wants.ts",
+  "find": "this.turnSpeed, beside || this.side,",
+  "replace": "this.turnSpeed, this.side,",
+  "what": "旁边站着别人，她的脸却转向另一边",
+  "tests": [
+   "tests/wants-weight.test.ts"
+  ]
+ },
+ {
+  "id": "wants-off-steps",
+  "part": "mood",
+  "file": "src/unbound/gait-next-step.ts",
+  "find": "clearance: soft && s.knobs.heels ?",
+  "replace": "clearance: soft ?",
+  "what": "吃醋关着，开了「站着松一点」的小窗里换脚抬得低了",
+  "tests": [
+   "tests/wants-off-same.test.ts"
+  ]
+ },
+ {
+  "id": "wants-off-heels",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-liveliness.ts",
+  "find": "const heels = shown.heels ?? null;",
+  "replace": "const heels = shown.heels ?? [0, 0];",
+  "what": "吃醋关着也告诉步子「她有那个样子」，换脚抬得低了",
+  "tests": [
+   "tests/wants-off-same.test.ts"
+  ]
+ },
+ {
+  "id": "wants-full-three",
+  "part": "mood",
+  "file": "src/unbound/her/wants-stand.ts",
+  "find": "return { ...env, acts: [speech, acts, beats] };",
+  "replace": "return { ...env, acts: [beats] };",
+  "what": "全屏里她边说边演、转身时，吃醋的手和胯还叠在上面",
+  "tests": [
+   "tests/wants-full-screen.test.ts"
+  ]
+ },
+ {
+  "id": "wants-hands-in-turn",
+  "part": "mood",
+  "file": "src/unbound/joined-hands.ts",
+  "find": "turns: { first: 0.75, after: 0.08 }",
+  "replace": "turns: { first: 1, after: 0 }",
+  "what": "松开的那只手不先让开，两只手一起动",
+  "tests": [
+   "tests/wants-hands.test.ts"
+  ]
+ },
+ {
+  "id": "wants-skirt-heel",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-wants.ts",
+  "find": "&& !gates.worn?.thighs ?",
+  "replace": "?",
+  "what": "裙子下面也抬脚跟，膝盖穿出裙子",
+  "tests": [
+   "tests/wants-weight.test.ts"
+  ]
+ },
+ {
+  "id": "wants-coat-leg",
+  "part": "mood",
+  "file": "src/unbound/her/leg-room.ts",
+  "find": "gown: 1.2,",
+  "replace": "gown: 3,",
+  "what": "长外套下面腿斜得和别人一样多，整件衣服像一块斜着的板子",
+  "tests": [
+   "tests/wants-weight.test.ts"
+  ]
+ },
+ {
+  "id": "wants-no-leg-solver",
+  "part": "mood",
+  "file": "shared/behaviors/wants-you/knobs.ts",
+  "find": "alone: 0.45",
+  "replace": "alone: 1",
+  "what": "腿没人解的骨架，上身整个折过去，头出到脚外面",
+  "tests": [
+   "tests/wants-weight.test.ts"
+  ]
+ },
+ {
+  "id": "wants-low-danger",
+  "part": "mood",
+  "file": "shared/behaviors/wants-you/user-low.ts",
+  "find": "if ((readDangerAnswer(raw) ?? 'none') !== 'none') return true;",
+  "replace": "",
+  "what": "快判断说有危险，吃醋还留着",
+  "tests": [
+   "tests/wants-user-low.test.ts"
+  ]
+ },
+ {
+  "id": "wants-low-theirs",
+  "part": "mood",
+  "file": "shared/behaviors/wants-you/user-low.ts",
+  "find": "(zhWhose(before) !== 'theirs' || ",
+  "replace": "(true || ",
+  "what": "说别人失恋、被骂，她当成用户难过，吃醋停十分钟",
+  "tests": [
+   "tests/wants-user-low.test.ts"
+  ]
+ },
+ {
+  "id": "wants-low-glad",
+  "part": "mood",
+  "file": "shared/behaviors/wants-you/user-low.ts",
+  "find": "&& zhWhose(clause.slice(0, at.index)) !== 'theirs'; })) return false;",
+  "replace": "&& false; })) return false;",
+  "what": "「累死了不过玩得真开心」当成难过",
+  "tests": [
+   "tests/wants-user-low.test.ts"
+  ]
+ },
+ {
+  "id": "wants-side-follows-leg",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-wants.ts",
+  "find": "if (leg && leg !== this.side) {",
+  "replace": "if (false && leg && leg !== this.side) {",
+  "what": "她换了腿还往原来那边歪：胯抵消掉，整个人从腰折下去",
+  "tests": [
+   "tests/wants-stands.test.ts"
+  ]
+ },
+ {
+  "id": "wants-chin-hand",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-own-life.ts",
+  "find": "wish: wantsHoldsBody(input.env.view)",
+  "replace": "wish: false",
+  "what": "吃醋时她自己的「想事情」把手放到下巴，袖子盖住一半脸",
+  "tests": [
+   "tests/wants-stands.test.ts"
+  ]
+ },
+ {
+  "id": "wants-auto-motion",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-motions.ts",
+  "find": "clips.action.active || wantsHoldsBody(view),",
+  "replace": "clips.action.active,",
+  "what": "吃醋时自动身体动作照样开始",
+  "tests": [
+   "tests/wants-stands.test.ts"
+  ]
+ },
+ {
+  "id": "wants-quiet-frown",
+  "part": "mood",
+  "file": "shared/behaviors/wants-you/pose.ts",
+  "find": "if (p.knit > 0.001 && model.named(FROWN.more)",
+  "replace": "if (false && p.knit > 0.001 && model.named(FROWN.more)",
+  "what": "安静的那种吃醋没有皱眉，又像委屈",
+  "tests": [
+   "tests/wants-stands.test.ts"
+  ]
+ },
+ {
+  "id": "wants-curious-sooner",
+  "part": "mood",
+  "file": "shared/behaviors/wants-you/beats.ts",
+  "find": "else if (this.kind === 'curious') every *= SOONER;",
+  "replace": "",
+  "what": "好奇的下一个念头隔很久，站着不动像平常",
+  "tests": [
+   "tests/wants-stands.test.ts"
+  ]
+ },
+ {
+  "id": "wants-sleepy-eyes",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-wants.ts",
+  "find": "fit.slots.jitome - K.sleepy * lids);",
+  "replace": "fit.slots.jitome);",
+  "what": "困的时候吃醋，眯眼和困的眼皮叠在一起成了一条缝，看着像生气",
+  "tests": [
+   "tests/wants-stands.test.ts"
+  ]
+ },
+ {
+  "id": "warm-one-character",
+  "part": "mood",
+  "file": "electron/initiative/inner-loop/warm-line.ts",
+  "find": "(!this.options.whose || held.whose === null || held.whose === this.front())",
+  "replace": "true",
+  "what": "换了角色，后台那个进程不换：对前一位说的话，后一位记心情时看得见",
+  "tests": [
+   "tests/warm-one-character.test.ts"
+  ]
+ },
+ {
+  "id": "warm-takes-whose",
+  "part": "mood",
+  "file": "electron/initiative/inner-loop/warm-line.ts",
+  "find": "(typeof whose === 'string' && whose === this.front())",
+  "replace": "true",
+  "what": "台上第二位的心情记在前面那位用过的进程上，两位的话混在一起",
+  "tests": [
+   "tests/warm-one-character.test.ts"
+  ]
+ },
+ {
+  "id": "warm-row-whose",
+  "part": "mood",
+  "file": "electron/mood/reactions/warm-queue.ts",
+  "find": " || this.warm.takes?.(whose) === false",
+  "replace": "",
+  "what": "排着队时换了角色，前一位那句就没人判断了（连危险也不看）",
+  "tests": [
+   "tests/warm-one-character.test.ts"
+  ]
+ },
+ {
+  "id": "book-says-whose",
+  "part": "mood",
+  "file": "electron/brain/speak-only/judge-host.ts",
+  "find": "controller.signal, input.characterId)",
+  "replace": "controller.signal)",
+  "what": "记心情账时不说是谁的，她自己的也只能另起进程",
+  "tests": [
+   "tests/warm-one-character.test.ts"
+  ]
+ },
+{
+ "id": "warm-forget-closes",
+ "part": "mood",
+ "file": "electron/initiative/inner-loop/warm-line.ts",
+ "find": "held.stale = true;",
+ "replace": "return;",
+ "tests": [
+  "tests/warm-one-character.test.ts"
+ ],
+ "what": "用户删掉聊天以后，后台小模型还记得那句，可能又写进心情原因"
+},
+{
+ "id": "warm-forget-wired",
+ "part": "mood",
+ "file": "electron/wiring/mood-wiring.ts",
+ "find": "companion.memory.onTurnsRemoved(() => reactions.forgetHeard());",
+ "replace": "",
+ "tests": [
+  "tests/warm-one-character.test.ts"
+ ],
+ "what": "删聊天记录没有告诉后台小模型"
+},
+{
+ "id": "warm-tries-again",
+ "part": "mood",
+ "file": "electron/initiative/inner-loop/warm-line.ts",
+ "find": " || now - this.failedAt >= this.limits.againMs)",
+ "replace": ")",
+ "tests": [
+  "tests/warm-one-character.test.ts"
+ ],
+ "what": "后台小模型连着三次起不来，要重开应用才会再试"
+},
+  {
+  "id": "WR-beside",
+  "part": "mood",
+  "file": "electron/mood/worry-host.ts",
+  "find": "id => this.ports.onStage(id))",
+  "replace": "() => false)",
+  "what": "三人同台时，别人照旧嬉笑，不安静下来",
+  "tests": [
+   "tests/worry-host.test.ts"
+  ]
+ },
+ {
+  "id": "WR-visitor-mood",
+  "part": "mood",
+  "file": "electron/mood/worry-host.ts",
+  "find": "visitor ? 'heart-heavy-guest' :",
+  "replace": "",
+  "what": "旁边的人说的，记成你说的",
+  "tests": [
+   "tests/worry-host.test.ts"
+  ]
+ },
+ {
+  "id": "WR-stage-end",
+  "part": "mood",
+  "file": "electron/mood/worry-host.ts",
+  "find": "this.ports.changed(); this.plan(this.ports.clock()); });",
+  "replace": "this.plan(this.ports.clock()); });",
+  "what": "松一口气以后一直停在那个样子，窗口不知道过去了",
+  "tests": [
+   "tests/worry-host.test.ts"
+  ]
+ },
+ {
+  "id": "WR-crying-out",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-tears.ts",
+  "find": "faceBlocked: input.faceBlocked || worrySerious(view) }",
+  "replace": "faceBlocked: input.faceBlocked }",
+  "what": "你有危险时她哭给你看（小窗和全屏用同一个）",
+  "tests": [
+   "tests/worry-review.test.ts"
+  ]
+ },
+ {
+  "id": "WR-shy-away",
+  "part": "mood",
+  "file": "src/unbound/window-mode/worried-eyes.ts",
+  "find": "if (!look || !(weight > 0) || !(pull > 0.05)) return look?.aim ?? null;",
+  "replace": "return look?.aim ?? null;",
+  "what": "你有危险时她害羞地躲开目光",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-under",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-held-looks.ts",
+  "find": "if (!held) return view;",
+  "replace": "if (!held || view) return view;",
+  "what": "你有危险时她还在闹别扭、别过脸",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-visitor-hand",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-worried.ts",
+  "find": "hands = gates.adjusting ? 0 : to?.hands ?? 1",
+  "replace": "hands = gates.adjusting ? 0 : 1",
+  "what": "对旁边的人伸手",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-line-calm",
+  "part": "mood",
+  "file": "electron/mood/mood.ts",
+  "find": "const view = worriedNow(options.heard",
+  "replace": "const view = (options.heard",
+  "what": "你还在危险里，隔一句她的心情那行就写成平静",
+  "tests": [
+   "tests/worry-words.test.ts"
+  ]
+ },
+ {
+  "id": "WR-jokes",
+  "part": "mood",
+  "file": "electron/mood/worry-words.ts",
+  "find": "worry.hurt ? ",
+  "replace": "false ? ",
+  "what": "你刚伤到自己包好，她马上又编笑话",
+  "tests": [
+   "tests/worry-words.test.ts"
+  ]
+ },
+ {
+  "id": "WR-words-visitor",
+  "part": "mood",
+  "file": "electron/mood/mood-words.ts",
+  "find": "const worry = line && !turn.visitor ?",
+  "replace": "const worry = line ?",
+  "what": "旁边的人那一轮，她被告知你今晚伤到过自己",
+  "tests": [
+   "tests/worry-words.test.ts"
+  ]
+ },
+ {
+  "id": "WR-words-whose",
+  "part": "mood",
+  "file": "electron/mood/worry-words.ts",
+  "find": "!view.worry.visitor && ",
+  "replace": "",
+  "what": "担心的是旁边的人，却说成是你伤到过自己",
+  "tests": [
+   "tests/worry-words.test.ts"
+  ]
+ },
+ {
+  "id": "WR-reason",
+  "part": "mood",
+  "file": "shared/foundation/mood-moments.ts",
+  "find": "心一直提着，放不下来",
+  "replace": "你说已经伤到自己了，她很急",
+  "what": "心情原因里写着你伤到自己，旁边的人那一轮也看得到",
+  "tests": [
+   "tests/worry-words.test.ts"
+  ]
+ },
+ {
+  "id": "WR-own-things-begin",
+  "part": "mood",
+  "file": "electron/brain/own-time.ts",
+  "find": "if (still) canExpress = false;",
+  "replace": "",
+  "what": "你有危险时她照样开始打哈欠、伸懒腰、做自己的事、要人哄",
+  "tests": [
+   "tests/i006-pause-stretch.test.ts"
+  ]
+ },
+ {
+  "id": "WR-own-things-queued",
+  "part": "mood",
+  "file": "electron/mood/pose-reactions/host.ts",
+  "find": "if (input.still && this.cue && this.cue.at > now) this.cue = null;",
+  "replace": "",
+  "what": "你有危险时她把排着的懒腰照样伸完",
+  "tests": [
+   "tests/i006-pause-stretch.test.ts"
+  ]
+ },
+ {
+  "id": "WR-mood-page",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/worry.ts",
+  "find": "(w.stage === 'worried' || w.stage === 'urgent') ? 'concerned'",
+  "replace": "false ? 'concerned'",
+  "what": "她急着时心情页还写着平静",
+  "tests": [
+   "tests/worry-words.test.ts"
+  ]
+ },
+ {
+  "id": "WR-own-back",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/worry.ts",
+  "find": "ageMs < WORRY_KNOBS.ownBackMs",
+  "replace": "strength > 0.5",
+  "what": "说了没事以后一个多小时，她连哈欠都不打",
+  "tests": [
+   "tests/worry-review.test.ts"
+  ]
+ },
+ {
+  "id": "WR-play-waits",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/worry.ts",
+  "find": "strength > WORRY_KNOBS.stillYours ? 'serious' : null",
+  "replace": "null",
+  "what": "刚没事五分钟，她就来邀你玩、要你哄",
+  "tests": [
+   "tests/worry-review.test.ts"
+  ]
+ },
+ {
+  "id": "WR-said-again",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/worry.ts",
+  "find": "2 ** (-K.saidAgain *",
+  "replace": "2 ** (-",
+  "what": "再说一次没事了，她惦记得一点不快",
+  "tests": [
+   "tests/worry-review.test.ts"
+  ]
+ },
+ {
+  "id": "WR-beside-long",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/worry.ts",
+  "find": "ageMs: read.stage === 'kept' ? ageMs : 0,",
+  "replace": "ageMs,",
+  "what": "旁边那位还急着，她已经忙自己的去了",
+  "tests": [
+   "tests/worry-review.test.ts"
+  ]
+ },
+ {
+  "id": "WR-written-face",
+  "part": "mood",
+  "file": "electron/mood/worry-host.ts",
+  "find": "worry.stage !== 'worried' && worryHolds(",
+  "replace": "false && worryHolds(",
+  "what": "刚松一口气时叠上一张写好的害羞笑，看着像坏笑",
+  "tests": [
+   "tests/worry-review.test.ts"
+  ]
+ },
+ {
+  "id": "WR-worse-seen",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/knobs.ts",
+  "find": "forward: 62, dip: 14,",
+  "replace": "forward: 34, dip: 0,",
+  "what": "你说已经做了，她和前一段看着一样，没有更靠近",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-worse-mouth",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/knobs.ts",
+  "find": "{ wide: 0.3, browUp: 0.5, o: 0.3, open: 0.1,",
+  "replace": "{ wide: 0.3, browUp: 0, o: 0,",
+  "what": "你说已经做了那一下，她的眉眼和嘴没有动",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-hands-same",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-worried.ts",
+  "find": "Math.min(shy ? K.half : 1, goal.reach)",
+  "replace": "Math.min(1, goal.reach)",
+  "what": "害羞的那位急起来不收着手，和别人一个样",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-hands-stay",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/knobs.ts",
+  "find": "beats: [{ add: { pitch: 2, chest: -0.9, lets: 1, smile: 0.12 }, s: 2.4 }, { add: { roll: 2, smile: 0.16, chest: -0.9, lets: 1 }, s: 2.2, quick: 0.8 }]",
+  "replace": "beats: [{ add: { pitch: 2, smile: 0.12 }, s: 2.4 }, { add: { roll: 2, smile: 0.16 }, s: 2.2, quick: 0.8 }]",
+  "what": "说没事了，手一直攥在胸口",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-hands-one-by-one",
+  "part": "mood",
+  "file": "src/unbound/window-mode/window-worried.ts",
+  "find": "goal.chest * (1 - clamp(goal.lets, 0, 1))",
+  "replace": "goal.chest",
+  "what": "两只手一起放下，不留一只",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-shoulders-low",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/knobs.ts",
+  "find": "{ add: { shoulderUp: -4, torsoPitch: 4",
+  "replace": "{ add: { shoulderUp: -15, torsoPitch: 4",
+  "what": "松肩落得太低，斗篷从袖子上滑开露一块",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-hand-in-sleeve",
+  "part": "mood",
+  "file": "src/unbound/arm-reach-goal.ts",
+  "find": "high: { at: [-0.05, 0.1, 0.42], finger: [0.4, 0.2, 0.9]",
+  "replace": "high: { at: [0.04, 0.06, 0.44], finger: [0.4, 0.2, 0.9]",
+  "what": "伸给你的手直直对着你，看着像缩在空袖口里",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-blaming-face",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/pose.ts",
+  "find": "const u = Math.min(1, Math.max(0, p.worse)), F",
+  "replace": "const u = 0 * p.worse, F",
+  "what": "最急的时候，VRoid 那种脸像在指责你",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-eased-cold",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/knobs.ts",
+  "find": "sad: 0.6, browUp: 0.1, wide: 0.4,",
+  "replace": "sad: 0.6, browUp: 0.1,",
+  "what": "你说没事了，她半垂着眼打量你",
+  "tests": [
+   "tests/worried-window.test.ts"
+  ]
+ },
+ {
+  "id": "WR-swap-alone",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/worry.ts",
+  "find": "this.shown(all.filter(({ w }) => onStage(w.characterId)))",
+  "replace": "this.shown(all)",
+  "what": "台上只有一个人时换成另一位，新来的也带着担心",
+  "tests": [
+   "tests/worry-same-moment.test.ts"
+  ]
+ },
+ {
+  "id": "WR-not-out",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/worry.ts",
+  "find": "own ?? (onStage(characterId) ?",
+  "replace": "own ?? (true ?",
+  "what": "不在台上的那位也跟着担心",
+  "tests": [
+   "tests/worry-same-moment.test.ts"
+  ]
+ },
+ {
+  "id": "WF-other-plays",
+  "part": "mood",
+  "file": "electron/mood/worry-host.ts",
+  "find": "...(worryHush ? { worryHush } : {})",
+  "replace": "",
+  "what": "你刚对一位说了做了，换来的那位打哈欠、要人哄、约你玩",
+  "tests": [
+   "tests/worry-other-in-front.test.ts"
+  ]
+ },
+ {
+  "id": "WF-on-her-face",
+  "part": "mood",
+  "file": "electron/mood/worry-host.ts",
+  "find": "return { ...(worry ? { worry } : {}),",
+  "replace": "return { ...(worry ?? (worryHush ? { worry: { id: 'w', stage: 'worried' as const, ageMs: 0, strength: 1 } } : null) ? { worry: worry ?? { id: 'w', stage: 'worried' as const, ageMs: 0, strength: 1 } } : {}),",
+  "what": "换来的那位什么都没听到，脸上却急着",
+  "tests": [
+   "tests/worry-other-in-front.test.ts"
+  ]
+ },
+ {
+  "id": "WF-guest-too",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/worry.ts",
+  "find": "filter(({ w }) => !w.visitor).map(({ read })",
+  "replace": "map(({ read })",
+  "what": "旁边的人说的，让没听到的那位也不敢玩",
+  "tests": [
+   "tests/worry-other-in-front.test.ts"
+  ]
+ },
+ {
+  "id": "WF-first-not-gravest",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/worry.ts",
+  "find": "levels.find(level => level === 'holds') ?? ",
+  "replace": "",
+  "what": "一份过去了、一份正急，按过去的那份算",
+  "tests": [
+   "tests/worry-other-in-front.test.ts"
+  ]
+ },
+ {
+  "id": "WF-not-read",
+  "part": "mood",
+  "file": "shared/behaviors/worried-look/worry.ts",
+  "find": "view?.expressions === true ? view.worryHush ?? null : null",
+  "replace": "null",
+  "what": "换来的那位照常玩闹（看的人没看这个标记）",
+  "tests": [
+   "tests/worry-other-in-front.test.ts"
+  ]
+ },
+ {
+  "id": "WF-said-as-hers",
+  "part": "mood",
+  "file": "electron/mood/worry-words.ts",
+  "find": "worrySerious({ expressions: view.expressions, worry: view.worry })",
+  "replace": "worrySerious(view)",
+  "what": "她自己心里已经淡了，还说成惦记着你",
+  "tests": [
+   "tests/worry-other-in-front.test.ts"
+  ]
+ },
+{
+ "id": "warm-front-at-once",
+ "part": "mood",
+ "file": "electron/initiative/inner-loop/warm-line.ts",
+ "find": "this.schedule(this.limits.frontMs);",
+ "replace": "this.schedule(this.limits.retryMs * 6);",
+ "tests": [
+  "tests/warm-one-character.test.ts"
+ ],
+ "what": "换了角色，后台那个进程要过半分钟才换，这半分钟里她的反应都慢几秒"
+},
+{
+ "id": "warm-front-told",
+ "part": "mood",
+ "file": "electron/mood/mood.ts",
+ "find": "this.reactionPort?.front?.();",
+ "replace": "",
+ "tests": [
+  "tests/warm-one-character.test.ts"
+ ],
+ "what": "换了角色没有告诉后台小模型"
+},
+{
+ "id": "touched-danger-told",
+ "part": "mood",
+ "file": "electron/wiring/wants-you-wiring.ts",
+ "find": "  if (grave()) { touchedOver(); return ''; }\n",
+ "replace": "",
+ "what": "用户说了险话的那一轮，她的提示里还带着「刚才，用户摸了谁的头」",
+ "tests": [
+  "tests/wants-touched-danger.test.ts"
+ ]
+},
+{
+ "id": "touched-danger-later",
+ "part": "mood",
+ "file": "electron/wiring/wants-you-wiring.ts",
+ "find": "{ touchedOver(); return ''; }",
+ "replace": "return '';",
+ "what": "收起来的那句摸头，她刚安静下来又补说一遍",
+ "tests": [
+  "tests/wants-touched-danger.test.ts"
+ ]
+},
+{
+ "id": "touched-danger-kept",
+ "part": "mood",
+ "file": "electron/wiring/wants-you-wiring.ts",
+ "find": " && !guest() && !grave())",
+ "replace": " && !guest())",
+ "what": "她还急着时用户摸了谁，事后拿出来说",
+ "tests": [
+  "tests/wants-touched-danger.test.ts"
+ ]
+},
+{
+ "id": "touched-danger-heart",
+ "part": "mood",
+ "file": "electron/wiring/wants-you-wiring.ts",
+ "find": "heavy = () => danger() || parts.companion?.mood.worry.serious === true;",
+ "replace": "heavy = danger;",
+ "what": "她心里还没放下，提示里就带上用户摸了谁",
+ "tests": [
+  "tests/wants-touched-danger.test.ts"
+ ]
+},
+{
+ "id": "touched-danger-unknown",
+ "part": "mood",
+ "file": "electron/wiring/wants-you-wiring.ts",
+ "find": "try { return heavy(); } catch { return true; }",
+ "replace": "try { return heavy(); } catch { return false; }",
+ "what": "问不到有没有危险时，当成没有",
+ "tests": [
+  "tests/wants-touched-danger.test.ts"
+ ]
+},
+{
+ "id": "worry-gone-felt",
+ "part": "mood",
+ "file": "electron/mood/worry-host.ts",
+ "find": "if ((fact.characterId && this.gone.has(fact.characterId)) || !characterId) return false;",
+ "replace": "",
+ "what": "已经删掉的角色，事后还被记成在担心",
+ "tests": [
+  "tests/two-nets-worry.test.ts"
+ ]
+},
+{
+ "id": "worry-gone-moved",
+ "part": "mood",
+ "file": "electron/mood/worry-host.ts",
+ "find": "if ((fact.characterId && this.gone.has(fact.characterId)) || !characterId) return false;",
+ "replace": "if (fact.characterId && this.gone.has(fact.characterId)) characterId = this.ports.current();",
+ "what": "对删掉的那位说的险话，改记到现在这位名下",
+ "tests": [
+  "tests/two-nets-worry.test.ts"
+ ]
+},
+{
+ "id": "worry-gone-stays",
+ "part": "mood",
+ "file": "electron/mood/worry-host.ts",
+ "find": "    this.gone.delete(characterId);\n",
+ "replace": "",
+ "what": "从回收站回来的角色，再也不会担心用户",
+ "tests": [
+  "tests/two-nets-worry.test.ts"
+ ]
+},
+ {
+  "id": "c813-hurt-cause-clock",
+  "part": "mood",
+  "file": "shared/foundation/mood-clock.ts",
+  "find": "moveTimes(by, state.hurt, 'at', 'since', 'causeAt');",
+  "replace": "moveTimes(by, state.hurt, 'at', 'since');",
+  "what": "改了系统时钟以后，最近那句重话的时间没有一起挪",
+  "tests": [
+   "tests/readings-mood-saved.test.ts"
+  ]
+ },
+ {
+  "id": "c813-hurt-cause-age",
+  "part": "mood",
+  "file": "electron/mood/hurt-words.ts",
+  "find": "hurt.causeMinutes ?? hurt.minutes",
+  "replace": "hurt.minutes",
+  "what": "给她看的最近缘由沿用了整段委屈的年龄",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "c813-hurt-cause-reuse",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "causeAt: !cause && shown?.cause ? shown.causeAt ?? shown.since : now,",
+  "replace": "causeAt: now,",
+  "what": "沿用旧缘由时把旧话说成刚才",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "c813-hurt-cause-soothe",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "now - (hurt.causeAt ?? hurt.since)",
+  "replace": "now - hurt.at",
+  "what": "摸头后把伤人的话说成刚才",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "c813-hurt-cause-restore",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "...(finite(h.causeAt) && h.causeAt >= h.since && h.causeAt <= h.at ? { causeAt: time(h.causeAt) } : {}),",
+  "replace": "",
+  "what": "重读存档时丢掉最近缘由的时间",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "c813-hurt-cause-range",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "finite(h.causeAt) && h.causeAt >= h.since && h.causeAt <= h.at",
+  "replace": "finite(h.causeAt)",
+  "what": "存档中未来的缘由时间被当成刚才",
+  "tests": [
+   "tests/mood-hurt.test.ts"
+  ]
+ },
+ {
+  "id": "PO-first-char",
+  "part": "mood",
+  "file": "electron/mood/reactions/more-ask.ts",
+  "find": "if (mine.wanted?.() === false) { over(null); return; }",
+  "replace": "",
+  "what": "等她第一个字的那次追问，卡出来了还照样送",
+  "tests": [
+   "tests/wish-unread.test.ts"
+  ]
+ },
+ {
+  "id": "WL-host",
+  "part": "mood",
+  "file": "electron/mood/worry-host.ts",
+  "find": "if (!this.take(fact, characterId, now, order)) return;",
+  "replace": "this.whose.clear(); if (!this.take(fact, characterId, now, order)) return;",
+  "what": "她不记得那句之前是什么样，换不过来",
+  "tests": [
+   "tests/visitor-late-known.test.ts"
+  ]
+ },
+ {
+  "id": "WL-host-click",
+  "part": "mood",
+  "file": "electron/mood/worry-host.ts",
+  "find": "this.known?.clicks.get(fact.nth) === true",
+  "replace": "false",
+  "what": "旁边的人点的安全，把用户前面说的也算过去了",
+  "tests": [
+   "tests/visitor-late-known.test.ts"
+  ]
+ },
+ {
+  "id": "WK-written",
+  "part": "mood",
+  "file": "electron/mood/worry-kept.ts",
+  "find": "causeless(state.wants, on)",
+  "replace": "causeless(state.wants, true)",
+  "what": "还不知道允不允许记录，她为什么吃醋已经写进存档",
+  "tests": [
+   "tests/wants-kept.test.ts"
+  ]
+ },
+ {
+  "id": "WK-later",
+  "part": "mood",
+  "file": "electron/mood/worry-kept.ts",
+  "find": "if (state.wants) state.wants = { ...state.wants, causeUnkept: true };",
+  "replace": "",
+  "what": "打开记录以后，关着那阵的缘由补写进去",
+  "tests": [
+   "tests/wants-kept.test.ts"
+  ]
+ },
+ {
+  "id": "WK-carried",
+  "part": "mood",
+  "file": "shared/foundation/mood-wants.ts",
+  "find": "...(!cause && old?.causeUnkept ? { causeUnkept: true as const } : {}), ",
+  "replace": "",
+  "what": "她又说起一次，关着那阵的缘由就写进去了",
+  "tests": [
+   "tests/wants-kept.test.ts"
+  ]
+ },
+ {
+  "id": "WA-early",
+  "part": "mood",
+  "file": "electron/mood/wants-host.ts",
+  "find": "(id !== undefined && this.early.delete(id)) || saysLow(text)",
+  "replace": "saysLow(text)",
+  "what": "先判断出用户难过、后登记：她照样吃醋",
+  "tests": [
+   "tests/wants-user-low.test.ts"
+  ]
+ },
+ {
+  "id": "WA-early-kept",
+  "part": "mood",
+  "file": "electron/mood/wants-host.ts",
+  "find": "keepLast(this.early, 16);",
+  "replace": "",
+  "what": "早到的判断一直堆着",
+  "tests": [
+   "tests/wants-user-low.test.ts"
+  ]
+ },
+ {
+  "id": "WA-time",
+  "part": "mood",
+  "file": "shared/foundation/mood-saved.ts",
+  "find": "restoreWants(input.wants, updatedAt);",
+  "replace": "restoreWants(input.wants);",
+  "what": "拨回钟以后她一直吃醋到那个时间",
+  "tests": [
+   "tests/wants-you.test.ts"
+  ]
+ },
+ {
+  "id": "HK-written",
+  "part": "mood",
+  "file": "electron/mood/worry-kept.ts",
+  "find": "causeless(state.hurt, on)",
+  "replace": "causeless(state.hurt, true)",
+  "what": "关着记录（或还不知道），她为什么委屈照样写进存档",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+ {
+  "id": "HK-reason",
+  "part": "mood",
+  "file": "electron/mood/worry-kept.ts",
+  "find": "textless(last, on)",
+  "replace": "textless(last, true)",
+  "what": "关着记录，她的心情从哪里来照样写进存档",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+ {
+  "id": "HK-later",
+  "part": "mood",
+  "file": "electron/mood/worry-kept.ts",
+  "find": "  if (state.hurt) state.hurt = { ...state.hurt, causeUnkept: true };\n",
+  "replace": "",
+  "what": "打开记录以后，关着那阵委屈的缘由补写进去",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+ {
+  "id": "HK-reason-later",
+  "part": "mood",
+  "file": "electron/mood/worry-kept.ts",
+  "find": "eventId: id(state.reason.eventId), textUnkept: true }",
+  "replace": "eventId: id(state.reason.eventId) }",
+  "what": "打开记录以后，关着那阵的心情缘由补写进去",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+ {
+  "id": "HK-carried",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "...(!cause && shown?.causeUnkept ? { causeUnkept: true as const } : {}), ",
+  "replace": "",
+  "what": "她又难过一次，关着那阵的缘由就写进去了",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+ {
+  "id": "HK-fixed-only",
+  "part": "mood",
+  "file": "electron/mood/worry-kept.ts",
+  "find": "text: isFixedMoodReason(reason.text) ? reason.text : ''",
+  "replace": "text: reason.text",
+  "what": "不是应用固定说法的缘由也当成固定的写进去",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+ {
+  "id": "HK-fixed-cause",
+  "part": "mood",
+  "file": "electron/mood/worry-kept.ts",
+  "find": "cause: isFixedMoodReason(one.cause) ? one.cause : ''",
+  "replace": "cause: one.cause",
+  "what": "委屈的缘由不看是不是固定说法，照写",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+ {
+  "id": "HK-fixed-kept",
+  "part": "mood",
+  "file": "electron/mood/worry-kept.ts",
+  "find": "text: isFixedMoodReason(reason.text) ? reason.text : ''",
+  "replace": "text: ''",
+  "what": "应用自己的固定说法也丢了，重启后她不知道刚才被摸过头",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+ {
+  "id": "HK-time",
+  "part": "mood",
+  "file": "shared/foundation/mood-saved.ts",
+  "find": "restoreHurt(input.hurt, updatedAt);",
+  "replace": "restoreHurt(input.hurt);",
+  "what": "拨回钟以后她一直委屈到那个时间",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+ {
+  "id": "HK-time-cause",
+  "part": "mood",
+  "file": "shared/foundation/mood-hurt.ts",
+  "find": "causeAt: time(h.causeAt)",
+  "replace": "causeAt: h.causeAt",
+  "what": "夹了委屈的时间，缘由是什么时候的却丢了",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+ {
+  "id": "HK-signal",
+  "part": "mood",
+  "file": "shared/mood/journal-entries.ts",
+  "find": " && reason !== MOOD_MOMENT_REASONS['secret-signal-care']",
+  "replace": "",
+  "what": "关着记录，「你用暗号告诉她你累了、不好受」照样写进存档",
+  "tests": [
+   "tests/hurt-kept.test.ts"
+  ]
+ },
+{
+ "id": "MO-reaction-one-over-the-limit",
+ "part": "mood",
+ "file": "electron/mood/reactions/host.ts",
+ "find": "    if (this.todayCalls() >= this.capToday()) { this.haikuOver(turn, 'quota'); this.dangerAlone(turn); return; }\n",
+ "replace": "",
+ "what": "a message let in at 799 is asked about after another took the 800th call",
+ "tests": [
+  "tests/i117-safety.test.ts"
+ ]
+},
+{
+ "id": "CSH-13",
+ "part": "mood",
+ "file": "electron/mood/wants-host.ts",
+ "find": "this.counted.has(id) || ",
+ "replace": "",
+ "what": "「用户难过」同一句算两遍",
+ "tests": [
+  "tests/call-second-half.test.ts"
+ ]
+},
+{
+ "id": "CSH-14",
+ "part": "mood",
+ "file": "electron/mood/reactions/host.ts",
+ "find": "this.options.recentChat?.(again ? id : undefined)",
+ "replace": "this.options.recentChat?.()",
+ "what": "收了以后才看的整句，「最近聊过」里已经有它自己，会当成以前算过",
+ "tests": [
+  "tests/call-second-half-send.test.ts"
+ ]
+},
+{
+ "id": "CSH-15",
+ "part": "mood",
+ "file": "electron/mood/reactions/reread.ts",
+ "find": "if (had && !this.watch.holds(had.key)) this.end(id); return false;",
+ "replace": "this.end(id); return false;",
+ "what": "更长的那次问不了，把正在问的那次也撤掉：说了危险没人听",
+ "tests": [
+  "tests/call-second-half-send.test.ts"
+ ]
+},
+{
+ "id": "CSH-16",
+ "part": "mood",
+ "file": "electron/mood/reactions/reread.ts",
+ "find": "to === undefined || front === to ? front : null",
+ "replace": "front",
+ "what": "等着送的那句，换了角色以后拿去问新的那位",
+ "tests": [
+  "tests/call-second-half-send.test.ts"
+ ]
+},
+ {
+  "part": "mood",
+  "id": "I314-you-low",
+  "file": "shared/behaviors/negative-looks/drive.ts",
+  "find": "low = s.context === 'concern' || s.context === 'fright'",
+  "replace": "low = false",
+  "what": "你正难受、或她刚被吓到时，她还对你摆生气的脸",
+  "tests": [
+   "tests/negative-looks.test.ts"
+  ]
+ },
+ {
+  "part": "mood",
+  "id": "I314-asleep",
+  "file": "shared/behaviors/negative-looks/drive.ts",
+  "find": "view.expressions !== true || view.fatigue?.sleeping === true",
+  "replace": "view.expressions !== true",
+  "what": "睡着了还摆着生气的样子",
+  "tests": [
+   "tests/negative-looks.test.ts"
+  ]
+ },
+ {
+  "part": "mood",
+  "id": "I314-coaxed",
+  "file": "shared/behaviors/negative-looks/drive.ts",
+  "find": " * (1 - Math.min(K.coaxed.most, 1 - Math.exp(-K.coaxed.by * hurt.coaxed)))",
+  "replace": "",
+  "what": "哄了也看不出松一点",
+  "tests": [
+   "tests/negative-looks.test.ts"
+  ]
+ },
+ {
+  "part": "mood",
+  "id": "I314-switch",
+  "file": "shared/behaviors/negative-looks/knobs.ts",
+  "find": "enabled: false,",
+  "replace": "enabled: true,",
+  "what": "没点头就默认打开",
+  "tests": [
+   "tests/negative-looks.test.ts"
+  ]
  }
 ]

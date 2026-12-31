@@ -34,6 +34,8 @@ export function moodJudgeWhyOf(reason: unknown): MoodJudgeWhyId | null {
 
 // The fixed reasons other hosts give their mood changes (shared/memory/journal.ts FIXED_MOOD_REASONS lists the same words).
 const GAME_REASON = '和用户玩了猜拳';
+/** The host's fixed reason of a pinch on her hair (electron/mood/pinch-step.ts pinchReason; shared/mood/her-state.ts CONTACT_MOOD_REASON.hair). */
+const HAIR_REASON = '有效捏头发';
 const VOICE_REASON = '收到用户语音';
 const NEED_REASONS: Readonly<Record<string, 'soothed' | 'dip' | 'relief'>> = { '被用户哄好了': 'soothed', '一个人待了一会儿，有点低落': 'dip', '用户来了，松了口气': 'relief' };
 // shared/senses/feed-recognition.ts FEED_MOOD_REASONS (the lift `feed-taste-<session>`).
@@ -73,14 +75,14 @@ export function mergeMoodNote(items: readonly MoodJudgeItem[], note: MoodJudgeMo
     return out;
   }
   if (note.type === 'rua') {
-    const pinch = note.id.startsWith('cheek:');
+    const pinch = note.id.startsWith('cheek:'), held = note.reason === HAIR_REASON ? 'hair' : 'pinch';
     const key = pinch ? note.id.slice('cheek:'.length) : note.session ?? note.id;
     const index = out.findIndex(item => item.kind === 'touch' && item.key === key);
     const ms = finite(note.effectiveMs) ? Math.max(0, note.effectiveMs) : 0;
     if (index >= 0) {
       const touch = out[index] as Extract<MoodJudgeItem, { kind: 'touch' }>;
-      out[index] = { ...touch, count: touch.count + 1, ms: touch.ms + ms, local: plus(touch.local, applied), how: pinch ? 'pinch' : touch.how };
-    } else out.push({ kind: 'touch', key, at, how: pinch ? 'pinch' : 'pat', count: 1, ms, local: applied });
+      out[index] = { ...touch, count: touch.count + 1, ms: touch.ms + ms, local: plus(touch.local, applied), how: pinch ? held : touch.how };
+    } else out.push({ kind: 'touch', key, at, how: pinch ? held : 'pat', count: 1, ms, local: applied });
     return out;
   }
   if (note.type === 'food' || (note.type === 'lift' && note.id.startsWith('feed-taste-'))) {
@@ -241,8 +243,8 @@ export function moodJudgeItemLine(item: MoodJudgeItem, now: number): string {
       const opus = item.opus ? `她自己（Opus 尾注，${CONTEXT_WORDS[item.opus.context]}）的判断已生效：${moodJudgeValuesText(item.opus.applied)}。` : '她这条回复没有给出心情判断。';
       return `${said}本机：${moodJudgeValuesText(item.local)}。${opus}`;
     }
-    case 'touch': return item.how === 'pinch'
-      ? `${when} 你捏了捏她的脸。本机：${moodJudgeValuesText(item.local)}。`
+    case 'touch': return item.how !== 'pat'
+      ? `${when} 你捏了捏她的${item.how === 'hair' ? '头发' : '脸'}。本机：${moodJudgeValuesText(item.local)}。`
       : `${when} 你摸了摸她的头（${item.count} 下，约 ${Math.max(1, Math.round(item.ms / 1000))} 秒）。本机：${moodJudgeValuesText(item.local)}。`;
     case 'feed': return `${when} 你喂了她一份点心${item.taste ? `（认出来${TASTE_WORDS[item.taste]}）` : ''}。本机：${moodJudgeValuesText(item.local)}。`;
     case 'game': return `${when} 你们玩了一场猜拳${item.result ? `，${GAME_WORDS[item.result]}` : ''}。本机：${moodJudgeValuesText(item.local)}。`;

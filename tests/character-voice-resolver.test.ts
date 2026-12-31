@@ -26,14 +26,14 @@ test('the bug as it was: a global Drama 3 without her own voice id read her with
   assert.equal(before.fishVoiceId, '', 'no voice id: Fish answers with its own default speaker, not chosen for her');
 });
 
-test('Akiko after the migration (Drama 3, no voice id): a female system voice and one notice, never Drama 3 built-in voice', () => {
+test('Akiko after the migration (Drama 3, no voice id): her instrument voice (I-288 batch 2; a female system voice before) and one notice, never Drama 3 built-in voice', () => {
   const config = tts({ provider: 'fish', fishVoiceId: '', ...FISH_READY });
   const resolved = characterTtsConfig(settingsWith(config), akiko({ provider: 'fish', voiceId: '' }));
-  assert.equal(resolved.provider, 'system');
+  assert.equal(resolved.provider, 'instrument');
   assert.equal(resolved.voicePlan?.gender, 'female');
   assert.equal(resolved.voicePlan?.fallback, 'no-voice-id');
-  assert.match(resolved.voicePlan?.notice ?? '', /艾琳.*Drama 3.*声音编号.*系统女声/u);
-  // The system picker then never takes a male voice for her.
+  assert.match(resolved.voicePlan?.notice ?? '', /艾琳.*Drama 3.*声音编号.*她自己的乐器声/u);
+  // Should the system voice stand in (her own default), its picker still never takes a male voice for her.
   const voices = [{ voiceURI: 'kk', name: 'Microsoft Kangkang - Chinese (Simplified, PRC)', lang: 'zh-CN' }, { voiceURI: 'hh', name: 'Microsoft Huihui - Chinese (Simplified, PRC)', lang: 'zh-CN' }];
   assert.equal(pickSystemVoice(voices, '', 'zh-CN', { gender: 'female', voiceURI: resolved.voicePlan!.systemVoiceURI })?.voiceURI, 'hh');
 });
@@ -63,7 +63,7 @@ test('Drama 3 never reads her 声音描述: it is not her acting style (Drama 3 
   assert.equal(withOwn.fishActingStyle, 'cool, calm');
 });
 
-test('a provider that cannot speak (no key) passes to the default provider, then the system voice; paid ones are never added', () => {
+test('a provider that cannot speak (no key) passes to the default provider, then her instrument voice (I-288 batch 2; the system voice before); paid ones are never added', () => {
   // Drama 3 has no key, Bailian is the global (default) provider and ready: Bailian, with her closest known voice.
   const bailianDefault = tts({ provider: 'bailian', ...BAILIAN_READY });
   const viaBailian = characterTtsConfig(settingsWith(bailianDefault), akiko({ provider: 'fish', voiceId: 'g6two', description: '二十出头的女生，活泼，声音亮' }));
@@ -72,9 +72,11 @@ test('a provider that cannot speak (no key) passes to the default provider, then
   assert.equal(viaBailian.voice, 'longanhuan_v3.1', 'the closest known female voice to "活泼、亮"');
   assert.equal(viaBailian.instruction, '二十出头的女生，活泼，声音亮', 'Bailian takes her description as its instruction');
   assert.equal(viaBailian.emotion, 'custom');
-  // Nothing ready but the system voice: the system voice. A Bailian key alone never makes a system-voice character paid.
+  // Nothing ready but the free voices: the default one, her instrument voice. A Bailian key alone never makes a system-voice character paid.
   const free = characterTtsConfig(settingsWith(tts({ ...BAILIAN_READY })), akiko({ provider: 'fish', voiceId: 'g6two' }));
-  assert.equal(free.provider, 'system');
+  assert.equal(free.provider, 'instrument');
+  // A user whose default is the system voice keeps it as the stand-in.
+  assert.equal(characterTtsConfig(settingsWith(tts({ provider: 'system', ...BAILIAN_READY })), akiko({ provider: 'fish', voiceId: 'g6two' })).provider, 'system');
   const systemOwn = characterTtsConfig(settingsWith(tts({ provider: 'bailian', ...BAILIAN_READY })), akiko({ provider: 'system', voiceId: '' }));
   assert.equal(systemOwn.provider, 'system', 'her own free voice is never upgraded to a paid default');
 });

@@ -18,9 +18,9 @@ export interface MomentKnobs {
   };
   readonly active: { readonly idleSeconds: number; readonly interactionMinutes: number };
   readonly screen: { readonly youngSeconds: number; readonly stuckSeconds: number; readonly cooldownMinutes: number; readonly perDay: number };
-  readonly reminder: { readonly retryMinutes: number; readonly tries: number; readonly lateHours: number; readonly perCharacter: number; readonly whatChars: number };
+  readonly reminder: { readonly retryMinutes: number; readonly theirsRetrySeconds: number; readonly tries: number; readonly lateHours: number; readonly perCharacter: number; readonly whatChars: number; readonly justSaidMinutes: number; readonly sameWordsMinutes: number };
   readonly fullscreen: { readonly minMinutes: number; readonly cooldownMinutes: number };
-  readonly firstToday: { readonly awayHours: number; readonly dayStartMinute: number };
+  readonly firstToday: { readonly awayHours: number; readonly dayStartMinute: number; readonly tries: number; readonly retryMinutes: number; readonly againMinutes: number };
   readonly back: { readonly fromMinutes: number; readonly toMinutes: number; readonly chance: number; readonly cooldownMinutes: number };
   readonly goodnight: { readonly enabled: boolean };
   readonly ask: { readonly windowSeconds: number; readonly retrySeconds: number };
@@ -72,9 +72,12 @@ export const MOMENT_KNOBS: MomentKnobs = {
     perDay: 6,
   },
   reminder: {
-    // 用户可能怎么说：提醒时她没说出来，多久后再试
+    // 用户可能怎么说：她自己定的闹钟到点她没说出来，多久后再试
     // 怎么调：分钟
     retryMinutes: 5,
+    // 用户可能怎么说：我定的提醒到点她没说，多久后再试
+    // 怎么调：秒；最多试 tries 次，最后一次一定说，所以加起来就是最晚多久会提醒
+    theirsRetrySeconds: 30,
     // 用户可能怎么说：一个提醒最多试几次
     tries: 3,
     // 用户可能怎么说：我不在时到点的提醒，我多晚回来她还会补上
@@ -84,6 +87,12 @@ export const MOMENT_KNOBS: MomentKnobs = {
     perCharacter: 20,
     // 用户可能怎么说：提醒的事最多记几个字
     whatChars: 40,
+    // 用户可能怎么说：她刚提醒完我，我说“不用提醒了”，多久之内算指的是刚才那条
+    // 怎么调：分钟；这段时间里“不用提醒了”不会去取消别的提醒
+    justSaidMinutes: 10,
+    // 用户可能怎么说：同一句“十分钟后提醒我”说了两遍（或没说完又发了一遍），多久之内只记一条；说完马上改口“算了”，多久之内算指刚记下的那条
+    // 怎么调：分钟（语音里说的才用）
+    sameWordsMinutes: 3,
   },
   fullscreen: {
     // 用户可能怎么说：全屏玩了多久出来她才问一句
@@ -100,6 +109,15 @@ export const MOMENT_KNOBS: MomentKnobs = {
     // 用户可能怎么说：几点以后才算新的一天
     // 怎么调：从午夜算起的分钟，300 = 05:00
     dayStartMinute: 300,
+    // 用户可能怎么说：早上网不好没打成招呼，最多问她几次（含第一次）
+    // 怎么调：次数；她自己决定不说的不再问
+    tries: 3,
+    // 用户可能怎么说：没问成以后，隔多久再问
+    // 怎么调：分钟；还要过她主动说话的间隔
+    retryMinutes: 5,
+    // 用户可能怎么说：一直问不成，多久以后就算了
+    // 怎么调：分钟
+    againMinutes: 90,
   },
   back: {
     // 用户可能怎么说：离开座位多久回来，才把"你回来了"告诉她

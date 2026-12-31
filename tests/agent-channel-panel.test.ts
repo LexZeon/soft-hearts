@@ -4,6 +4,7 @@ import { setUiLanguage } from '../shared/foundation/ui-language';
 import type { AgentChannelView } from '../shared/safety/agent-channel';
 import { AgentChannelPanel, agentChannelStatusText, agentNoticeText, runAgentRendererAction } from '../src/safety/AgentChannelPanel';
 
+import { CLAUDE_CODE_TEXT } from '../electron/safety/agent-channel/claude-code-link';
 import { EDITION, SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 const AGENT = SLOT_AGENTS.channel.name;
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
@@ -146,4 +147,16 @@ test('三方互通: on by default with the channel switch locked open; 撤回 an
 test('notices name what Claude did in one host-written line; control characters never reach the toast', () => {
   assert.equal(agentNoticeText({ title: '导入角色卡', at: 0, detail: 'aoi.json' }), `由 ${AGENT} 操作：导入角色卡（aoi.json）`);
   assert.equal(agentNoticeText({ title: '载入模型', at: 0, detail: 'a\u0000\nb.pmx' }), `由 ${AGENT} 操作：载入模型（a b.pmx）`);
+});
+
+test('English: the line about the link with your Claude Code is translated', async () => {
+  setUiLanguage('en');
+  try {
+    const root = new Element('div');
+    const view: AgentChannelView = { ...mutualOn, interconnect: { ...mutualOn.interconnect!, claudeCode: { state: 'linked', name: 'entry-x', message: CLAUDE_CODE_TEXT.linked('entry-x') } } };
+    const panel = new AgentChannelPanel(root as any, { get: async () => view, setEnabled: async () => view, setInterconnect: async () => view, changed: () => () => {}, error: () => {} });
+    await flush();
+    assert.ok(all(root).some(node => /^Connected to your .*\(entry-x\)\.$/.test(node.textContent ?? '')));
+    panel.dispose();
+  } finally { setUiLanguage('zh-CN'); }
 });

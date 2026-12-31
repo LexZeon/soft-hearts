@@ -62,7 +62,7 @@ test('her history: on, her own words with the markers back in place; off, clean 
 
 test('shown history never shows a marker; a performance-only turn shows its grey line', () => {
   assert.deepEqual(speechBeatShownText('⟦smile-warm⟧早。⟦tilt⟧吃了吗？'), { text: '早。吃了吗？', performed: null });
-  assert.deepEqual(speechBeatShownText('⟦shy⟧⟦hand-cheek⟧'), { text: '', performed: '（害羞地笑了，手放到脸边）' });
+  assert.deepEqual(speechBeatShownText('⟦shy⟧⟦hand-cheek⟧'), { text: '', performed: '（害羞地笑了，想把手放到脸边）' });
   assert.deepEqual(speechBeatShownText('平常的一句'), { text: '平常的一句', performed: null });
   assert.deepEqual(speechBeatShownText('【重要】记得带伞'), { text: '【重要】记得带伞', performed: null });
 });

@@ -55,6 +55,8 @@ export class SemanticRecallPanel {
   private readonly retryButton = element('button', 'subtle', uiText('重试'));
   private readonly removeButton = element('button', 'subtle', uiText('删除本机模型'));
   private readonly details = element('p', 'hint');
+  /** Beside 「删除本机模型」, before it is pressed: what was computed goes with it (清单 13, 2026-12-25). */
+  private readonly removeHint = element('p', 'hint', uiText('删除本机模型会把它从聊天里算出的结果（所有角色的）一起删掉；聊天记录本身不动。以后再打开要重新下载、重新算，要一点时间。'));
   private readonly advanced = element('details');
   private readonly unsubscribe: () => void;
 
@@ -64,7 +66,7 @@ export class SemanticRecallPanel {
     for (const button of [this.cancelButton, this.retryButton, this.removeButton]) button.type = 'button';
     const line = element('div', 'action-line'); line.append(this.cancelButton, this.retryButton);
     const removeLine = element('div', 'action-line'); removeLine.append(this.removeButton);
-    this.advanced.append(element('summary', '', uiText('高级')), this.details, removeLine);
+    this.advanced.append(element('summary', '', uiText('高级')), this.details, this.removeHint, removeLine);
     root.replaceChildren(this.label, this.status, line, this.notice, this.advanced);
     const run = (work: () => Promise<SemanticRecallView | void>) => () => void work().then(view => { if (view) this.render(view); }, error => this.ports.error(String(error)));
     this.check.onchange = () => { const on = this.check.checked; this.check.disabled = true; run(() => this.ports.set(on))(); };
@@ -89,7 +91,7 @@ export class SemanticRecallPanel {
     this.details.textContent = view.installedBytes
       ? uiTemplate`已安装 ${poseMegabytes(view.installedBytes)} MB · BGE-small-zh-v1.5（智源 BAAI，MIT 许可；ONNX 转换：Xenova）· 只在你的电脑上算，处理器`
       : '';
-    this.removeButton.hidden = !view.installedBytes;
+    this.removeButton.hidden = this.removeHint.hidden = !view.installedBytes;
     this.removeButton.disabled = view.phase === 'downloading' || view.phase === 'installing';
   }
 

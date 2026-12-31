@@ -9,18 +9,19 @@
  * which decides by her mood. The window never starts a reach by itself.
  */
 import { registerUiMessages } from '../../shared/foundation/ui-language';
-import { readHandsEvent, type HandsAnswer, type HandsEvent, type HandsOfferEvent, type HandsRequest } from '../../shared/behaviors/hands/interface';
+import { readHandsEvent, type HandsEvent, type HandsOfferEvent, type HandsReport, type HandsRequest } from '../../shared/behaviors/hands/interface';
 import { HANDS_KNOBS, type HandEmoji, type HandOutcome } from '../../shared/behaviors/hands/knobs';
 import { HandsSession, type HandsStageCommand } from '../../shared/behaviors/hands/session';
 import type { HandReachCue, HandReachState } from './hand-reach';
 import { PetInteractionCursor } from '../mood/PetInteractionCursor';
 import { uiText } from '../foundation/ui-language';
 
-registerUiMessages({ en: { '牵手': 'Hold hands', '拉钩': 'Pinky promise', '击掌': 'High five' }, 'zh-CN': {} });
+registerUiMessages({ en: { '牵手': 'Hold hands', '拉钩': 'Pinky promise', '击掌': 'High five', '碰手心': 'Touch palms' }, 'zh-CN': {} });
 
 export interface HandsOverlayAPI {
   onHands(callback: (event: HandsEvent) => void): () => void;
-  handsAnswer(answer: HandsAnswer): Promise<boolean>;
+  /** How a reach ended ({ id, outcome }), and I-279 once her hand is back at rest ({ id, back: true }). */
+  handsAnswer(answer: HandsReport): Promise<boolean>;
   handsRequest(request: HandsRequest): Promise<boolean>;
 }
 export interface HandsOverlayStage {
@@ -113,14 +114,17 @@ export class HandsOverlay {
 
   private start(offer: HandsOfferEvent): void {
     if (this.session && !this.session.done) this.apply(this.session.cancel());
-    if (this.options.blocked?.() === true || !this.stage.startHands({ use: offer.use, style: offer.style })) {
-      void this.api.handsAnswer({ id: offer.id, outcome: 'interrupted' }).catch(() => {});
+    if (this.options.blocked?.() === true || !this.stage.startHands({ use: offer.use, style: offer.style, ...(offer.half ? { half: { low: offer.half.low } } : {}) })) {
+      // 半个暗号: its host hears why (a body that cannot nods instead; her model still loading, a drag: it asks again in a second).
+      if (offer.half) void this.api.handsAnswer({ id: offer.id, refused: this.stage.handsState()?.cannot === true ? 'cannot' : 'later' }).catch(() => {});
+      else void this.api.handsAnswer({ id: offer.id, outcome: 'interrupted' }).catch(() => {});
+      this.reportBack(offer.id); // her hand never moved
       return;
     }
-    this.session = new HandsSession({ id: offer.id, use: offer.use, waitMs: offer.waitMs, style: offer.style }, this.now(), this.options.random);
+    this.session = new HandsSession({ id: offer.id, use: offer.use, waitMs: offer.waitMs, style: offer.style, ...(offer.half ? { half: { closeMs: offer.half.closeMs, ...(offer.half.wave ? { wave: true as const } : {}) } } : {}) }, this.now(), this.options.random);
     this.interrupted = false; this.hovered = false;
     this.stage.handInput.takeTouch(); // a click from before this reach is not a touch of it
-    this.target.setAttribute('aria-label', uiText(LABEL[offer.use])); // no title: the target is invisible, so a hover tooltip showed a lone "牵手" out of nowhere
+    this.target.setAttribute('aria-label', uiText(offer.half && offer.use === 'hold' ? '碰手心' : LABEL[offer.use])); // no title: the target is invisible, so a hover tooltip showed a lone "牵手" out of nowhere
     this.loop();
   }
 
@@ -146,7 +150,8 @@ export class HandsOverlay {
     const session = this.session;
     if (!session) { this.target.hidden = true; this.cursor.hide(); return; }
     const state = this.stage.handsState();
-    const blocked = this.interrupted || this.options.blocked?.() === true;
+    const blocked = this.interrupted || this.options.blocked?.() === true ||
+      state?.lost === true;
     this.apply(session.step({ now: this.now(), arrived: state?.arrived === true, touch: this.stage.handInput.takeTouch(), far: state?.far === true,
       blocked, stageIdle: !state?.active }));
     if (blocked) this.interrupted = false;
@@ -158,8 +163,14 @@ export class HandsOverlay {
       this.target.hidden = false;
     } else { this.target.hidden = true; this.hovered = false; }
     this.syncCursor();
-    if (session.done) { this.session = null; this.target.hidden = true; this.hovered = false; this.syncCursor(); }
+    if (session.done) { this.session = null; this.target.hidden = true; this.hovered = false; this.syncCursor(); this.reportBack(session.offer.id); }
   }
+
+  /** I-279: her hand is out now (offered, held, or on its way to you); the window's in-place kiss / hug asks the table with it. */
+  get reaching(): boolean { return !!this.session && !this.session.done; }
+
+  /** I-279: her hand is back at rest (the stage said so): the host gives her body back (a walk she asked for may start now). Once per reach. */
+  private reportBack(id: string): void { void this.api.handsAnswer({ id, back: true }).catch(() => {}); }
 
   /** The one place the pointer is hidden: the emoji shows at the pointer and the target hides the system cursor, or both are undone together. */
   private syncCursor(): void {

@@ -7,11 +7,17 @@ import { DISPOSITIONS, DISPOSITION_IDS, deriveDispositions, type Dispositions } 
 import { REACTION_KNOBS } from '../../../shared/behaviors/reactions/knobs';
 import type { MoodReactionPort, ReactionAsk, ReactionPerformed, ReactionPerformer } from '../../../shared/behaviors/reactions/interface';
 import { readReactionStageReply, type ReactionStageAnswer, type ReactionStageCue } from '../../../shared/behaviors/reactions/stage';
+import { secretLineId, type SecretSignalCue } from '../../../shared/behaviors/secret-signal';
 import type { ReactionDispositionsView, ReactionSwitchView, ReactionsBroadcast } from '../../../shared/behaviors/reactions/views';
+import type { HerLine } from './host-ports';
 import { ReactionHost, type ReactionHostOptions, type ReactionJournalInput, type ReactionNowSource, type ReactionQuiet, type ReactionSafetyPort, type ReactionSensePort } from './host';
 import { createReactionPerformers } from './performers';
+import { WarmQueue } from './warm-queue';
+import { dangerQuiet, reactionQuiet } from '../../../shared/behaviors/reactions/quiet';
 import { smallCallsKeepWarm, type SpeakOnlyWarmPort } from '../../brain';
 import { ReactionStore } from './store';
+import { herMoodNow } from '../../../shared/mood/reading';
+import { chooseTasteFace, type Taste, type TasteWay } from '../../../shared/behaviors/taste-face';
 
 const FATIGUE_WORDS: Readonly<Record<string, string>> = { 'light-drowsy': '有点困', drowsy: '犯困', 'falling-asleep': '快睡着了' };
 const SLEEPY = new Set(['light-drowsy', 'drowsy', 'falling-asleep']);
@@ -23,19 +29,24 @@ export interface ReactionMoodPort {
   isTestMoodActive(): boolean;
   setReactionPort(port: MoodReactionPort | null): void;
   reactionBlush(characterId: string, id: string, strength: number, floor?: number): ReactionPerformed;
+  /** I-312: what the answer says of how the user is (electron/mood/wants-host.ts). */
+  readonly userLow?: { judged(id: string, raw: unknown): void };
   lift(lift: { id: string; delta: Partial<MoodValues>; reason: string; context?: MoodContext }, characterId?: string): void;
 }
 
 /** What electron/main.ts supplies: closures read only when needed. */
 export interface ReactionsWiring {
   directory(): string | null;
-  /** I-205: the recent-chat block for the judge's prompt (proactiveChatFor(..., 'judge')). */
-  recentChat?(): string;
+  /** The last thing the character in front said (herLastLineFor); for one question about danger only (more-ask.ts). */
+  herLine?(): HerLine | null;
+  /** I-205: the recent-chat block for the judge's prompt (proactiveChatFor(..., 'judge')); `except`: without this turn. */
+  recentChat?(except?: string): string;
   /** The switch's default when the user never chose: on, except the stable channel. */
   defaultEnabled: boolean;
   mood(): ReactionMoodPort | null;
   /** The active card's personality and description (her own text, not the user's). */
   persona(): string;
+  /** She is in the companion window, shown: only then her reactions are asked for (the danger in a message always is: shared/behaviors/reactions/quiet.ts). */
   petVisible(): boolean;
   available(): boolean;
   /** Her small actions (electron/brain/chat-actions-host.ts ChatActionHost). */
@@ -52,9 +63,9 @@ export interface ReactionsWiring {
   journal?(entry: ReactionJournalInput): void;
   /**
    * I-136: every decided reaction, the same closed entry as the journal's (the touch brain keeps what she showed for a pat, a pinch,
-   * a snack or a click, to tell her next turn). Never changes a reaction.
+   * a snack or a click, to tell her next turn), and the user message it was decided for (null: none). Never changes a reaction.
    */
-  played?(entry: ReactionJournalInput): void;
+  played?(entry: ReactionJournalInput, message: string | null): void;
   /** Both views changed: the control window hears it (desk:reactions). */
   broadcast?(view: ReactionsBroadcast): void;
   /** Her reply is running (a chat task in flight): the warm haiku is never started or rebuilt then. */
@@ -84,8 +95,14 @@ export interface ReactionWarmPort {
   readonly alive: boolean;
   /** A call runs on it now (absent: the wiring's own count of calls in flight decides). */
   readonly calling?: boolean;
+  /** A call about this character may go to it (absent: about any). */
+  takes?(whose: string | null | undefined): boolean;
   want(delayMs?: number, reset?: boolean): void;
-  ask(prompt: string, signal: AbortSignal): Promise<string>;
+  ask(prompt: string, signal: AbortSignal, whose?: string | null): Promise<string>;
+  /** The user deleted something it may have heard. */
+  forget?(): void;
+  /** Another character is in front. */
+  frontChanged?(): void;
   stop(): void;
   dispose(): void;
 }
@@ -128,70 +145,54 @@ export function createReactions(wiring: ReactionsWiring) {
       // I-136: the body path reads the mood values and her sleep pressure directly.
       boredom: view.snapshot.boredom, longing: view.snapshot.longing, A: typeof view.fatigue?.A === 'number' ? view.fatigue.A : null };
   };
+  const inFront = (): string | null => safe(() => wiring.mood()?.get()?.characterId || null, null);
   const waiting = new Map<string, (answer: ReactionStageAnswer) => void>();
+  /** The companion window's answer about `id`, within `ms`. */
+  const answerTo = (id: string, ms: number): Promise<ReactionStageAnswer> => new Promise(resolve => {
+    const timer = setTimeout(() => { waiting.delete(id); resolve('no-answer'); }, ms);
+    timer.unref?.();
+    waiting.set(id, answer => { clearTimeout(timer); waiting.delete(id); resolve(answer); });
+  });
   const stage = (cue: ReactionStageCue): boolean | Promise<ReactionStageAnswer> => {
     const sent = wiring.stage(cue);
     if (!sent || !wiring.petSender) return sent;
-    return new Promise<ReactionStageAnswer>(resolve => {
-      const timer = setTimeout(() => { waiting.delete(cue.id); resolve('no-answer'); }, wiring.stageAnswerMs ?? REACTION_STAGE_ANSWER_MS);
-      timer.unref?.();
-      waiting.set(cue.id, answer => { clearTimeout(timer); waiting.delete(cue.id); resolve(answer); });
-    });
+    return answerTo(cue.id, wiring.stageAnswerMs ?? REACTION_STAGE_ANSWER_MS);
   };
   const performers = wiring.performers ?? createReactionPerformers({ mood: () => wiring.mood(), actions: () => wiring.actions(), stage });
   const oneShot: ReactionAsk = wiring.ask ?? (async (prompt, systemPrompt, signal) => (await quickLineWithClaude(prompt, systemPrompt, signal)).text);
   // The warm haiku (I-037, docs/claude/2026-11-07-reactions-warm-haiku.md): only while the switch is on and nothing keeps haiku quiet;
   // started and rebuilt only when her reply is not running. Its call is used whenever it is alive; otherwise a one-off call.
   const warm: ReactionWarmPort | null = wiring.warm !== undefined ? wiring.warm : !reactionsWantWarmLine(wiring) ? null : new WarmLine({
-    systemPrompt: () => host.systemPrompt, allowed: () => host.on && quiet() === null, busy: () => safe(() => wiring.chatBusy?.() === true, false),
+    systemPrompt: () => host.systemPrompt, allowed: () => host.on && (quiet() === null || (talked && !!wiring.safety && quiet(dangerQuiet) === null)), busy: () => safe(() => wiring.chatBusy?.() === true, false),
+    whose: inFront,
     log: line => { try { console.info('[soft hearts] reactions haiku', line); } catch { /* Best effort. */ } },
     ...(wiring.speakOnly ? { maxTurns: WARM_LINE_DEFAULTS.maxTurns * 2 } : {}),
     ...wiring.warmLine,
   });
-  const quiet = (): ReactionQuiet | null => {
+  const quiet = (why = reactionQuiet): ReactionQuiet | null => {
     const mood = wiring.mood();
     if (!mood) return 'unavailable';
     const view = mood.get();
-    if (SLEEPING.has(view.fatigue?.phase ?? '')) return 'asleep';
-    if (!view.expressions) return 'off';
-    if (safe(() => mood.isTestMoodActive(), false)) return 'test-mood';
-    if (!safe(() => wiring.petVisible(), false)) return 'hidden';
-    if (!safe(() => wiring.available(), false)) return 'unavailable';
-    return null;
+    return why({ asleep: SLEEPING.has(view.fatigue?.phase ?? ''), expressions: !!view.expressions, testMood: safe(() => mood.isTestMoodActive(), false),
+      shown: safe(() => wiring.petVisible(), false), available: safe(() => wiring.available(), false) });
   };
-  // I-098: the calls on the warm process still in flight (the mood book's step waits until none is; a stopped call may still drain).
-  let inFlight = 0, drained: Promise<void> = Promise.resolve();
-  const warmAsk = (prompt: string, signal: AbortSignal): Promise<string> => {
-    const call = warm!.ask(prompt, signal);
-    inFlight++;
-    const settled = call.then(() => {}, () => {}).then(() => { inFlight--; });
-    drained = Promise.all([drained, settled]).then(() => {});
-    return call;
-  };
-  /** Resolves when no call runs on the warm process; rejects when `signal` aborts first. */
-  const quietWarm = (signal: AbortSignal): Promise<void> => new Promise((resolve, reject) => {
-    if (signal.aborted) { reject(new Error('aborted')); return; }
-    const stop = () => reject(new Error('aborted'));
-    signal.addEventListener('abort', stop, { once: true });
-    void drained.then(() => { signal.removeEventListener('abort', stop); resolve(); });
-  });
+  /** The warm process is started while she is away (asleep, out, hidden) only once there is a message to ask about. */
+  let talked = false;
+  // One call at a time on the warm process, the newest message's first (warm-queue.ts): the reactions, an earlier message's danger, the mood book's step (I-098).
+  const queue = warm ? new WarmQueue(warm) : null;
   const host: ReactionHost = new ReactionHost({
-    ask: async (prompt, systemPrompt, signal) => {
-      if (!(warm?.alive && systemPrompt === host.systemPrompt)) return oneShot(prompt, systemPrompt, signal);
-      // I-098: the mood book's step for the previous message may still run (a spoken message right after a typed reply): this
-      // call waits for it (bounded by the reaction call's own timeout) instead of failing on a busy process.
-      if (inFlight > 0) {
-        await quietWarm(signal);
-        if (!warm.alive) return oneShot(prompt, systemPrompt, signal);
-      }
-      return warmAsk(prompt, signal);
+    ask: async (prompt, systemPrompt, signal, place) => {
+      if (!(queue && warm?.alive && systemPrompt === host.systemPrompt)) return oneShot(prompt, systemPrompt, signal);
+      return queue.ask(prompt, signal, () => oneShot(prompt, systemPrompt, signal), inFront(), place); // the host asks about the one in front only
     },
+    askAlone: oneShot, herLine: () => wiring.herLine?.() ?? null,
     warm: () => warm?.ready === true,
-    store, now, performers, quiet,
+    store, now, performers, quiet: () => quiet(), dangerQuiet: () => quiet(dangerQuiet),
     lift: (lift, characterId) => { wiring.mood()?.lift(lift, characterId); },
-    journal: entry => {
+    heard: (id, raw) => { wiring.mood()?.userLow?.judged(id, raw); }, // I-312
+    journal: (entry, message) => {
       try { wiring.journal?.(entry); } catch { /* the journal never changes a reaction */ }
-      try { wiring.played?.(entry); } catch { /* I-136: what she showed is only remembered, never acted on here */ }
+      try { wiring.played?.(entry, message); } catch { /* I-136: what she showed is only remembered, never acted on here */ }
     },
     ...(wiring.recentChat ? { recentChat: wiring.recentChat } : {}), // I-205
     ...(wiring.senses ? { senses: wiring.senses } : {}),
@@ -200,7 +201,7 @@ export function createReactions(wiring: ReactionsWiring) {
   });
 
   /** MoodHost holds the port only while the switch is on (off: it behaves exactly as before). */
-  const attach = () => { const mood = wiring.mood(); if (mood) safe(() => mood.setReactionPort(host.on ? host.port : null), undefined); };
+  const attach = () => { const mood = wiring.mood(); if (mood) safe(() => mood.setReactionPort(host.on ? { ...host.port, front: () => { safe(() => warm?.frontChanged?.(), undefined); } } : null), undefined); };
   const switchView = (): ReactionSwitchView => ({ enabled: store.enabled, chosen: store.chosen, defaultEnabled: wiring.defaultEnabled, today: host.todayCalls(),
     cap: host.capToday(), base: REACTION_KNOBS.callsPerDay, perChat: REACTION_KNOBS.callsPerChat, max: REACTION_KNOBS.callsPerDayMax });
   const items = DISPOSITION_IDS.map(id => ({ id, label: DISPOSITIONS[id].label, hint: DISPOSITIONS[id].hint }));
@@ -247,25 +248,54 @@ export function createReactions(wiring: ReactionsWiring) {
     // The switch and the sliders: the control window only (隐私与设置, 角色页); the agent channel calls the same operations.
     scopedHost('setReactions', (_sender, value) => setEnabled(value), true);
     scopedHost('getReactionDispositions', () => dispositionsView(), false);
-    scopedHost('setReactionDispositions', (_sender, value) => setDispositions(value), true);
+    scopedHost('setReactionDispositions', (_sender, value, characterId) => {
+      const here = safe(() => wiring.mood()?.get().characterId ?? null, null);
+      if (here && characterId !== here) throw new Error('已经换了角色，刚才调的反应倾向没有保存。'); // the sliders were another one's
+      return setDispositions(value);
+    }, true);
   };
   /**
    * I-098 on: the warm haiku for the mood book's second step (electron/brain/speak-only/route.ts); null when it has no warm process at all.
    * idle(): this message's reaction call is over and nothing runs on the process.
    */
-  const speakOnlyWarm = (): SpeakOnlyWarmPort | null => warm ? {
-    alive: () => host.on && warm.alive === true,
-    calling: () => inFlight > 0 || warm.calling === true,
-    idle: async () => { await host.callSettled(); await drained; },
-    ask: (prompt, signal) => warmAsk(prompt, signal),
+  const speakOnlyWarm = (): SpeakOnlyWarmPort | null => warm && queue ? {
+    alive: whose => host.on && warm.alive === true && warm.takes?.(whose) !== false,
+    calling: () => queue.calling,
+    idle: async () => { await host.callSettled(); await queue.idle(); },
+    ask: (prompt, signal, whose) => queue.ask(prompt, signal, () => Promise.reject(new Error('没有待命的进程。')), whose ?? null),
   } : null;
+  // 尝出味道的脸 (shared/behaviors/taste-face/): picked here from her character, played by the companion window's stage. Not a haiku
+  // reaction, so the 新的反应方式 switch does not gate it.
+  const tasted = new Map<Taste, TasteWay>();
+  let tastedBy = ''; // whose they are: a new character chooses freely
+  const taste = (characterId: string, sessionId: string, kind: Taste): void => {
+    if (characterId !== tastedBy) { tasted.clear(); tastedBy = characterId; }
+    try {
+      const current = now(), view = wiring.mood()?.get();
+      if (!current || !view || current.characterId !== characterId || !view.expressions || SLEEPING.has(view.fatigue?.phase ?? '')) return;
+      const cue = chooseTasteFace(`taste-${sessionId}`.slice(0, 160), kind, { dispositions: current.dispositions, intensity: view.snapshot.intensity.expression, sleepy: current.sleepy, mood: herMoodNow(view) },
+        tasted.get(kind) ?? null, wiring.host?.random);
+      if (!cue) return;
+      if (stage(cue) !== false) tasted.set(kind, cue.way); // one that was never sent was not shown
+    } catch { /* A face never changes a feed. */ }
+  };
   return {
-    host, store, warm, performers, speakOnlyWarm, register, switchView, dispositionsView, setEnabled, setDispositions, attach, broadcast,
+    taste, host, store, warm, performers, speakOnlyWarm, register, switchView, dispositionsView, setEnabled, setDispositions, attach, broadcast,
     load: async () => { await store.load(); attach(); if (host.on) warm?.want(REACTION_WARM_STARTUP_MS); },
     /** The user's message (typed or spoken), the same text Opus gets. Never awaited; nothing runs while the switch is off. */
-    userTurn: (id: string, text: unknown) => { try { host.userTurn(id, text); if (host.on) warm?.want(); } catch { /* Never into her chat. */ } },
+    /** I-117: a message is at the door, before it waits for anything (brain-chat-wiring.ts). */
+    came: (id: unknown) => { try { if (typeof id === 'string' && id) { host.came(id); wiring.safety?.came?.(id); } } catch { /* Never into her chat. */ } },
+    userTurn: (id: string, text: unknown) => { try { talked = true; host.userTurn(id, text); if (host.on) warm?.want(); } catch { /* Never into her chat. */ } },
     /** Every visible delta of her reply to `id` (only the first one matters: haiku starts after her first character). */
     firstChar: (id: string) => { try { host.firstChar(id); } catch { /* Never into her chat. */ } },
+    /** 暗号: her answer to your signal, played by the companion window's stage: true when it says it did; `said` when her line really came out, seconds later. */
+    playSecret: async (cue: SecretSignalCue, said: () => void = () => {}): Promise<boolean> => {
+      if ((await stage(cue)) !== 'played') return false;
+      void answerTo(secretLineId(cue.id), cue.lineAt * 1000 + REACTION_STAGE_ANSWER_MS).then(answer => { if (answer === 'played') said(); });
+      return true;
+    },
+    /** The user deleted some of a chat, or what she read: the process that heard the messages goes, whoever's they were (on stage it hears more than one's). */
+    forgetHeard: () => { safe(() => warm?.forget?.(), undefined); },
     /** True while it gives each message's mood (the 心情调整员 then leaves messages alone). */
     on: () => host.on,
     /** I-136: a character's reaction dispositions (stored, or derived from the card), for the touch brain's own local choices. */

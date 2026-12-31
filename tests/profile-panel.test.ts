@@ -1,9 +1,12 @@
+import { EraseRecordedOption } from '../src/memory/EraseRecordedOption';
+import { closeDrawerOnEscape } from '../src/memory/drawer-escape';
 import { uiText, uiTemplate } from '../src/foundation/ui-language';
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
 import { ENGLISH_SETTINGS_UI_COPY } from '../shared/foundation/ui-copy.settings.en';
 import {test} from 'node:test';
 import {strict as assert} from 'node:assert';
 import {readFileSync} from 'node:fs';
+import { focusBack } from '../src/foundation/focus-back';
 import {transformSync} from 'esbuild';
 import {ProfileViewGate} from '../src/memory/ProfileViewGate';
 
@@ -22,7 +25,7 @@ const button=(root:Element,label:string)=>{const b=find(root,n=>n.tagName==='but
 function PanelCtor(){
   const source=readFileSync(new URL('../src/memory/UserProfilePanel.ts',import.meta.url),'utf8').replace(/^import .*;\s*$/gm,'').replace('export class UserProfilePanel','class UserProfilePanel');
   const js=transformSync(source,{loader:'ts',target:'es2022'}).code;
-  return new Function('ProfileViewGate','uiText','uiTemplate',`${js};return UserProfilePanel`)(ProfileViewGate,uiText,uiTemplate);
+  return new Function('ProfileViewGate','focusBack', 'uiText','uiTemplate', 'EraseRecordedOption', 'closeDrawerOnEscape', `${js};return UserProfilePanel`)(ProfileViewGate,focusBack, uiText,uiTemplate, EraseRecordedOption, closeDrawerOnEscape);
 }
 test('snapshot and late scope updates cannot restore invalidated data',()=>{
   const gate=new ProfileViewGate(),initial=gate.sequence;
@@ -39,7 +42,8 @@ test('panel preserves scope-local drafts and uses the original observed write id
   callback(sample('A',1));load.resolve(sample('B',0));await tick();assert.ok(texts(panel).includes('原始信息')===false); // text is in a textarea, never injected as markup
   const input=find(panel,n=>n.tagName==='textarea')!;assert.equal(input.value,'原始信息');input.value='我的草稿';input.oninput?.();
   callback(sample('A',2,1,'别处的新内容'));assert.ok(texts(panel).includes('未保存修改仍保留'));assert.equal(find(panel,n=>n.tagName==='textarea')?.value,'我的草稿');
-  button(panel,'保存修改').onclick?.();assert.equal(request.scopeId,'A');assert.equal(request.generation,1);assert.equal(request.revision,0);assert.equal(request.edit.text,'我的草稿');
+  button(panel,'保存修改').onclick?.();assert.equal(String(request),'undefined','an entry that changed elsewhere is not written over until it was checked');
+  button(panel,'核对后使用最新版本').onclick?.();button(panel,'保存修改').onclick?.();assert.equal(request.scopeId,'A');assert.equal(request.generation,2);assert.equal(request.revision,1);assert.equal(request.edit.text,'我的草稿');
   callback(null);assert.equal(texts(panel).includes('别处的新内容'),false);callback(sample('B',3,0,'另一角色'));write.resolve(sample('A',4,2,'我的草稿'));await tick();assert.equal(find(panel,n=>n.tagName==='textarea')?.value,'另一角色');
   callback(null);callback(sample('A',5,1,'别处的新内容'));assert.equal(find(panel,n=>n.tagName==='textarea')?.value,'我的草稿');
   assert.ok(texts(panel).includes('<script>原文</script>'));assert.equal(find(panel,n=>n.tagName==='script'),undefined);

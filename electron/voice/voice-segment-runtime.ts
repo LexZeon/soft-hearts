@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { validateWav } from "../senses";
+import type { OnWayClip } from "./voice-call/add-on";
 import type { FinalVoiceSegment, VoiceCancelReason, VoiceCaptureBinding, VoiceGroupSeal, VoicePcmReceipt, VoicePcmSubmission } from "../../shared/voice/voice-segments";
 
 interface Capture extends VoiceCaptureBinding { owner: number; lastCaptureSeq: number; faulted: boolean; }
@@ -10,18 +11,26 @@ interface Group {
 interface Job {
   capture: Capture; group: Group; segmentId: string; captureSeq: number;
   wav: ArrayBuffer | null; controller: AbortController;
+  /** Begun as her voice began: what is known of it goes with it (./voice-call/add-on.ts). */
+  way: OnWayClip | null;
 }
+/** It may as well be her own voice: no line of the user's once the call it was said in has moved on. */
+export const mayBeHers = (way: OnWayClip | null | undefined): boolean => !!way && !way.sure && !way.over && !way.beside;
 interface Remembered {
   hash: string; settled: boolean;
   receipt: Extract<VoicePcmReceipt, { state: "queued" | "duplicate" }>;
 }
 export interface VoiceSegmentRuntimeOptions {
-  transcribe(wav: ArrayBuffer, signal: AbortSignal): Promise<string>;
+  transcribe(wav: ArrayBuffer, signal: AbortSignal, way: OnWayClip | null): Promise<string>;
+  /** What the window says of a clip that may have her voice in it, with what she is saying as it arrives; null: an ordinary clip. */
+  mark?(said: unknown): OnWayClip | null;
   final(value: FinalVoiceSegment): void;
   seal(value: VoiceGroupSeal): void;
   cancel(value: { groupId: string; epoch: string; reason: VoiceCancelReason | "asr-failed" | "delivery-failed" | "text-overflow" }): void;
   fault(value: { reason: "asr-failed" | "delivery-failed" | "text-overflow"; unpublishedText?: string }): void;
   speechStarted(): void;
+  /** A clip was taken in, as it is sent to be recognized (the buffer `transcribe` gets later). */
+  arrived?(wav: ArrayBuffer): void;
   id?(): string;
 }
 
@@ -71,9 +80,22 @@ export class VoiceSegmentRuntime {
     const receipt = { state: "queued" as const, groupId: group.id, segmentId: this.id(), captureSeq: value.captureSeq };
     this.remembered.set(value.captureSeq, { hash, receipt, settled: false });
     capture.lastCaptureSeq = value.captureSeq; group.pending++;
-    this.queue.push({ capture, group, segmentId: receipt.segmentId, captureSeq: value.captureSeq, wav, controller: new AbortController() });
+    this.queue.push({ capture, group, segmentId: receipt.segmentId, captureSeq: value.captureSeq, wav, controller: new AbortController(), way: this.options.mark?.(value.onWay) ?? null });
+    try { this.options.arrived?.(wav); } catch { /* the clip is recognized all the same */ }
     void this.pump();
     return { ...receipt };
+  }
+
+  /** A line the user sends as said now (I-298, words a character switch gave back): final at once, in front of clips still being recognized. */
+  say(owner: number, sessionId: string, text: string): boolean {
+    if (!this.matches(owner, sessionId) || typeof text !== "string" || !text.trim() || text.length > 4000 || text.includes("\0")) return false;
+    const capture = this.capture!, group = this.group(capture), length = group.textLength + (group.finalSeq ? 1 : 0) + text.length;
+    if (length > 16000) return false;
+    group.textLength = length; group.finalSeq++;
+    try { this.options.final({ groupId: group.id, segmentId: this.id(), seq: group.finalSeq, epoch: group.epoch, text }); }
+    catch { this.fault(capture, "delivery-failed", text); return true; } // as for a recognized line: it comes back as a draft
+    this.endpoint(owner, sessionId);
+    return true;
   }
 
   endpoint(owner: number, sessionId: string): boolean { return this.requestSeal(owner, sessionId, "host-endpoint"); }
@@ -100,6 +122,15 @@ export class VoiceSegmentRuntime {
       catch (error) { if (!failed) firstError = error; failed = true; }
     }
     if (failed) throw firstError;
+  }
+
+  /** The clips behind the one being recognized (a character switch hears them to the end elsewhere: electron/voice/voice-handover.ts). */
+  waiting(): ArrayBuffer[] { return this.queue.flatMap(job => job.wav && !mayBeHers(job.way) ? [job.wav] : []); }
+
+  /** T was released. Only an in-flight last clip, never the open microphone or an unsubmitted fragment. */
+  finalInFlight(): boolean {
+    const job = this.inFlight;
+    return !!job && job.capture === this.capture && !!job.group.seal && job.group.pending === 1 && !this.queue.length;
   }
 
   view(): { active: boolean; pending: number; running: boolean; faulted: boolean } {
@@ -154,7 +185,7 @@ export class VoiceSegmentRuntime {
       while (this.queue.length) {
         const job = this.queue.shift()!; this.inFlight = job;
         try {
-          const text = await this.options.transcribe(job.wav!, job.controller.signal);
+          const text = await this.options.transcribe(job.wav!, job.controller.signal, job.way);
           if (this.capture !== job.capture || job.controller.signal.aborted || job.capture.faulted) continue;
           if (typeof text !== "string" || text.length > 4000 || text.includes("\0")) { this.fault(job.capture, "asr-failed"); continue; }
           if (!text.trim()) continue;

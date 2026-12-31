@@ -1,9 +1,14 @@
 // Control-window toggle and status line for the agent internal channel, plus the small
 // renderer pieces the channel needs ("由 Claude 操作" notices and the two preview actions).
 // Everything shown is host data set as textContent; nothing from the agent becomes markup.
-import { uiText, uiTemplate } from '../foundation/ui-language';
+import { currentUiLanguage, uiText, uiTemplate } from '../foundation/ui-language';
+import { uiHostLine, uiUndoLabel } from '../foundation/host-line';
+import { registerUiMessages } from '../../shared/foundation/ui-language';
 import { channelSetupHints } from './agent-channel-hints';
 import type { AgentCallOutcome, AgentChannelNotice, AgentChannelRendererAction, AgentChannelView } from '../../shared/safety/agent-channel';
+
+// Its own key, the same word: 「复制」 alone is the character card's button (make another one of it), and the catalog is keyed by the words.
+registerUiMessages({ 'zh-CN': { '复制这段': '复制' } });
 
 export interface AgentChannelPorts {
   get(): Promise<AgentChannelView>;
@@ -31,7 +36,7 @@ export function agentChannelStatusText(view: AgentChannelView | null, now = Date
   const last = view.lastAction;
   if (last) {
     const minutes = Math.max(0, Math.round((now - last.at) / 60_000));
-    text += uiTemplate` · 最近：${last.title}（${uiText(OUTCOME[last.outcome] ?? '没有成功')}，${minutes ? uiTemplate`${minutes} 分钟前` : uiText('刚刚')}）`;
+    text += uiTemplate` · 最近：${uiText(last.title)}（${uiText(OUTCOME[last.outcome] ?? '没有成功')}，${minutes ? uiTemplate`${minutes} 分钟前` : uiText('刚刚')}）`;
   }
   return text;
 }
@@ -48,7 +53,9 @@ export function agentInterconnectText(view: AgentChannelView | null): string {
 export function agentNoticeText(notice: AgentChannelNotice): string {
   const title = typeof notice?.title === 'string' ? notice.title.slice(0, 40) : '';
   const detail = typeof notice?.detail === 'string' ? notice.detail.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 80) : '';
-  return uiTemplate`由 Claude 操作：${title || uiText('内部通道')}` + (detail ? `（${detail}）` : '');
+  // 2026-12-22: the line is shown in ordinary mode now. The title has English; the host's detail line does not, so it is left out there.
+  const said = detail && !(currentUiLanguage() === 'en' && /\p{Script=Han}/u.test(detail)) ? detail : '';
+  return uiTemplate`由 Claude 操作：${uiText(title || '内部通道')}` + (said ? uiTemplate`（${said}）` : '');
 }
 
 /** Maps the host's closed action set onto existing buttons; anything else is ignored. */
@@ -148,7 +155,7 @@ export class AgentChannelPanel {
   dispose(): void { this.unsubscribe(); }
 
   private copyButton(name: string, text: () => string): HTMLButtonElement {
-    const button = element('button', 'subtle', uiText('复制'));
+    const button = element('button', 'subtle', uiText('复制这段'));
     button.type = 'button';
     button.dataset.agentChannel = name;
     button.onclick = () => {
@@ -176,7 +183,7 @@ export class AgentChannelPanel {
     this.mutualToggle.disabled = !view || this.busy || !supported;
     this.mutualStatus.textContent = agentInterconnectText(view);
     const link = mutual?.enabled ? mutual.claudeCode : null;
-    this.link.textContent = link?.message ?? '';
+    this.link.textContent = uiHostLine(link?.message ?? '');
     this.link.hidden = !link?.message;
     // I-246 step 3: an edition whose agent registered the channel at install time only looks (link-slot.ts): nothing to 重新接上 from here.
     this.relink.hidden = !link || !this.ports.relink || link.registers === 'install' || !['removed', 'failed', 'missing', 'stale', 'unverified'].includes(link.state);
@@ -187,7 +194,7 @@ export class AgentChannelPanel {
     this.status.textContent = this.busy ? uiText('正在切换…') : agentChannelStatusText(view);
     const undo = view?.lastAction?.undo;
     this.undoButton.hidden = !undo || !this.ports.undo;
-    this.undoButton.textContent = undo ? uiTemplate`撤回：${undo.label}` : '';
+    this.undoButton.textContent = undo ? uiTemplate`撤回：${uiUndoLabel(undo.label)}` : '';
     this.undoButton.disabled = this.busy;
     this.setup.hidden = !view?.enabled || !view.setup;
     this.claudeCode.textContent = view?.enabled ? view.setup?.claudeCode ?? '' : '';

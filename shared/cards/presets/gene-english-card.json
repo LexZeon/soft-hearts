@@ -105,7 +105,8 @@
     },
     "voice": {
       "provider": "fish",
-      "voiceId": "395e6370541e49948220a7af1a60bfae"
+      "voiceId": "395e6370541e49948220a7af1a60bfae",
+      "instrument": "square"
     },
     "milestone": {
       "name": "This delivery",

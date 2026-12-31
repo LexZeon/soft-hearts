@@ -4,6 +4,8 @@
 // minus `nick` (a nickname question keeps the tail). The call itself is injected (electron/brain/speak-only/judge-host.ts).
 import { MOOD_CONTEXTS, type MoodValues } from '../../../shared/foundation/mood';
 import { MOOD_GUIDE_COMPACT } from '../../../shared/foundation/mood-guide';
+import { HURT_JUDGE_LINE, hurtFeelingsOn } from '../../../shared/foundation/mood-hurt';
+import { readContext, wantsJudgeLine, wantsKey } from '../../../shared/foundation/mood-wants';
 import { isChatGestureIntent } from '../../../shared/actions';
 import { CHAT_ACTION_WORDS, isChatActionWord, type ChatActionWord } from '../../../shared/brain/chat-actions';
 import { parseUserStateField, type UserStateJudgment } from '../../../shared/senses';
@@ -36,8 +38,8 @@ export const speakOnlyEmojiRule = (emoji: readonly JudgeEmoji[], manner?: EmojiM
  * the reaction judge's system prompt, so this step first says it is a different task, then gives the judge's own system text and
  * the same per-message prompt as the one-off call.
  */
-export function speakOnlyWarmStepPrompt(prompt: string): string {
-  return `【记心情账】这一步不是反应判定：她已经说完了，不挑反应，不写event和reactions。${SPEAK_ONLY_JUDGE_SYSTEM}\n${prompt}`;
+export function speakOnlyWarmStepPrompt(prompt: string, system: string = SPEAK_ONLY_JUDGE_SYSTEM): string {
+  return `【记心情账】这一步不是反应判定：她已经说完了，不挑反应，不写event和reactions。${system}\n${prompt}`;
 }
 
 /** The longest user message / reply / persona excerpt handed to haiku (characters). */
@@ -80,10 +82,24 @@ export interface SpeakOnlyJudgeInput {
   /** I-266: how often, and only in a playful exchange (this call then judges that too); whose lines are counted. */
   emojiManner?: EmojiManner;
   characterId?: string;
+  /**
+   * I-287 step 1g: one optional field more, given by her day (electron/memory/her-day/said-now.ts) only while it is on for this character: its key
+   * and the one sentence that says what it holds. Absent or null: not asked, not one byte of the prompt changes.
+   */
+  herDay?: { key: string; sentence: string } | null;
+  /** I-304: whether she hopes for an answer to this line, and how long she waits (electron/initiative/moments/wait-answer.ts), only while its switch is on. Absent or null: not asked, not one byte changes. */
+  wait?: { key: string; sentence: string } | null;
 }
 
 const escape = (value: unknown) => JSON.stringify(value).replace(/[<>&]/g, c => ({ '<': '\\u003c', '>': '\\u003e', '&': '\\u0026' })[c]!);
 const cut = (value: string, limit: number) => { const chars = [...value]; return chars.length > limit ? chars.slice(0, limit).join('') + '…' : value; };
+
+/**
+ * I-132 (shared/behaviors/reads-you/knobs.ts, off by default): one more line for the same mood book call, so that reading unease moves her
+ * too (a little pressure while it lasts, eased once they settle). Not a second count: it is the one appraisal of this exchange.
+ */
+export const READS_YOU_MOOD_LINE = '用户的话里是在怕她走、怀疑自己、或想确认自己在她这儿还算不算数时（常裹在道歉、玩笑或半句话里），她会替用户悬着一点：C 记 +1 或 +2；用户松下来时 C 回落、E 回升。普通的话照常记。';
+export const speakOnlyJudgeSystem = (readsYou: boolean): string => readsYou ? `${SPEAK_ONLY_JUDGE_SYSTEM}\n${READS_YOU_MOOD_LINE}` : SPEAK_ONLY_JUDGE_SYSTEM;
 
 /** The per-message prompt: the tail's own rules, then the exchange as data. */
 export function speakOnlyJudgePrompt(input: SpeakOnlyJudgeInput): string {
@@ -92,9 +108,11 @@ export function speakOnlyJudgePrompt(input: SpeakOnlyJudgeInput): string {
     + `context只能是${MOOD_CONTEXTS.join('/')}；delta只可包含D/O/E/N/C，各值范围-6到6，不确定时为空。${MOOD_GUIDE_COMPACT}${input.moodNow.slice(0, 80)}`
     + '看的是这一来一回：用户说了什么，她怎么回应、回应里流露出的她自己的感受。依据本次真实发生且对象明确的事情，别把用户抱怨工作、引用、玩笑、让她表演情绪当成攻击她；'
     + '用户工作烦恼应认真关切，可用concern和consider，不能误用offense。回忆旧事不重发旧奖励。没有新变化用neutral和空delta。'
+    + (hurtFeelingsOn() ? HURT_JUDGE_LINE : '') // I-263 (switch off by default: not one byte changes)
+    + wantsJudgeLine() // I-312, the same
     + `${chatGestureSentence(actions)}gesture仅为她说话时的表演意图，由应用决定是否执行。请求表演开心可选upbeat但不能因此伪造快乐delta；认真或难过的话题优先consider或none。`
     + 'confidence是0到1的把握度；低于0.75的整条会被忽略，所以拿不准时用neutral和空delta，不要用低confidence表达不确定。'
-    + SPEAK_ONLY_USER_STATE_RULE + speakOnlyEmojiRule(input.emoji ?? [], input.emojiManner);
+    + SPEAK_ONLY_USER_STATE_RULE + speakOnlyEmojiRule(input.emoji ?? [], input.emojiManner) + (input.wait?.sentence ?? '') + (input.herDay?.sentence ?? '');
   const data = escape({
     persona: (input.fullPersonality ? personalitySection(input.persona) : null) ?? cut(input.persona, SPEAK_ONLY_JUDGE_LIMITS.persona),
     user: cut(input.userText, SPEAK_ONLY_JUDGE_LIMITS.user),
@@ -110,6 +128,10 @@ export interface SpeakOnlyJudgment {
   chatAction: ChatActionWord | null;
   /** I-265: the offered emoji it picked, or null (most lines). */
   emoji: EmojiId | null;
+  /** I-287 step 1g: her day's field as it came (unread: the memory part reads and checks it); absent when it was not asked or not given. */
+  herDay?: unknown;
+  /** I-304: what the "wait" field held (unread: wait-answer.ts reads it); absent when it was not asked or not given. */
+  wait?: unknown;
 }
 
 const ALLOWED_KEYS = ['context', 'delta', 'reason', 'confidence', 'gesture', 'user'];
@@ -125,12 +147,14 @@ function objectIn(text: string): unknown {
 /**
  * haiku's answer, read with the tail's rules: unknown fields, a context outside the list, a delta key other than D/O/E/N/C or
  * beyond ±6, a confidence below 0.75, a gesture outside the allowed values: the whole answer is ignored (null). `emoji` (I-265) is a field only
- * while some are offered.
+ * while some are offered; `herDayKey` (I-287 step 1g) and `waitKey` (I-304) only while they were asked, and whatever they hold never costs the mood its answer.
  */
-export function parseSpeakOnlyJudgment(text: string, actions: readonly ChatActionWord[] = [], emoji: readonly JudgeEmoji[] = []): SpeakOnlyJudgment | null {
-  const raw = objectIn(text) as Record<string, unknown> | null;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !ALLOWED_KEYS.includes(key) && !(key === 'emoji' && emoji.length > 0))
-    || !(MOOD_CONTEXTS as readonly unknown[]).includes(raw.context) || typeof raw.confidence !== 'number' || !Number.isFinite(raw.confidence)
+export function parseSpeakOnlyJudgment(text: string, actions: readonly ChatActionWord[] = [], emoji: readonly JudgeEmoji[] = [], herDayKey?: string, waitKey?: string): SpeakOnlyJudgment | null {
+  const raw = objectIn(text) as Record<string, unknown> | null, felt = readContext(raw?.context, raw?.wants);
+  const extra = (key: string | undefined) => key && key !== 'emoji' && !ALLOWED_KEYS.includes(key) ? key : null; // never one of the mood's own keys
+  const herKey = extra(herDayKey), askedWait = extra(waitKey);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).filter(key => key !== herKey && key !== askedWait && !wantsKey(key)).some(key => !ALLOWED_KEYS.includes(key) && !(key === 'emoji' && emoji.length > 0))
+    || !(MOOD_CONTEXTS as readonly unknown[]).includes(felt.context) || typeof raw.confidence !== 'number' || !Number.isFinite(raw.confidence)
     || raw.confidence < 0.75 || raw.confidence > 1 || !raw.delta || typeof raw.delta !== 'object' || Array.isArray(raw.delta)
     || (raw.gesture !== undefined && !isChatGestureIntent(raw.gesture) && !isChatActionWord(raw.gesture))) return null;
   const delta: Partial<MoodValues> = {};
@@ -141,10 +165,12 @@ export function parseSpeakOnlyJudgment(text: string, actions: readonly ChatActio
   const action = isChatActionWord(raw.gesture) ? raw.gesture : null;
   const offered = CHAT_ACTION_WORDS.filter(word => actions.includes(word));
   return {
-    appraisal: { delta, context: raw.context as MoodAppraisal['context'], reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 160) : '本次聊天',
-      gesture: action ? 'none' : (raw.gesture as MoodAppraisal['gesture']) ?? 'none' },
+    appraisal: { delta, context: felt.context as MoodAppraisal['context'], reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 160) : '本次聊天',
+      gesture: action ? 'none' : (raw.gesture as MoodAppraisal['gesture']) ?? 'none', ...(felt.wants ? { wants: felt.wants } : {}) },
     userState: parseUserStateField(raw.user),
     chatAction: action && offered.includes(action) ? action : null,
     emoji: pickedEmoji(raw.emoji, emoji), // anything else: none (the mood's answer still counts)
+    ...(herKey && Object.prototype.hasOwnProperty.call(raw, herKey) ? { herDay: raw[herKey] } : {}),
+    ...(askedWait && Object.prototype.hasOwnProperty.call(raw, askedWait) ? { wait: raw[askedWait] } : {}),
   };
 }

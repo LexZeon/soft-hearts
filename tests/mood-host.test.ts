@@ -9,6 +9,7 @@ import { FixedBoredomTiming } from '../shared/behaviors/boredom-timing/fake';
 import { FixedTouchFeedEffect } from '../shared/behaviors/touch-feed-effect/fake';
 import { FixedBlush } from '../shared/behaviors/blush/fake';
 import type { MoodInput, MoodView } from '../shared/mood/mood-runtime';
+import { until as waitUntil } from './helpers/until';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -302,14 +303,14 @@ test('debug/expressions toggles do not reward, parameter restore preserves state
   });
 });
 
-test('corrupt files are preserved and load does not leave partially accepted profiles', async () => {
+test('a file that is no mood file is preserved, and nothing of it is taken', async () => {
   await withHost(async ({ host, directory, clock }) => {
     host.event({ type: 'food', id: 'original' });
     await host.flush();
     const file = path.join(directory, 'mood-state.json');
     const good = JSON.parse(await readFile(file, 'utf8'));
     good.profiles[0].characterId = 'partial';
-    good.profiles.push({ characterId: 'bad', parameters: {}, state: {} });
+    good.version = 2; // one broken character costs only her: tests/readings-mood-saved.test.ts
     const corrupt = JSON.stringify(good);
     await writeFile(file, corrupt);
     const reader = new MoodHost(directory, () => {}, () => clock.now);
@@ -333,7 +334,7 @@ test('background save errors are visible, preserve the last good file, and a suc
     await mkdir(blocked);
     host.event({ type: 'chat', id: 'unsaved', delta: { O: 10 } });
     // The save is debounced by 1 s; wait for the failed write to be published (a fixed 1.15 s missed it once under the full suite, 2026-11-26).
-    for (const started = Date.now(); !host.get().storageError && Date.now() - started < 10_000;) await new Promise(resolve => setTimeout(resolve, 50));
+    await waitUntil(() => host.get().storageError);
     assert.match(host.get().storageError ?? '', /仅保留在内存/);
     assert.ok(updates.some(view => !!view.storageError));
     assert.equal(await readFile(file, 'utf8'), original);

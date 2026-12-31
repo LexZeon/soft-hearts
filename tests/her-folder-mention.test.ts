@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { asksHerToKeepSomething } from '../shared/initiative/her-folder';
-import { HER_FOLDER_HINT_LINE, HER_FOLDER_HINT_MAX, readMentions } from '../electron/initiative/her-folder/mention';
+import { HER_FOLDER_HINT_LINE, HER_FOLDER_HINT_LINE_EN, HER_FOLDER_HINT_MAX, herFolderHintLine, mentionedInReply, readMentions } from '../electron/initiative/her-folder/mention';
+import { herOwnFolderAgainLine } from '../shared/initiative/her-own-folder';
 import { HerFolderHost, type HerFolderJournalInput } from '../electron/initiative/her-folder/host';
 import { MoodReplyProtocol } from '../electron/mood/mood-chat';
 import { buildJournalEntry, describeJournalEntry } from '../shared/memory/journal';
@@ -46,10 +47,24 @@ test('never turned on: the line comes on a related message, and only then; she d
   assert.ok(turn);
   assert.equal(turn!.line, HER_FOLDER_HINT_LINE);
   assert.match(turn!.line, /只提一次/);
-  assert.match(turn!.line, /别说已经保存了/);
+  assert.match(turn!.line, /现在还没有这个文件夹，写的东西存不进去/);
   // Her reply did not mention it: no button, the chance is spent, the topic may come back.
   assert.equal(host.hintDone(turn, PLAIN), false);
   assert.deepEqual(host.mentionState('c1'), { hints: 1, done: false });
+});
+
+test('I-309 B17: the line says what is true and leaves how to her; an English card has its own, and her English mention counts as one', () => {
+  assert.equal(herFolderHintLine('zh-CN'), HER_FOLDER_HINT_LINE); assert.equal(herFolderHintLine('en'), HER_FOLDER_HINT_LINE_EN);
+  for (const line of [HER_FOLDER_HINT_LINE, herOwnFolderAgainLine(true), herOwnFolderAgainLine(false)]) {
+    assert.doesNotMatch(line, /别催|别说|别解释|不要|口气|自己的话|顺口|比如/u, line);
+    assert.match(line, /只提(?:这)?一次/u, 'the count stays');
+  }
+  for (const line of [HER_FOLDER_HINT_LINE_EN, herOwnFolderAgainLine(true, 'en'), herOwnFolderAgainLine(false, 'en')]) {
+    assert.doesNotMatch(line, /don't|do not|pressing|own words|gently/iu, line);
+    assert.match(line, /only (?:this )?once/u);
+  }
+  assert.equal(mentionedInReply('If you gave me a folder, I could keep this for you.'), true);
+  assert.equal(mentionedInReply('Sure, one list coming up.'), false);
 });
 
 test('her reply mentions the folder: the button may show once, then no more lines for her', async () => {

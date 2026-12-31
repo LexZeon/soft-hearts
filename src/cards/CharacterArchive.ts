@@ -14,7 +14,7 @@ export type CharacterArchiveApi = (request: CharacterArchiveRequest) => Promise<
 registerUiMessages({
   en: {
     '档案': 'Archive', '关闭': 'Close', '搜索档案': 'Search the archive', '搜日记、笔记、画像、计划……': 'Search diary, notes, portrait, plans…', '显示更多': 'Show more',
-    '这里只看：要改或删某一条，去「用户画像」页和各记忆页；删掉的东西先在回收站，能找回。': 'Read only: to edit or delete one, use the profile and memory pages; whatever is deleted waits in the recycle bin first and can come back.',
+    '这里只看：要改或删某一条，去「画像与称呼」页和各记忆页；删掉的东西先在回收站，能找回。': 'Read only: to edit or delete one, use the profile and memory pages; whatever is deleted waits in the recycle bin first and can come back.',
     '打开回收站': 'Open the recycle bin', '正在读档案……': 'Reading the archive…', '没有找到包含「{0}」的内容。': 'Nothing here contains “{0}”.',
     '日记': 'Diary', '聊天笔记': 'Chat notes', '她眼里的你': 'Her portrait of you', '特别的日子': 'Special days', '她记得的计划': 'Plans she remembers', '熟悉度': 'Familiarity', '她的里程碑': 'Her milestone',
     '还没有日记。她会在你们聊过之后、在你不忙的时候写。': 'No diary yet. She writes it after you have talked, when you are not busy.',
@@ -24,7 +24,7 @@ registerUiMessages({
     '等着': 'Waiting', '问过了': 'Asked', '你自己说了': 'You said it first', '过期了': 'Expired', '生日': 'Birthday', '纪念日': 'Anniversary',
     '小梗：{0}': 'Private joke: {0}', '{0}月{1}日': '{0}/{1}', '第一次聊天，到今天是第 {0} 天': 'First chat; today is day {0}', '一起聊过的天数：{0}': 'Days you chatted: {0}',
     '算上特别瞬间的有效天数：{0}': 'Counting special moments: {0} days', '有特别瞬间的天数：{0}': 'Days with a special moment: {0}', '她叫你：{0}': 'She calls you: {0}', '你叫她：{0}': 'You call her: {0}',
-    '这是角色卡里声明的一件事，清除在「用户画像」页。': 'A thing her card declares; clear it on the profile page.',
+    '这是角色卡里声明的一件事，清除在「画像与称呼」页。': 'A thing her card declares; clear it on the profile page.',
     '档案页面暂时不可用。': 'The archive is unavailable right now.',
     '她的物件': 'Her object', '她的物件 · 《{0}》': 'Her object · “{0}”', '第 {0} 页': 'Page {0}', '批注': 'Margin note', '她添的': 'Added by her', '编辑': 'Edit', '删除': 'Delete', '保存': 'Save', '取消': 'Cancel', '确定': 'Confirm', '确定删除？': 'Delete it?',
     '批注是她自己写的：你可以改，也可以删；删掉的先放进回收站，能找回。': 'The margin notes are hers: you can edit them or delete them; a deleted one waits in the recycle bin first and can come back.',
@@ -42,6 +42,8 @@ const SECTION_ORDER: readonly { kind: ArchiveKind; title: string; empty: string 
   { kind: 'milestone', title: '她的里程碑', empty: '' },
   { kind: 'object', title: '她的物件', empty: '' },
 ];
+/** The same words as on the user profile page (ui-copy.moving-memory.en.ts has the English). */
+const PLANS_OFF = '「允许记录」关着，先不显示。关掉它不删东西，没删过的打开就能看。';
 const PORTRAIT_TAGS: Readonly<Record<string, string>> = { fact: '用户提供的事实', preference: '表达偏好', pending_inference: '待确认的推断' };
 const PLAN_TAGS: Readonly<Record<string, string>> = { waiting: '等着', asked: '问过了', 'user-said': '你自己说了', expired: '过期了' };
 const SPECIAL_TAGS: Readonly<Record<string, string>> = { birthday: '生日', anniversary: '纪念日' };
@@ -106,6 +108,8 @@ export class CharacterArchivePanel {
   /** The margin note being edited, and the one waiting for its delete confirm (item ids). */
   private editing: string | null = null;
   private confirming: string | null = null;
+  /** Something came back from the bin while a note was being edited: read again once that is over. */
+  private stale = false;
   private readonly body: HTMLElement;
   private readonly box: HTMLInputElement;
   private readonly title: HTMLElement;
@@ -120,7 +124,7 @@ export class CharacterArchivePanel {
     this.box.placeholder = uiText('搜日记、笔记、画像、计划……'); this.box.setAttribute('aria-label', uiText('搜索档案'));
     this.box.oninput = () => this.typed();
     this.box.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); this.search(); } };
-    const note = this.node('p', 'character-archive-note', uiText('这里只看：要改或删某一条，去「用户画像」页和各记忆页；删掉的东西先在回收站，能找回。'));
+    const note = this.node('p', 'character-archive-note', uiText('这里只看：要改或删某一条，去「画像与称呼」页和各记忆页；删掉的东西先在回收站，能找回。'));
     if (options.openBin) {
       const bin = this.node('button', 'link', uiText('打开回收站')); bin.type = 'button'; bin.dataset.archiveAction = 'open-bin'; bin.onclick = () => options.openBin?.();
       note.append(' ', bin);
@@ -142,6 +146,11 @@ export class CharacterArchivePanel {
     await this.load();
   }
   close(): void { this.element.hidden = true; this.sequence++; this.cancelTimer(); this.view = null; this.shown.clear(); this.editing = null; this.confirming = null; this.body.replaceChildren(); }
+  /** The recycle bin changed (something found back shows here too): an open archive is read again; a note being edited is not taken away. */
+  refresh(): void {
+    if (this.disposed || !this.isOpen) return;
+    if (this.editing) this.stale = true; else void this.load();
+  }
   dispose(): void { this.disposed = true; this.cancelTimer(); this.sequence++; }
   get isOpen(): boolean { return !this.element.hidden; }
   get currentId(): string { return this.characterId; }
@@ -152,7 +161,7 @@ export class CharacterArchivePanel {
 
   /** The first page of every section for the current search. A later answer never lands on an earlier question's page. */
   private async load(): Promise<void> {
-    const turn = ++this.sequence; this.loading = true; this.render();
+    const turn = ++this.sequence; this.loading = true; this.stale = false; this.render();
     try {
       const view = await this.options.api({ characterId: this.characterId, ...(this.query ? { query: this.query } : {}) });
       if (turn !== this.sequence || this.disposed) return;
@@ -202,7 +211,7 @@ export class CharacterArchivePanel {
     if (mine && this.editing === item.id) {
       const field = this.node('textarea', 'character-archive-edit'); field.value = item.text; field.maxLength = 160; field.rows = 2; field.dataset.archiveField = 'note-text';
       const save = this.button(uiText('保存'), 'note-save', () => { void this.writeNote(() => notes!.edit(this.characterId, id, field.value)); });
-      const cancel = this.button(uiText('取消'), 'note-cancel', () => { this.editing = null; this.render(); });
+      const cancel = this.button(uiText('取消'), 'note-cancel', () => { this.editing = null; if (this.stale) void this.load(); else this.render(); });
       row.append(field, ' ', save, ' ', cancel);
       return;
     }
@@ -242,12 +251,12 @@ export class CharacterArchivePanel {
       const items = this.shown.get(kind) ?? [], total = this.totals.get(kind) ?? 0;
       const section = this.node('section', 'character-archive-section'); section.dataset.archiveKind = kind;
       section.append(this.node('h4', '', `${kind === 'object' && view.object ? uiTemplate`她的物件 · 《${view.object.name}》` : uiText(title)}${total ? ` (${total})` : ''}`));
-      if (!items.length) section.append(this.node('p', 'character-archive-empty', this.query ? uiTemplate`没有找到包含「${this.query}」的内容。` : uiText(empty)));
+      if (!items.length) section.append(this.node('p', 'character-archive-empty', this.query && !(kind === 'plans' && view.plansOff) ? uiTemplate`没有找到包含「${this.query}」的内容。` : uiText(kind === 'plans' && view.plansOff ? PLANS_OFF : empty)));
       else {
         const list = this.node('ul', 'character-archive-list');
         for (const item of items) list.append(this.line(kind, item));
         section.append(list);
-        if (kind === 'milestone') section.append(this.node('p', 'character-archive-note', uiText('这是角色卡里声明的一件事，清除在「用户画像」页。')));
+        if (kind === 'milestone') section.append(this.node('p', 'character-archive-note', uiText('这是角色卡里声明的一件事，清除在「画像与称呼」页。')));
         if (kind === 'object' && this.options.notes) section.append(this.node('p', 'character-archive-note', uiText('批注是她自己写的：你可以改，也可以删；删掉的先放进回收站，能找回。')));
         if (this.more.get(kind)) {
           const next = this.node('button', 'subtle', uiText('显示更多')); next.type = 'button'; next.dataset.archiveAction = 'more'; next.dataset.archiveKind = kind;

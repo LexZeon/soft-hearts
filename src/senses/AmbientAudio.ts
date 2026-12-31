@@ -55,7 +55,7 @@ export class AmbientAudioControls {
     this.panel.setAttribute('data-mood-ui', 'true');
     this.panel.setAttribute('aria-label', uiText('读取本机音频用途'));
     const header = node('div'); header.className = 'ambient-audio-heading';
-    header.append(node('strong', '读取本机音频'), this.close);
+    header.append(node('strong', uiText('读取本机音频')), this.close);
     const choices = node('div'); choices.className = 'ambient-audio-choices'; choices.setAttribute('role', 'group'); choices.setAttribute('aria-label', uiText('音频用途'));
     choices.append(this.music, this.movie);
     this.description.className = 'ambient-audio-description';

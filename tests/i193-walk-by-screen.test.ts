@@ -50,7 +50,7 @@ function stage(frame: ScreenFrame, heightM: number, at: { across: number; size: 
   const state = { now: 1_000_000, sent: [] as LifeCommand[], rows: [] as LifeJournalRow[], typing: false };
   const ports: LifePorts = {
     clock: () => state.now, random: () => 0.5, readings: () => ({ idleSeconds: 120, state: 'pause', pose: null, activity: null, talkedAt: null, sound: null } as Partial<LifeReadings>),
-    asleep: () => false, inCall: () => false, waiting: () => false, typing: () => state.typing, readingAloud: () => false, playing: () => false,
+    asleep: () => false, inCall: () => false, waiting: () => false, typing: () => state.typing, readingAloud: () => false,
     mood: () => ({ ...NEUTRAL_MOOD }), lastInteractionAt: () => null, answered: () => true, every: () => () => {}, journal: row => state.rows.push(row),
   };
   const link: LifeLink = {

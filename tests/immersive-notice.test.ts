@@ -69,12 +69,12 @@ test('pet window in ordinary mode shows no failure notice; the latest one appear
     p.setDeveloperMode(false);
     assert.equal(nodes.toast.classList.contains('show'),false); assert.equal(nodes['notice-details'].hidden,true);
     p.setDeveloperMode(true); assert.equal(nodes.toast.textContent,'second failure', 'a shown failure is not replayed again');
-    p.publishAction('语音需要连接服务，请在“连接与声音”查看设置说明。');
-    assert.equal(nodes.toast.textContent,'语音需要连接服务，请在“连接与声音”查看设置说明。');
+    p.publishAction('语音需要连接服务，请在控制窗口的「声音与感知」查看设置说明。');
+    assert.equal(nodes.toast.textContent,'语音需要连接服务，请在控制窗口的「声音与感知」查看设置说明。');
     // Mood broadcasts re-send ordinary mode all the time; fixed guidance stays up (2026-11-03, camera-refused line).
     p.setDeveloperMode(false); p.setDeveloperMode(false);
     assert.equal(nodes.toast.classList.contains('show'),true);
-    assert.equal(nodes.toast.textContent,'语音需要连接服务，请在“连接与声音”查看设置说明。');
+    assert.equal(nodes.toast.textContent,'语音需要连接服务，请在控制窗口的「声音与感知」查看设置说明。');
     // A failure published in developer mode still goes away when it is turned off.
     p.setDeveloperMode(true); p.publish('third failure',true); p.setDeveloperMode(false);
     assert.equal(nodes.toast.classList.contains('show'),false);
@@ -90,4 +90,57 @@ test('the control window keeps the ordinary failure summary (quiet mode is pet-o
     const p=new ImmersiveNotice(doc);
     p.publish('raw',true); assert.equal(nodes.toast.textContent,'操作没有完成，可查看详情。');
   } finally { globalThis.setTimeout=oldSet;globalThis.clearTimeout=oldClear; }
+});
+
+// 2026-12-22: the details under a failed 显示桌宠 began with Electron's own English words.
+test('a failed call to the host is shown as the host said it, without the English prefix; other text is not touched', () => {
+  const nodes = Object.fromEntries(['toast', 'notice-details', 'notice-detail-panel', 'notice-detail-text', 'notice-detail-close'].map(k => [k, new Element()]));
+  const notice = new ImmersiveNotice({ getElementById: (id: string) => nodes[id] } as unknown as Document);
+  const shown = (message: string) => { notice.publish(message, true); return nodes['notice-detail-text']!.textContent; };
+  try {
+    const said = '显示设置已保存，但窗口显示结果未能确认。';
+    assert.equal(shown(`Error: Error invoking remote method 'desk:setVisible': Error: ${said}`), said);
+    assert.equal(shown(`Error invoking remote method 'desk:setVisible': TypeError: ${said}`), said);
+    assert.equal(shown(`Error invoking remote method 'desk:setVisible': ${said}`), said);
+    assert.equal(shown(`Error: ${said}`), `Error: ${said}`, 'only the prefix of a call to the host goes');
+    const quoted = `她说：Error invoking remote method 'x': ${said}`;
+    assert.equal(shown(quoted), quoted, 'only at the very beginning');
+  } finally { notice.dispose(); }
+});
+
+// 2026-12-26 reading round, 9-a11y: after one line with a link the toast lost role="status" for good, and the link (a div with
+// role=button) answered neither Enter nor Space. The link is a real button inside the status line now.
+class Node2 {
+  textContent = ''; className = ''; tabIndex = -1; type = ''; onclick: (() => void) | null = null;
+  children: Node2[] = []; attributes = new Map<string, string>();
+  classList = { contains: (name: string) => this.className.split(' ').includes(name), remove: (name: string) => { this.className = this.className.split(' ').filter(part => part !== name).join(' '); } };
+  constructor(readonly tagName = 'div') {}
+  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  getAttribute(name: string) { return this.attributes.get(name) ?? null; }
+  removeAttribute(name: string) { this.attributes.delete(name); }
+  replaceChildren(...children: Node2[]) { this.children = children; this.textContent = children.map(child => child.textContent).join(''); }
+  addEventListener() {} removeEventListener() {}
+}
+
+test('a line with a link leaves the toast a status line, and its link is a real button (Enter and Space click it)', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const nodes = Object.fromEntries(['toast', 'notice-details', 'notice-detail-panel', 'notice-detail-text', 'notice-detail-close'].map(k => [k, new Node2()]));
+  const toast = nodes.toast!; toast.setAttribute('role', 'status');
+  const notice = new ImmersiveNotice({ getElementById: (id: string) => nodes[id], createElement: (tag: string) => new Node2(tag) } as unknown as Document);
+  let went = 0;
+  const link = () => {
+    notice.publishLink('点这里去她的声音设置', () => { went++; });
+    assert.equal(toast.getAttribute('role'), 'status', 'the line is still announced');
+    assert.deepEqual(toast.children.map(child => [child.tagName, child.type, child.textContent]), [['button', 'button', '点这里去她的声音设置']]);
+    assert.equal(toast.textContent, '点这里去她的声音设置');
+  };
+  link(); toast.onclick!(); // the button's click bubbles to the line
+  assert.equal(went, 1); assert.equal(toast.getAttribute('role'), 'status'); assert.equal(toast.onclick, null);
+  link(); const last = toast.children[0]!; t.mock.timers.tick(9000);
+  // The faded line keeps the very same node: swapping it for identical words would be announced a second time. It only leaves the Tab order.
+  assert.equal(toast.children[0], last); assert.equal(last.attributes.has('disabled'), true);
+  assert.equal(toast.getAttribute('role'), 'status'); assert.equal(toast.onclick, null); assert.equal(toast.textContent, '点这里去她的声音设置', 'the words stay while the line fades');
+  link(); notice.publishSaid('没发出去');
+  assert.equal(toast.getAttribute('role'), 'status'); assert.equal(toast.onclick, null); assert.equal(toast.textContent, '没发出去');
+  notice.dispose();
 });

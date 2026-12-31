@@ -13,7 +13,11 @@ export interface LensView {
   camera: V3; axis: V3; /** How tall the view is per meter ahead (the window's frustum). */ heightPerM?: number;
   /** I-192 follow-up: the window per metre ahead (x right, y up over the depth; the camera looks down −z), so "in frame" can be checked. */
   window?: { left: number; right: number; top: number; bottom: number };
+  /** I-271: where your eye is when you have turned the camera round her (she looks there); absent: at `camera`. Where she walks and arrives stays `camera`. */
+  eye?: V3;
 }
+/** Where she looks to look at you. */
+export const viewerEye = (view: LensView): V3 => view.eye ?? view.camera;
 
 /** The axis through the window's centre for an off-axis frustum (near-plane extents relative to the eye; the camera looks down −z). */
 export function lensView(camera: V3, frustum: { left: number; right: number; top: number; bottom: number; near: number }): LensView {

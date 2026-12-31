@@ -1,16 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { RECORDING_ON_MARKER, UserProfileStore, type UserProfileOptions } from '../electron/memory/user-profile';
 
 const scope = { characterId: 'character-a', providerScope: 'provider-a' };
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; }
 async function fixture(run: (value: { store: UserProfileStore; directory: string; caseDirectory: string; advance: (ms: number) => void; now: () => number }) => Promise<void>, options: UserProfileOptions = {}) {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../runtime-tests');
-  await mkdir(root, { recursive: true });
-  const caseDirectory = await mkdtemp(path.join(root, 'case-'));
+  const caseDirectory = await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-user-profile-'));
   const directory = path.join(caseDirectory, 'profiles');
   let clock = 1000;
   const store = new UserProfileStore(directory, { ...options, now: () => clock });
@@ -19,8 +17,8 @@ async function fixture(run: (value: { store: UserProfileStore; directory: string
     // P-001: switching saves in the background; let it finish before the folder is removed (else ENOTEMPTY now and then).
     await store.settled().catch(() => undefined);
     store.dispose();
-    assert.equal(path.dirname(path.resolve(caseDirectory)), root);
-    assert.ok(path.basename(caseDirectory).startsWith('case-'));
+    assert.equal(path.dirname(path.resolve(caseDirectory)), path.resolve(os.tmpdir()));
+    assert.ok(path.basename(caseDirectory).startsWith('soft-hearts-user-profile-'));
     await rm(caseDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   }
 }
@@ -30,8 +28,8 @@ async function add(store: UserProfileStore, body: string, id: string, at: number
   const ticket = begin(store, receipt(body, id, at)); assert.ok(ticket);
   return store.completeObservation(ticket, id, [{ kind, quoteStart: 0, quoteEnd: body.length }]);
 }
-// The switch file (recording.json) and its temporary while a switch save is still being flushed (L-02) are not the profile.
-async function profileFile(directory: string) { const files = (await readdir(directory)).filter(n => !n.startsWith('recording.json')); assert.equal(files.length, 1); return path.join(directory, files[0]); }
+// The switch's files (recording.json, recording-gaps.json) and their temporaries while a switch save is still being flushed (L-02) are not the profile.
+async function profileFile(directory: string) { const files = (await readdir(directory)).filter(n => !/^recording(?:-gaps)?\.json/.test(n)); assert.equal(files.length, 1); return path.join(directory, files[0]); }
 
 test('default/view stays off; real private sidecar is isolated by character and provider, without touching ordinary memory', async () => fixture(async ({ store, directory, caseDirectory, now }) => {
   const ordinary = path.join(caseDirectory, 'memories.jsonl'); await writeFile(ordinary, 'ordinary-memory-sentinel');
@@ -125,7 +123,7 @@ test('off during atomic temporary write rejects the guarded rename and leaves ol
     assert.ok(!after.includes('我喜欢咖啡'), 'the late write never lands');
     assert.equal(JSON.parse(after).entries.length, JSON.parse(before).entries.length);
     assert.ok(before.includes(RECORDING_ON_MARKER) && !after.includes(RECORDING_ON_MARKER), 'only the switch changed');
-    assert.equal((await readdir(directory)).filter(n => n !== 'recording.json').length, 1);
+    assert.equal((await readdir(directory)).filter(n => n !== 'recording.json' && n !== 'recording-gaps.json').length, 1);
     assert.equal(store.view().entries.length, 1); assert.equal(store.view().enabled, false);
   }, { atomic: { writeFile: async (file, data, options) => { await writeFile(file, data, options); if (pause) { entered.resolve(); await release.promise; } } } });
 });

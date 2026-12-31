@@ -53,6 +53,16 @@ export class ProactiveSpeechGate {
 
   get busy(): boolean { this.sweep(); return this.active !== null; }
 
+  /**
+   * The computer's clock was put somewhere else, checked against the time since it started (electron/mood/mood-clock.ts): the high mark
+   * starts again from the hour shown now, and what is held keeps as long as it had left.
+   */
+  clockMoved(by: number): void {
+    this.lastNow = -Infinity;
+    if (this.active) this.active.expiresAt += by;
+    for (const [id, expiresAt] of this.used) this.used.set(id, expiresAt + by);
+  }
+
   tryAcquire(opportunity: ProactiveSpeechOpportunity, source: ProactiveSpeechSource): ProactiveSpeechLease | null {
     const now = this.sweep();
     if (this.disposed || !Number.isFinite(now) || !opportunity || !this.scope

@@ -7,8 +7,10 @@
  *  - QUIET: after that, 20 s without a forward step (a later step, or more bytes of the same file) ends the attempt;
  *  - CAP: 90 s in all ends it however it is going (a load that crawls, a page that keeps reporting the same thing).
  * A report that is not forward (the same step again, fewer bytes, a step back) extends nothing.
- * Pure: the host (electron/unbound/host.ts) feeds it the clock and the reports; the messages are the user's (Chinese).
+ * Pure: the host (electron/unbound/host.ts) feeds it the clock and the reports; the messages are the user's, in the interface language.
  */
+
+import { t } from '../foundation/ui-language';
 
 export const ENTRY_FIRST_MS = 45_000;
 export const ENTRY_QUIET_MS = 20_000;
@@ -82,7 +84,7 @@ export class EntryWait {
   }
 }
 
-const fill = (text: string, params: Record<string, string>) => text.replace(/\{(\w+)\}/g, (whole, key: string) => params[key] ?? whole);
+const fill = t; // the user reads it: in the interface language (Chinese is the source line, only filled in)
 const share = (end: EntryWaitEnd) => end.total && end.loaded !== undefined ? `${Math.min(100, Math.round(100 * end.loaded / end.total))}%` : '';
 const seconds = (ms: number) => String(Math.round(ms / 1000));
 
@@ -90,7 +92,7 @@ const seconds = (ms: number) => String(Math.round(ms / 1000));
 export function entryWaitMessage(end: EntryWaitEnd, limits: EntryLimits = ENTRY_LIMITS): string {
   const first = seconds(limits.firstMs), quiet = seconds(limits.quietMs), cap = seconds(limits.capMs);
   if (!end.step) return end.kind === 'cap' ? fill('等了 {cap} 秒，她的窗口还没开始加载（电脑可能太忙了）。', { cap }) : fill('她的窗口 {first} 秒里没有开始加载（电脑可能太忙了）。', { first });
-  const step = LOAD_STEP_NAMES[end.step], at = share(end);
+  const step = t(LOAD_STEP_NAMES[end.step]), at = share(end);
   if (end.kind === 'cap') return at ? fill('等了 {cap} 秒她还没出现，停在「{step}」（{at}）。', { cap, step, at }) : fill('等了 {cap} 秒她还没出现，停在「{step}」。', { cap, step });
   return at ? fill('她卡在「{step}」（{at}），{quiet} 秒没有进展（模型没有加载完）。', { step, at, quiet }) : fill('她卡在「{step}」，{quiet} 秒没有进展（模型没有加载完）。', { step, quiet });
 }

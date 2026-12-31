@@ -11,11 +11,22 @@ export interface AudioCaptureDescriptor {
 export interface AudioCaptureState {
   revision: number;
   slots: Record<AudioReadingSource, AudioCaptureDescriptor | null>;
+  /** Sources whose rhythm is switched on but waits for the old capture's release: no slot yet, the switch still reads on. */
+  waitingDance?: AudioReadingSource[];
 }
+const PHASES = ['ready', 'released', 'lost', 'speaker-asleep', 'speaker-awake'] as const;
 export interface AudioCaptureAck {
   id: string; source: AudioReadingSource; revision: number;
-  phase: 'ready' | 'released' | 'lost';
+  /** The two about the speaker: while the microphone is not heard yet, its window says whether that is because the speaker is not awake (src/senses/speaker-wait.ts). */
+  phase: typeof PHASES[number];
+  /** With 'lost' only: why it could not be opened, so it is not told as a disconnection. */
+  why?: MicLostWhy;
+  /** With 'ready' only: it is open and has brought no sound yet. 'ready' without it comes when it has (2026-12-30). */
+  silent?: true;
 }
+export { MIC_DEFAULT_CHANGED } from '../foundation/mic-default-text';
+export const MIC_LOST_WHYS = ['missing', 'denied', 'busy', 'changed'] as const;
+export type MicLostWhy = typeof MIC_LOST_WHYS[number];
 export interface AudioReadingPcm {
   token: ReadingCaptureToken; captureRevision: number; sequence: number; startedAtMs: number; pcm16: ArrayBuffer;
 }
@@ -44,10 +55,14 @@ export function parseReadingCaptureToken(value: unknown): ReadingCaptureToken | 
   return { scopeId: v.scopeId, source: v.source as AudioReadingSource, epoch: v.epoch, captureId: v.captureId };
 }
 export function parseAudioCaptureAck(value: unknown): AudioCaptureAck | null {
-  const v = data(value, ['id', 'source', 'revision', 'phase']);
+  const why = !!value && typeof value === 'object' && Object.prototype.hasOwnProperty.call(value, 'why');
+  const silent = !why && !!value && typeof value === 'object' && Object.prototype.hasOwnProperty.call(value, 'silent');
+  const v = data(value, ['id', 'source', 'revision', 'phase', ...(why ? ['why'] : silent ? ['silent'] : [])]);
   if (!v || !id(v.id) || !sources.includes(v.source as string) || !integer(v.revision)
-    || !['ready', 'released', 'lost'].includes(v.phase as string)) return null;
-  return { id: v.id, source: v.source as AudioReadingSource, revision: v.revision, phase: v.phase as AudioCaptureAck['phase'] };
+    || !(PHASES as readonly unknown[]).includes(v.phase)
+    || silent && (v.phase !== 'ready' || v.silent !== true)
+    || why && (v.phase !== 'lost' || !(MIC_LOST_WHYS as readonly unknown[]).includes(v.why))) return null;
+  return { id: v.id, source: v.source as AudioReadingSource, revision: v.revision, phase: v.phase as AudioCaptureAck['phase'], ...(why ? { why: v.why as MicLostWhy } : {}), ...(silent ? { silent: true as const } : {}) };
 }
 export function parseAudioReadingPcm(value: unknown): AudioReadingPcm | null {
   const v = data(value, ['token', 'captureRevision', 'sequence', 'startedAtMs', 'pcm16']);

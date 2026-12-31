@@ -7,8 +7,29 @@ import type { LongChatSourceMessage } from './window';
 import type { GreetingWhy } from '../../../shared/cards';
 
 export const GREETING_LABEL = '开场问候';
-/** The archive's bound for one of her lines (MemoryStore.appendInitiative). */
-const GREETING_MAX = 2000;
+/**
+ * The archive's bound for one of her lines (MemoryStore.appendInitiative checks it on every write and on every load, so an older build would
+ * refuse a longer record). A card's greeting may be 4000: it is kept whole, as several lines of hers (2026-12-27; it used to be cut).
+ */
+const LINE_MAX = 2000;
+
+/** The text in pieces of at most LINE_MAX characters, cut after a paragraph, else after a sentence, else at a space; joined they are the text. */
+export function greetingPieces(text: string, max = LINE_MAX): string[] {
+  const pieces: string[] = [];
+  let rest = Array.from(text);
+  while (rest.length > max) {
+    const head = rest.slice(0, max), half = Math.floor(max / 2);
+    let cut = 0;
+    for (const ends of ['\n', '.!?。！？…', ' ']) {
+      for (let index = head.length - 1; index >= half; index--) if (ends.includes(head[index]!)) { cut = index + 1; break; }
+      if (cut) break;
+    }
+    pieces.push(head.slice(0, cut || max).join(''));
+    rest = rest.slice(cut || max);
+  }
+  pieces.push(rest.join(''));
+  return pieces.filter(piece => piece.trim());
+}
 
 export interface GreetingArchiveDeps {
   enabled: boolean;
@@ -63,14 +84,18 @@ export class GreetingArchive {
     if (!this.deps.enabled) return false;
     try {
       const memory = this.deps.memory();
-      const text = Array.from(this.deps.greeting().trim()).slice(0, GREETING_MAX).join('');
+      const text = this.deps.greeting().trim();
       if (!memory || !text) return false;
       const scope = this.deps.scope(), identity = this.deps.identity();
-      const newest = memory.chatWindowSource(scope).at(-1);
-      if (newest?.origin?.sources.includes('greeting') && newest.content === text) return false;
-      const id = this.deps.id(), at = this.deps.now?.() ?? Date.now();
-      await memory.appendInitiative(scope, { id, text, at, origin: { kind: 'proactive', id, at, sources: ['greeting'], labels: [GREETING_LABEL] } },
-        () => this.deps.identity() === identity);
+      const pieces = greetingPieces(text), source = memory.chatWindowSource(scope);
+      const newest = source.slice(-pieces.length);
+      if (newest.length === pieces.length && newest.every((line, index) => line.origin?.sources.includes('greeting') && line.content === pieces[index])) return false;
+      const now = this.deps.now?.() ?? Date.now();
+      for (const [index, piece] of pieces.entries()) {
+        const id = this.deps.id(), at = now + index;
+        await memory.appendInitiative(scope, { id, text: piece, at, origin: { kind: 'proactive', id, at, sources: ['greeting'], labels: [GREETING_LABEL] } },
+          () => this.deps.identity() === identity);
+      }
       return true;
     } catch { return false; }
   }

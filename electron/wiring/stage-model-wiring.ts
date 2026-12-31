@@ -20,7 +20,8 @@ import { needs } from './stage-wiring';
 import { verifyVisualGeneTarget } from './stage-body-wiring';
 import { startUnit } from './parts-wiring';
 import { acceptDeformSettings, physicsWithTuning, registerPhysicsLabHandlers, startPhysicsTuning } from './physics-lab-wiring';
-import { connectUnboundCapabilities } from './unbound-wiring';
+import { beatChoiceChanged, connectUnboundCapabilities, syncUnbound } from './unbound-wiring';
+import { assetRegistry } from './actions-wiring'; // 12-15: the asset URL someone else on stage shows, back to its file (her model's check-up)
 
 
 let modelProfiles: ModelProfileStore;
@@ -59,9 +60,11 @@ export async function startModelCapabilities(store: SettingsStore): Promise<void
         ask: (prompt, systemPrompt, signal) => quickLineWithClaude(prompt, systemPrompt, signal),
         developerMode: () => !!needs.companion?.mood.isDeveloperMode(),
         log: line => console.info(line),
-        broadcast: update => broadcast('desk:model-capabilities', update) });
+        broadcast: update => broadcast('desk:model-capabilities', update),
+        changed: beatChoiceChanged, // c600: her next turn on stage reads the changed choice at once
+        keyOf: async url => { const file = await assetRegistry?.resolve(url); return file ? await blushCalibrations.keyForModel(file) : null; } }); // 12-15: someone else on stage, her model's key from the URL she shows
       const host = modelCapabilities;
-      connectUnboundCapabilities(() => host.view()); // I-154 follow-up: her full-screen face reads the same record (read only)
+      connectUnboundCapabilities(() => host.view(), url => host.viewOfModel(url)); // I-154 follow-up: her full-screen face reads the same record (read only); 12-15: another one's turn on stage reads her own model's
       capabilityPreview = new CapabilityPreviewRelay({ id: randomUUID,
         petSender: () => { const { pet } = needs; /* read when called */ return pet && !pet.isDestroyed() ? pet.webContents.id : null; },
         send: request => {
@@ -112,6 +115,9 @@ export function registerStagePhysicsHandlers(host: PartIpc['host']): void {
         await acceptDeformSettings(input); // the soft layer's part, in its own file
         const accepted = await physicsWithTuning(await modelPhysicsSettings.persist(input));
         broadcast('desk:model-physics-settings', accepted);
+        // Her full-screen stage takes the switches (and the soft layer's) with its scene, not with this broadcast: without the refresh a
+        // change made while it is open waited for the next scene (12-04, Codex C-458). The scene is sent only when it differs.
+        syncUnbound();
         return accepted;
       });
       registerPhysicsLabHandlers(host); // R01 物理调参台 (electron/wiring/physics-lab-wiring.ts): control window, developer mode

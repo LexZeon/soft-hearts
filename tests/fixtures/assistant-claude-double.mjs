@@ -1,16 +1,26 @@
 // Test double for `claude -p` in the Claude 助手 tests (never shipped, never run by the app). It behaves like Claude Code as far
 // as the assistant needs: reads the --mcp-config file, starts that MCP server exactly as written (the real assistant shim),
 // speaks JSON-RPC to it, prints stream-json events, and follows a scripted scenario from ASSISTANT_DOUBLE_SCENARIO:
-//   { init?: {...}, steps: [ {text}, {call: {tool, args}}, {sleep}, {foreignTool: 'Bash'}, {thinking: true}, {fail: 'msg'} ] }
+//   { init?: {...}, steps: [ {text}, {call: {tool, args}}, {sleep}, {foreignTool: 'Bash'}, {thinking: true}, {fail: 'msg'}, {refusedCall: 'tool'} ] }
+// Like Claude Code 2.1.316, each tools/call carries the tool_use id in _meta['claudecode/toolUseId'] (scenario.noToolUseId leaves it out, as
+// an older Claude Code would; scenario.foreignToolUseId sends an id the stream never announces). {refusedCall} is an own-prefix call Claude Code refuses itself (say, an input that fails the schema): announced
+// in the stream, answered with an error, never sent to the MCP server.
 // Every tool result is appended (one JSON line) to ASSISTANT_DOUBLE_LOG, with the argv and the stdin prompt first.
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 
 const argv = process.argv.slice(2);
 const log = value => { if (process.env.ASSISTANT_DOUBLE_LOG) appendFileSync(process.env.ASSISTANT_DOUBLE_LOG, JSON.stringify(value) + '\n'); };
-const out = value => process.stdout.write(JSON.stringify(value) + '\n');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const scenario = JSON.parse(process.env.ASSISTANT_DOUBLE_SCENARIO || '{"steps":[{"text":"好的。"}]}');
+// scenario.stdoutLagMs: every stdout line reaches the reader that many ms late (still in order), while the tool calls go out at once.
+// A busy machine does this on its own (an async pipe write behind another pipe); the option makes the order reproducible.
+let lagging = Promise.resolve();
+const out = value => {
+  const line = JSON.stringify(value) + '\n';
+  if (!scenario.stdoutLagMs) { process.stdout.write(line); return; }
+  lagging = lagging.then(() => sleep(scenario.stdoutLagMs)).then(() => { process.stdout.write(line); });
+};
 
 let input = '';
 process.stdin.setEncoding('utf8');
@@ -67,17 +77,28 @@ for (const step of scenario.steps) {
     log({ foreign: step.foreignTool });
     continue;
   }
+  if (step.refusedCall) {
+    begin();
+    const name = `mcp__${serverName}__${step.refusedCall}`;
+    out({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: `r${message}`, name, input: {} } } });
+    out({ type: 'assistant', message: { id: `msg_${message}`, content: [{ type: 'tool_use', id: `r${message}`, name, input: {} }] } });
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `r${message}`, content: '<tool_use_error>InputValidationError</tool_use_error>', is_error: true }] } });
+    log({ refused: step.refusedCall });
+    continue;
+  }
   if (step.call) {
     begin();
     const name = `mcp__${serverName}__${step.call.tool}`;
     out({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: `t${message}`, name, input: {} } } });
     out({ type: 'assistant', message: { id: `msg_${message}`, content: [{ type: 'tool_use', id: `t${message}`, name, input: step.call.args ?? {} }] } });
-    const result = await rpc('tools/call', { name: step.call.tool, arguments: step.call.args ?? {} });
+    const meta = scenario.noToolUseId ? {} : { _meta: { 'claudecode/toolUseId': scenario.foreignToolUseId ? `other_${message}` : `t${message}` } };
+    const result = await rpc('tools/call', { name: step.call.tool, arguments: step.call.args ?? {}, ...meta });
     log({ call: step.call.tool, result: result.result ?? result.error });
     out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${message}`, content: result.result?.content ?? [], is_error: !!result.result?.isError }] } });
   }
 }
 out({ type: 'result', subtype: 'success', is_error: false, result: 'ok' });
+await lagging;
 child.stdin.end();
 child.kill();
 process.exit(0);

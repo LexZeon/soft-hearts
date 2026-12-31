@@ -6,10 +6,9 @@
 import { ALARM_KNOBS, type AlarmKnobs } from '../../../shared/behaviors/alarms/knobs';
 import { cleanAlarmWords } from '../../../shared/behaviors/alarms/parse';
 import { isAlarmEvent, type AlarmEvent, type AlarmSpec, type AlarmView, type AlarmWhy } from '../../../shared/behaviors/alarms/interface';
-import { USER_SLEEP } from '../../../shared/behaviors/alarms/prompt';
 import { ReminderStore, type StoredReminder } from './reminder-store';
 
-const HOUR = 3_600_000, DAY = 24 * HOUR;
+const DAY = 24 * 3_600_000;
 
 export class AlarmStore extends ReminderStore {
   constructor(file: () => string | null, write?: ConstructorParameters<typeof ReminderStore>[1], momentKnobs?: ConstructorParameters<typeof ReminderStore>[2],
@@ -47,6 +46,14 @@ export class AlarmStore extends ReminderStore {
     return { dropped: chosen.map(item => ({ ...item })), ambiguous: which === 'any' && list.length > 1, count: list.length };
   }
 
+  /** These ones of hers, by id (her done= marks, read against the list she was shown): the ones already gone take nothing else with them. */
+  dropHerIds(characterId: string, ids: ReadonlySet<string>, now: number): StoredReminder[] {
+    const chosen = this.mine(characterId, now).filter(item => ids.has(item.id));
+    for (const item of chosen) { item.state = 'cancelled'; item.endedAt = now; }
+    if (chosen.length) this.persist(now);
+    return chosen.map(item => ({ ...item }));
+  }
+
   /** One recognised event: the alarms waiting for it (whose time window has opened) are armed. Returns how many. */
   event(characterId: string, word: AlarmEvent, now: number): number {
     let armed = 0;
@@ -56,22 +63,21 @@ export class AlarmStore extends ReminderStore {
   }
 
   /**
-   * The user's own message: an alarm waiting for a word they used, or for them going to sleep, wakes now. It is handed to her inside this chat turn (no
-   * speech opportunity needed), so it is marked fired here, once. Returns the woken ones with the cause.
+   * The user's own message: an alarm waiting for a word they used (her own choice of word) wakes now. It is handed to her inside this chat turn (no
+   * speech opportunity needed): `spend` false leaves it waiting for the caller to mark once her reply is out. Returns the woken ones with the cause. Whether they are going to sleep is not read here.
    */
-  textHits(characterId: string, text: unknown, now: number): { item: StoredReminder; why: AlarmWhy }[] {
+  textHits(characterId: string, text: unknown, now: number, spend = true): { item: StoredReminder; why: AlarmWhy }[] {
     const message = typeof text === 'string' ? text.slice(0, 2000).toLowerCase().replace(/\s+/gu, '') : '';
     if (!message) return [];
     const hits: { item: StoredReminder; why: AlarmWhy }[] = [];
     for (const item of this.mine(characterId, now)) {
       if (item.dueAt > now) continue;
       const talked = !!item.talk && message.includes(item.talk.toLowerCase().replace(/\s+/gu, ''));
-      const slept = item.on === 'user-sleep' && USER_SLEEP.test(String(text));
-      if (!talked && !slept) continue;
-      item.state = 'fired'; item.endedAt = now;
-      hits.push({ item: { ...item }, why: talked ? 'talk' : 'user-sleep' });
+      if (!talked) continue;
+      if (spend) { item.state = 'fired'; item.endedAt = now; }
+      hits.push({ item: { ...item }, why: 'talk' });
     }
-    if (hits.length) this.persist(now);
+    if (spend && hits.length) this.persist(now);
     return hits;
   }
 
@@ -93,12 +99,14 @@ export class AlarmStore extends ReminderStore {
     return this.items.filter(item => item.by === 'her' && item.characterId === characterId && item.state === 'due').sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   }
 
+  protected override lateHours(item: StoredReminder): number { return item.by === 'her' ? this.alarmKnobs.lateHours : super.lateHours(item); }
+
   private sweep(characterId: string, now: number): number {
     let changed = 0;
     for (const item of this.items) {
       if (item.by !== 'her' || item.characterId !== characterId || item.state !== 'due') continue;
       const waits = !!item.on || !!item.talk;
-      if (waits ? now > (item.expiresAt ?? item.createdAt + this.alarmKnobs.eventExpiryDays * DAY) : now - item.dueAt > this.alarmKnobs.lateHours * HOUR) { item.state = 'missed'; item.endedAt = now; changed++; }
+      if (waits ? now > (item.expiresAt ?? item.createdAt + this.alarmKnobs.eventExpiryDays * DAY) : this.tooLate(item, now)) { item.state = 'missed'; item.endedAt = now; changed++; }
     }
     if (changed) this.persist(now);
     return changed;

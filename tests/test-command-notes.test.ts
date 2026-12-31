@@ -85,6 +85,6 @@ test('a new conversation clears the notes; the pet window puts new rows first an
 });
 
 test('the closed set of stage effects', () => {
-  assert.equal(isTestEffect('music-rejudge'), true);
+  for (const effect of ['music-rejudge', 'idle-hold', 'idle-free', 'instrument-square', 'instrument-ocarina', 'instrument-hum']) assert.equal(isTestEffect(effect), true);
   for (const other of ['', 'dance', 'delete', null, undefined, 3, {}]) assert.equal(isTestEffect(other), false);
 });

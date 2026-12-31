@@ -18,7 +18,8 @@ import { Matrix4, Quaternion, Vector3, type Bone, type Camera, type SkinnedMesh 
 import type { LifeActivity } from '../stage';
 import { dampCritical } from '../stage';
 import { PointerKeys } from '../stage';
-import { MinJerk, alignTwo } from './rps-performance';
+import { MinJerk } from './rps-performance';
+import { solveTwoBoneArm, writeArm, type ArmScratch } from './arm-two-bone';
 import { PALM_TARGET, palmTargetRadius } from './touch-target';
 import type { HandReading } from '../senses';
 import type { HandStyle, HandUse } from '../../shared/behaviors/hands/knobs';
@@ -27,8 +28,23 @@ import { handShapeOf, type PerformerArmAim } from './arm-aim';
 
 export type HandShape = 'open' | 'pinky' | 'palm';
 export const HAND_SHAPE_OF: Readonly<Record<HandUse, HandShape>> = Object.freeze({ hold: 'open', pinky: 'pinky', 'high-five': 'palm' });
+/** Each use's own mark on the arm it designs (src/unbound/aim-marks.ts): a body whose head is measured from its skin carries only marked aims. */
+export const HAND_AIM_MARK = Object.freeze({ hold: 'hold', pinky: 'pinky', 'high-five': 'highFive' } as const satisfies Record<HandUse, keyof PerformerArmAim>);
 export type HandReachPhase = 'idle' | 'reach' | 'out' | 'held' | 'touch' | 'back';
-export interface HandReachCue { readonly use: HandUse; readonly style: HandStyle }
+export interface HandReachCue { readonly use: HandUse; readonly style: HandStyle;
+  /** 半个暗号: her hand stops at her own place for it (not after your mouse), so parting and coming back look the same; `low` 0..1 a tired or sad hand stays lower. */
+  readonly half?: { readonly low: number } }
+
+/**
+ * 半个暗号: where she holds a hand that waits for you, not for your mouse (parts of forward / outward / up from her shoulder, then the share of the
+ * arm), and which way it points and its palm looks (forward, outward, up, and the forearm's own direction). The palm and the little finger are
+ * held upright in front of her chest, so you can read them; pointed at you they were only a sleeve (real app, 2026-12-23).
+ */
+export const HALF_PLACE: Readonly<Record<HandUse, { at: readonly [number, number, number, number]; hand: readonly [number, number, number, number]; palm: readonly [number, number, number] }>> = Object.freeze({
+  'high-five': { at: [0.8, 0.28, 0.35, 0.72], hand: [0, 0, 0.85, 0.45], palm: [1, 0.1, 0] },
+  hold: { at: [0.62, 0.5, 0.04, 0.6], hand: [0, 0.05, 0.95, 0.2], palm: [1, 0.05, 0] },
+  pinky: { at: [0.62, 0.42, 0, 0.6], hand: [0.12, 0, 0.9, 0.2], palm: [0.75, -0.6, 0] },
+});
 
 export const HAND_REACH = Object.freeze({
   /** The hand's target follows the keyed pointer (rad/s): the gaze's head uses 10; sleepy she follows slower. */
@@ -45,6 +61,8 @@ export const HAND_REACH = Object.freeze({
   hesitateAt: 0.45, hesitateS: 0.7,
   /** Reach limits, as shares of the arm's length (upper + forearm). */
   reachMin: 0.42, reachMax: 0.88,
+  /** Across her body (the outward part of the reach's direction): -0.3 low down; from crossFrom to crossTo of height it comes back to crossHigh. */
+  crossFrom: -0.45, crossTo: -0.05, crossHigh: 0.08,
   /** Her hand moves in a plane this far (share of the arm) in front of her shoulder, toward the camera. */
   planeAhead: 0.5,
   /** Body: at most this much turn toward your hand and lean forward (degrees, at full reach); the shoulder lifts with a high hand. */
@@ -59,18 +77,24 @@ export const HAND_REACH = Object.freeze({
   swingAmp: 0.045, swingHz: 0.45,
   /** High five: the target is lifted by this share of the arm (lively adds up to liftLively more). */
   palmLift: 0.32, liftLively: 0.12,
+  /** 半个暗号: a tired or sad hand (`low` 1) stays this share of the arm lower. */
+  halfLow: 0.3,
+  /** …her eyes come to you for it (LifeActivity.lookUp; less when she is tired or sad); closed as you leave, the raised hand waves this long. */
+  halfLook: 0.95, halfLookLow: 0.45, waveS: 1.75, waveHz: 1.55, waveAmp: 0.1, waveTiltDeg: 17,
   faceOmega: 7,
 });
 
 // ---------------------------------------------------------------- the face
 
 type FaceValues = Required<Pick<LifeActivity, 'smileEyes' | 'mouthSmile' | 'lookUp' | 'headZ' | 'lidSoft'>>;
-const FACE: Readonly<Record<'reach' | 'shy' | 'held' | 'touch' | 'fine', FaceValues>> = {
+const FACE: Readonly<Record<'reach' | 'shy' | 'held' | 'touch' | 'closed' | 'fine', FaceValues>> = {
   reach: { smileEyes: 0.18, mouthSmile: 0.16, lookUp: 0.35, headZ: 0.012, lidSoft: 0.04 },
   shy: { smileEyes: 0.14, mouthSmile: 0.12, lookUp: 0.1, headZ: 0.03, lidSoft: 0.12 },
   held: { smileEyes: 0.38, mouthSmile: 0.3, lookUp: 0.4, headZ: 0.02, lidSoft: 0.08 },
   touch: { smileEyes: 0.45, mouthSmile: 0.42, lookUp: 0.55, headZ: 0.03, lidSoft: 0 },
   // Not taken, let go: a calm little smile; no pout, no hurt (user rule: no guilt).
+  /** 半个暗号, the two halves met: the smile you are meant to see. */
+  closed: { smileEyes: 0.8, mouthSmile: 0.85, lookUp: 0.95, headZ: 0.05, lidSoft: 0 },
   fine: { smileEyes: 0.1, mouthSmile: 0.1, lookUp: 0.2, headZ: 0, lidSoft: 0.04 },
 };
 const FACE_KEYS = ['smileEyes', 'mouthSmile', 'lookUp', 'headZ', 'lidSoft'] as const;
@@ -91,6 +115,10 @@ export interface HandReachState {
   active: boolean; phase: HandReachPhase; use: HandUse | null; presence: number; arrived: boolean; far: boolean;
   /** How far your hand is, as a share of her reach (1 = just at the limit). */
   reachRatio: number; arm: boolean; fingers: number; side: string | null;
+  /** Codex T-820: the reach was offered on a figure that is no longer the one shown (a queued click belongs to the old one). */
+  lost?: boolean;
+  /** The last reach asked for was refused because neither hand of this body can carry it (window-games.ts startHands); not said while a model loads. */
+  cannot?: boolean;
 }
 
 export class HandReach {
@@ -102,6 +130,8 @@ export class HandReach {
   private readonly squeezePulse = new MinJerk();
   private readonly swingWeight = new MinJerk();
   private readonly gripWeight = new MinJerk();
+  private readonly waveWeight = new MinJerk();
+  private waveClock = 0;
   private hesitate: 'no' | 'first' | 'pause' | 'done' = 'no';
   private pauseClock = 0;
   private touchClock = 0;
@@ -110,6 +140,8 @@ export class HandReach {
   private dt = 0;
   private rig: HandRig | null = null;
   private rigOwner: SkinnedMesh | null = null;
+  /** The arm a reach asked for (Codex T-820: a high five on the left when only that palm can rise); null: the right one, else the left. */
+  private sideWanted: 'left' | 'right' | null = null;
   private readonly keys = new PointerKeys();
   private reading: HandReading | null = null;
   /** The followed target in window units and its own speed (critically damped). */
@@ -134,6 +166,7 @@ export class HandReach {
   /** alignTwo's own scratch (it overwrites all six). */
   private readonly as = Array.from({ length: 6 }, () => new Vector3());
   private readonly m1 = new Matrix4(); private readonly m2 = new Matrix4();
+  private readonly armScratch: ArmScratch = { q1: this.q1, q2: this.q2, q3: this.q3, q4: this.q4, v: this.v[0], m1: this.m1, m2: this.m2, align: this.as };
   private readonly anchorPoint = new Vector3();
   private anchorKnown = false;
 
@@ -141,14 +174,21 @@ export class HandReach {
     return this.phaseValue !== 'idle' || this.presence.x > 1e-4 || this.faceWeight.x > 1e-4;
   }
   get phase(): HandReachPhase { return this.phaseValue; }
+  /** Codex T-820: the wrist a reach on `owner` would raise on `side` (null when that arm is not whole). */
+  wristOn(owner: SkinnedMesh, side: 'left' | 'right'): Bone | null { return buildHandRig(owner, { side })?.wrist ?? null; }
+  private buildRig(owner: SkinnedMesh): HandRig | null { return buildHandRig(owner, this.sideWanted ? { side: this.sideWanted } : {}); }
 
   /** She reaches out (a new offer). One already out turns into this one from where it is (smoothly). */
-  start(cue: HandReachCue): void {
-    this.cueValue = { use: cue.use, style: { ...cue.style } };
+  start(cue: HandReachCue, side: 'left' | 'right' | null = null): void {
+    // Another arm than the one the rig holds: built again on the next frame (the engine's reach eases the old arm down and the new one up).
+    this.sideWanted = side;
+    const rig = this.rig, resolved = rig ? side ?? buildHandRig(rig.owner)?.side ?? rig.side : null;
+    if (rig && resolved !== rig.side) { this.rig = null; this.base.clear(); this.baseSet.clear(); }
+    this.cueValue = { use: cue.use, style: { ...cue.style }, ...(cue.half ? { half: { low: cue.half.low } } : {}) };
     this.phaseValue = 'reach';
     this.hesitate = cue.style.hesitant ? 'first' : 'no'; this.pauseClock = 0;
     this.touchPulse.snap(this.touchPulse.x); this.squeezePulse.snap(this.squeezePulse.x);
-    this.gripWeight.to(0, 0.4); this.swingWeight.to(0, 0.6);
+    this.gripWeight.to(0, 0.4); this.swingWeight.to(0, 0.6); this.waveWeight.to(0, 0.4);
     this.faceKind = cue.style.hesitant ? 'shy' : 'reach';
     this.faceWeight.to(1, 0.6);
     this.planReach();
@@ -168,10 +208,18 @@ export class HandReach {
   /** The touch of a pinky promise or a high five: her hand meets yours and comes back a little. */
   touch(): void {
     if (this.phaseValue !== 'reach' && this.phaseValue !== 'out') return;
+    const style = this.cueValue?.style;
     this.phaseValue = 'touch'; this.touchClock = 0;
     if (this.presence.goal !== 1 || this.hesitate === 'first' || this.hesitate === 'pause') { this.hesitate = 'done'; this.presence.to(1, this.armSeconds(1)); }
     this.touchPulse.to(1, HAND_REACH.touchIn);
-    this.faceKind = 'touch';
+    this.faceKind = this.cueValue?.half && !style?.hesitant && !style?.sleepy ? 'closed' : 'touch';
+  }
+
+  /** 半个暗号, after the touch at a parting: the hand still raised waves a few times, then goes back by itself. */
+  wave(): void {
+    if (this.phaseValue !== 'touch') { this.release(); return; }
+    this.waveClock = 0; this.waveWeight.to(1, 0.4);
+    this.touchPulse.to(0, HAND_REACH.touchOut);
   }
 
   /** A gentle squeeze while holding: a finger-curl pulse. */
@@ -186,7 +234,7 @@ export class HandReach {
     if (this.phaseValue === 'idle' || this.phaseValue === 'back') return;
     this.phaseValue = 'back'; this.hesitate = 'done';
     this.presence.to(0, this.armSeconds(this.presence.x));
-    this.gripWeight.to(0, 0.5); this.swingWeight.to(0, 0.5);
+    this.gripWeight.to(0, 0.5); this.swingWeight.to(0, 0.5); this.waveWeight.to(0, 0.5);
     if (this.touchPulse.goal !== 0) this.touchPulse.to(0, HAND_REACH.touchOut);
     if (this.squeezePulse.goal !== 0) this.squeezePulse.to(0, HAND_REACH.squeezeS / 2);
     this.faceKind = 'fine'; this.faceWeight.to(0, 1.4);
@@ -211,12 +259,12 @@ export class HandReach {
       // Another model (or none): nothing of the old one is carried over; a reach on the old model simply ends.
       const replaced = this.rigOwner !== null;
       this.rigOwner = owner; this.rig = null; this.base.clear(); this.baseSet.clear();
-      this.presence.snap(0); this.faceWeight.snap(0); this.touchPulse.snap(0); this.squeezePulse.snap(0); this.swingWeight.snap(0); this.gripWeight.snap(0);
+      this.presence.snap(0); this.faceWeight.snap(0); this.touchPulse.snap(0); this.squeezePulse.snap(0); this.swingWeight.snap(0); this.gripWeight.snap(0); this.waveWeight.snap(0);
       if (replaced) { this.phaseValue = 'idle'; this.cueValue = null; } else if (this.cueValue) this.planReach();
       this.followStarted = false; this.keys.reset();
       for (const k of ['yaw', 'pitch', 'lift'] as const) { this.lean[k] = this.leanV[k] = this.leanGoal[k] = 0; }
     }
-    if (this.cueValue && !this.rig && owner) this.rig = buildHandRig(owner);
+    if (this.cueValue && !this.rig && owner) this.rig = this.buildRig(owner);
     // The 100 ms readings become keyframes; while nothing is known the keys hold their last shown value.
     this.reading = reading ? this.keys.frame(dt, reading.x, reading.y) : null;
     if (!reading) this.keys.reset();
@@ -226,13 +274,16 @@ export class HandReach {
       else if (!this.presence.moving && this.presence.x > 0.999) this.phaseValue = 'out';
     } else if (this.phaseValue === 'touch') {
       this.touchClock += dt;
-      if (this.touchPulse.goal === 1 && !this.touchPulse.moving) this.touchPulse.to(0, HAND_REACH.touchOut);
+      if (this.touchPulse.goal === 1 && !this.touchPulse.moving && !this.cueValue?.half) this.touchPulse.to(0, HAND_REACH.touchOut);
     } else if (this.phaseValue === 'held') {
       this.squeezeClock += dt;
       if (this.squeezePulse.goal === 1 && !this.squeezePulse.moving) this.squeezePulse.to(0, HAND_REACH.squeezeS / 2);
     } else if (this.phaseValue === 'back') {
       if (this.presence.x < 1e-4 && !this.presence.moving) { this.phaseValue = 'idle'; this.cueValue = null; }
     }
+    if (this.waveWeight.x > 0 || this.waveWeight.moving) this.waveClock += dt;
+    if (this.phaseValue === 'touch' && this.waveWeight.goal === 1 && this.waveClock >= HAND_REACH.waveS) this.release();
+    this.waveWeight.step(dt);
     this.presence.step(dt); this.faceWeight.step(dt); this.touchPulse.step(dt); this.squeezePulse.step(dt); this.swingWeight.step(dt); this.gripWeight.step(dt);
     this.updateFace(dt);
     if (this.presence.x < 1e-5 && this.phaseValue === 'idle') this.followStarted = false;
@@ -240,10 +291,12 @@ export class HandReach {
 
   private updateFace(dt: number): void {
     const target = FACE[this.faceKind], omega = HAND_REACH.faceOmega;
+    const half = this.phaseValue === 'back' ? undefined : this.cueValue?.half;
     for (const key of FACE_KEYS) {
-      const x = this.faceValues[key], v = this.faceSpeed[key] ?? 0, e = x - target[key], decay = Math.exp(-omega * dt), carry = v + omega * e;
+      const goal = half && key === 'lookUp' ? Math.max(target.lookUp, HAND_REACH.halfLook - HAND_REACH.halfLookLow * half.low) : target[key];
+      const x = this.faceValues[key], v = this.faceSpeed[key] ?? 0, e = x - goal, decay = Math.exp(-omega * dt), carry = v + omega * e;
       this.faceSpeed[key] = (v - omega * carry * dt) * decay;
-      this.faceValues[key] = target[key] + (e + carry * dt) * decay;
+      this.faceValues[key] = goal + (e + carry * dt) * decay;
     }
   }
 
@@ -290,24 +343,7 @@ export class HandReach {
     const { U, K, F, H, P, chestQ } = this.solveArm(rig, rig.upper, camera);
     // 5. Write: chest frame → world → each bone's local, weighted by presence.
     U.applyQuaternion(chestQ); K.applyQuaternion(chestQ); F.applyQuaternion(chestQ); H.applyQuaternion(chestQ); P.applyQuaternion(chestQ);
-    const { upper, elbow, wrist } = rig;
-    const upperParent = upper.parent ? upper.parent.getWorldQuaternion(this.q3) : this.q3.identity();
-    this.write(port, upper, upperParent.invert().multiply(alignTwo(rig.restUpper, rig.restHinge, U, K, this.q4, this.m1, this.m2, this.as)), w);
-    const elbowParent = elbow.parent ? elbow.parent.getWorldQuaternion(this.q3) : this.q3.identity();
-    const local = this.v[0].copy(F).applyQuaternion(elbowParent.invert());
-    this.write(port, elbow, this.q4.setFromUnitVectors(rig.restFore, local.normalize()), w);
-    const handWorld = alignTwo(rig.restHand, rig.restPalm, H, P, this.q1, this.m1, this.m2, this.as);
-    if (rig.twist) {
-      const relative = elbow.getWorldQuaternion(this.q3).invert().multiply(handWorld);
-      const axis = rig.restFore, dot = relative.x * axis.x + relative.y * axis.y + relative.z * axis.z;
-      const twist = this.q4.set(axis.x * dot, axis.y * dot, axis.z * dot, relative.w);
-      if (twist.lengthSq() < 1e-9) twist.identity(); else twist.normalize();
-      this.write(port, rig.twist, twist, w);
-      this.write(port, wrist, this.q2.copy(twist).invert().multiply(relative), w);
-    } else {
-      const wristParent = wrist.parent ? wrist.parent.getWorldQuaternion(this.q3) : this.q3.identity();
-      this.write(port, wrist, wristParent.invert().multiply(handWorld), w);
-    }
+    writeArm(rig, U, K, F, H, P, w, (bone, local, weight) => this.write(port, bone, local, weight), this.armScratch);
     this.writeFingers(port, w);
     this.writeGrants(port);
     this.measureAnchor();
@@ -327,7 +363,9 @@ export class HandReach {
     this.stepFingers();
     const rows: Record<HandShapeFinger, [number, number][]> = { thumb: [[0, 0], [0, 0], [0, 0]], index: [[0, 0], [0, 0], [0, 0]], middle: [[0, 0], [0, 0], [0, 0]], ring: [[0, 0], [0, 0], [0, 0]], little: [[0, 0], [0, 0], [0, 0]] };
     for (const joint of rig.joints) rows[joint.finger][Math.min(joint.index, 2)] = [joint.c, joint.s];
-    return { side: rig.side, weight: w, upper: U.clone(), fore: F.clone(), hand: H.clone(), palm: P.clone(), fingers: rig.joints.length ? handShapeOf(rows) : null };
+    // Codex T-820: each use's aim bears its own mark (the raised palm, the held-out hand, the little finger; a measured-head body carries them).
+    // On its way back (a let-go, a touch, not taken, interrupted) the aim says so: the window's arm layer never begins it then (Codex T-1176).
+    return { [HAND_AIM_MARK[this.cueValue?.use ?? 'hold']]: true, ...(this.phaseValue === 'back' ? { leaving: true as const } : {}), ...(this.phaseValue === 'held' ? { held: true as const } : {}), side: rig.side, weight: w, upper: U.clone(), fore: F.clone(), hand: H.clone(), palm: P.clone(), fingers: rig.joints.length ? handShapeOf(rows) : null };
   }
   /** The body's lean as applyPose turns her by it (rad: a turn toward your hand about her up axis, a lean forward), scaled by presence. */
   get leanShown(): { yaw: number; pitch: number } { const w = this.presence.x; return w > 1e-5 ? { yaw: this.lean.yaw * w, pitch: this.lean.pitch * w } : { yaw: 0, pitch: 0 }; }
@@ -358,11 +396,12 @@ export class HandReach {
     if (camPos) { toward.copy(camPos).sub(S); toward.y = 0; if (toward.lengthSq() < 1e-9) toward.copy(fwdW); toward.normalize(); } else toward.copy(fwdW);
     const planePoint = this.v[9].copy(S).addScaledVector(toward, HAND_REACH.planeAhead * L);
     // Her own reach when there is no reading (or no camera): forward, a little out and down; the high five a little up.
-    const use = cue?.use ?? 'hold', shape = HAND_SHAPE_OF[use];
+    const use = cue?.use ?? 'hold', shape = HAND_SHAPE_OF[use], own = cue?.half ? HALF_PLACE[use] : null;
     const rest = this.v[10].copy(fwdW).multiplyScalar(0.8).addScaledVector(outW, 0.28).addScaledVector(upW, shape === 'palm' ? 0.35 : -0.12).normalize()
       .multiplyScalar(0.72 * L).add(S);
+    if (own) rest.copy(fwdW).multiplyScalar(own.at[0]).addScaledVector(outW, own.at[1]).addScaledVector(upW, own.at[2]).normalize().multiplyScalar(own.at[3] * L).add(S);
     let goalX: number, goalY: number;
-    const reading = this.reading;
+    const reading = cue?.half ? null : this.reading;
     if (reading && camera) { goalX = reading.x; goalY = reading.y; }
     else if (camera) { const p = this.v[11].copy(rest).project(camera); goalX = Number.isFinite(p.x) ? p.x : 0; goalY = Number.isFinite(p.y) ? p.y : 0; }
     else { goalX = 0; goalY = 0; }
@@ -385,6 +424,9 @@ export class HandReach {
     // 3. Into her chest frame, relative to the shoulder; the reach's soft limits.
     const t = target.sub(S).applyQuaternion(chestInv);
     if (shape === 'palm') t.addScaledVector(rig.up, (HAND_REACH.palmLift + HAND_REACH.liftLively * (cue?.style.lively ?? 0)) * L);
+    if (cue?.half) t.addScaledVector(rig.up, -HAND_REACH.halfLow * cue.half.low * L);
+    const wave = this.waveWeight.x > 1e-4 ? this.waveWeight.x * Math.sin(this.waveClock * Math.PI * 2 * HAND_REACH.waveHz) : 0;
+    if (wave !== 0) t.addScaledVector(rig.out, wave * HAND_REACH.waveAmp * L);
     const raw = t.length();
     const edge = !!reading && (Math.abs(reading.x) >= HAND_REACH.edge || Math.abs(reading.y) >= HAND_REACH.edge);
     this.ratio = raw / (HAND_REACH.reachMax * L);
@@ -392,7 +434,9 @@ export class HandReach {
     const dirN = raw > 1e-9 ? this.sv[0].copy(t).divideScalar(raw) : this.sv[0].copy(rig.fwd);
     let f = dirN.dot(rig.fwd), u = dirN.dot(rig.up), o = dirN.dot(rig.out);
     const k = HAND_REACH.soft;
-    f = softAbove(f, 0.22, k); o = softAbove(o, -0.3, k); u = softBelow(u, 0.82, k);
+    // A hand up by her shoulders stays on its own side: carried across there it lies over her face for as long as she holds it out.
+    const high = clamp((u - HAND_REACH.crossFrom) / (HAND_REACH.crossTo - HAND_REACH.crossFrom), 0, 1);
+    f = softAbove(f, 0.22, k); o = softAbove(o, -0.3 + (HAND_REACH.crossHigh + 0.3) * high * high * (3 - 2 * high), k); u = softBelow(u, 0.82, k);
     const dir = this.sv[1].copy(rig.fwd).multiplyScalar(f).addScaledVector(rig.up, u).addScaledVector(rig.out, o).normalize();
     const reachScale = cue?.style.sleepy ? 0.9 : 1;
     let d = softBelow(softAbove(raw, HAND_REACH.reachMin * L, 0.06 * L), HAND_REACH.reachMax * reachScale * L, 0.06 * L);
@@ -409,17 +453,17 @@ export class HandReach {
     // 4. Two-bone IK in the chest frame: the elbow bends down and out (never straight: the reach stops at 88%).
     const L1 = rig.upperLength, L2 = rig.foreLength;
     const pole = this.sv[3].copy(rig.up).multiplyScalar(-0.7).addScaledVector(rig.out, 0.55).addScaledVector(rig.fwd, -0.45);
-    const perp = pole.addScaledVector(dir, -pole.dot(dir));
-    if (perp.lengthSq() < 1e-8) perp.copy(rig.up).multiplyScalar(-1).addScaledVector(dir, dir.y);
-    perp.normalize();
-    const cosA = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
-    const U = this.sv[4].copy(dir).multiplyScalar(cosA).addScaledVector(perp, sinA).normalize();
-    const F = this.sv[5].copy(tgt).addScaledVector(U, -L1).normalize();
+    const U = this.sv[4], F = this.sv[5];
+    solveTwoBoneArm(dir, tgt, d, L1, L2, pole, U, F, rig.up);
     const K = this.v[12].crossVectors(U, F).normalize();
     const solve = this.lastSolve; solve.fx = this.follow.x; solve.fy = this.follow.y; solve.raw = raw / L; solve.d = d / L;
     // Hand direction and palm by use.
     const H = this.v[13], P = this.v[10];
-    if (shape === 'palm') { H.copy(rig.up).multiplyScalar(0.85).addScaledVector(F, 0.45).normalize(); P.copy(rig.fwd).addScaledVector(rig.out, 0.1).normalize(); }
+    if (own) {
+      H.copy(rig.fwd).multiplyScalar(own.hand[0]).addScaledVector(rig.out, own.hand[1]).addScaledVector(rig.up, own.hand[2]).addScaledVector(F, own.hand[3]).normalize();
+      P.copy(rig.fwd).multiplyScalar(own.palm[0]).addScaledVector(rig.out, own.palm[1]).addScaledVector(rig.up, own.palm[2]).normalize();
+      if (wave !== 0) H.addScaledVector(rig.out, wave * Math.tan(HAND_REACH.waveTiltDeg * Math.PI / 180)).normalize();
+    } else if (shape === 'palm') { H.copy(rig.up).multiplyScalar(0.85).addScaledVector(F, 0.45).normalize(); P.copy(rig.fwd).addScaledVector(rig.out, 0.1).normalize(); }
     else if (shape === 'pinky') { H.copy(F).addScaledVector(rig.up, 0.25).addScaledVector(rig.fwd, 0.15).normalize(); P.copy(rig.out).multiplyScalar(-0.7).addScaledVector(rig.up, -0.5).normalize(); }
     else { H.copy(F).addScaledVector(rig.fwd, 0.25).addScaledVector(rig.up, -0.05).normalize(); P.copy(rig.out).multiplyScalar(-0.8).addScaledVector(rig.up, -0.35).addScaledVector(rig.fwd, 0.1).normalize(); }
     return { U, K, F, H, P, chestQ };
@@ -439,7 +483,7 @@ export class HandReach {
   private stepFingers(): void {
     const rig = this.rig, cue = this.cueValue;
     if (!rig?.joints.length) return;
-    const shape = HAND_SHAPE_OF[cue?.use ?? 'hold'], grip = (cue?.style.grip ?? 0.6) * this.gripWeight.x, squeeze = this.squeezePulse.x * HAND_REACH.squeezeDeg;
+    const shape = cue?.half && cue.use === 'hold' ? 'palm' : HAND_SHAPE_OF[cue?.use ?? 'hold'], grip = (cue?.style.grip ?? 0.6) * this.gripWeight.x, squeeze = this.squeezePulse.x * HAND_REACH.squeezeDeg;
     const omega = HAND_REACH.fingerOmega, dt = this.dt;
     for (const joint of rig.joints) {
       const j = Math.min(joint.index, 2);
@@ -489,7 +533,7 @@ export class HandReach {
   /** Is your hand (window units) within her reach (or a little past it)? For "the mouse rests near her". */
   near(reading: HandReading | null, camera: Camera | null, owner: SkinnedMesh | null): boolean {
     if (!reading || !camera || !owner || Math.abs(reading.x) >= HAND_REACH.edge || Math.abs(reading.y) >= HAND_REACH.edge) return false;
-    const rig = this.rig && this.rig.owner === owner ? this.rig : (this.rig = this.rigOwner === owner ? buildHandRig(owner) : null);
+    const rig = this.rig && this.rig.owner === owner ? this.rig : (this.rig = this.rigOwner === owner ? this.buildRig(owner) : null);
     if (!rig?.upper) return false;
     const S = rig.upper.getWorldPosition(this.v[3]), p = this.v[4].copy(S).project(camera);
     const L = rig.upperLength + rig.foreLength, reachEnd = this.v[5].copy(S).addScaledVector(this.v[6].copy(rig.out).applyQuaternion(rig.chest.getWorldQuaternion(this.q1)), L).project(camera);

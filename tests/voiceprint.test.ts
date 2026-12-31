@@ -13,7 +13,7 @@ import { VoiceprintHost, type VoiceprintWorkerHandle } from '../electron/senses/
 import { VoiceprintDataStore, VoiceprintEncryptionUnavailable } from '../electron/senses/voiceprint/store';
 import { listensForName, screenClip, wakeFilter } from '../electron/senses/voiceprint/gate';
 import { VOICEPRINT_MODEL_PIN, approvedFetch } from '../electron/senses/voiceprint/manifest';
-import { recordingOffRegistry, runRecordingOff } from '../electron/memory/privacy-wiring';
+import { eraseRecorded, keptUnreadRegistry } from '../electron/memory/privacy-wiring';
 import { VoiceChatHost } from '../electron/voice/voice-chat-host';
 import { encodeWav } from '../src/senses/MediaInput';
 import { DEFAULT_SETTINGS } from '../shared/foundation/defaults';
@@ -91,7 +91,7 @@ test('store: only encrypted numbers; no secure storage, nothing saved; delete re
   assert.deepEqual(await store.load(), { enabled: false, print: null });
 });
 
-function rig(dir: string, options: { shared?: boolean; encryption?: boolean } = {}) {
+function rig(dir: string, options: { recording?: () => boolean; shared?: boolean; encryption?: boolean } = {}) {
   const views: unknown[] = [], forks: number[] = [], installs: number[] = [], embeds: number[] = [];
   const component = { installed: false, working: false, refresh: async () => component.installed, installedBytes: 0,
     install: async () => { installs.push(1); component.installed = true; }, remove: async () => { component.installed = false; },
@@ -106,7 +106,7 @@ function rig(dir: string, options: { shared?: boolean; encryption?: boolean } = 
       }); } };
   };
   const data = new VoiceprintDataStore(dir, secret(options.encryption !== false));
-  const host = new VoiceprintHost({ store: component as never, data, fork, publish: view => views.push(view), sharedRuntime: () => options.shared !== false, setTimer: () => 0, clearTimer: () => {} });
+  const host = new VoiceprintHost({ store: component as never, data, fork, publish: view => views.push(view), recording: () => options.recording?.() !== false, sharedRuntime: () => options.shared !== false, setTimer: () => 0, clearTimer: () => {} });
   return { host, views, forks, installs, embeds, component, data };
 }
 
@@ -182,7 +182,7 @@ test('no secure storage: nothing is enrolled', async t => {
   assert.equal(r.host.view().notice, 'no-encryption');
 });
 
-test('delete and 「允许记录」 off remove the voiceprint at once; a check under way then judges nothing', async t => {
+test('deleting removes the voiceprint at once (its own button, or 「把已经记下的也删掉」); a check under way then judges nothing', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'voiceprint-host-')); t.after(() => rm(dir, { recursive: true, force: true }));
   const r = rig(dir);
   await r.host.init(); await r.host.setEnabled(true); await tick(); await tick(); await enrol(r.host);
@@ -192,14 +192,41 @@ test('delete and 「允许记录」 off remove the voiceprint at once; a check u
   await assert.rejects(stat(path.join(dir, 'voiceprint.json')));
   assert.equal(r.host.view().enrolled, null); assert.equal(r.host.enabled, false);
   assert.equal(await r.host.check(voice(330, 2.5)), null);
-  // 「允许记录」 off goes through the data map's registry.
+  // 「把已经记下的也删掉」 goes through the data map's registry.
   const s = rig(dir); await s.host.init(); await s.host.setEnabled(true); await tick(); await tick(); await enrol(s.host);
-  const registry = recordingOffRegistry({ voiceprint: s.host } as never);
-  assert.ok(registry.voiceprint, 'the voiceprint has a clear in the recording-off registry');
-  runRecordingOff(registry, { characterId: 'c', providerScope: 'p' }, 'recording-off');
-  await new Promise(resolve => setTimeout(resolve, 100));
+  await eraseRecorded(keptUnreadRegistry({ voiceprint: s.host, rps: { forgetAll() {}, putAway() {} }, feeding: { forgetAll() {}, putAway() {} } } as never));
   await assert.rejects(stat(path.join(dir, 'voiceprint.json')));
   assert.equal(s.host.view().enrolled, null);
+});
+
+test('「允许记录」 off: the voiceprint stays and is not used, for a clip, a new sample or the page; on again, it is used as before', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'voiceprint-host-')); t.after(() => rm(dir, { recursive: true, force: true }));
+  let on = true; const r = rig(dir, { recording: () => on });
+  await r.host.init(); await r.host.setEnabled(true); await tick(); await tick(); await enrol(r.host);
+  const file = await readFile(path.join(dir, 'voiceprint.json'), 'utf8'), wav = encodeWav(voice(330, 2.5));
+  assert.equal(await screenClip(r.host, wav), 'drop', 'someone else, while it is used');
+  assert.ok(r.host.view().lastCheck);
+  const pending = r.host.check(voice(330, 2.5));
+  on = false; r.host.recordingChanged();
+  assert.equal(await pending, null, 'a check under way judges nothing any more');
+  on = true; const told = r.host.check(voice(330, 2.5)); on = false;
+  assert.equal(await told, null, 'also when nobody has told it yet');
+  assert.equal(r.host.active, false, 'not used: nobody is recognised, her name is not listened for');
+  assert.equal(await r.host.check(voice(330, 2.5)), null); assert.equal(await screenClip(r.host, wav), 'pass');
+  assert.throws(() => r.host.startEnrol(), /允许记录/u); assert.equal(r.host.enrolling, false);
+  const view = r.host.view();
+  assert.deepEqual([view.recordingOff, view.enrolled, view.enrolling, view.lastCheck, view.locked], [true, null, null, null, undefined], 'the page does not say whether there is one');
+  assert.equal(await readFile(path.join(dir, 'voiceprint.json'), 'utf8'), file, 'the file is not touched');
+  // A start with the switch still off: the same.
+  const next = rig(dir, { recording: () => on }); await next.host.init(); next.component.installed = true;
+  assert.equal(next.host.active, false); assert.equal(next.host.view().enrolled, null);
+  on = true; r.host.recordingChanged();
+  assert.equal(r.host.active, true); assert.equal(await screenClip(r.host, wav), 'drop', 'the same voiceprint, used again');
+  assert.equal(r.host.view().enrolled?.clips, VOICEPRINT_KNOBS.enrol.clips); assert.equal(r.host.view().recordingOff, undefined);
+  // Off while a sample is being recorded: what was taken so far is dropped, the saved one stays.
+  r.host.startEnrol(); on = false; r.host.recordingChanged(); assert.equal(r.host.enrolling, false);
+  assert.equal(await screenClip(r.host, encodeWav(voice(200, 4.5))), 'pass', 'the clip goes on to her chat, not into a sample');
+  assert.equal(await readFile(path.join(dir, 'voiceprint.json'), 'utf8'), file);
 });
 
 test('listening for her name: only while it listens; words without her name are dropped; her name starts the call', async () => {

@@ -1,14 +1,23 @@
 // I-144b 回收站 in the windows (docs/claude/2026-11-16-i144-recycle-bin.md): every single delete goes into the bin, and each panel shows
 // 「最近删除的」 next to its delete controls. Kind texts, dates and counts, and the panels' own lists (current character, own kinds only).
+import { EraseRecordedOption } from '../src/memory/EraseRecordedOption';
+import { closeDrawerOnEscape } from '../src/memory/drawer-escape';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rename, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { UserProfileStore } from '../electron/memory/user-profile';
+import { UserProfileManagement } from '../electron/memory/user-profile-management';
 import { transformSync } from 'esbuild';
 import { RecentlyDeleted, recycleEntryLine, recycleKeepNote, recycleKindText, recycleWhat, type RecycleApi } from '../src/foundation/recently-deleted';
+import { NicknameTableSection } from '../src/memory/NicknameTableSection';
 import { TextMemorialPanel } from '../src/memory/TextMemorialPanel';
 import { OurThingsPanel } from '../src/memory/OurThingsPanel';
 import { AmbientTranscriptHistory } from '../src/senses/AmbientTranscriptHistory';
 import { ProfileViewGate } from '../src/memory/ProfileViewGate';
+import { focusBack } from '../src/foundation/focus-back';
 import * as uiLanguage from '../src/foundation/ui-language';
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
 import { ENGLISH_RECYCLE_UI_COPY } from '../shared/foundation/ui-copy.recycle.en';
@@ -52,6 +61,7 @@ function fakeBin(initial: RecycleBinView) {
     restoreRecycleEntry: async (id: string) => { calls.push(`restore:${id}`); current = { ...current, entries: current.entries.filter(e => e.id !== id) };
       for (const listener of listeners) listener(current); return { view: structuredClone(current), failed: false, replaced: false }; },
     onRecycleBin: (listener: (v: RecycleBinView) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    onCharacterCards: () => () => undefined, // followed in tests/c517-recently-deleted-follows-her.test.ts
   };
   return { api: api as unknown as RecycleApi, calls, listeners };
 }
@@ -96,11 +106,34 @@ test('itemAt puts the date in the words; bulk kinds show their count; the assist
 test('English copy exists for the new words', () => {
   registerUiMessages({ en: { ...ENGLISH_RECYCLE_UI_COPY }, 'zh-CN': {} }); setUiLanguage('en');
   try {
-    assert.equal(recycleKindText(entry('e', 'a', 'diary-all', { count: 12 })), 'the whole diary (12 days)');
+    assert.equal(recycleKindText(entry('e', 'a', 'diary-all', { count: 12 })), 'the whole diary (days: 12)');
     assert.match(recycleKindText(entry('e', 'a', 'diary-day', { itemAt: DAY10 })), /^diary of November 10$/);
     assert.equal(recycleKeepNote(7), 'It goes into the recycle bin and can be brought back from “Recently deleted” beside it within 7 days.');
     for (const kind of NEW_KINDS) assert.doesNotMatch(recycleKindText(entry('e', 'a', kind)), /[一-龥]/, kind);
   } finally { setUiLanguage('zh-CN'); }
+});
+
+test('nickname settings and the matching recycle entry use the chosen language without translating names', async () => {
+  const api = {
+    getNicknameTable: async () => ({ herName: '她叫你的称呼', herNicknames: ['删除'], userNickname: null }),
+    addHerNickname: async () => [], removeHerNickname: async () => [],
+  };
+  for (const language of ['en', 'zh-CN'] as const) {
+    setUiLanguage(language);
+    try {
+      const panel = new NicknameTableSection(doc as unknown as Document, api, assert.fail);
+      await panel.read();
+      const nodes = all(panel.element as unknown as Node);
+      const english = language === 'en';
+      assert.equal(nodes.find(node => node.tagName === 'strong')?.textContent, english ? 'Your nicknames for her' : '你对她的称呼');
+      assert.equal(nodes.find(node => node.tagName === 'input')?.attributes['aria-label'], english ? 'Add a nickname (1–8 characters)' : '加一个称呼（1 到 8 个字）');
+      assert.equal(nodes.find(node => node.tagName === 'span')?.textContent, '删除');
+      assert.ok(nodes.some(node => node.textContent === (english ? 'Her name: ' : '她的本名：') + '她叫你的称呼'));
+      assert.equal(recycleKindText(entry('e', 'a', 'her-nickname')), english ? 'A nickname you gave her' : '你对她的一个称呼');
+      assert.equal(uiLanguage.uiText('测试专用未登记句子'), '测试专用未登记句子');
+      panel.dispose();
+    } finally { setUiLanguage('zh-CN'); }
+  }
 });
 
 const memorialView = (): TextMemorialView => ({ scopeId: 'A', generation: 1, revision: 0, entries: [{ id: 'one', text: '原文', purpose: '回忆', createdAt: 1, updatedAt: 1 }] });
@@ -166,19 +199,76 @@ test('听到的声音文字: 「最近删除的」 lists only this character\'s,
   assert.deepEqual(errors, []);
 }));
 
-test('画像面板: 「最近删除的」 lists only this character\'s profile kinds, 「找回」 re-reads the profile and the nickname, every confirm says the bin', async () => withDom(async () => {
+function profilePanel() {
   const raw = readFileSync(new URL('../src/memory/UserProfilePanel.ts', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '').replace('export class UserProfilePanel', 'class UserProfilePanel');
   const js = transformSync(raw, { loader: 'ts', target: 'es2022' }).code;
   const { uiText, uiHtml, uiMarkup, uiTemplate } = uiLanguage as unknown as Record<string, unknown>;
-  const Panel = new Function('uiText', 'uiHtml', 'uiMarkup', 'uiTemplate', 'ProfileViewGate', 'RecentlyDeleted', 'recycleKeepNote', `${js};return UserProfilePanel`)
-    .call(null, uiText, uiHtml, uiMarkup, uiTemplate, ProfileViewGate, RecentlyDeleted, recycleKeepNote);
+  return new Function('uiText', 'uiHtml', 'uiMarkup', 'uiTemplate', 'ProfileViewGate', 'RecentlyDeleted', 'recycleKeepNote', 'EraseRecordedOption', 'focusBack', 'closeDrawerOnEscape', `${js};return UserProfilePanel`)
+    .call(null, uiText, uiHtml, uiMarkup, uiTemplate, ProfileViewGate, RecentlyDeleted, recycleKeepNote, EraseRecordedOption, focusBack, closeDrawerOnEscape);
+}
+
+for (const outcome of ['saved', 'failed', 'saved before response', 'failed before response'] as const)
+test('recording off panel through the actual write: ' + outcome, () => withDom(async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'sh-off-panel-'));
+  let release!: () => void, reply!: () => void;
+  const disk = new Promise<void>(resolve => { release = resolve; }), response = new Promise<void>(resolve => { reply = resolve; });
+  const fail = outcome.startsWith('failed'), late = outcome.endsWith('response');
+  let hold = false, writes = 0;
+  const store = new UserProfileStore(dir, { choiceAtomic: { rename: async (from, to) => {
+    if (hold) {
+      writes++;
+      await disk;
+      if (fail) throw Object.assign(Error('full'), { code: 'ENOSPC' });
+    }
+    await rename(from, to);
+  } } });
+  const scope = { characterId: 'a', providerScope: 'test' };
+  let notify = (_page: unknown) => {};
+  const host = new UserProfileManagement(store, page => notify(page), () => scope);
+  const api = { onUserProfileChanged: (fn: typeof notify) => { notify = fn; return () => {}; }, getUserProfile: async () => host.page(),
+    setUserProfileEnabled: async (request: unknown) => { const result = host.setEnabled(request); if (late) await response; return result; },
+    getRelationshipNickname: async () => null, setRelationshipNickname: async () => null };
+  const root = new Node('section'), history: string[][] = [], errors: string[] = [];
+  root.hidden = true;
+  root.replaceChildren = (...nodes) => { root.children = nodes; history.push(texts(root)); };
+  const Panel = profilePanel();
+  const panel = new Panel(root, new Node('button'), api, (msg: string) => errors.push(msg), () => {}, fakeBin(view([])).api, () => 'a');
+  try {
+    await host.activate(scope);
+    const { scopeId, generation, revision } = host.get()!;
+    host.setEnabled({ scopeId, generation, revision, enabled: true }); await store.settled();
+    panel.open(); await settle();
+    hold = true; history.length = 0;
+    const toggle = all(root).find(node => node.className === 'user-profile-toggle')!.children[0];
+    toggle.checked = false; toggle.onchange!(); await settle();
+    assert.equal(store.diaryTicket(), null);
+    const before = history.flat();
+    release(); await store.settled(); await settle();
+    reply(); await settle();
+    assert.deepEqual(errors, []);
+    assert.equal(writes, 1);
+    assert.ok(!before.some(text => text.includes('还没存下来') || text === '已保存。'), 'neither verdict before disk');
+    assert.equal(history.flat().some(text => text.includes('还没存下来')), fail, 'every render, including the first broadcast');
+    assert.equal(history.flat().includes('已保存。'), !fail);
+    assert.equal(texts(root).some(text => text.includes('还没存下来')), fail);
+    assert.equal(texts(root).includes('已保存。'), !fail);
+  } finally {
+    release(); reply(); panel.dispose(); host.dispose(); await store.settled();
+    await rm(dir, { recursive: true, force: true });
+  }
+}));
+
+test('画像面板: 「最近删除的」 lists only this character\'s profile kinds, 「找回」 re-reads the profile and the nickname, every confirm says the bin', async () => withDom(async () => {
+  const Panel = profilePanel();
   const bin = fakeBin(view([entry('p1', 'a', 'diary-day', { itemAt: DAY10 }), entry('p2', 'b', 'diary-day'), entry('p3', 'a', 'review'), entry('p4', 'a', 'text-memorial'),
     entry('p5', 'a', 'nickname')]));
   const profile = { scopeId: 'A', generation: 1, revision: 0, enabled: true, entries: [{ id: 'e1', kind: 'fact', text: '喜欢茶', source: { quote: '我喜欢茶' } }],
     diary: [{ date: '2026-11-10', text: '今天' }], reviews: [{ kind: 'week', key: '2026-11-03', text: '这一周' }],
     upcoming: [{ id: 'u1', what: '面试', said: '明天', dueAt: NOW, state: 'waiting' }] };
   let reads = 0, nicknameReads = 0; const errors: string[] = [];
-  const api = { onUserProfileChanged: () => () => {}, getUserProfile: async () => { reads++; return structuredClone(profile); }, setUserProfileEnabled: async () => profile, editUserProfile: async () => profile,
+  const off = { ...profile, enabled: false, generation: 2, recordingUnsaved: true };
+  let publish = (_view: unknown) => {};
+  const api = { onUserProfileChanged: (fn: typeof publish) => { publish = fn; return () => {}; }, getUserProfile: async () => { reads++; return structuredClone(profile); }, setUserProfileEnabled: async () => off, editUserProfile: async () => profile,
     deleteUserProfile: async () => profile, editUserDiary: async () => profile, deleteUserDiary: async () => profile, clearUserDiary: async () => profile,
     deleteUserUpcoming: async () => profile, clearUserUpcoming: async () => profile, editUserReview: async () => profile, deleteUserReview: async () => profile,
     getRelationshipNickname: async () => { nicknameReads++; return null; }, setRelationshipNickname: async () => null };
@@ -200,6 +290,15 @@ test('画像面板: 「最近删除的」 lists only this character\'s profile k
   restoreButton(root, 'p1').onclick!(); await settle();
   assert.deepEqual(bin.calls, ['restore:p1']);
   assert.ok(reads > beforeReads && nicknameReads > beforeNick, 'the profile and the nickname are read again');
+  const check = all(root).find(node => node.className === 'user-profile-toggle')!.children[0];
+  check.checked = false; check.onchange!(); await settle();
+  assert.ok(texts(root).some(line => line.includes('还没存下来')));
+  assert.ok(!texts(root).includes('已保存。'));
+  publish({ ...off, recordingUnsaved: undefined });
+  assert.ok(!texts(root).some(line => line.includes('还没存下来')));
+  panel.status = '已保存。';
+  publish({ ...off, generation: 3 });
+  assert.ok(!texts(root).includes('已保存。'));
   panel.dispose(); assert.equal(bin.listeners.size, 0);
   assert.deepEqual(errors, []);
 }));

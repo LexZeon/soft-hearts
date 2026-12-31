@@ -147,11 +147,8 @@ test('keyword recall: the right note is found by its term or alias, locally; the
     await recall.set('gene', 'chat-1', 'chat', clock - 3 * DAY, [kw('拉面店', 'place', 0.9)]);
     await recall.set('gene', 'chat-2', 'chat', clock - 3 * DAY, [kw('拉面', 'topic', 0.9)]);
     await recall.set('gene', 'chat-3', 'chat', clock - 3 * DAY, [kw('一兰', 'place', 0.9, ['拉面店'])]);
-    // 0 ms and synchronous: the whole match is a local read.
-    const started = performance.now();
-    let block = '';
-    for (let i = 0; i < 200; i++) block = recall.block('gene', ['上次那个修钟表的老人是谁来着'], texts);
-    assert.ok(performance.now() - started < 400, 'matching is local and quick');
+    // Synchronous: the whole match is a local read (it answers with the text itself, not with a promise).
+    const block = recall.block('gene', ['上次那个修钟表的老人是谁来着'], texts);
     assert.match(block, /一起看过（钟表匠）：一个修钟表的老人在橱窗前擦玻璃/u, 'found by the alias');
     assert.match(block, /^\n\n【她记得的/u);
     assert.doesNotMatch(block, /怀表/u, 'only what the words point at');

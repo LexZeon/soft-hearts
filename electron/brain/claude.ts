@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { StreamEvent } from "../../shared/contracts";
-import { chatModelArgument, reportedModelId } from "../../shared/brain/claude-model";
+import { chatModelArgument, reportedModelId, withoutModelNotice } from "../../shared/brain/claude-model";
 import { impliedChatModelUnavailable, withImpliedModelFallback } from "./chat-model-fallback";
 import type { ReplyIncident } from "../../shared/brain/chat-incident";
 import { companionRules, COMPANION_WHY_SHORT, ANTI_DRAFT_LINE, type WhyMode } from "../../shared/brain/companion-rules";
@@ -18,11 +18,15 @@ import { claudeStartGate, ClaudeStartPausedError, type ClaudeGatePass, type Clau
 import { launchClaude, taskkillOffMain, type ClaudeChild } from "./claude-launch";
 import { claudeSettingsArguments } from "./claude-settings";
 import { noteStreamKind } from "./claude-stream-kinds";
+import { RefusedLegs } from "./claude-refused-leg";
+import { classifyClaudeFailure } from "../../shared/brain/claude-failure";
 import { claudeEnvironment } from "./claude-env";
 import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../../shared/foundation/assistant-name';
+import { t } from '../../shared/foundation/ui-language';
 import { BOARD_DEADLINE_GRACE_MS, ChatBoardGuard, unsafeStop, type BoardStop } from "./chat-slot/board";
 import type { ChatSlotWords } from "./chat-slot/contract";
 import { chatLaunch, provideChatLaunch, withLaunchEnvironment } from "./chat-slot/launch";
+import { CLAUDE_QUIET_SETTINGS, claudeQuietFolder, quietStartProblem, refuseQuiet } from "./claude-quiet";
 import { CLAUDE_CODE_AGENT, CLAUDE_CODE_FIRST_RESPONSE_MS } from "./chat-slot/claude-code/descriptor";
 import { claudeStreamFacts } from "./chat-slot/claude-code/facts";
 
@@ -111,7 +115,7 @@ export const claudeBoardMessage = (why: BoardStop): string => why === 'tools-at-
 /** Claude Code's `stop_reason` value (also in the API) for a reply the model refused to give. */
 const isRefusalReason = (value: unknown): boolean => typeof value === "string" && value.toLowerCase() === "refusal";
 /** The sentence Claude Code prints in place of a reply when the request was stopped for policy reasons. */
-const REFUSAL_NOTICE = /unable to respond to this request|appears to violate our usage policy/i;
+const REFUSAL_NOTICE = /unable to respond to this request|appears to violate our usage policy|safeguards (?:flagged|stopped)/i;
 
 /**
  * Trial seam, off unless set: start the app with SOFT_HEARTS_SIMULATE_CLAUDE_FAILURE="<a failure text>"
@@ -172,13 +176,15 @@ export async function findClaude(): Promise<string> {
 
 // I-246 step 2: where the chat slot's program starts from (chat-slot/launch.ts): the user's own Claude Code, found as above, with
 // nothing in front of its own arguments. The chat paths ask chatLaunch(), never findClaude directly.
-provideChatLaunch(CLAUDE_CODE_AGENT, async () => ({ program: await findClaude(), leadingArgs: [] }));
+// quietFolder (claude-quiet, off until the user says yes): the mod that leaves Claude Code's own context lines out.
+provideChatLaunch(CLAUDE_CODE_AGENT, async () => ({ program: await findClaude(), leadingArgs: [], ...quietOption(await claudeQuietFolder()) }));
+const quietOption = (quietFolder: string | null): { quietFolder?: string } => quietFolder ? { quietFolder } : {};
 
 // The environment of every Claude Code process the app starts (a parent session's wiring, and its endpoint and credential
 // plumbing when the app was started from inside one, never go through): electron/brain/claude-env.ts.
 export { claudeEnvironment } from "./claude-env";
 
-export function claudeArguments(task: Pick<ClaudeTask, "model" | "systemPrompt" | "effort">, systemPrompt = task.systemPrompt ?? CLAUDE_SYSTEM_PROMPT): string[] {
+export function claudeArguments(task: Pick<ClaudeTask, "model" | "systemPrompt" | "effort">, systemPrompt = task.systemPrompt ?? CLAUDE_SYSTEM_PROMPT, quietFolder?: string): string[] {
   if (typeof systemPrompt !== "string" || !systemPrompt.trim() || systemPrompt.length > 20_000 || systemPrompt.includes("\0"))
     throw new Error(`${ASSISTANT_NAME} 系统提示词为空或过长。`);
   const args = [
@@ -189,11 +195,11 @@ export function claudeArguments(task: Pick<ClaudeTask, "model" | "systemPrompt" 
     "--include-partial-messages",
     "--tools", "",
     "--strict-mcp-config",
-    "--safe-mode",
+    ...(quietFolder ? ["--plugin-dir", quietFolder] : ["--safe-mode"]), // A mod does not load under safe mode (claude-quiet/index.ts).
     "--disable-slash-commands",
     "--no-session-persistence",
     "--setting-sources", "",
-    ...claudeSettingsArguments(), // Peer messages refused, SendMessage/ListAgents denied (claude-settings.ts).
+    ...claudeSettingsArguments(quietFolder ? CLAUDE_QUIET_SETTINGS : {}), // Peer messages refused, SendMessage/ListAgents denied (claude-settings.ts).
     "--system-prompt", systemPrompt,
   ];
   // I-222: the chat model as saved means: "" (or a name inherited from the Codex/OpenAI era) → Opus, unless this run found the account
@@ -243,7 +249,10 @@ export function claudeInput(task: Pick<ClaudeTask, "prompt" | "imageDataUrls"> &
 
 /** Turns friendly messages out of a failed result without echoing request text. */
 export function claudeFailure(text: string): string {
-  const value = text.slice(0, 2000);
+  const value = withoutModelNotice(text).slice(0, 2000);
+  // The HTTP proxy asks for credentials, not the signed-in Claude account.
+  if (/\bproxy authentication required\b|\b407\b.{0,40}\bproxy\b/i.test(value))
+    return t('网络代理需要身份验证。请检查代理设置，或请网络管理员帮忙。');
   if (/not logged in|log ?in|\/login|oauth|credential|invalid api key|authenticat|401/i.test(value))
     return `${ASSISTANT_CLI_NAME} 未登录或登录已失效。请在终端运行 claude 完成登录后重试。`;
   if (/usage limit|rate limit|limit reached|429|overloaded|529/i.test(value))
@@ -269,10 +278,12 @@ export class ClaudeStreamReader {
   /** Token counts and cost from a successful `result` event, when Claude Code reports them. */
   usage: ClaudeUsage | null = null;
   /**
-   * The model refused this reply: a `refusal` stop reason anywhere in the turn's events, or Claude Code's usage-policy
-   * notice. Not a failure of the process; the caller settles the turn as a refusal instead of showing any of this text.
+   * The model refused this reply: a `refusal` stop reason on the turn's last message, or Claude Code's usage-policy notice. A stop
+   * that Claude Code asked again after is over once the next message begins (claude-refused-leg.ts). Not a failure of the process;
+   * the caller settles the turn as a refusal instead of showing any of this text.
    */
-  refused = false;
+  get refused(): boolean { return this.legs.refused; }
+  private readonly legs = new RefusedLegs();
   /** X2: the API answered something in this turn (a stream event, a message, a result, or a retry with an HTTP status). */
   answered = false;
   /** I-202: a streaming API event arrived, so the request was accepted and the login works (claude-start-gate.ts). */
@@ -336,18 +347,19 @@ export class ClaudeStreamReader {
       if (inner.type === "message_start") {
         this.foreignMessage = inner.message?.model === "<synthetic>" || typeof inner.message?.error === "string" || typeof event.error === "string";
         this.foreignText = "";
+        if (!this.foreignMessage) this.answersAgain(inner.message?.id, true);
       }
-      if (inner.type === "message_delta" && isRefusalReason(inner.delta?.stop_reason)) this.refused = true;
+      if (inner.type === "message_delta" && isRefusalReason(inner.delta?.stop_reason)) this.legs.refuse(inner.delta.stop_details?.category);
       if (inner.type === "content_block_delta" && inner.delta?.type === "text_delta"
         && typeof inner.delta.text === "string") {
         if (this.foreignMessage) {
           // Not her reply: never shown, never counted as streamed (the complete message's fallback stays). Its policy notice marks a refusal.
           if (this.foreignText.length < 2000) this.foreignText += inner.delta.text.slice(0, 2000);
-          if (REFUSAL_NOTICE.test(this.foreignText)) this.refused = true;
+          if (REFUSAL_NOTICE.test(this.foreignText)) this.legs.refuse();
           return "ok";
         }
         this.streamed = true;
-        return this.append(inner.delta.text);
+        return this.append(this.legs.words(inner.delta.text));
       }
       return "ok";
     }
@@ -356,15 +368,17 @@ export class ClaudeStreamReader {
       const blocks: any[] = Array.isArray(message.content) ? message.content : [];
       if (blocks.some(block => block && !["text", "thinking", "redacted_thinking"].includes(block.type)))
         return this.toolRequested();
-      if (isRefusalReason(message.stop_reason)) this.refused = true;
+      const notice = message.model === "<synthetic>" || typeof event.error === "string";
+      if (!notice) this.answersAgain(message.id, false);
+      if (isRefusalReason(message.stop_reason)) this.legs.refuse();
       // Partial-message deltas are the live stream; complete messages are kept
       // only as a fallback for a CLI that sent no deltas, emitted at the end.
       const text = blocks.filter(block => block?.type === "text" && typeof block.text === "string")
         .map(block => block.text).join("");
       // Claude Code's own notices (API errors, the usage-policy sentence) travel as synthetic assistant messages:
       // they are never the reply, and the policy one marks a refusal.
-      if (message.model === "<synthetic>" || typeof event.error === "string") {
-        if (REFUSAL_NOTICE.test(text)) this.refused = true;
+      if (notice) {
+        if (REFUSAL_NOTICE.test(text)) this.legs.refuse();
         return "ok";
       }
       const key = typeof message.id === "string" ? message.id : `message-${this.messageText.size}`;
@@ -373,12 +387,15 @@ export class ClaudeStreamReader {
     }
     if (event.type === "result") {
       this.finished = true;
-      if (isRefusalReason(event.stop_reason) || isRefusalReason(event.terminal_reason)) this.refused = true;
+      if (isRefusalReason(event.stop_reason) || isRefusalReason(event.terminal_reason)) this.legs.refuse();
       if (event.is_error || event.subtype !== "success") {
         const detail = typeof event.result === "string" ? event.result
           : Array.isArray(event.errors) ? event.errors.join("; ") : String(event.subtype ?? "");
-        // A refusal is not a process failure: the host settles the turn as a refusal (no technical text is kept).
-        if (this.refused || REFUSAL_NOTICE.test(detail)) { this.refused = true; return "ok"; }
+        // A refusal is not a process failure: the host settles the turn as a refusal (no technical text is kept). The request after a
+        // stop may fail for a reason of its own (quota, sign-in, a busy service): that one is said as what it is, never as "refused".
+        const notice = REFUSAL_NOTICE.test(detail) || isRefusalReason(event.stop_reason) || isRefusalReason(event.terminal_reason);
+        if (notice || (this.refused && classifyClaudeFailure(detail).kind === 'other')) { this.legs.refuse(); return this.append(this.legs.end()); }
+        if (this.refused) this.append(this.legs.end()); // words already out trail off
         this.failure = claudeFailure(detail);
         this.failureDetail = detail.slice(0, 2000);
         return "stop";
@@ -386,11 +403,17 @@ export class ClaudeStreamReader {
       this.usage = claudeUsage(event);
       if (!this.streamed) {
         const text = [...this.messageText.values()].join("");
-        if (text) return this.append(text);
+        if (text) this.append(this.legs.words(text));
       }
-      return "ok";
+      return this.failure ? "stop" : this.append(this.legs.end());
     }
+    if (event.type === "system" && event.subtype === "model_refusal_no_fallback") this.legs.refuse(event.api_refusal_category);
     return "ok";
+  }
+
+  /** After a stop Claude Code asks once more in the same turn: from here on only the new message counts. */
+  private answersAgain(id: unknown, start: boolean): void {
+    if (this.legs.begin(id, start)) { this.messageText.clear(); this.streamed = false; }
   }
 
   /**
@@ -475,7 +498,11 @@ export interface ClaudeCallLimits {
   timers?: { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void };
   /** Test seam only: the start gate (I-202, claude-start-gate.ts). The app always uses the shared one. */
   gate?: ClaudeStartGate;
+  /** The mod's folder instead of the launch's own (tests); "": without it (the second run after a refused start report). */
+  quietFolder?: string;
 }
+/** Internal: a process started with our mod reported something else loaded (claude-quiet/index.ts quietStartProblem). */
+class QuietRefused extends Error {}
 
 export async function streamClaude(
   task: ClaudeTask,
@@ -493,7 +520,12 @@ export async function streamClaude(
 ): Promise<ClaudeUsage | null> {
   claudeCallsRunning++;
   // I-222: a call refused for the implied Opus of an empty chat model runs once more without --model (electron/brain/chat-model-fallback.ts).
-  try { return await withImpliedModelFallback(task.model, signal, () => runClaudeCall(task, signal, emit, binaryOverride, leadingArgs, limits)); }
+  try { return await withImpliedModelFallback(task.model, signal, async () => {
+      try { return await runClaudeCall(task, signal, emit, binaryOverride, leadingArgs, limits); }
+      catch (error) { if (!(error instanceof QuietRefused)) throw error; }
+      return runClaudeCall(task, signal, emit, binaryOverride, leadingArgs, { ...limits, quietFolder: "" });
+    });
+  }
   finally { claudeCallsRunning--; }
 }
 
@@ -504,10 +536,11 @@ async function runClaudeCall(task: ClaudeTask, signal: AbortSignal, emit: Emit, 
   const simulated = simulatedClaudeFailure();
   if (simulated) throw simulated;
   claudeInput(task); // Validate before any process work.
-  const args = claudeArguments(task);
   // The chat slot's program and what goes in front of its arguments (chat-slot/launch.ts); a caller's own binary instead (tests).
   const launch = binaryOverride === undefined ? await chatLaunch() : null;
   const binary = binaryOverride ?? launch!.program;
+  const quietFolder = limits.quietFolder !== undefined ? limits.quietFolder || undefined : launch?.quietFolder;
+  const args = claudeArguments(task, undefined, quietFolder);
   if (launch?.leadingArgs.length) leadingArgs = [...launch.leadingArgs, ...leadingArgs];
   signal.throwIfAborted();
   // I-202: after the app starts or a long quiet stretch, one Claude Code process at a time until one has answered (claude-start-gate.ts).
@@ -572,11 +605,12 @@ async function runClaudeCall(task: ClaudeTask, signal: AbortSignal, emit: Emit, 
   const watch = board.turn(firstResponseMs + BOARD_DEADLINE_GRACE_MS, () => boardStop("no-answer"));
   watch.start();
   signal.addEventListener("abort", stop, { once: true });
-  let gateAnswered = false;
+  let gateAnswered = false, quietRefused = false;
   const consume = (line: string) => {
     if (line.length > 2_000_000) { reader.failure ||= `${ASSISTANT_NAME} 返回的数据过大。`; stop(); return; }
     let event: unknown = null;
     try { event = JSON.parse(line); } catch { /* Not an event: the reader skips it too. */ }
+    if (quietFolder && event && typeof event === "object" && quietStartProblem(event as Record<string, unknown>)) { quietRefused = true; refuseQuiet(); stop(); return; }
     const verdict = reader.consumeEvent(event as Record<string, any>);
     const why = event && typeof event === "object" ? watch.see(claudeStreamFacts(event)) : watch.verdict;
     if (reader.apiStreamed && !gateAnswered) { gateAnswered = true; pass.answered(); }
@@ -609,6 +643,7 @@ async function runClaudeCall(task: ClaudeTask, signal: AbortSignal, emit: Emit, 
       child.stdin.end(input);
     });
     signal.throwIfAborted();
+    if (quietRefused) throw new QuietRefused(); // Nothing was shown: streamClaude runs it once more, with `--safe-mode`.
     if (reader.failure) throw new ClaudeFailureError(reader.failure, reader.failureDetail, reader.unsafe);
     if (reader.refused) throw new ClaudeFailureError(CLAUDE_REFUSED_MESSAGE, "", false, "refusal");
     if (exitCode !== 0) throw new ClaudeFailureError(claudeFailure(stderr) || `${ASSISTANT_CLI_NAME} 运行失败（退出码 ${exitCode ?? "未知"}）。`, stderr.slice(0, 2000));

@@ -5,7 +5,9 @@
 .her-folder-actions li span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .her-folder-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .her-folder-note__text { font-size: 12px; color: var(--sh-text); overflow-wrap: anywhere; }
-/* I-247: the card beside her when she asked for a folder of her own (reuses the take-me-there box and button). */
+/* I-247: the card beside her when she asked for a folder of her own (reuses the take-me-there button). Small window: it stands over her and the
+   desktop, so it needs a ground of its own like the other cards; without one its words lay on her clothes (walked 12-31). The note too. */
+.her-own-folder-card, .her-folder-note { padding: 10px 12px; border: 1px solid var(--sh-line); border-radius: var(--sh-radius-m); background: var(--sh-surface); color: var(--sh-text); }
 .her-own-folder-card { display: grid; gap: 6px; }
 .her-own-folder-card p { margin: 0; font-size: 12px; color: var(--sh-text); overflow-wrap: anywhere; }
 .her-own-folder-card__title { font-weight: 600; }
@@ -15,3 +17,22 @@
 /* The quota picker sits in a .toggle-row beside a long hint; without this the flex row squeezed it until 「关」 was cut in half
    (packaged check of 531b4cbfd, 11-28). */
 #her-own-time-quota { flex: 0 0 auto; min-width: 5.5em; }
+/* 寄放她这 (left-with-her-box.ts, default off): a small box to write in, and the envelopes: two strokes for the flap, turned up when the letter is back. */
+.left-with-her { display: grid; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--sh-line); }
+.left-with-her h4, .left-with-her p { margin: 0; }
+.left-with-her__words { width: 100%; box-sizing: border-box; resize: vertical; min-height: 5.5em; line-height: 1.6; }
+.left-with-her__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.left-with-her__letters { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 10px; }
+.left-with-her__letters[hidden] { display: none; }
+.left-with-her__letter { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; }
+.left-with-her__envelope { position: relative; width: 28px; height: 19px; box-sizing: border-box; border: 1.25px solid currentColor; border-radius: 3px; overflow: hidden; opacity: .75; }
+.left-with-her__envelope::before { content: ""; position: absolute; left: 50%; top: -11.5px; width: 17px; height: 17px; border: solid currentColor; border-width: 0 1.25px 1.25px 0; transform: translateX(-50%) scaleY(.72) rotate(45deg); }
+.left-with-her__letter.is-back .left-with-her__envelope { overflow: visible; opacity: .5; }
+.left-with-her__letter.is-back .left-with-her__envelope::before { top: -8.5px; width: 16px; height: 16px; transform: translateX(-50%) scaleY(.6) rotate(225deg); }
+.left-with-her__letter.is-back .left-with-her__envelope { background: var(--sh-bg); }
+.left-with-her__about { display: grid; gap: 2px; font-size: 13px; }
+.left-with-her__about strong { font-weight: 500; }
+.left-with-her__about small { margin: 0; }
+.left-with-her__keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.left-with-her .left-with-her__text { grid-column: 2 / -1; color: var(--sh-text); margin: 2px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.7; }
+@media (max-width: 520px) { .left-with-her__letter { grid-template-columns: 30px minmax(0, 1fr); } .left-with-her__keys { grid-column: 2; justify-content: flex-start; } }

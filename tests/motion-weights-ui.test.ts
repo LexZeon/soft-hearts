@@ -1,4 +1,5 @@
 import * as uiCopy from '../src/foundation/ui-language';
+import * as pathWords from '../src/foundation/path-words';
 const { uiText, uiHtml, uiMarkup, uiTemplate } = uiCopy;
 import { MotionTrackCoverageControls } from '../src/actions/MotionTrackCoverage';
 import test, { type TestContext } from 'node:test';
@@ -76,6 +77,7 @@ function catalogFixture(): { catalog: MotionCatalog; bodies: Map<string, Buffer>
 }
 
 test('actual library UI annotates two installed assets, saves/reloads and opts into explained weighted order, then restores AND mode', async t => {
+  let ui: any; t.after(() => ui?.dispose());
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-r32-library-ui-'));
   t.after(async () => { assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
     assert.ok(path.basename(directory).startsWith('soft-r32-library-ui-')); await rm(directory, { recursive: true, force: true }); });
@@ -88,7 +90,6 @@ test('actual library UI annotates two installed assets, saves/reloads and opts i
   const store = new MotionWeightStore(sidecar, { assets: id => library.taggableAssets(id) });
   const pending: Promise<unknown>[] = [];
   const track = <T>(p: Promise<T>) => { pending.push(p); return p; };
-  let ui: any; t.after(() => ui?.dispose());
   globals(t, { onWindowVisibility: () => () => {}, motionTrackCoverageRead: async () => { throw Error('No structural read requested by annotation fixture'); }, getMotionLibrary: () => track(library.getStatus()), onMotionDownload: () => () => {},
     readMotionWeights: (pack: string, motion: string) => track(store.read(7, pack, motion)),
     invalidateMotionWeightSelection: (pack: string) => { store.invalidateSelection(7, pack); return Promise.resolve(); },
@@ -96,7 +97,7 @@ test('actual library UI annotates two installed assets, saves/reloads and opts i
   const source = await readFile(new URL('../src/actions/MotionLibrary.ts', import.meta.url), 'utf8');
   const exports = {}, context = { exports, document: (globalThis as any).document, window: (globalThis as any).window, Option: OptionElement,
     require: (name: string) => {
-      if (name === '../foundation/ui-language') return uiCopy;
+      if (name === '../foundation/ui-language') return uiCopy; if (name === '../foundation/path-words') return pathWords;
       if (name.endsWith('.css')) return {};
       if (name.endsWith('motion-catalog.json')) return fixture.catalog;
       if (name === './MotionWeights') return { MotionWeightControls };
@@ -167,6 +168,7 @@ test('late weight reads and weighted results cannot replace another selection or
 });
 
 test('changing a collapsed editor selection while save is pending revokes the old host write', async t => {
+  let ui: MotionWeightControls | null = null; t.after(() => ui?.dispose());
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-r32-selection-'));
   t.after(async () => { assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
     assert.ok(path.basename(directory).startsWith('soft-r32-selection-')); await rm(directory, { recursive: true, force: true }); });
@@ -178,7 +180,6 @@ test('changing a collapsed editor selection while save is pending revokes the ol
   const file = path.join(directory, 'motion-tag-annotations.json');
   const store = new MotionWeightStore(file, { assets: async () => { if (block) { block = false; entered(); await gate; } return assets; } });
   const pending: Promise<unknown>[] = [], track = <T>(p: Promise<T>) => { pending.push(p); return p; };
-  let ui: MotionWeightControls | null = null; t.after(() => ui?.dispose());
   globals(t, { readMotionWeights: (pack: string, id: string) => track(store.read(7, pack, id)),
     saveMotionWeights: (value: unknown) => track(store.save(7, value)),
     invalidateMotionWeightSelection: (pack: string) => { store.invalidateSelection(7, pack); return Promise.resolve(); } });

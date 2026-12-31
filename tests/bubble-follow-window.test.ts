@@ -50,7 +50,7 @@ test('whole-sentence reveal: "……" until her first sentence sounds, then each
   try {
     w.begin(); w.stream(REPLY); w.time.advance(10_000);
     assert.deepEqual(w.texts(), [''], 'only the waiting dots, though the whole reply has arrived and R27 has drained it');
-    assert.equal(w.last()?.state, 'waiting');
+    assert.equal(w.updates.filter(update => update.state).at(-1)?.state, 'waiting'); // (the last patch only says there is more to show, 2026-12-21)
     w.ui.expectAnswerSpeech('r1'); w.readout.finishReadout('r1', () => w.ui.finishAnswer(REPLY, 'r1', false, true, false));
     w.time.advance(1000);
     assert.ok(w.updates.every(update => update.text === undefined || update.text === ''), 'speech expected and readout finished never empty or fill the held bubble');

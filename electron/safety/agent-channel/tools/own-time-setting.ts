@@ -13,6 +13,8 @@ export function ownTimeQuotaNeedsConsent(shown: unknown, value: unknown): boolea
   return quotaRaises(shown === null || shown === undefined ? 'off' : ownTimeQuotaOf(shown), ownTimeQuotaOf(value));
 }
 
+/** The newest pieces an agent sees: with twenty, and the user's dozen characters, the whole list was over the result limit. */
+export const OWN_TIME_PIECES_LISTED = 10;
 /** list_settings' `ownTime`: the quota, this week, and each piece by name, who started it, how it ended, her mark and its letters. */
 export function ownTimeChannelView(view: OwnTimeView | null) {
   if (!view) return null;
@@ -21,7 +23,8 @@ export function ownTimeChannelView(view: OwnTimeView | null) {
     week: { lettersLeft: view.week.remaining, lettersInAll: view.week.available, carried: view.week.carried, resetsAt: new Date(view.week.resetsAt).toISOString(), followsSubscription: view.week.source === 'subscription' },
     subscriptionUsed: view.subscription ? view.subscription.used : null,
     lastSkip: view.lastSkip?.reason ?? null,
-    pieces: view.rows.slice(0, 20).map(row => ({ at: new Date(row.at).toISOString(), kind: row.kind, name: row.name, by: row.by === 'you' ? 'user-asked' : row.special ? 'special-day' : 'her',
+    piecesInAll: view.rows.length,
+    pieces: view.rows.slice(0, OWN_TIME_PIECES_LISTED).map(row => ({ at: new Date(row.at).toISOString(), kind: row.kind, name: row.name, by: row.by === 'you' ? 'user-asked' : row.special ? 'special-day' : 'her',
       status: row.status, ...(row.why ? { why: row.why } : {}), ...(row.disposition ? { mark: row.disposition } : {}), letters: row.letters, ...(row.estimated ? { estimated: true } : {}),
       ...(row.withdrawn ? { withdrawn: true } : {}) })),
     how: '额度用 set_setting 的 her_own_time_quota 改：打开和调大要用户原话，会弹窗；调小和关掉直接改。暂停、范围和收回某一件只能用户自己在控制窗口「她自己的时间」里点。',

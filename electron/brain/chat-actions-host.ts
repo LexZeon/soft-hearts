@@ -14,8 +14,8 @@ export interface ChatActionHostPorts {
   modelPath(): string | null;
   /** What the character page reads for the current model (I-024 view) and its stored fit scores; null when not known yet. */
   read(): Promise<{ view: ModelCapabilityView; fits: MotionFitRecord | null } | null>;
-  /** One cue to the stage (electron/actions/her-action-host.ts play); its answer only goes to the developer log. */
-  play(action: HerActionId): Promise<HerActionPlayResult>;
+  /** One cue to the stage (electron/actions/her-action-host.ts play); its answer only goes to the developer log. `turn`: the reply that picked it (Codex T-1738). */
+  play(action: HerActionId, turn?: string): Promise<HerActionPlayResult>;
   /** She is speaking a reply (or about to): a mouth shape waits for the end. */
   speaking(): boolean;
   /** Her mood view (expressions switch, phase, card intensity); only the internal channel's request asks for it. Null: not ready. */
@@ -98,8 +98,11 @@ export class ChatActionHost {
     return task;
   }
 
-  /** Her pick: one cue now, or (a mouth shape while she speaks) once she has been quiet for a moment. A later pick replaces it. */
-  request(word: ChatActionWord, hers = true): void {
+  /**
+   * Her pick: one cue now, or (a mouth shape while she speaks) once she has been quiet for a moment. A later pick replaces it. `turn`: the reply
+   * that picked it (her tail's or the judgment's), carried on the cue so the stage keeps one owner per wrist within that reply (Codex T-1738).
+   */
+  request(word: ChatActionWord, hers = true, turn?: string): void {
     this.cancel();
     const action = CHAT_ACTION_OF[word];
     if (!action) return;
@@ -109,7 +112,7 @@ export class ChatActionHost {
     const send = () => {
       this.waiting = null; this.waitingWord = null;
       if (spaced()) return;
-      void this.ports.play(action).then(result => { this.played(word, result.status); this.note(word, result.status + (result.detail ? ` ${result.detail}` : '')); if (hers) this.noted(word, gestureAnswerOf(result.status), waited > 0, result.status === 'busy' ? gestureBusyWhyOf(result.detail) : undefined, result.how ? { how: result.how, ...(result.waitedMs !== undefined ? { waitedMs: result.waitedMs } : {}) } : undefined); },
+      void this.ports.play(action, turn).then(result => { this.played(word, result.status); this.note(word, result.status + (result.detail ? ` ${result.detail}` : '')); if (hers) this.noted(word, gestureAnswerOf(result.status), waited > 0, result.status === 'busy' ? gestureBusyWhyOf(result.detail) : undefined, result.how ? { how: result.how, ...(result.waitedMs !== undefined ? { waitedMs: result.waitedMs } : {}) } : undefined); },
         () => { this.note(word, 'error'); if (hers) this.noted(word, 'failed', waited > 0); });
     };
     if (!chatActionWaitsForSpeech(word) || !this.speaking()) { send(); return; }
@@ -160,7 +163,7 @@ export class ChatActionHost {
     this.played(word, result.status);
     const missing = result.missing ?? [];
     switch (result.status) {
-      case 'played': return out('played', '已经做了一次');
+      case 'played': return out('played', '已经开始做了'); // played: its first frame was written (not done, not seen: Codex T-1721, T-1763)
       case 'missing': return out('cannot', `这个模型做不了，缺：${missing.length ? missing.join('、') : '所需的部位'}`, missing);
       case 'unfit': return out('cannot', '打分判这个动作放在这个模型上不合适，不播');
       case 'busy': return out('busy', '她正忙着别的动作或表情，这次没做');

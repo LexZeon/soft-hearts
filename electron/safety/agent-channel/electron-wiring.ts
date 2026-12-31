@@ -8,18 +8,19 @@ import { agentRunner } from './agent-runner';
 import { MemoryRecycleBin } from '../../memory';
 import { createAppTools, settingExtras } from './app-tools';
 import { createHostBridge, liveWindow, type AgentHostWiring } from './bridge';
-import { channelLinkFor } from './link-slot';
+import { channelLinkFor, setupProgramWord } from './link-slot';
 import { writeChannelSetupIfWanted } from './setup-file';
 import { buildDiagnostics, type DiagnosticFacts } from './diagnostics';
 import { AgentChannelHost, type AgentLinkCheck } from './host';
 import { createMemoryBridge, type RecoverableMemoryWiring } from './memory-bridge';
+import { confirmDialogWords } from './dialog-words';
 import { AgentConfirmLock, type AgentConfirmRequest, type AgentConfirmText, type AgentToolDefinition } from './registry';
 import { chatSettingApplier } from '../../brain/chat-settings';
 import type { ChatSettingApplier, ChatSettingFacts } from '../../brain';
 import { senseCardApplier } from '../../senses';
 import type { ShimLaunch } from './setup-text';
 import type { AgentChannelNotice, AgentToolDescriptor } from '../../../shared/safety/agent-channel';
-import { resolveUiLanguage } from '../../../shared/foundation/ui-language';
+import { resolveUiLanguage, uiCopy } from '../../../shared/foundation/ui-language';
 import { createAssistant, handbookDocsRoot } from '../assistant/electron-wiring';
 import { handbookDocsReader } from '../assistant/docs';
 import type { AssistantService } from '../assistant/service';
@@ -87,9 +88,7 @@ export function shimLaunch(profileDirectory: string): ShimLaunch {
 
 async function confirmWithDialog(parent: BrowserWindow | null, request: AgentConfirmRequest, signal: AbortSignal): Promise<boolean> {
   const options: MessageBoxOptions = {
-    type: 'question', title: `soft hearts · ${SLOT_AGENTS.channel.name} 的请求`, message: request.title,
-    detail: `${request.detail}\n\n来自 ${SLOT_AGENTS.channel.name}（内部通道：${request.toolTitle}）。${Math.round(request.timeoutMs / 1000)} 秒内不回应视为拒绝。`,
-    buttons: request.buttons ? [...request.buttons] : ['拒绝', '允许'], defaultId: 0, cancelId: 0, noLink: true, signal,
+    type: 'question', ...confirmDialogWords(request), defaultId: 0, cancelId: 0, noLink: true, signal,
   };
   const result = parent && !parent.isDestroyed() && parent.isVisible() && !parent.isMinimized()
     ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
@@ -98,8 +97,8 @@ async function confirmWithDialog(parent: BrowserWindow | null, request: AgentCon
 
 /** I-014: shown once after a change 三方互通 let through without its dialog; nothing waits for it. */
 function informWithDialog(parent: BrowserWindow | null, text: AgentConfirmText): void {
-  const options: MessageBoxOptions = { type: 'info', title: `soft hearts · 由 ${SLOT_AGENTS.channel.name} 操作`, message: text.title, detail: text.detail,
-    buttons: ['知道了'], defaultId: 0, cancelId: 0, noLink: true };
+  const options: MessageBoxOptions = { type: 'info', title: uiCopy('soft hearts · 由 {0} 操作', SLOT_AGENTS.channel.name), message: text.title, detail: text.detail,
+    buttons: [uiCopy('知道了')], defaultId: 0, cancelId: 0, noLink: true };
   const shown = parent && !parent.isDestroyed() && parent.isVisible() && !parent.isMinimized()
     ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
   void shown.catch(() => {});
@@ -130,6 +129,9 @@ export function createAgentChannel(wiring: AgentChannelWiring): AgentChannelHost
   // I-246 shared pieces (item 8): an edition whose agent registered the channel at install time gets agent-channel-setup.json in its own
   // profile (server name, JSON, YAML, folder, time; no token: setup-file.ts). The Claude edition registers by itself and writes none.
   void writeChannelSetupIfWanted(linkSlot.mode, { profileDirectory: wiring.profileDirectory, launch: launch(), name });
+  // I-272 step 1b: the line to copy names the agent's program the way a terminal needs it: the full path the app found when the bare
+  // command would not be found there (a Mac whose only copy sits inside a desktop app). Unknown until the program was looked for.
+  let programWord: string | undefined;
   channel = new AgentChannelHost({
     profileDirectory: wiring.profileDirectory,
     tools, extraDescriptors: wiring.extraTools?.descriptors,
@@ -140,7 +142,7 @@ export function createAgentChannel(wiring: AgentChannelWiring): AgentChannelHost
     publishNotice,
     // I-025 体验记录: a user-words call names the item, the value and how long the words were (never the words).
     wordsUsed: use => { try { wiring.wordsUsed?.(use); } catch { /* A record never undoes a change. */ } },
-    setup: () => linkSlot.setup(launch(), name),
+    setup: () => linkSlot.setup(launch(), name, programWord),
     linkChecked: check => wiring.linkChecked?.(check),
     recycle: () => ({ days: bin?.retentionDays ?? 7, entries: bin?.summaries() ?? [] }),
     // I-014: the user's own agent, found by the channel slot's agent (I-246 shared pieces, item 2: electron/brain/agent-program/; for
@@ -149,6 +151,7 @@ export function createAgentChannel(wiring: AgentChannelWiring): AgentChannelHost
     linkClaudeCode: async (force, autoRegistered, repoint) => {
       const agent = SLOT_AGENTS.channel;
       const found = await findAgentProgram(agent).catch(() => ({ status: 'missing', path: null }));
+      programWord = setupProgramWord(linkSlot.mode, agent.command, found.path);
       const runner = found.status === 'found' && found.path ? agentRunner(found.path, agentEnvironment(agent.id), agentRunGate(agent.id)) : null;
       return linkSlot.link({ name, launch: launch(), force, runner, profileDirectory: wiring.profileDirectory, appDataDirectory: app.getPath('appData'),
         registeredBefore: autoRegistered.includes(name), repointPending: repoint.pending.includes(name), journal: pending => repoint.mark(name, pending) });
@@ -156,6 +159,14 @@ export function createAgentChannel(wiring: AgentChannelWiring): AgentChannelHost
   });
   current = channel;
   const host = channel;
+  // The same before the first look (三方互通 may be off, and then nothing looks): the panel shows the line either way. Off Windows only:
+  // there the word is always the bare command, and nothing more is looked for at start than before.
+  if (linkSlot.mode === 'install' && process.platform !== 'win32') {
+    void findAgentProgram(SLOT_AGENTS.channel).then(found => {
+      const word = setupProgramWord(linkSlot.mode, SLOT_AGENTS.channel.command, found.path);
+      if (word !== programWord) { programWord = word; host.refresh(); }
+    }, () => { /* not found: the bare command stays */ });
+  }
   // Chat settings cards apply through the same set_setting tool, tiers and dialog (not the external switch, and never
   // without the dialog: 三方互通 does not reach what is read out of her chat).
   wiring.chatSettings?.connect(chatSettingApplier(chatTools, { confirm, confirmLock,
@@ -195,7 +206,7 @@ export function createAgentChannel(wiring: AgentChannelWiring): AgentChannelHost
   // I-246 shared pieces (item 4): without the assistant there is no conversion, and its two window handlers answer with the sentence.
   const conversionWiring = wiring.conversion;
   conversion = conversionOrLacking(!!conversionWiring, !!assistant, editionLacksText('assistant'), wiring.register, () => createConversion({ profileDirectory: wiring.profileDirectory, wiring: conversionWiring!, settings: () => bridge.settings(),
-    saveSettings: (next, guard) => bridge.saveSettings(next, guard), modelChoice: () => assistant!.currentPrefs, emit: view => assistant!.conversionChanged(view),
+    saveSettings: (next, guard, seen) => bridge.saveSettings(next, guard, seen), modelChoice: () => assistant!.currentPrefs, emit: view => assistant!.conversionChanged(view),
     register: wiring.register, send: text => assistant!.send(text), uiLanguage }));
   currentConversion = conversion;
   app.once('before-quit', () => { void host.dispose(); });

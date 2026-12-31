@@ -69,6 +69,16 @@ export function readIdleGesture(value: unknown): IdleGestureView | null {
   return { cueId: v.cueId, kind: v.kind, shape: v.shape as IdleShapeId, side: v.side, amplitude: v.amplitude, eyes: v.eyes, pace: v.pace, smile: v.smile };
 }
 
+/**
+ * I-302（shared/behaviors/motion-style/join.ts）：她的动法——幅度乘 size、快慢除以 speed（pace 越大越慢），仍在 readIdleGesture 的范围里
+ * （幅度最多 0.2、快慢 0.5～2）。挑哪一种样子不变。都是 1 时原样交回同一个对象。
+ */
+export function styledIdleGesture(view: IdleGestureView, size: number, speed: number): IdleGestureView {
+  if ((size === 1 && speed === 1) || !Number.isFinite(size) || !Number.isFinite(speed) || speed <= 0) return view;
+  if (!view || !within(view.amplitude, 0, 0.2) || !within(view.pace, 0.5, 2)) return view; // one the stage would refuse stays refused
+  return { ...view, amplitude: Math.min(0.2, Math.max(0, view.amplitude * size)), pace: Math.min(2, Math.max(0.5, view.pace / speed)) };
+}
+
 /** 一个样子此刻（开始后 `age` 秒）的头和眼睛偏移。 */
 export function sampleIdleGesture(view: IdleGestureView, age: number): { x: number; y: number; z: number; eyeYaw: number; eyePitch: number; done: boolean } {
   const line = IDLE_GESTURE_TIMELINES[view.shape], t = age / view.pace;

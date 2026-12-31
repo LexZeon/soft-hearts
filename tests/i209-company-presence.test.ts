@@ -5,6 +5,7 @@
 // and says so, a switch of who you talk with keeps the same people, and nothing crosses outside the window she is shown in.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { senseApi } from './helpers/panel-senses';
 import { CompanyChoice, COMPANY_MAX_PRESENT, UNBOUND_COMPANY_REQUESTS, type CompanyCard } from '../shared/unbound/company';
 import { UnboundHost, type UnboundIpcEvent, type UnboundWindowLike } from '../electron/unbound/host';
 import { unboundSource } from '../electron/unbound/source';
@@ -185,7 +186,7 @@ test('the panel: 「谁在场」 lists the one you talk with first (no button), 
   const root = document.createElement('section'); root.id = 'panel'; const button = document.createElement('button');
   document.body.append(button, root);
   const choice = new CompanyChoice(), sent: [string, boolean][] = [];
-  const api = { senses: async () => ({ camera: true, microphone: true, screen: true, audio: true }), panel: async () => {},
+  const api = { ...senseApi(), panel: async () => {},
     screenSourceMenu: async () => ({ choice: null, entries: [] }), chooseScreenSource: async () => ({ choice: null }),
     company: async () => choice.look('gene', CARDS, true),
     setCompany: async (id: string, on: boolean) => { sent.push([id, on]); choice.set(id, on, 'gene', CARDS); return choice.look('gene', CARDS, true); } };

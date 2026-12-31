@@ -65,6 +65,17 @@ export class SpeechSpan {
   /** 停止、清空、出错（不给 id 就是当前那条）：这条算结束，不再报说完（调用的人自己马上放手）。 */
   cancel(replyId?: string): void { if (this.span && (replyId === undefined || replyId === this.span.id)) this.span.finished = true; }
 
+  /**
+   * 她还在说这条回复吗（只读，不消耗"说完"那一下，每帧问都一样）。说完、取消、只演不说、没有回复：false。
+   * 原地轻抱的"说着话就抱着"读这个（Codex T-1814：读 !ended() 时，说完那一下被别人先拿走或拿过一次后，就一直像还在说，抱到上限）。
+   */
+  speaking(now: number): boolean {
+    const span = this.span;
+    if (!span || span.finished || span.performanceOnly) return false;
+    const at = this.endsAt();
+    return at === null || now < at;
+  }
+
   /** 这条回复刚刚说完了吗？每条回复最多真一次。 */
   ended(now: number): boolean {
     const at = this.endsAt();

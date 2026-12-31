@@ -53,14 +53,15 @@ export abstract class WindowStageMotions extends WindowStageGames {
   expressionSupport(recipe: ExpressionRecipe): ExpressionSupport {
     return WindowReactions.support(recipe, this.showCapabilities(), this.lifeOn(), uiText('开发者面板里的“程序化小动作与表情”关着，打开后才能预览。'));
   }
-  /** E1: 惊喜 / 害羞 on this stage now, on whatever model is loaded (missing parts are skipped). Null for anything but the two recipes. */
+  /** E1: 惊喜 / 害羞 on this stage now, on whatever model is loaded (missing parts are skipped). Null for anything but the two recipes. Hidden or covered: what it could show is said, nothing starts. */
   playExpression(recipe: unknown, strength?: number): ReturnType<S['playExpression']> {
-    const result = this.reactions.playExpression(recipe, strength, value => this.expressionSupport(value), this.motionOwner());
+    const result = this.reactions.playExpression(recipe, strength, value => this.expressionSupport(value), this.gameView().shown ? this.motionOwner() : null);
     if (result?.usable) this.wakePace('preview');
     return result;
   }
-  /** I-037: one reaction cue from the host (the companion's performers decide; a running show is never restarted). */
+  /** I-037: one reaction cue from the host (the companion's performers decide; a running show is never restarted). Hidden or covered: 'busy', the host asks again for a moment and then lets it go. */
   playReaction(cue: unknown): ReturnType<S['playReaction']> {
+    if (!this.gameView().shown) return 'busy';
     const result = this.reactions.playReaction(cue, value => this.expressionSupport(value), this.motionOwner());
     if (result === 'played') this.wakePace('preview');
     return result;

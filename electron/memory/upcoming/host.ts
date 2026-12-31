@@ -2,7 +2,8 @@
 //  - mark a chat segment "may record" when the user's recording switch is on for all of it (turnBegun, from MemoryStore.onTurnBegun);
 //  - hand the notebook its hooks (marked / noted / dropped / survivors): the note call of a marked segment carries one extra question, and the
 //    plans in its answer go into the list of the segment's own character (electron/memory/upcoming/book.ts, files of their own: store.ts);
-//  - turning the switch off by hand wipes every mark (every list file is deleted by the user profile store at the same moment, via UpcomingPort.purgeAll);
+//  - while the switch is off nothing is read, asked or noted, and everything stays on the disk; the user's own 「把已经记下的也删掉」 wipes every mark
+//    (eraseMarks) and every list (UpcomingStore.purgeAll): docs/claude/2026-12-25-off-is-not-delete.md;
 //  - once in a while let plans that were never asked about expire and old closed ones leave.
 // Nothing here reads a message except the marked segment's own note answer, in memory, to find the plans; nothing is logged but counts.
 
@@ -17,6 +18,7 @@ import type { NotebookUpcomingHooks } from '../memory-notes/host';
 import { UpcomingAsk, type UpcomingAskDeps } from './ask';
 import { EarlyUpcoming, type EarlyUpcomingDeps } from './early';
 import { UpcomingMarks } from './marks';
+import type { SaidAt } from './said-at';
 
 export interface UpcomingHostDeps {
   /** The profile files' directory (the marks file sits beside them). */
@@ -36,7 +38,9 @@ export interface UpcomingHostDeps {
    */
   early?: Pick<EarlyUpcomingDeps, 'archive' | 'write' | 'userBusy' | 'modelBusy' | 'lastActivityAt' | 'tickMs' | 'localDay' | 'knobs'>;
   /** Steps 2 and 3: asking once a plan's time has come (electron/memory/upcoming/ask.ts). Absent: she never asks. */
-  ask?: Pick<UpcomingAskDeps, 'hour' | 'asleep' | 'userState' | 'random' | 'knobs'>;
+  ask?: Pick<UpcomingAskDeps, 'hour' | 'asleep' | 'userState' | 'hurt' | 'language' | 'random' | 'knobs'>;
+  /** When each message was said (./said-at.ts); absent: time words are read from the start of the segment. */
+  saidAt?: SaidAt;
   now?(): number;
   /** How often plans are settled (default 30 minutes; also once at start). */
   settleMs?: number;
@@ -57,7 +61,7 @@ export class UpcomingHost {
     this.ask = deps.ask ? new UpcomingAsk({ ...deps.ask, book: deps.book, recording: () => deps.recording(), changed: () => deps.changed?.(),
       journal: (event, count) => deps.journal?.(event, count), now: deps.now }) : null;
     this.early = deps.early ? new EarlyUpcoming({ ...deps.early, recording: () => deps.recording(), marked: id => this.marks.has(id), scopeOf: key => deps.scopeOf(key),
-      book: deps.book, reject: rejectText, changed: () => deps.changed?.(), journal: (event, count, via) => deps.journal?.(event, count, via), now: deps.now }) : null;
+      book: deps.book, reject: rejectText, saidAt: deps.saidAt, changed: () => deps.changed?.(), journal: (event, count, via) => deps.journal?.(event, count, via), now: deps.now }) : null;
   }
 
   async start(): Promise<void> {
@@ -69,8 +73,8 @@ export class UpcomingHost {
 
   /**
    * A user message began (or went on in) the chat segment `recordId`. First message of a segment: marked only if the switch is on now. Later
-   * message: the switch is off now, so the segment was not recorded as a whole any more: the mark goes. (Turning the switch off by hand wipes
-   * every mark anyway; this covers the switch being off at the moment of a message without a hand turning it off, e.g. no profile ready.)
+   * message: the switch is off now, so the segment was not recorded as a whole any more: the mark goes. Segments
+   * nothing was said in meanwhile keep theirs.
    */
   turnBegun(info: { recordId: string; first: boolean }): void {
     try {
@@ -82,7 +86,7 @@ export class UpcomingHost {
 
   hooks(): NotebookUpcomingHooks {
     return {
-      marked: id => this.marks.has(id),
+      marked: id => this.deps.recording() && this.marks.has(id), // off: a note written now is not asked about plans
       noted: info => this.noted(info),
       dropped: ids => this.dropped(ids),
       survivors: ids => this.survivors(ids),
@@ -95,7 +99,7 @@ export class UpcomingHost {
     if (!this.deps.recording() || !this.marks.has(info.recordId)) return;
     const scope = this.deps.scopeOf(info.scope);
     if (!scope) return;
-    const items = extractUpcoming(info.raw, info.messages, { at: info.at, reject: rejectText });
+    const items = extractUpcoming(info.raw, this.deps.saidAt?.(info.recordId, info.scope, info.messages) ?? info.messages, { at: info.at, reject: rejectText });
     if (!items.length) return;
     void this.deps.book.add({ from: info.recordId, items, scope }).then(added => {
       if (added > 0) { this.deps.journal?.('recorded', added, 'note'); this.deps.changed?.(); }
@@ -120,8 +124,10 @@ export class UpcomingHost {
     try { return book.recentIds?.(since) ?? []; } catch { return []; }
   }
 
-  /** The user turned recording off by hand: every mark is deleted at once (the list files are deleted by the profile store at the same moment). */
-  recordingOff(): Promise<void> { this.early?.recordingOff(); return this.marks.wipe(); }
+  /** The user turned recording off: a call under way is abandoned. The marks and the lists stay, unread. */
+  recordingOff(): void { this.early?.recordingOff(); }
+  /** The user chose to delete what was recorded: every mark goes. */
+  eraseMarks(): Promise<void> { return this.marks.wipe(); }
 
   settle(): void {
     void this.deps.book.settle().then(expired => { if (expired > 0) { this.deps.journal?.('expired', expired); this.deps.changed?.(); } }).catch(() => undefined);

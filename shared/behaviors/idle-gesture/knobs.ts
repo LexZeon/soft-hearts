@@ -86,7 +86,7 @@ export const IDLE_GESTURE_KNOBS: IdleGestureKnobs = Object.freeze<IdleGestureKno
     // 用户可能怎么说：她老抬眼看我／她都不看我
     // 怎么调：太多/太少 → base（多常用，0 = 不用它）；太厉害/太轻 → amplitude（幅度范围，弧度）；太快/太慢 → pace
     lift: { label: '抬眼看你', base: { look: 1.4, motion: 0.5 }, amplitude: [0.03, 0.05], pace: [0.9, 1.15],
-      mood: { longing: 1.8, close: 1.4, sad: 1.2, happy: 1.1, relieved: 1.2, upset: 0.7 },
+      mood: { longing: 1.8, close: 1.4, sad: 1.8, happy: 1.1, relieved: 1.2, upset: 0.7 },
       now: { close: 1.3, wistful: 1.4 }, personality: { close: 0.6 }, moments: { bored: 1.4, pat: 1.2 } },
     // 用户可能怎么说：她老伸脖子／伸得太夸张了
     // 怎么调：太多/太少 → base（多常用，0 = 不用它）；太厉害/太轻 → amplitude（幅度范围，弧度）；太快/太慢 → pace
@@ -129,8 +129,8 @@ export const IDLE_GESTURE_KNOBS: IdleGestureKnobs = Object.freeze<IdleGestureKno
     // 怎么调：多久以内算"不久前被摸过头"（毫秒）
     pat: { label: '不久前被摸过头', withinMs: 10 * 60_000 },
     // 用户可能怎么说：捏完脸好一会儿了，她还当是刚被捏过
-    // 怎么调：多久以内算"不久前被捏过脸"（毫秒）
-    pinch: { label: '不久前被捏过脸', withinMs: 10 * 60_000 },
+    // 怎么调：多久以内算"不久前被捏过"（脸或头发；毫秒）
+    pinch: { label: '不久前被捏过', withinMs: 10 * 60_000 },
     // 用户可能怎么说：喂完点心好一会儿了，她还当是刚吃过
     // 怎么调：多久以内算"不久前吃过点心"（毫秒）
     food: { label: '不久前吃过点心', withinMs: 10 * 60_000 },

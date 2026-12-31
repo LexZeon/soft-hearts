@@ -1,10 +1,11 @@
 // The install makes one desktop shortcut (scripts/desktop-shortcut.ps1, also reachable as setup.ps1 -DesktopShortcut).
 // Every test writes into a temporary folder passed as -DesktopFolder: no real desktop is read or written.
-// A .lnk is read back through the same WScript.Shell COM object the script uses; where it is unavailable the tests skip.
+// A .lnk is read back through the same shell link object the script uses (Shell.Application). The temporary folder's name has characters
+// no system code page holds, so a script that goes back to code-page paths fails here on any Windows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { ICO_SIZES } from '../scripts/make-app-icon.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -19,21 +20,27 @@ const windows = process.platform === 'win32';
 const powershell = path.join(process.env.WINDIR ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const skip = !windows || !existsSync(powershell);
 
-const run = (file: string, args: string[]) => spawnSync(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file, ...args], { encoding: 'utf8', timeout: 90000 });
+const run = (file: string, args: string[]) => spawnSync(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file, ...args], { encoding: 'utf8', timeout: 180_000 });
 const create = (folder: string, extra: string[] = []) => run(script, ['-Action', 'Create', '-DesktopFolder', folder, '-ProjectRoot', root, ...extra]);
 const remove = (folder: string) => run(script, ['-Action', 'Remove', '-DesktopFolder', folder, '-ProjectRoot', root]);
 
 /** Reads a .lnk back through COM (written to a temp .ps1 so no quoting of a path with spaces is needed). */
-function readLink(file: string): { target: string; workingDirectory: string; description: string; icon: string; windowStyle: number } | null {
+function readLink(file: string): { target: string; workingDirectory: string; description: string; icon: string; windowStyle: number } {
   const reader = path.join(path.dirname(file), '..', 'read-link.ps1');
   const out = reader + '.json';
   // The answer goes through a UTF-8 file: the console code page would garble the Chinese in a path.
-  writeFileSync(reader, "param([string]$File, [string]$Out)\n$l = (New-Object -ComObject WScript.Shell).CreateShortcut($File)\n$json = [pscustomobject]@{target=$l.TargetPath;workingDirectory=$l.WorkingDirectory;description=$l.Description;icon=$l.IconLocation;windowStyle=$l.WindowStyle} | ConvertTo-Json -Compress\n[IO.File]::WriteAllText($Out, $json, (New-Object Text.UTF8Encoding $false))\n");
+  writeFileSync(reader, "param([string]$File, [string]$Out)\n" + SHELL_LINK
+    + "$icon = ''; $index = $l.GetIconLocation([ref]$icon)\n"
+    + "$json = [pscustomobject]@{target=$l.Path;workingDirectory=$l.WorkingDirectory;description=$l.Description;icon=\"$icon,$index\";windowStyle=$l.ShowCommand} | ConvertTo-Json -Compress\n"
+    + "[IO.File]::WriteAllText($Out, $json, (New-Object Text.UTF8Encoding $false))\n");
   const result = run(reader, [file, out]);
-  return result.status === 0 ? JSON.parse(readFileSync(out, 'utf8')) : null;
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  return JSON.parse(readFileSync(out, 'utf8'));
 }
+/** $l = the link object of $File. */
+const SHELL_LINK = "$l = (New-Object -ComObject Shell.Application).NameSpace([string](Split-Path -Parent $File)).ParseName([string](Split-Path -Leaf $File)).GetLink\n";
 function withDesktop(body: (folder: string) => void) {
-  const outer = mkdtempSync(path.join(tmpdir(), 'sh shortcut 测试 '));
+  const outer = mkdtempSync(path.join(tmpdir(), 'sh shortcut 测试 한글 🌸 '));
   const folder = path.join(outer, 'Desktop');
   mkdirSync(folder);
   try { body(folder); } finally { rmSync(outer, { recursive: true, force: true }); }
@@ -71,7 +78,6 @@ test('Create makes the shortcut in the given folder with the launcher as target 
     const result = create(folder);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const link = readLink(path.join(folder, SOURCE_SHORTCUT_NAME));
-    if (!link) return;
     assert.equal(link.target.toLowerCase(), path.join(root, 'start-soft-hearts.cmd').toLowerCase());
     assert.equal(link.workingDirectory.toLowerCase(), root.toLowerCase());
     assert.equal(link.windowStyle, 7, 'starts minimised: no console window in front of her');
@@ -89,7 +95,6 @@ test('Create again from another folder repoints its own shortcut (an update keep
     const result = run(script, ['-Action', 'Create', '-DesktopFolder', folder, '-ProjectRoot', other]);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const link = readLink(path.join(folder, SOURCE_SHORTCUT_NAME));
-    if (!link) return;
     assert.equal(link.workingDirectory.toLowerCase(), other.toLowerCase());
   });
 });
@@ -99,7 +104,7 @@ test('a different shortcut of the same name is not overwritten: exit 2, bytes un
     const file = path.join(folder, SOURCE_SHORTCUT_NAME);
     // Make a foreign shortcut (no marker) through the same COM object.
     const maker = path.join(path.dirname(folder), 'make.ps1');
-    writeFileSync(maker, "param([string]$File)\n$l = (New-Object -ComObject WScript.Shell).CreateShortcut($File)\n$l.TargetPath = $env:WINDIR + '\\notepad.exe'\n$l.Description = 'someone else'\n$l.Save()\n");
+    writeFileSync(maker, "param([string]$File)\n[IO.File]::WriteAllBytes($File, (New-Object byte[] 0))\n" + SHELL_LINK + "$l.Path = $env:WINDIR + '\\notepad.exe'\n$l.Description = 'someone else'\n$l.Save()\n");
     assert.equal(run(maker, [file]).status, 0);
     const before = readFileSync(file);
     const refused = create(folder);
@@ -110,7 +115,19 @@ test('a different shortcut of the same name is not overwritten: exit 2, bytes un
     assert.deepEqual(readFileSync(file), before, 'Remove must leave a shortcut it did not make');
     assert.equal(create(folder, ['-Force']).status, 0);
     const link = readLink(file);
-    if (link) assert.match(link.description, /desktop-shortcut\.ps1/);
+    assert.match(link.description, /desktop-shortcut\.ps1/);
+  });
+});
+
+test('a folder of the shortcut\'s name is not success: exit 1, nothing put inside it', { skip: skip || skipUnlessClaudeEdition() }, () => {
+  withDesktop(folder => {
+    const inTheWay = path.join(folder, SOURCE_SHORTCUT_NAME);
+    mkdirSync(inTheWay);
+    const result = create(folder);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /no shortcut was made/);
+    assert.deepEqual(readdirSync(inTheWay), []);
+    assert.deepEqual(readdirSync(folder), [SOURCE_SHORTCUT_NAME], 'no half-made file is left beside it');
   });
 });
 

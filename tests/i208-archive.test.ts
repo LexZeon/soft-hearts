@@ -11,12 +11,13 @@ import { userProfileScopeId } from '../electron/memory/user-profile';
 import { MEMORY_NOTES_FILE } from '../electron/memory/memory-notes/store';
 import { archiveSection, type RawArchiveItem } from '../electron/memory/archive/search';
 import { registerCharacterArchive } from '../electron/wiring/character-archive-wiring';
-import { ARCHIVE_KINDS, ARCHIVE_LIMITS, parseArchiveRequest, type CharacterArchiveView } from '../shared/memory/archive';
+import { ARCHIVE_KINDS, ARCHIVE_LIMITS, ARCHIVE_SHOWN_CHARACTER, parseArchiveRequest, type CharacterArchiveView } from '../shared/memory/archive';
 import { memoryProviderScope } from '../electron/brain/companion';
 import { forgettableProviderScopes } from '../electron/cards/character-forget';
 import { CharacterArchivePanel } from '../src/cards/CharacterArchive';
 import { setUiLanguage } from '../shared/foundation/ui-language';
 import { daysAgoKey, filesOf, makeFixture, provider, providerScope, withDirectory, type Fixture } from './helpers/convert-fixture';
+import { until } from './helpers/until';
 
 const MILESTONE = { name: '这一单', notYet: '还没签收', reached: '已签收' };
 
@@ -48,11 +49,11 @@ async function twoCharacters(directory: string): Promise<{ fixture: Fixture; oth
   await profiles.settled?.();
   const touched: string[] = [];
   const ports: ArchivePorts = {
-    profileDirectory: directory,
+    profileDirectory: directory, shown: () => fixture.cards.getActive().id,
     card: id => { touched.push(`card:${id}`); const card = fixture.cards.publicState().cards.find(item => item.id === id); return card ? { milestone: id === other ? MILESTONE : undefined } : undefined; },
     providerScopes: id => { touched.push(`scopes:${id}`); return [...new Set([...forgettableProviderScopes(provider, memoryProviderScope), ...companion.memory.providerScopesOf(id)])]; },
     noteScope: scope => companion.memory.noteScope(scope), noteSegments: now => companion.memory.noteSegments(now),
-    relationship: id => companion.relationship.snapshot(id), now: () => Date.now(),
+    relationship: id => companion.relationship.snapshot(id), recording: () => true, now: () => Date.now(),
   };
   return { fixture, other, reader: new CharacterArchiveReader(ports), ports, touched };
 }
@@ -115,7 +116,7 @@ test('a character id that is not one of her cards opens no file and answers empt
 }));
 
 test('the milestone: only a card that declares one shows it, with the card\'s words and the local date', async () => withDirectory(async directory => {
-  const { other, reader, fixture, touched } = await twoCharacters(directory);
+  const { other, reader, ports, fixture, touched } = await twoCharacters(directory);
   const open = await reader.read({ characterId: other });
   assert.deepEqual(open.milestone, { ...MILESTONE, done: false, date: null });
   assert.equal(texts(open, 'milestone'), '这一单|还没签收');
@@ -128,6 +129,9 @@ test('the milestone: only a card that declares one shows it, with the card\'s wo
   touched.length = 0;
   const alone = await reader.read({ characterId: other, kind: 'milestone', limit: 1 });
   assert.equal(alone.milestone?.done, true); assert.deepEqual(touched, [`card:${other}`], 'no connection list, no profile, no notes');
+  // … of whoever is on stage, and the host says who: the page hears of a switch before the window's cards do (review c625)
+  const shown = await new CharacterArchiveReader({ ...ports, shown: () => other }).read({ characterId: ARCHIVE_SHOWN_CHARACTER, kind: 'milestone', limit: 1 });
+  assert.deepEqual([shown.characterId, shown.milestone?.done], [other, true]);
 }));
 
 test('the search: one box over every kind, Chinese and English, case and width folded, with the kind and date of each hit', async () => withDirectory(async directory => {
@@ -183,13 +187,16 @@ test('a character with a long history: one answer is bounded and the next page c
 }));
 
 test('the host call: control window only, only the one request shape, the reader\'s answer back', async () => withDirectory(async directory => {
-  const { fixture, ports } = await twoCharacters(directory);
+  const { fixture, ports, other } = await twoCharacters(directory);
+  let shown = fixture.sourceId;
   const registered: { method: string; controlOnly: boolean | undefined; run: (request: unknown) => Promise<CharacterArchiveView> }[] = [];
   registerCharacterArchive({ host: (method, run, controlOnly) => { registered.push({ method, controlOnly, run: run as never }); }, scopedHost: () => { throw new Error('not used'); } },
-    { store: { directory, current: { provider } }, characterCards: { publicState: () => fixture.cards.publicState() }, companion: { memory: fixture.companion.memory, relationship: fixture.companion.relationship } } as never);
+    { store: { directory, current: { provider } }, characterCards: { publicState: () => fixture.cards.publicState(), getActive: () => ({ id: shown }) }, companion: { memory: fixture.companion.memory, relationship: fixture.companion.relationship } } as never,
+    async () => { shown = other; }, () => true); // a switch was under way: whoever is on stage is asked for after it
   assert.deepEqual(registered.map(item => [item.method, item.controlOnly]), [['getCharacterArchive', undefined]], 'the default is the control window only');
   const view = await registered[0]!.run({ characterId: fixture.sourceId, query: '面试' });
   assert.equal(section(view, 'notes').total, 1);
+  assert.equal((await registered[0]!.run({ characterId: ARCHIVE_SHOWN_CHARACTER, kind: 'milestone', limit: 1 })).characterId, other);
   await assert.rejects(registered[0]!.run({ characterId: fixture.sourceId, file: 'C:/Windows/win.ini' }), /档案的请求格式不正确/u);
   assert.ok(ports.profileDirectory);
 }));
@@ -198,7 +205,7 @@ test('nothing but the archive and its page reaches the archive: no prompt, brain
   const root = path.resolve(import.meta.dirname, '..');
   const allowed = new Set(['electron/memory/archive/reader.ts', 'electron/memory/archive/search.ts', 'electron/memory/archive/readers.ts', 'electron/memory/residue-hint.ts' /* 2026-11-26: reads the same profile files to see whether she wrote anything; shows nothing of them */, 'electron/memory/index.ts', 'electron/wiring/character-archive-wiring.ts',
     'electron/wiring/memory-wiring.ts', 'electron/wiring/ipc-shells-wiring.ts', 'electron/safety/preload.ts', 'shared/memory/archive.ts', 'shared/memory/index.ts', 'shared/memory/desktop-api.ts',
-    'src/cards/CharacterArchive.ts', 'src/cards/CharacterPage.ts', 'src/memory/UserProfilePanel.ts', 'electron/cards/character-convert/snapshot.ts', 'shared/cards/card-milestone.ts', 'src/memory/CardMilestoneSection.ts']);
+    'src/cards/CharacterArchive.ts', 'src/cards/CharacterPage.ts', 'src/memory/UserProfilePanel.ts', 'electron/cards/character-convert/snapshot.ts', 'shared/cards/card-milestone.ts', 'src/memory/CardMilestoneSection.ts', 'src/memory/companion-profile.ts' /* 2026-12-24: names the call only to leave it out of the companion window */]);
   const found: string[] = [];
   const walk = (directory: string): void => {
     for (const name of readdirSync(path.join(root, directory))) {
@@ -281,7 +288,7 @@ test('the page: items with dates and labels, a search, more pages, a milestone s
   assert.equal(all(element).filter(node => node.dataset.archiveItem?.startsWith('diary')).length, 3, 'the next page is added after the first');
   assert.ok(!all(element).some(node => node.dataset.archiveAction === 'more'), 'no more once all are shown');
   const box = all(element).find(node => node.dataset.archiveField === 'query')!;
-  box.value = ' 书店 '; box.oninput!(); await new Promise(resolve => setTimeout(resolve, 20)); await flush();
+  box.value = ' 书店 '; box.oninput!(); await until(() => requests.at(-1)?.query === '书店'); await flush();
   assert.deepEqual(requests.at(-1), { characterId: 'a', query: '书店' });
   text = textOf(element);
   assert.ok(text.includes('没有找到包含「书店」的内容。'), 'an empty search says so');

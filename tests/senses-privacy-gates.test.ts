@@ -5,23 +5,26 @@
 // test that failed when the check was removed (the mutation table in the record).
 // Reads as text (test-affected selects this test when they change): 'electron/main.ts'.
 import { screenCaptures } from '../electron/senses/screen-capture';
+import { canHoldCapture } from '../electron/senses/page-running';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
 import { callGlancesRevoked, cameraImagesRevoked } from '../electron/senses/media-runtime';
+import { engineOf } from '../electron/senses/asr/voice-route';
 import { WIRING_PRELUDE, wiringArgument, wiringCallArguments, wiringDeclaration, wiringFunction, wiringHandler, wiringOption } from './helpers/wiring-source';
 
 /** Evaluates `body` (statements ending in a return) with the prelude and `env`'s names in scope. */
 function evaluate<T>(body: string, env: Record<string, unknown>): T {
   const code = ts.transpileModule(`${WIRING_PRELUDE}\n${body}`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
-  return new Function(...Object.keys(env), code)(...Object.values(env)) as T;
+  const scope = { canHoldCapture, ...env }; // the wiring's real page check
+  return new Function(...Object.keys(scope), code)(...Object.values(scope)) as T;
 }
 const expression = <T>(text: string, env: Record<string, unknown>): T => evaluate<T>(`return (${text});`, env);
 const declared = <T>(text: string, name: string, env: Record<string, unknown>): T => evaluate<T>(`${text}\nreturn ${name};`, env);
 
-interface FakeWindow { webContents: { id: number; send(channel: string, ...args: unknown[]): void }; isDestroyed(): boolean; isVisible(): boolean; isMinimized(): boolean; getBounds(): object }
+interface FakeWindow { webContents: { id: number; send(channel: string, ...args: unknown[]): void; isCrashed(): boolean }; isDestroyed(): boolean; isVisible(): boolean; isMinimized(): boolean; getBounds(): object }
 function fakeWindow(id: number, world: { visible: boolean; minimized?: boolean }, sent: unknown[] = []): FakeWindow {
-  return { webContents: { id, send: (...args: unknown[]) => { sent.push(args); } }, isDestroyed: () => false, isVisible: () => world.visible,
+  return { webContents: { id, send: (...args: unknown[]) => { sent.push(args); }, isCrashed: () => (world as { crashed?: boolean }).crashed === true }, isDestroyed: () => false, isVisible: () => world.visible,
     isMinimized: () => world.minimized === true, getBounds: () => ({ x: 0, y: 0, width: 400, height: 560 }) };
 }
 const onScreen = (win: FakeWindow) => !win.isDestroyed() && win.isVisible() && !win.isMinimized();
@@ -98,7 +101,7 @@ test('I-085 her own look: frames only while shared, and the held state reaches h
 
 test('the look state says camera only while frames are shared', () => {
   const state = { cameraSharing: true, cameraOwner: 'pet', cameraHeld: false, cameraLocal: false, screenSharing: false };
-  const lookState = declared<() => { camera: boolean }>(wiringDeclaration('lookState'), 'lookState', { media: fakeMedia(state), lookScope: () => 'scope' });
+  const lookState = declared<() => { camera: boolean }>(wiringDeclaration('lookState'), 'lookState', { media: fakeMedia(state), lookScope: () => 'scope', faceCheck: null, voiceSpeakerFor: () => null });
   assert.equal(lookState().camera, true);
   state.cameraLocal = true; assert.equal(lookState().camera, false);
 });
@@ -151,6 +154,16 @@ test('屏幕只读大概: the gates that read "别看" (her rough look, watching
   assert.equal(watching(), false, 'sharing on alone: an ordinary message takes no picture (屏幕只读大概)');
   world.words = true; assert.equal(watching(), true, 'only 和她一起看 (一起听 on) takes the screen with every message');
   state.screenSharing = false; assert.equal(watching(), false);
+});
+
+test('你现在方便吗 hears the user\'s own last words only: the mood\'s general time, which a visitor moves too, is not asked', () => {
+  const mood = { get: () => ({ snapshot: { lastInteractionAt: 9_000 } }), asOf: (at: number) => at + 5 };
+  const companion: { userAt: number | null; mood: typeof mood } = { userAt: null, mood };
+  const ports = declared<() => { lastInteractionAt(): number | null }>(wiringFunction('presencePorts'), 'presencePorts', { companion, poseSensing: null, media: fakeMedia({ screenSharing: false }),
+    lookTurns: { refusedIn: () => false }, lookState: () => ({}), chatAvailability: { isAvailable: () => true }, screenGlance: {}, captureGlanceThumbnail: async () => null, appJournal: { record() {} }, journalCharacterId: () => null })();
+  assert.equal(ports.lastInteractionAt(), null, 'only somebody else has spoken so far: the user is not known to be there');
+  companion.userAt = 4_000;
+  assert.equal(ports.lastInteractionAt(), 4_005, 'the user\'s own words, moved along with the computer\'s clock');
 });
 
 test('the glance thumbnail: nothing while sharing is off, nothing if sharing went off while it was taken', async () => {
@@ -328,18 +341,19 @@ test('audio capture is available only to a window on the screen', () => {
   assert.equal(available('pet'), false);
   assert.equal(available('controls'), true);
   controlWorld.visible = false; assert.equal(available('controls'), false);
+  Object.assign(controlWorld, { visible: true, crashed: true }); assert.equal(available('controls'), false, 'on the screen with a dead page');
 });
 
 test('voice input: only the window that turned it on opens a capture, sends audio or asks for recognition', async () => {
   const state = { voiceInput: true, voiceOwner: 'pet' as string };
-  let opened = 0; let current: (() => boolean) | null = null;
-  const env = { media: { state }, ownerFor: (id: number) => id === 1 ? 'pet' : 'controls', pending: new Map(), VOICE_OPEN_AFTER_REPLY: 'after reply',
-    revokeVoice: () => {}, asrTask: null, voiceHost: { capture: null as null | { sender: number }, open: () => { opened++; return {}; } },
+  let opened = 0; let current: (() => boolean) | null = null; const heard: unknown[] = [];
+  const env = { media: { state }, voiceCall: { hearing: (on: unknown) => heard.push(on) }, ownerFor: (id: number) => id === 1 ? 'pet' : 'controls', pending: new Map(), VOICE_OPEN_AFTER_REPLY: 'after reply',
+    revokeVoice: () => {}, asrTask: null, voiceHost: { handover: { isLeft: () => false }, capture: null as null | { sender: number }, open: () => { opened++; return {}; } },
     foregroundAsr: { busy: false, run: (_owner: string, _wav: unknown, _signal: unknown, isCurrent: () => boolean) => { current = isCurrent; return Promise.resolve('words'); } },
     voiceCurrent: () => true, voicePipeline: { submit: () => true } };
   const open = expression<(sender: number) => unknown>(wiringHandler('openVoiceCapture'), env);
-  assert.throws(() => open(2), /未开启语音输入/); assert.equal(opened, 0);
-  open(1); assert.equal(opened, 1);
+  assert.throws(() => open(2), /未开启语音输入/); assert.equal(opened, 0); assert.deepEqual(heard, []);
+  open(1); assert.equal(opened, 1); assert.deepEqual(heard, [false], 'a microphone that was only just opened is not heard yet');
   const transcribe = expression<(sender: number, wav: unknown) => Promise<string>>(wiringHandler('transcribeAudio'), env);
   assert.throws(() => transcribe(2, new ArrayBuffer(8)), /未开启语音输入/);
   await transcribe(1, new ArrayBuffer(8));
@@ -358,4 +372,23 @@ test('the audio dance sample reaches only a visible pet', () => {
     audioCapture: { acceptDanceSample: () => ({ energy: 0.5 }) }, ownerFor: () => 'pet', pet: fakeWindow(1, petWorld, sent), relayDance: () => {} }); // batch F: her full-screen page (tests/unbound-full-senses.test.ts)
   assert.equal(submit(1, {}), false); assert.equal(sent.length, 0);
   petWorld.visible = true; assert.equal(submit(1, {}), true); assert.equal(sent.length, 1);
+});
+
+test('what 一起看 may write up is what the listen core keeps (nothing without it), and the sense judgment sees every clear', () => {
+  const kept = [{ at: 1, text: '台词' }];
+  const core = { keptWords: () => kept };
+  const words = (listenTogether: unknown) => expression<() => unknown>(wiringOption('watchTogether', 'keptWords'), { listenTogether })();
+  assert.equal(words({ core }), kept);
+  assert.deepEqual(words(null), []);
+  let round = 3;
+  const heardRound = expression<() => number>(wiringOption('senseRouter', 'heardRound'), { listenTogether: { heardRound: () => round } });
+  assert.equal(heardRound(), 3); round = 4; assert.equal(heardRound(), 4);
+});
+
+test('full screen\'s permission page reads the recognizer in use', () => {
+  const voiceInput: { engine?: string } = {};
+  const away = expression<() => boolean>(wiringOption('unboundEntry', 'voiceAway').replace('needs()', 'needs'), { store: { current: { voiceInput } }, engineOf });
+  assert.equal(away(), false);
+  voiceInput.engine = 'compatible'; assert.equal(away(), true);
+  voiceInput.engine = 'local'; assert.equal(away(), false);
 });

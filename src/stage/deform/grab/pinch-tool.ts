@@ -49,6 +49,8 @@ export const grabReach = (amount: number, headWidth: number, scale = 1): number 
 const LIMIT_EASE = 10;
 /** She does it by herself: how far the made-up hand goes (head widths) and when (s). */
 const TRIAL = Object.freeze({ out: 0.6, reachedS: 0.5, letGoS: 1.2 });
+/** A tap on her cheek: it gives a little and rings back (the same made-up hand, short and small). */
+const POKE = Object.freeze({ out: 0.04, reachedS: 0.08, letGoS: 0.14 });
 
 const p = new Vector3(), q = new Vector3();
 
@@ -74,7 +76,7 @@ export class PinchTool implements DeformTool {
   private readonly triangles: readonly Uint32Array[];
   private readonly holds: Hold[];
   private knobs: GrabKnobs = defaultDeformKnobs().grab;
-  private trial: { spot: PinchSpot; time: number; keep: boolean } | null = null;
+  private trial: { spot: PinchSpot; time: number; keep: boolean; way: typeof TRIAL | typeof POKE } | null = null;
   /** A press already dropped by a cut: it stays dropped until the hand lets go. */
   private ignored: PinchSpot | null = null;
   /** The farthest the hand went from where it pressed in this pinch (dragStrength: head widths, 0–1); a new press starts it again. Read by strength(). */
@@ -121,7 +123,7 @@ export class PinchTool implements DeformTool {
     this.pinching = pinch?.pinching === true;
     const trial = this.trial;
     if (on || !this.knobs.enabled) this.trial = null; // your hand takes over
-    else if (trial && (trial.time += frame.dt) > TRIAL.letGoS && !trial.keep) this.trial = null;
+    else if (trial && (trial.time += frame.dt) > trial.way.letGoS && !trial.keep) this.trial = null;
     const grip = on ? pinch!.spot : this.trial?.spot ?? null;
     for (const hold of this.holds) if (hold.held && hold.spot !== grip) { hold.held = false; hold.fresh = true; hold.spot = null; }
     if (on && pinch!.spot !== this.ignored && frame.gain > 0 && !this.holds.some(hold => hold.held)) this.press(frame.view!, head, pinch!.spot!);
@@ -149,8 +151,10 @@ export class PinchTool implements DeformTool {
     return showing;
   }
 
-  tryOut(side: 1 | -1, keep = false): boolean {
-    if (!this.knobs.enabled || this.trial || this.holds.some(hold => hold.held)) return false;
+  tryOut(side: 1 | -1, keep = false): boolean { return this.alone(side, keep, TRIAL); }
+  poke(side: 1 | -1): boolean { return this.alone(side, false, POKE); }
+  private alone(side: 1 | -1, keep: boolean, way: typeof TRIAL | typeof POKE): boolean {
+    if (!this.knobs.enabled || this.trial || way === TRIAL && this.holds.some(hold => hold.held)) return false; // a tap's own press may still hold it until the next frame
     let best: { cheek: CheekPart; at: Vec3; distance: number } | null = null;
     for (const { cheek, mesh, vertices, weights } of this.soft) {
       if (cheek.side !== side) continue;
@@ -162,7 +166,7 @@ export class PinchTool implements DeformTool {
     }
     if (!best) return false;
     const spot = Object.freeze({ x: 0, y: 0, u: 0, v: 0, width: 1 });
-    this.trial = { spot, time: 0, keep };
+    this.trial = { spot, time: 0, keep, way };
     this.take(spot, best.cheek, best.at, 1);
     return true;
   }
@@ -191,7 +195,7 @@ export class PinchTool implements DeformTool {
   }
 
   private trialHand(hold: Hold, head: HeadNow): Vec3 {
-    const u = Math.min(1, this.trial!.time / TRIAL.reachedS), out = TRIAL.out * head.width * u * u * (3 - 2 * u);
+    const { way, time } = this.trial!, u = Math.min(1, time / way.reachedS), out = way.out * head.width * u * u * (3 - 2 * u);
     return [hold.side * out, -0.15 * out, 0];
   }
 

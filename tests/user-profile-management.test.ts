@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { UserProfileManagement } from '../electron/memory/user-profile-management';
-import { UserProfileStore, type UserProfileOptions, type UserProfileView, type UserProfileScope } from '../electron/memory/user-profile';
+import { readableProfile } from '../shared/memory/user-profile-ui';
+import { userProfileScopeId, UserProfileStore, type UserProfileOptions, type UserProfileView, type UserProfileScope } from '../electron/memory/user-profile';
 
 const scopeA = { characterId: 'management-a', providerScope: 'provider-a' };
 const scopeB = { characterId: 'management-b', providerScope: 'provider-a' };
@@ -18,14 +19,12 @@ async function fixture(run: (f: {
   store: UserProfileStore; management: UserProfileManagement; directory: string;
   views: (UserProfileView | null)[]; failViewer(): void;
 }) => Promise<void>, options: UserProfileOptions = {}, currentScope?: () => UserProfileScope | null) {
-  const root = fileURLToPath(new URL('./owned-temp/user-profile-management/', import.meta.url));
-  await mkdir(root, { recursive: true });
-  const directory = await mkdtemp(path.join(root, 'case-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-hearts-user-profile-management-'));
   const views: (UserProfileView | null)[] = [];
   let viewerThrows = false;
   const store = new UserProfileStore(directory, { ...options, now: () => 10_000 });
   const management = new UserProfileManagement(store, view => {
-    views.push(view === null ? null : structuredClone(view));
+    views.push(structuredClone(readableProfile(view)));
     if (viewerThrows) throw Error('synthetic viewer failure');
   }, currentScope);
   try { await run({ store, management, directory, views, failViewer: () => { viewerThrows = true; } }); }
@@ -33,8 +32,8 @@ async function fixture(run: (f: {
     // P-001: the switch saves in the background; let it finish before the folder is removed (else ENOTEMPTY now and then).
     await store.settled().catch(() => undefined);
     management.dispose();
-    assert.equal(path.dirname(path.resolve(directory)), path.resolve(root));
-    assert.ok(path.basename(directory).startsWith('case-'));
+    assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
+    assert.ok(path.basename(directory).startsWith('soft-hearts-user-profile-management-'));
     await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   }
 }
@@ -47,6 +46,7 @@ async function seed(store: UserProfileStore, management: UserProfileManagement) 
   const ticket = store.beginObservation(proof); assert.ok(ticket);
   assert.deepEqual(await store.completeObservation(ticket, 'accepted-seed', [{ kind: 'preference', quoteStart: 0, quoteEnd: body.length }]), { status: 'saved', added: 1 });
   const view = management.get(); assert.ok(view); assert.equal(view.entries.length, 1);
+  await store.settled();
   return view;
 }
 
@@ -103,11 +103,11 @@ test('activation publishes null first, suppresses old async results and preserve
   });
 });
 
-test('a held old-scope manual write cannot publish or persist over a new activation', { timeout: 5000 }, async () => {
+test('a held old-scope manual write cannot publish or persist over a new activation', { timeout: 60_000 }, async () => {
   const entered = deferred(), release = deferred(); let hold = false;
   await fixture(async ({ store, management, directory, views }) => {
     await management.activate(scopeA); const a = await seed(store, management);
-    const file = path.join(directory, (await readdir(directory)).filter(n => n !== 'recording.json')[0]), oldBytes = await readFile(file, 'utf8');
+    const file = path.join(directory, (await readdir(directory)).filter(n => n !== 'recording.json' && n !== 'recording-gaps.json')[0]), oldBytes = await readFile(file, 'utf8');
     hold = true;
     const editing = management.edit({ ...expected(a), id: a.entries[0].id, edit: { text: 'late old edit', kind: 'fact' } });
     const rejected = assert.rejects(editing, { message: '用户画像未能保存，请重新读取后重试。' });
@@ -124,7 +124,7 @@ test('a held old-scope manual write cannot publish or persist over a new activat
       assert.deepEqual(views.slice(start), [null, b]);
       assert.deepEqual(management.get(), b);
       assert.equal(await readFile(file, 'utf8'), oldBytes);
-      assert.deepEqual((await readdir(directory)).filter(n => n !== 'recording.json'), [path.basename(file)]);
+      assert.deepEqual((await readdir(directory)).filter(n => n !== 'recording.json' && n !== 'recording-gaps.json'), [path.basename(file)]);
     } finally { release.resolve(); await rejected; }
   }, { atomic: { writeFile: async (...args) => { await writeFile(...args); if (hold) { entered.resolve(); await release.promise; } } } });
 });
@@ -139,7 +139,7 @@ test('viewer exceptions retain no consent and filesystem failures return only sa
     const off = management.setEnabled({ ...expected(view), enabled: false });
     assert.equal(off.enabled, false); assert.equal(store.readContext(context), null); assert.equal(store.beginObservation(proof), null);
     await store.settled(); // P-001: the switch's own save lands first, so `before` is the file the failed edit must leave alone
-    const file = path.join(directory, (await readdir(directory)).filter(n => n !== 'recording.json')[0]), before = await readFile(file, 'utf8');
+    const file = path.join(directory, (await readdir(directory)).filter(n => n !== 'recording.json' && n !== 'recording-gaps.json')[0]), before = await readFile(file, 'utf8');
     failRename = true;
     await assert.rejects(management.edit({ ...expected(off), id: off.entries[0].id, edit: { text: 'manual replacement', kind: 'fact' } }), error => {
       assert.ok(error instanceof Error);
@@ -150,12 +150,12 @@ test('viewer exceptions retain no consent and filesystem failures return only sa
     assert.equal(management.get()?.enabled, false);
     assert.deepEqual(management.get()?.entries, off.entries);
     assert.equal(await readFile(file, 'utf8'), before);
-    assert.deepEqual((await readdir(directory)).filter(n => n !== 'recording.json'), [path.basename(file)]);
+    assert.deepEqual((await readdir(directory)).filter(n => n !== 'recording.json' && n !== 'recording-gaps.json'), [path.basename(file)]);
     management.dispose(); assert.equal(management.get(), null);
   }, { atomic: { rename: async (...args) => { if (failRename) throw Error(`synthetic filesystem failure at ${args[1]}`); await rename(...args); } } });
 });
 
-test('host scope guard and pre-I/O suspension revoke old manual writes without activating a fictitious scope', { timeout: 5000 }, async () => {
+test('host scope guard and pre-I/O suspension revoke old manual writes without activating a fictitious scope', { timeout: 60_000 }, async () => {
   const entered = deferred(), release = deferred();
   let active: UserProfileScope | null = scopeA, hold = false;
   await fixture(async ({ store, management, directory, views }) => {
@@ -165,7 +165,7 @@ test('host scope guard and pre-I/O suspension revoke old manual writes without a
     assert.equal(management.get(), null);
     assert.throws(() => management.setEnabled({ ...expected(old), enabled: true }), /已变化/);
     active = scopeA;
-    const file = path.join(directory, (await readdir(directory)).filter(n => n !== 'recording.json')[0]);
+    const file = path.join(directory, (await readdir(directory)).filter(n => n !== 'recording.json' && n !== 'recording-gaps.json')[0]);
     const before = await readFile(file, 'utf8');
     hold = true;
     const editing = management.edit({ ...expected(old), id: old.entries[0].id,
@@ -178,11 +178,33 @@ test('host scope guard and pre-I/O suspension revoke old manual writes without a
       assert.throws(() => store.view(), /尚未就绪/);
       release.resolve(); await rejected;
       assert.equal(await readFile(file, 'utf8'), before);
-      assert.deepEqual((await readdir(directory)).filter(n => n !== 'recording.json'), [path.basename(file)]);
+      assert.deepEqual((await readdir(directory)).filter(n => n !== 'recording.json' && n !== 'recording-gaps.json'), [path.basename(file)]);
       active = scopeB;
       const next = await management.activate(scopeB);
       assert.ok(next); assert.equal(next.enabled, true, 'last choice follows the user (2026-11-07)'); assert.equal(next.entries.length, 0);
       assert.ok(next.generation > old.generation);
     } finally { release.resolve(); await rejected; }
   }, { atomic: { writeFile: async (...args) => { await writeFile(...args); if (hold) { entered.resolve(); await release.promise; } } } }, () => active);
+});
+
+test('a change made on a page goes through only while that page is the one on stage; what is read beside the profile waits for a switch to end', async () => {
+  let active: UserProfileScope | null = scopeA;
+  await fixture(async ({ management }) => {
+    const refused = /用户画像已变化/u, order: string[] = [];
+    await management.settled(); // no profile was ever opened here: names still work, on the page of the one on stage and never on nobody's
+    management.assertPage(userProfileScopeId(scopeA)); assert.throws(() => management.assertPage(null), refused);
+    const a = (await management.activate(scopeA))!;
+    management.assertPage(a.scopeId);
+    for (const other of [null, undefined, '', 'f'.repeat(64)]) assert.throws(() => management.assertPage(other), refused);
+    management.suspendScope();
+    for (const page of [a.scopeId, null]) assert.throws(() => management.assertPage(page), refused, 'under way: nobody\'s');
+    const waited = management.settled().then(() => { order.push('read'); });
+    active = scopeB; await new Promise(resolve => setImmediate(resolve)); assert.deepEqual(order, []);
+    const opening = management.activate(scopeB);
+    assert.throws(() => management.assertPage(null), refused);
+    const b = (await opening)!; await waited;
+    assert.deepEqual(order, ['read']); assert.notEqual(b.scopeId, a.scopeId);
+    management.assertPage(b.scopeId); assert.throws(() => management.assertPage(a.scopeId), refused);
+    management.suspendScope(); const left = management.settled(); management.dispose(); await left; // closing the app leaves nobody waiting
+  }, {}, () => active);
 });

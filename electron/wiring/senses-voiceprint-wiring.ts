@@ -7,13 +7,14 @@ import type { MediaOwner } from '../../shared/foundation/runtime-state';
 import { wakeNames } from '../../shared/memory';
 import type { VoiceCallOwner } from '../../shared/voice';
 import { createVoiceprint } from '../senses/voiceprint/electron-wiring';
-import { listensForName, screenClip, wakeFilter } from '../senses/voiceprint/gate';
+import { listensForName, screenClip, mineSoFar, wakeFilter } from '../senses/voiceprint/gate';
 import { NAME_CALL_SYSTEM, nameCallPrompt, parseNameCall } from '../senses/voiceprint/name-call';
 import { poseConfidenceBand } from '../../shared/senses';
 import { quickLineWithClaude } from '../initiative';
 import type { VoiceprintHost } from '../senses/voiceprint/host';
 import type { MediaRuntime } from '../senses/media-runtime';
 import type { VoiceProvides } from './voice-wiring';
+import { mayReadRecorded, onRecordingChanged } from './memory-profile-wiring';
 import { broadcast } from './shell-wiring';
 import { lifeFeeds, noteUserTalked, unbound } from './unbound-wiring';
 import type { SensesNeeds } from './senses-wiring';
@@ -29,8 +30,9 @@ export function voiceprint(needs: Pick<SensesNeeds, 'store'>): VoiceprintHost | 
   try { ready = !!needs.store?.directory; } catch { ready = false; }
   if (!ready) return null; // before the profile is open: asked again later, nothing cached
   try {
-    host = createVoiceprint({ directory: __dirname, profileDirectory: needs.store.directory, secret: safeStorage, publish: view => { broadcast('desk:voiceprint', view); for (const listener of changed) try { listener(); } catch { /* one listener */ } } });
+    host = createVoiceprint({ directory: __dirname, profileDirectory: needs.store.directory, secret: safeStorage, recording: mayReadRecorded, publish: view => { broadcast('desk:voiceprint', view); for (const listener of changed) try { listener(); } catch { /* one listener */ } } });
     void host.init().catch(() => undefined);
+    onRecordingChanged(() => host?.recordingChanged()); // 「允许记录」 on or off: its page, and listening for her name, follow
   } catch { host = null; }
   return host;
 }
@@ -61,6 +63,7 @@ export function voiceprintGate({ needs, media, voiceCall, localRecognition }: Vo
   changed.push(() => voiceCall.check());
   return {
     screen: (_owner: MediaOwner, wav: ArrayBuffer) => screenClip(voiceprint(needs), wav),
+    mine: (wav: ArrayBuffer) => mineSoFar(voiceprint(needs), wav), // I-257
     wake: (owner: MediaOwner, text: string) => wakeFilter({ callOn: () => voiceCall.on, listening, names,
       startCall: async who => { try { return (await voiceCall.called(who)).on === true; } catch { return false; } },
       talkedNotToHer: () => noteUserTalked(), // Unbound step 4: the fact only (electron/wiring/unbound-wiring.ts)

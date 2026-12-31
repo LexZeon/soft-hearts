@@ -1,6 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { PetInteraction, type PetInteractionEvent, type PetInteractionFeedback, type PetInteractionState } from '../src/mood/PetInteraction';
+import { cheekSessionOf } from '../src/mood/CheekPinch';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,8 @@ import { MoodTouchSession, type LocalMoodInput } from '../src/mood/touch-session
 import { FixedTouchFeedEffect } from '../shared/behaviors/touch-feed-effect/fake';
 import { deriveDispositions } from '../shared/behaviors/reactions/dispositions';
 import { TOUCH_FACES } from '../shared/behaviors/touch-response/knobs';
+import { until } from './helpers/until';
+import { stamped } from './helpers/stamped';
 
 class Style {
   [key: string]: unknown;
@@ -64,6 +67,7 @@ function fixture(t: TestContext) {
   const owner = new DocumentFixture(view), surface = owner.createElement('section'); owner.body.append(surface);
   owner.body.style.setProperty('cursor', 'auto'); surface.style.setProperty('cursor', 'crosshair', 'important');
   const events: PetInteractionEvent[] = [], feedback: PetInteractionFeedback[] = [], states: PetInteractionState[] = [], cancellations: string[] = [];
+  const raw: PetInteractionFeedback[] = []; // as handed on (not cloned): the hit point keeps its identity. no-pet-ok: existing type name
   const input = new PetInteraction(surface as unknown as HTMLElement, {
     getHeadRegion: () => ({ x: 100, y: 70, radius: 25, referenceWidth: 100, mouthX: 100, mouthY: 155, mouthRadius: 12,
       cheeks: [
@@ -75,14 +79,14 @@ function fixture(t: TestContext) {
     pinchStrength: () => strengthOf() as number | null,
     blocksPoint: () => blocked,
     onState: value => states.push({ ...value }),
-    onFeedback: value => feedback.push(structuredClone(value)),
+    onFeedback: value => { raw.push(value); feedback.push(structuredClone(value)); },
     onEvent: value => { events.push({ ...value }); },
     onCancel: reason => cancellations.push(reason),
   });
   t.after(() => input.dispose());
   function pointer(type: string, options: PointerOptions = {}) {
     clock = options.at ?? clock;
-    const event = Object.assign(new Event(type, { cancelable: true }), {
+    const event = Object.assign(stamped(new Event(type, { cancelable: true }), clock), {
       clientX: (options.x ?? 80) + 10, clientY: (options.y ?? 125) + 20,
       pointerId: options.pointerId ?? 7,
       button: options.button ?? 0, buttons: options.buttons ?? (type === 'pointerdown' ? 1 : 0),
@@ -92,7 +96,7 @@ function fixture(t: TestContext) {
   }
   function drag(type: string, x = 100, y = 155, at = clock) {
     clock = at;
-    const event = Object.assign(new Event(type, { cancelable: true }), {
+    const event = Object.assign(stamped(new Event(type, { cancelable: true }), clock), {
       clientX: x + 10, clientY: y + 20,
       dataTransfer: { types: ['Files'], dropEffect: 'copy', files: [{ name: 'snack.png', type: 'image/png', size: 100 }] },
     });
@@ -107,7 +111,7 @@ function fixture(t: TestContext) {
     assert.equal(events.length, 0, 'eligible movement must wait for explicit release');
   }
   return {
-    input, owner, surface, view, events, feedback, states, cancellations, pointer, drag, ready,
+    input, owner, surface, view, events, feedback, raw, states, cancellations, pointer, drag, ready,
     clock(value: number) { clock = value; }, block(value: boolean) { blocked = value; }, enable(value: boolean) { enabled = value; },
     strength(read: () => unknown) { strengthOf = read; },
     hand: () => owner.body.children.find(node => node.dataset.petInteractionCursor === 'true'),
@@ -141,6 +145,22 @@ test('both cheeks immediately show hover and held emoji without an input or rewa
     assert.equal(f.events.length, 0, 'a stationary hold never adds a reward');
     assertClean(f);
   });
+});
+
+// DeepSeek c597 items 3 and 4: the window's cheek-peek study relaxes only a press it can identify by its tracked hit point, and no longer guesses
+// for presses without one. That is safe because every pinch the touch input hands on carries the hit point it was pressed at, with its session.
+test('every held pinch the touch input reports carries its tracked hit point, the same one for the whole hold and a new one for the next', t => {
+  const f = fixture(t);
+  f.ready();
+  f.pointer('pointerup', { x: 110, at: 400 });
+  f.pointer('pointermove', { x: 120, at: 1000 }); f.pointer('pointerdown', { x: 120, at: 1000 });
+  f.pointer('pointermove', { x: 125, at: 1100, buttons: 1 });
+  const held = f.raw.filter(value => value.pinch?.pinching);
+  assert.ok(held.length >= 5);
+  for (const value of held) assert.ok(value.pinch!.spot && cheekSessionOf(value.pinch!.spot), 'a pinch without its hit point');
+  const spots = [...new Set(held.map(value => value.pinch!.spot))];
+  assert.equal(spots.length, 2, 'one hit point per hold');
+  assert.notEqual(cheekSessionOf(spots[0]!), cheekSessionOf(spots[1]!));
 });
 
 test('capture must be successful before a cheek phase is published', async t => {
@@ -311,7 +331,8 @@ test('companion window end to end: the pinch\'s report, through the touch sessio
     for (const [x, when] of [[90, 100], [100, 200], [110, 300]] as const) f.pointer('pointermove', { x, at: when, buttons: 1 });
     // Held: the touch input looks at the pull's strength on its own clock (the fixture's clock for time, the real 100 ms timer for the looks).
     f.clock(300);
-    await new Promise(resolve => setTimeout(resolve, 250));
+    if (strength === 1) await until(() => f.events.some(event => event.type === 'cheek-step'));
+    await new Promise(resolve => setTimeout(resolve, 250)); // pause-ok: no step of a soft pull, and no second one of a strong pull
     const steps = f.events.filter(event => event.type === 'cheek-step');
     assert.deepEqual(steps.map(event => event.type === 'cheek-step' && event.step), strength === 1 ? [2] : [], 'a step told once, only for a strong pull');
     for (const event of steps) session.event(event); // the host has her pick her face again; the stage's pinch layer reads it from her view

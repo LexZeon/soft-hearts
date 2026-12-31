@@ -11,6 +11,9 @@ import { HerLifeStage } from '../src/stage/her-life-stage';
 import { CompanionService } from '../electron/brain/companion';
 import { DEFAULT_MOOD_PARAMETERS, type MoodParameters } from '../shared/foundation/mood';
 import type { ProviderConfig } from '../shared/foundation/settings';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const MINUTE = 60_000;
 const card = (weights: Partial<MoodParameters['weights']> = {}): MoodParameters => ({ ...structuredClone(DEFAULT_MOOD_PARAMETERS),

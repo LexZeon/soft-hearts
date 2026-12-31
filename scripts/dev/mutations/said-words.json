@@ -1,0 +1,785 @@
+[
+ {
+  "id": "SW-visitor-line",
+  "part": "said-words",
+  "file": "electron/memory/user-words.ts",
+  "find": "return line && !line.speaker && !line.by && !line.to && line.content.trim()",
+  "replace": "return line && !line.by && !line.to && line.content.trim()",
+  "what": "访客说的话也被她当成用户的留下",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-heard-on-stage",
+  "part": "said-words",
+  "file": "electron/memory/user-words.ts",
+  "find": "record.origin || record.stage) return null;",
+  "replace": "record.origin) return null;",
+  "what": "同台时只是听见的话也能留",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-no-user-line",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "if (!said) return false; // not the user's own words to her: nothing in this reply counts",
+  "replace": "if (!said && keep) return false;",
+  "what": "访客那一轮里她写的「过去了」也划掉用户的话",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-visitor-voice",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "!this.store.ready || reply.visitor || scope.characterId !== owner)",
+  "replace": "!this.store.ready || scope.characterId !== owner)",
+  "what": "电话里是别人在说，也替她留",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-other-scope",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "reply.visitor || scope.characterId !== owner)",
+  "replace": "reply.visitor)",
+  "what": "她的回复能留别的角色聊天里的话",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-recording-off-keeps",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "const range = keep && !said.app && this.recording() && !this.ask(() => this.ports.saidWhileOff?.(said.at, said.until) ?? false, true) ?",
+  "replace": "const range = keep && !said.app && !this.ask(() => this.ports.saidWhileOff?.(said.at, said.until) ?? false, true) ?",
+  "what": "「允许记录」关着也留新的",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-recording-off-tells",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "private told(): boolean { return this.on() && this.recording(); }",
+  "replace": "private told(): boolean { return this.on(); }",
+  "what": "「允许记录」关着，她照样读到留着的话",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-whole-when-not-found",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "(keep.only ? pieceRange(said.text, keep.only) : null) ?? wholeRange(said.text) : null;",
+  "replace": "(keep.only ? pieceRange(said.text, keep.only) : wholeRange(said.text)) : null;",
+  "what": "她抄得对不上时整句丢掉",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-length-changed",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "return said && (said.text.length === one.of || said.text[one.of] === '\\n') ?",
+  "replace": "return said ?",
+  "what": "那条消息变了长短，还照旧位置截一段给她看",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-done-current-list",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "this.shown.get(owner)?.find(one => one.turn === turnId)?.ids ?? [];",
+  "replace": "this.items(owner).map(item => item.id);",
+  "what": "「过去了」按现在的单子算，划错一句",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-ask-forever",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "one.ask !== undefined && one.ask > now &&",
+  "replace": "one.ask !== undefined &&",
+  "what": "她自己定的时间到了还不来问她",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-ask-clock-back",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": " && one.ask - now <= SAID_WORDS_KNOBS.askHours * HOUR && this.wordsOf(one, characterId)",
+  "replace": " && this.wordsOf(one, characterId)",
+  "what": "电脑时间往回调以后，几天都不问她",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-ask-gone-words",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "SAID_WORDS_KNOBS.askHours * HOUR && this.wordsOf(one, characterId) !== null);",
+  "replace": "SAID_WORDS_KNOBS.askHours * HOUR);",
+  "what": "那句已经取不到了，还按它不来问她",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-off-still-says",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "private on(): boolean { return this.ask(() => this.ports.on() === true, false); }",
+  "replace": "private on(): boolean { return true; }",
+  "what": "开关关着也生效",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-journal-words",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "this.ports.journal?.({ characterId, event,",
+  "replace": "this.ports.journal?.({ characterId, event, ...({ words: this.items(characterId).map(item => item.words) } as object),",
+  "what": "体验记录里写进了原话",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-disk-words",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "scope: key, turn: turnId, ...range,",
+  "replace": "scope: key, turn: turnId + said.text, ...range,",
+  "what": "存档里写进了原话",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-unread-writes",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "if (!this.read || !CHARACTER.test(characterId) || !added) return null;",
+  "replace": "if (!CHARACTER.test(characterId) || !added) return null;",
+  "what": "还没读成功就当成留下了",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-busy-is-empty",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;",
+  "replace": "",
+  "what": "文件被占着读不出来，当成空的，下一次写盖掉原来的",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-broken-overwritten",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "if (!found || found.lost) await",
+  "replace": "if (found?.lost) await",
+  "what": "坏文件不留底，直接盖掉",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-some-rows-lost",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "if (!found || found.lost) await",
+  "replace": "if (!found) await",
+  "what": "坏了几行的文件不留底",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-bad-range",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "|| from >= to || to > of ||",
+  "replace": "||",
+  "what": "起止位置不对的行也收下",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-deleted-chat",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "this.keepOnly(id, one => one.scope !== scope || !turns.has(one.turn));",
+  "replace": "this.keepOnly(id, () => true);",
+  "what": "聊天删了，指着它的还留着",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-deleted-before-read",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "if (!this.read) { this.gone.push({ scope, turns }); return; }",
+  "replace": "if (!this.read) return;",
+  "what": "没读出来时删掉的聊天，读出来后还留着指针",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-revision",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "this.removals.set(characterId, this.revision(characterId) + 1);",
+  "replace": "",
+  "what": "划掉以后，正在按旧话想的那一句照样说出口",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-bin-row-back",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "held: (id, value) => { this.put(id, value === undefined ? [] : readRow(value).row); },",
+  "replace": "held: () => {},",
+  "what": "删了她，内存里还有，下次保存又写回去",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-bin-unsaved",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "if (this.unsaved) await this.save(); return run(); })",
+  "replace": "return run(); })",
+  "what": "没写进盘的那几条不进回收站就被删了",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-write-lost",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "catch (error) { this.unsaved = true; throw error; }",
+  "replace": "catch (error) { throw error; }",
+  "what": "写不进盘的那次就此忘了",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-five",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "row.slice(left));",
+  "replace": "row);",
+  "what": "条数没有上限，提示越来越长",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-quotes",
+  "part": "said-words",
+  "file": "shared/initiative/said-words/words.ts",
+  "find": "'「': '『', '」': '』',",
+  "replace": "",
+  "what": "原话里的引号能提前结束那一句，冒充单子里别的行",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-frames",
+  "part": "said-words",
+  "file": "shared/initiative/said-words/words.ts",
+  "find": "'⟪': '《', '⟫': '》',",
+  "replace": "",
+  "what": "原话里能夹她的看不见的记号",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-long",
+  "part": "said-words",
+  "file": "shared/initiative/said-words/words.ts",
+  "find": "return chars.length <= K.shownChars ?",
+  "replace": "return chars.length <= 9999 ?",
+  "what": "很长的一句整段放进每一轮的提示",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-own-visitor",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "if (!this.told() || !characterId || this.ask(() => this.ports.visitor?.() ?? false, false)) return '';",
+  "replace": "if (!this.told() || !characterId) return '';",
+  "what": "客人坐在电脑前，她自己开口前照样读到用户说过的话",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-piece-alone",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "const { from, to } = sentenceRange(text, piece), words",
+  "replace": "const { from, to } = piece, words",
+  "what": "只抄了半句，整句不给她看，「别提工作」成了「提工作」",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-piece-letter",
+  "part": "said-words",
+  "file": "shared/initiative/said-words/parse.ts",
+  "find": "const at = piece.trim() ? text.indexOf(piece) : -1;",
+  "replace": "const at = piece.trim() ? Math.max(0, text.indexOf(piece)) : -1;",
+  "what": "抄得对不上也截一段，变成用户没说过的话",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-ask-too-far",
+  "part": "said-words",
+  "file": "shared/initiative/said-words/parse.ts",
+  "find": "return until > now && until - now <= SAID_WORDS_KNOBS.askHours * HOUR ? until : null;",
+  "replace": "return until;",
+  "what": "她能让应用好多天不来问她",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-removed-listener",
+  "part": "said-words",
+  "file": "electron/wiring/said-words-wiring.ts",
+  "find": "needs.memory.onTurnsRemoved((scope, turns) => { store.chatRemoved(scope, new Set(turns)); });",
+  "replace": "",
+  "what": "删聊天的消息没接到这里",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-bin-port",
+  "part": "said-words",
+  "file": "electron/memory/recycle/character-files.ts",
+  "find": "'said-words': idPort(root, [map('said-words.json', 'characters', { version: 1, characters: {} }, () => live().saidWords)]),",
+  "replace": "'said-words': idPort(root, []),",
+  "what": "删了她，她留着的那几条还在文件里",
+  "tests": [
+   "tests/said-words.test.ts",
+   "tests/recycle-character-files.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-chat-read",
+  "part": "said-words",
+  "file": "electron/wiring/brain-chat-wiring.ts",
+  "find": ", turn: { id: request.id, scope: turn.scope }, voice: {",
+  "replace": ", voice: {",
+  "what": "打字聊天时她读不到留着的话",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-chat-take",
+  "part": "said-words",
+  "file": "electron/wiring/brain-chat-done-wiring.ts",
+  "find": "owner ?? null, { id: request.id, scope: turn.scope })",
+  "replace": "owner ?? null)",
+  "what": "打字聊天里她写的记号没人收",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-owner-read",
+  "part": "said-words",
+  "file": "electron/wiring/initiative-moments-wiring.ts",
+  "find": "turn?.scope ? saidTurn(turn.scope.characterId, turn)",
+  "replace": "turn?.scope ? saidTurn('gene', turn)",
+  "what": "台上别人回你时，读的是固定一位的单子",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-owner-take",
+  "part": "said-words",
+  "file": "electron/wiring/initiative-moments-wiring.ts",
+  "find": "takeSaid(markers, { owner: turn.scope.characterId,",
+  "replace": "takeSaid(markers, { owner: 'gene',",
+  "what": "谁回的不归谁留",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-call-take",
+  "part": "said-words",
+  "file": "electron/voice/voice-call/beats.ts",
+  "find": "this.ports?.marked?.(marks, this.reply);",
+  "replace": "this.ports?.marked?.(marks);",
+  "what": "电话里只交记号、不交是哪一句",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-call-turn",
+  "part": "said-words",
+  "file": "electron/voice/voice-leg-run.ts",
+  "find": "{ id: leg.groupId, scope: active.turn.scope, said: leg.canonicalUserText });",
+  "replace": "{ id: leg.replyId, scope: active.turn.scope, said: leg.canonicalUserText });",
+  "what": "电话里交上来的编号不是用户那一句的",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-call-other",
+  "part": "said-words",
+  "file": "electron/wiring/said-words-wiring.ts",
+  "find": "someoneElse() ? null : current()",
+  "replace": "current()",
+  "what": "旁边是别人时，趁停顿先想的那句也带着用户的话",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-visitor-read",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "!this.store.ready || said === null)",
+  "replace": "!this.store.ready)",
+  "what": "访客那一轮也给她看用户留的话",
+  "tests": [
+   "tests/said-words.test.ts",
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-grown",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "(said.text.length === one.of || said.text[one.of] === '\\n')",
+  "replace": "said.text.length === one.of",
+  "what": "电话里接着往下说，前半句留的那句就没了",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-twice",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "if (!before.some(one => one.here)) this.journal(owner, 'kept'",
+  "replace": "this.journal(owner, 'kept'",
+  "what": "电话里一口气的话记成留了两句",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-taken",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/store.ts",
+  "find": "try { this.deps.taken?.(characterId); } catch { /* what is gone is gone all the same */ }",
+  "replace": "",
+  "what": "划掉一句，没人知道，她正想着的那句照说",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-drop-gate",
+  "part": "said-words",
+  "file": "electron/wiring/said-words-wiring.ts",
+  "find": "  gate?.cancel('words-gone');\n",
+  "replace": "",
+  "what": "划掉以后，她正在想的那句照样说出来",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-drop-day",
+  "part": "said-words",
+  "file": "electron/wiring/said-words-wiring.ts",
+  "find": "  day?.dropLine();\n",
+  "replace": "",
+  "what": "划掉以后，她为特别日子提前写好的那句照样说出来",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-drop-start",
+  "part": "said-words",
+  "file": "electron/wiring/said-words-start-wiring.ts",
+  "find": "if (o.companion.currentScope().characterId === id) dropOwnLine(proactiveSpeechGate, specialDay);",
+  "replace": "",
+  "what": "启动处没把「划掉就不说」接上",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-day-writing",
+  "part": "said-words",
+  "file": "electron/memory/special-day/host.ts",
+  "find": "if (dropped !== this.dropped) { this.tries.delete(day.key); return; }",
+  "replace": "",
+  "what": "她写特别日子那句时划掉的，写完照用",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-watch",
+  "part": "said-words",
+  "file": "electron/wiring/watch-facts-turn-wiring.ts",
+  "find": "|${saidRevision(needs().characterCards.getActive().id)}`",
+  "replace": "`",
+  "what": "共享断了那一句，用着已经划掉的话照样说",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-stage-thinking",
+  "part": "said-words",
+  "file": "electron/brain/stage-chat/turns.ts",
+  "find": "if (revision() !== read || ",
+  "replace": "if (",
+  "what": "台上她想着的、等着开口的那句，划掉以后照样说",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-page-check",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "    page.assertShown(request.page);\n",
+  "replace": "",
+  "what": "从别的角色的页面也能划掉她的",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-page-odd",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "if (typeof request.strike !== 'string' || !request.strike) throw new Error('Invalid request.');",
+  "replace": "",
+  "what": "页面交来不是编号的东西也往下走",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-recording",
+  "part": "said-words",
+  "file": "electron/wiring/said-words-start-wiring.ts",
+  "find": "recording: () => !!userProfiles?.view().enabled",
+  "replace": "recording: () => true",
+  "what": "「允许记录」关着，应用照样替她留",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-judge",
+  "part": "said-words",
+  "file": "electron/wiring/proactive-chat-wiring.ts",
+  "find": "  if (audience === 'judge') return chat;\n",
+  "replace": "",
+  "what": "给小判断看的那份也带上了用户留的话",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-switch",
+  "part": "said-words",
+  "file": "shared/initiative/said-words/knobs.ts",
+  "find": "SAID_WORDS_KNOBS.enabled || earlyOn('said-words')",
+  "replace": "true",
+  "what": "开关关着，她照样读到记号和留着的话",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-mark-shown",
+  "part": "said-words",
+  "file": "shared/behaviors/speech-beats/hidden-marks.ts",
+  "find": "'clear-place', 'said', ",
+  "replace": "'clear-place', ",
+  "what": "她把记号写成别的括号时，露在你看见的话里",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-motion",
+  "part": "said-words",
+  "file": "shared/initiative/inner-loop.ts",
+  "find": "  else if (input.kept?.trim()) sections.push(input.kept.trim());\n",
+  "replace": "",
+  "what": "她自己想动一动之前读不到留着的话",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-journal-word",
+  "part": "said-words",
+  "file": "shared/initiative/journal-entries.ts",
+  "find": "body = { type, characterId, event: v.event as SaidJournalRow['event'], count: now,",
+  "replace": "body = { ...(v as object), type, characterId, event: v.event as SaidJournalRow['event'], count: now,",
+  "what": "体验记录里带进了用户的原话",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-app-kept",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "const range = keep && !said.app && this.recording() && !this.ask(() => this.ports.saidWhileOff?.(said.at, said.until) ?? false, true) ?",
+  "replace": "const range = keep && this.recording() && !this.ask(() => this.ports.saidWhileOff?.(said.at, said.until) ?? false, true) ?",
+  "what": "只发图片时应用替用户写的那句，记成了用户说的",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-app-told",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "keeps: !said?.app });",
+  "replace": "keeps: true });",
+  "what": "应用替用户写的那句，也告诉她能留",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-app-lines",
+  "part": "said-words",
+  "file": "electron/memory/user-words.ts",
+  "find": "...(appWroteLine(line.content) ? { app: true as const } : {})",
+  "replace": "",
+  "what": "没人认得哪句是应用替用户写的",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ },
+ {
+  "id": "SW-w-quit",
+  "part": "said-words",
+  "file": "electron/wiring/memory-cleanup-wiring.ts",
+  "find": "    () => flushSaid(), // I-309\n",
+  "replace": "",
+  "what": "退出应用前不等她留的那句写进盘",
+  "tests": [
+   "tests/said-words-wired.test.ts"
+  ]
+ },
+ {
+   "id": "SW-flush-refused",
+   "part": "said-words",
+   "file": "electron/initiative/said-words/store.ts",
+   "find": "return this.queued(() => this.unsaved ? this.save() : undefined).catch(",
+   "replace": "return this.queued(() => undefined).catch(",
+   "what": "退出前最后一次等待不再补写没写进盘的那次：划掉的话下次启动又回来",
+   "tests": [
+     "tests/said-words.test.ts"
+   ]
+ },
+ {
+  "id": "SW-exam-real-by-default",
+  "part": "said-words",
+  "file": "scripts/dev/i309-own-words/engine.ts",
+  "find": "const fake = isFakeRun(argv);",
+  "replace": "const fake = argv.includes('--fake');",
+  "what": "考卷不写 --really-call-claude 也去找真的 Claude",
+  "tests": [
+   "tests/i309-exam.test.ts"
+  ]
+ },
+ {
+  "id": "SW-exam-small-call-real",
+  "part": "said-words",
+  "file": "scripts/dev/i309-own-words/engine.ts",
+  "find": "const stream: InnerLoopStream | undefined = fake ? (",
+  "replace": "const stream: InnerLoopStream | undefined = !fake ? (",
+  "what": "考卷假跑时小模型那几题问到真的 Claude",
+  "tests": [
+   "tests/i309-exam.test.ts"
+  ]
+ },
+ {
+  "id": "SW-exam-no-cap",
+  "part": "said-words",
+  "file": "scripts/dev/i309-own-words/engine.ts",
+  "find": "if (used >= this.cap) throw",
+  "replace": "if (used > this.cap + 1000) throw",
+  "what": "考卷过了上限还接着调用",
+  "tests": [
+   "tests/i309-exam.test.ts"
+  ]
+ },
+ {
+  "id": "SW-recording-off-line",
+  "part": "said-words",
+  "file": "electron/initiative/said-words/host.ts",
+  "find": "* 2 + (this.recording() ? 0 : 1); }",
+  "replace": "* 2; }",
+  "what": "想到一半关掉「允许记录」，她照样把读着那句话想出来的说出口",
+  "tests": [
+   "tests/said-words.test.ts"
+  ]
+ }
+]

@@ -48,8 +48,12 @@ export function touchVerb(item: TouchTell, food?: string, knobs: Pick<TouchRespo
     const what = PULL_PART[item.part ?? 'other'] ?? '你';
     const hard = (item.strength ?? 0) >= knobs.lift.hardAt;
     if (item.ended === 'holding' || (item.heldMs ?? 0) >= knobs.lift.longMs) return `${hard ? '用力' : ''}拉着${what}不放`;
-    return count >= 2 ? `拉了${what}好几次` : `${hard ? '用力' : '轻轻'}拉了拉${what}`;
+    return count >= 2 ? `拉了${what}${count === 2 ? '两' : '好几'}次` : `${hard ? '用力' : '轻轻'}拉了拉${what}`;
   }
+  // Several snacks or pinches are several. A pat keeps no count: one long stroke reports many times.
+  if (count >= 2 && item.kind === 'food') return `喂了你${count === 2 ? '两' : '好几'}份点心${contactVerb('food', food) === contactVerb('food') ? '' : `（这前后喂过${food}）`}`; // the name may be an earlier snack's
+  if (count >= 2 && item.kind === 'pinch') return `捏了你的${part === 'hair' ? '头发' : '脸'}${count === 2 ? '两' : '好几'}次`;
+  if (item.kind === 'pinch' && part === 'hair') return contactVerb('hair');
   const contact = CONTACT_KINDS[item.kind];
   return contact ? contactVerb(contact, food) : '';
 }

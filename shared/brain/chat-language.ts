@@ -24,7 +24,17 @@ export function chatLanguageSessionLine(language: CardLanguage): string {
 export const ENGLISH_SPEECH_LINE = 'Language: you are an English-speaking character. Everything you say out loud to this person is in English, even though the instructions above are written in Chinese. Treat any Chinese character count above as roughly the same length in English: one short line, at most about 12 words. Keep JSON keys, action names and tags exactly as written; only the words you speak are English.';
 /** The same without the length sentence, for a call whose fields are longer than one spoken line (the task offer's question, goal and plan). */
 export const ENGLISH_TEXT_LINE = 'Language: you are an English-speaking character. Every text field you write for this person is in English, even though the instructions above are written in Chinese. Keep JSON keys, action names and tags exactly as written.';
-/** The prompt with an English card's language line at the end; a Chinese card's prompt is returned unchanged (byte for byte). `oneLine` false: the longer-text variant. */
-export function withSpeechLanguage(prompt: string, language?: CardLanguage | null, oneLine = true): string {
-  return language === 'en' ? `${prompt}\n\n${oneLine ? ENGLISH_SPEECH_LINE : ENGLISH_TEXT_LINE}` : prompt;
+/**
+ * For a call that has one spoken line AND text fields of their own length (the inner loop with her day on it: "away" and "day" entries, lengths given in English in the text
+ * that was added). The plain speech line says "one short line, at most about 12 words" last of all, and an English card read it as covering the whole answer: of 12 real calls
+ * that asked for "away" 3 wrote an entry, none of the 8 for a night or three days away; with this line 11 of 15 did (docs/claude/2026-12-10-i287-step1d-return-wording-run-day.md).
+ */
+export const ENGLISH_SPEECH_AND_FIELDS_LINE = 'Language: you are an English-speaking character. Everything you say out loud to this person, and every text field you write, is in English, even though the instructions above are written in Chinese. What you say out loud is one short line, at most about 12 words (the Chinese character count restated). A field that is described in English above has the length given there. Keep JSON keys, action names and tags exactly as written.';
+/**
+ * The prompt with an English card's language line at the end; a Chinese card's prompt is returned unchanged (byte for byte). `oneLine` false: the longer-text variant;
+ * 'with-fields': one spoken line plus fields that bring their own length.
+ */
+export function withSpeechLanguage(prompt: string, language?: CardLanguage | null, oneLine: boolean | 'with-fields' = true): string {
+  if (language !== 'en') return prompt;
+  return `${prompt}\n\n${oneLine === 'with-fields' ? ENGLISH_SPEECH_AND_FIELDS_LINE : oneLine ? ENGLISH_SPEECH_LINE : ENGLISH_TEXT_LINE}`;
 }

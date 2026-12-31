@@ -3,18 +3,18 @@
 // BaiShou-Next; the prompts and the code are our own (ACKNOWLEDGEMENTS.md).
 import { conversationData } from '../../brain';
 import { diaryText } from '../diary/diary-data';
+import { cutLine as cut, fitLines } from '../fit-lines';
 import { localDateKey } from '../diary/diary-dates';
 import { REVIEW_LIMITS, carryCap, reviewWords, writtenCap, type ReviewEntry } from './data';
 import { shortDate, type ReviewKind } from './period';
 import { PRINCIPLE_SIX_RELAXED, REVIEW_DATA_RELAXED, REVIEW_FRAME_RELAXED, REVIEW_RULES_RELAXED, i139Text } from '../../../shared/brain';
 
 export interface ReviewDiaryDay { date: string; text: string }
-/** One chat note's title and summary (the notebook's own words, never the chat itself) and when its chat began. */
-export interface ReviewNoteLine { at: number; title: string; summary: string }
+/** One chat note's title and summary (the notebook's own words, never the chat itself). `id`: the stretch of chat it is about; `at`: when that began. */
+export interface ReviewNoteLine { id?: string; at: number; title: string; summary: string }
 
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
 const squash = (value: string) => value.replace(/\s+/gu, ' ').trim();
-const cut = (value: string, max: number) => { const chars = Array.from(value); return chars.length <= max ? value : chars.slice(0, Math.max(1, max - 1)).join('') + '…'; };
 const weekday = (date: string) => { const [y, m, d] = date.split('-').map(Number); return WEEKDAY[new Date(y!, m! - 1, d!).getDay()]; };
 
 /** A week has enough to write about: two diary days, or several chat notes. */
@@ -26,15 +26,22 @@ export function monthHasMaterial(weeks: readonly { key: string }[], days: readon
   return weeks.length >= REVIEW_LIMITS.minWeeklies || days.length >= REVIEW_LIMITS.monthDiaryDays;
 }
 
-/** The week's diary days (oldest first) and chat-note titles and summaries, as plain lines, at most `maxChars` code points. */
+/** Of a week with more than fits, the share its chat notes always keep; her diary days take the rest (seven whole ones fit in it). */
+const NOTES_SHARE = 0.4;
+/** Lines begin with their date; what has to be left out is counted in the material itself. */
+const BY_DAY = { group: (line: string) => line.slice(0, 5), omitted: (count: number) => `（另有 ${count} 条放不下，没列在这里）` };
+
+/** The week's diary days (oldest first) and chat-note titles and summaries, as plain lines, at most `maxChars` code points; every day of the week keeps its place. */
 export function weekMaterial(days: readonly ReviewDiaryDay[], notes: readonly ReviewNoteLine[], maxChars: number = REVIEW_LIMITS.materialChars): string {
-  const lines: string[] = [];
-  for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) lines.push(`${shortDate(day.date)} 周${weekday(day.date)} 她的日记：${squash(day.text)}`);
+  const diary: string[] = [], talks: string[] = [];
+  for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) diary.push(`${shortDate(day.date)} 周${weekday(day.date)} 她的日记：${squash(day.text)}`);
   for (const note of [...notes].sort((a, b) => a.at - b.at)) {
     const title = squash(note.title), summary = squash(note.summary);
-    if (title || summary) lines.push(`${shortDate(localDateKey(note.at))} 聊到：${title}${title && summary ? '——' : ''}${summary}`);
+    if (title || summary) talks.push(`${shortDate(localDateKey(note.at))} 聊到：${title}${title && summary ? '——' : ''}${summary}`);
   }
-  return fit(lines, maxChars);
+  if (!diary.length || !talks.length) return fitLines([...diary, ...talks], maxChars, BY_DAY);
+  const notesText = fitLines(talks, Math.max(Math.floor(maxChars * NOTES_SHARE), maxChars - Array.from(diary.join('\n')).length - 1), BY_DAY);
+  return `${fitLines(diary, maxChars - Array.from(notesText).length - 1)}\n${notesText}`;
 }
 
 /** The month's weekly look-backs (and, when there are too few, its diary days), as plain lines, at most `maxChars` code points. */
@@ -44,18 +51,7 @@ export function monthMaterial(weeks: readonly { key: string; text: string; carry
     lines.push(`${shortDate(week.key)} 起的一周：${squash(week.text)}${week.carry ? `（那周留给这个月的话：${squash(week.carry)}）` : ''}`);
   if (weeks.length < REVIEW_LIMITS.minWeeklies)
     for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) lines.push(`${shortDate(day.date)} 她的日记：${cut(squash(day.text), 120)}`);
-  return fit(lines, maxChars);
-}
-
-function fit(lines: readonly string[], maxChars: number): string {
-  const kept: string[] = [];
-  let used = 0;
-  for (const line of lines) {
-    const size = Array.from(line).length + (kept.length ? 1 : 0);
-    if (used + size > maxChars) { if (!kept.length) kept.push(cut(line, maxChars)); break; }
-    kept.push(line); used += size;
-  }
-  return kept.join('\n');
+  return fitLines(lines, maxChars, BY_DAY);
 }
 
 export interface ReviewPromptInput {

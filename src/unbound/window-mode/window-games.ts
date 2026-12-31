@@ -14,13 +14,15 @@
  * laid over the earlier by its own weight (the old slerp chain, as directions), so a hand-off is a blend, never a jump.
  * Pure of the DOM: the stage (window-stage.ts) feeds it and reads the anchors.
  */
-import { Vector3, type Camera, type Object3D, type SkinnedMesh } from 'three';
-import { GivePerformance, HandsStageLayer, RpsPerformance, rpsStageCue, type GiveStageCue, type GiveStageOutcome, type HandReachCue, type HandReachState,
-  type PerformerArmAim } from '../../initiative';
+import { Vector3, type Bone, type Camera, type Object3D, type SkinnedMesh } from 'three';
+import { buildGiveRig, buildRpsRig, GivePerformance, HAND_AIM_MARK, HandsStageLayer, RpsPerformance, rpsStageCue, type GiveStageCue, type GiveStageOutcome, type HandReachCue, type HandReachState,
+  type PerformerArmAim, type RpsHandShown } from '../../initiative';
 import type { HandsStageCommand, RpsView } from '../../../shared/initiative';
-import type { CollisionProxy } from '../../../shared/actions';
+import { windowBodyStart, type CollisionProxy } from '../../../shared/actions';
 import type { LifeActivity } from '../../stage';
 import type { HandShapeTable, HandTarget, HandTargets } from '../arm-reach';
+import { AIM_MARKS, type AimMark } from '../aim-marks';
+import type { UnboundFigure } from '../figure';
 import type { Rot } from '../motion/generator';
 
 export interface WindowGamesFrame {
@@ -36,13 +38,37 @@ export interface WindowGamesFrame {
 const ZERO: Rot = Object.freeze({ pitch: 0, yaw: 0, roll: 0 }) as Rot;
 const NONE: WindowGamesFrame = Object.freeze({ hands: Object.freeze({ left: null, right: null }), activity: null, torso: ZERO, head: false }) as WindowGamesFrame;
 
+type HandsFigure = Pick<UnboundFigure, 'mesh' | 'canAim'>;
+type Side = 'left' | 'right';
+/** The wrist each performer's own rig would raise on a side (the offer's, the game's): the hand the engine is asked about is the hand it shows. */
+const offerWrist = (owner: SkinnedMesh, side: Side): Bone | null => buildGiveRig(owner, side)?.wrist ?? null;
+const rpsWrist = (owner: SkinnedMesh, side: Side): Bone | null => buildRpsRig(owner, null, side)?.wrist ?? null;
 export class WindowGames {
+  /** The figure the reach was begun on (a click queued on another one is not paid out). */
+  private reachFigure: WeakSet<HandsFigure> | null = null;
   readonly hands = new HandsStageLayer();
   private rps: RpsPerformance | null = null;
   private give: GivePerformance | null = null;
   private owner: SkinnedMesh | null = null;
 
-  constructor(private readonly scene: Object3D | null) {}
+  constructor(private readonly scene: Object3D | null, private readonly figure?: () => HandsFigure | null) {}
+
+  /**
+   * The hand a performer may raise for `mark` on the figure shown (Codex T-820; 2026-12-14 the offer and the game too, DeepSeek C-552): the
+   * right one, else the left, each the wrist that performer's own rig raises on that side, asked of the engine's reach (UnboundFigure.canAim,
+   * aim-marks.ts). null: no hand of this body can; 'later': no figure is shown on this window yet (or not the one posed here).
+   */
+  private armSide(mark: AimMark, wristOf: (owner: SkinnedMesh, side: Side) => Bone | null, owner = this.owner): Side | null | 'later' {
+    const performer = this.figure?.() ?? null;
+    if (!performer || !owner || performer.mesh !== owner) return 'later';
+    return (['right', 'left'] as const).find(s => { const wrist = wristOf(owner, s); return !!wrist && performer.canAim(wrist, mark); }) ?? null;
+  }
+
+  private lostReach(): boolean {
+    if (!this.reachFigure) return false;
+    const current = this.figure?.();
+    return !current || !this.reachFigure.has(current) || current.mesh !== this.owner;
+  }
 
   /** Anything of a game, an offer or a reach still shows (her arms are held: a beat's hand gives way, the sleep body yields). */
   get busy(): boolean { return this.rps?.active === true || this.give?.active === true || this.hands.active; }
@@ -54,21 +80,71 @@ export class WindowGames {
   armsHeld(pulled: boolean): boolean { return pulled || this.busy; }
 
   // ---- the stage members (the old stage's her-life.ts, the same rules) ---------------------------------------------------------
-  /** G1 猜拳: the host's game view (null when it is over); the layer eases in and out by itself. */
-  setRps(view: RpsView | null): void { (this.rps ??= new RpsPerformance()).cue(rpsStageCue(view)); }
-  /** I-086: an offer; `onOutcome` hears taken / not-taken / interrupted once. */
-  startGive(cue: GiveStageCue, onOutcome?: (id: string, outcome: GiveStageOutcome) => void): void { (this.give ??= new GivePerformance(this.scene)).start(cue, onOutcome); }
+  /**
+   * G1 猜拳: the host's game view (null when it is over); the layer eases in and out by itself. Her raised hand is the one the engine can carry
+   * the game on (right, else left, per body: armSide); none: the game goes on with her face, words and the buttons, her arms down, and
+   * rpsHand says 'none' so the buttons show her throw instead (RpsOverlay: a game whose hand never rises still shows what she played).
+   */
+  setRps(view: RpsView | null): void {
+    const rps = this.rps ??= Object.assign(new RpsPerformance(), { sideFor: (owner: SkinnedMesh) => this.armSide('rps', rpsWrist, owner) });
+    rps.cue(rpsStageCue(view));
+  }
+  /**
+   * Which hand the game shows on the body shown now (rps-hand.ts; 2026-12-14, DeepSeek C-560 一.1/一.2): the game's own rig for this body
+   * when it has one (rebuilt on every change of body), else the body's answer (armSide); 'later' while no body is shown here, or the one
+   * shown is not the one posed. The overlay reads it every time it draws, so a body that loads late or is swapped mid-game is followed.
+   */
+  rpsHand(): RpsHandShown {
+    const owner = this.owner;
+    if (!owner || this.figure?.()?.mesh !== owner) return 'later'; // no body here yet, or not the one posed
+    const shown = this.rps?.handShown(owner);
+    if (shown) return shown;
+    // The body's answer, once per body: the overlay asks on every anchor report (each frame full screen), and asking builds the game's rig.
+    if (this.bodyHand?.owner !== owner) { const side = this.armSide('rps', rpsWrist); if (side === 'later') return 'later'; this.bodyHand = { owner, side: side ?? 'none' }; }
+    return this.bodyHand.side;
+  }
+  private bodyHand: { owner: SkinnedMesh; side: RpsHandShown } | null = null;
+  /** The game's raised arm (world space) while it is up on the body shown; null otherwise (the buttons sit below it: rps-hand.ts). */
+  rpsRaisedArm(): { elbow: Vector3; wrist: Vector3 } | null { return this.rps?.active ? this.rps.raisedArm() : null; }
+  /**
+   * I-086: an offer; `onOutcome` hears taken / not-taken / interrupted once. 2026-12-14 (DeepSeek C-552, as startHands): only on a hand this
+   * body can carry the offer on (right, else left: armSide), and the offer is made with that hand; none (or no figure shown): false, nothing
+   * shows (no snack, no click target on a hand that stays down) and the caller answers the host (GiveOverlay: interrupted).
+   */
+  startGive(cue: GiveStageCue, onOutcome?: (id: string, outcome: GiveStageOutcome) => void): boolean {
+    const side = this.armSide('offer', offerWrist);
+    if (side === null || side === 'later') return false;
+    (this.give ??= new GivePerformance(this.scene)).start(cue, onOutcome, side, this.owner); return true;
+  }
+  /** A model can be gone before the next frame, even before this offer's first frame. */
+  clearGive(): void {
+    const give = this.give;
+    this.give = null;
+    give?.withdraw('interrupted');
+    give?.dispose();
+  }
   takeGive(): boolean { return this.give?.take() === true; }
   withdrawGive(outcome: 'not-taken' | 'interrupted' = 'interrupted'): void { this.give?.withdraw(outcome); }
   giveAnchor(camera: Camera | null, width: number, height: number) { return this.give?.anchor(camera, width, height) ?? null; }
-  /** I-087: she reaches toward your mouse; false while the game or an offer holds her arm (the old stage's rule). */
+  /** I-087: she reaches toward your mouse; false while the game or an offer holds her arm (I-279: her body's table, as the host asked it). */
   startHands(cue: HandReachCue): boolean {
-    if (this.rps?.active || this.give?.active) return false;
-    this.hands.start(cue); return true;
+    this.handsCannot = false;
+    if (windowBodyStart({ game: this.rps?.active === true, give: this.give?.active === true }, 'hands', 'own').verdict !== 'start') return false;
+    // Codex T-820 (high five), 2026-12-14 (hold, pinky): only on a hand this body can carry the use's pose on (its marked aim, the right
+    // hand, else the left; any hand will do for all three: armSide); none: refused before her hand moves, so no click target shows on a hand
+    // that stays down and nothing is ever counted that her hand did not do.
+    const side = this.armSide(HAND_AIM_MARK[cue.use], (owner, s) => this.hands.reach.wristOn(owner, s)), performer = this.figure?.();
+    if (side === null || side === 'later' || !performer) { this.handsCannot = side === null && !!performer; return false; }
+    this.reachFigure = new WeakSet([performer]);
+    this.hands.start(cue, side); return true;
   }
   handsCommand(command: HandsStageCommand): void { this.hands.command(command); }
-  handsState(): HandReachState | null { return this.hands.state(); }
-  handsAnchor(camera: Camera | null, width: number, height: number) { return this.hands.anchor(camera, width, height); }
+  private handsCannot = false;
+  handsState(): HandReachState | null {
+    const state: HandReachState = this.handsCannot ? { ...this.hands.state(), cannot: true } : this.hands.state();
+    return this.lostReach() ? { ...state, lost: true, active: false } : state;
+  }
+  handsAnchor(camera: Camera | null, width: number, height: number) { return this.lostReach() ? null : this.hands.anchor(camera, width, height); }
   /** Your mouse is within her reach now; never while the game or an offer holds her arm. */
   handsNear(camera: Camera | null): boolean { return !this.rps?.active && !this.give?.active && this.hands.near(camera, this.owner); }
 
@@ -121,7 +197,14 @@ export function stack(aims: readonly PerformerArmAim[]): HandTarget | null {
   }
   if (!out) return null;
   const v = (p: Vector3) => ({ x: p.x, y: p.y, z: p.z });
-  return { weight: out.weight, pose: 'aim', wave: 0, aim: { upper: v(out.upper), fore: v(out.fore), hand: v(out.hand), palm: v(out.palm) }, fingers: out.fingers ?? undefined };
+  const single = aims.length === 1 ? aims[0] : null;
+  const marks: Partial<Record<(typeof AIM_MARKS)[number], true>> = {};
+  for (const mark of AIM_MARKS) if (mark !== 'mood' && single?.[mark]) marks[mark] = true; // an aim alone on its hand keeps its mark (aim-marks.ts)
+  // On its way down only when every aim laid here is (one still coming up keeps the hand's request alive): arm-reach.ts begins none of it.
+  const leaving = aims.every(aim => aim.leaving || !(aim.weight > 0)) ? { leaving: true as const } : {};
+  // Held (you hold her hand) only when it is the one aim on this hand: arm-reach.ts then takes the hand over from where it is (arm-handoff.ts).
+  const held = single?.held ? { held: true as const } : {};
+  return { ...marks, ...leaving, ...held, weight: out.weight, pose: 'aim', wave: 0, aim: { upper: v(out.upper), fore: v(out.fore), hand: v(out.hand), palm: v(out.palm) }, fingers: out.fingers ?? undefined };
 }
 
 function blendShapes(a: HandShapeTable, b: HandShapeTable, t: number): HandShapeTable {

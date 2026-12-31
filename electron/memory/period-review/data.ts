@@ -1,7 +1,7 @@
 // I-088 第 1 条 她的"这阵子"回顾: the data of her weekly and monthly look-backs (docs/claude/2026-11-12-i088-period-review.md), pure: no
 // file, clock or model here. One file per character and connection holds them (store.ts); everything below is the rules for what
 // that file may contain and how it changes.
-import { diaryText } from '../diary/diary-data';
+import { diaryText, storedText } from '../diary/diary-data';
 import { finishedWeeks, isPeriodKey, readyMonth, type ReviewKind } from './period';
 
 /** A written look-back. `carry` (weeks only) is the one short line she keeps for the month; `words` are what it names, for local finding. */
@@ -84,10 +84,10 @@ export function validateReviewData(value: unknown): ReviewData {
     plain(item, ['kind', 'key', 'text', 'carry', 'words', 'writtenAt', 'editedAt']);
     if (!KINDS.includes(item.kind as string) || !isPeriodKey(item.kind as ReviewKind, item.key)) throw Error('回顾条目不正确。');
     const kind = item.kind as ReviewKind, id = reviewId(kind, item.key as string);
-    if (seen.has(id) || diaryText(item.text, REVIEW_LIMITS.editedChars) !== item.text) throw Error('回顾条目不正确。');
-    if (item.carry !== undefined && (kind !== 'week' || diaryText(item.carry, REVIEW_LIMITS.carryStoredChars) !== item.carry)) throw Error('回顾条目不正确。');
+    if (seen.has(id) || storedText(item.text, REVIEW_LIMITS.editedChars) !== item.text) throw Error('回顾条目不正确。');
+    if (item.carry !== undefined && (kind !== 'week' || storedText(item.carry, REVIEW_LIMITS.carryStoredChars) !== item.carry)) throw Error('回顾条目不正确。');
     if (!Array.isArray(item.words) || item.words.length > REVIEW_LIMITS.words
-      || item.words.some(word => diaryText(word, REVIEW_LIMITS.wordStoredChars) !== word || /[<>]/u.test(word as string))) throw Error('回顾条目不正确。');
+      || item.words.some(word => storedText(word, REVIEW_LIMITS.wordStoredChars) !== word || /[<>]/u.test(word as string))) throw Error('回顾条目不正确。');
     whole(item.writtenAt); if (item.editedAt !== undefined) whole(item.editedAt);
     seen.add(id); counts[kind]++;
   }

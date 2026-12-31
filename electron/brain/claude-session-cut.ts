@@ -1,6 +1,8 @@
+import { lastReplyIn } from './talk-language';
 import type { ChatMessage } from '../../shared/foundation/chat';
+import type { CardLanguage } from '../../shared/foundation/character-card';
 import { isCutMarkerText } from '../../shared/foundation/reply-cut';
-import { planSessionTurn, sessionText } from './claude-session-prompt';
+import { answeredBy, planSessionTurn, sessionText } from './claude-session-prompt';
 
 /**
  * 2026-12-01 (docs/claude/2026-12-01-call-cold-turns.md; user's dev build, a call on 12-01 20:09–20:40): after a barge-in every next call
@@ -16,11 +18,11 @@ import { planSessionTurn, sessionText } from './claude-session-prompt';
  */
 
 /** `window` is `known` with exactly one of the app's cut markers on a line of its own at one place; only the blanks around that place differ. */
-export function cutMarkedOnly(window: string, known: string): boolean {
-  const lines = sessionText(window).split('\n');
+export function cutMarkedOnly(window: string, known: string, userText?: string, language?: CardLanguage, herLast?: string | null): boolean {
+  const lines = sessionText(window, undefined, language).split('\n');
   const at = lines.flatMap((line, index) => (isCutMarkerText(line) ? [index] : []));
   if (at.length !== 1) return false;
-  const before = lines.slice(0, at[0]).join('\n').trimEnd(), after = lines.slice(at[0] + 1).join('\n').trimStart(), plain = sessionText(known);
+  const before = lines.slice(0, at[0]).join('\n').trimEnd(), after = lines.slice(at[0] + 1).join('\n').trimStart(), plain = sessionText(known, userText, language, herLast);
   if (!before && !after) return false;
   return plain.length >= before.length + after.length && plain.startsWith(before) && plain.endsWith(after)
     && !plain.slice(before.length, plain.length - after.length).trim();
@@ -30,15 +32,15 @@ export function cutMarkedOnly(window: string, known: string): boolean {
  * The record `known` (what this process was told, in the app's terms) takes the window's cut form of its newest reply when that makes the
  * window `history` line up (claude-session-prompt.ts planSessionTurn). True when `known` was changed; false leaves it as it was.
  */
-export function adoptToldCut(known: ChatMessage[], history: readonly ChatMessage[]): boolean {
+export function adoptToldCut(known: ChatMessage[], history: readonly ChatMessage[], language?: CardLanguage): boolean {
   let last = -1;
-  for (let index = known.length - 1; index >= 0 && last < 0; index--) if (known[index].role === 'assistant' && sessionText(known[index].content)) last = index;
+  for (let index = known.length - 1; index >= 0 && last < 0; index--) if (known[index].role === 'assistant' && sessionText(known[index].content, answeredBy(known, index), language, lastReplyIn(known, index))) last = index;
   if (last < 0) return false;
   for (const message of history) {
-    if (message.role !== 'assistant' || !cutMarkedOnly(message.content, known[last].content)) continue;
+    if (message.role !== 'assistant' || !cutMarkedOnly(message.content, known[last].content, answeredBy(known, last), language, lastReplyIn(known, last))) continue;
     const trial = known.slice();
     trial[last] = { role: 'assistant', content: message.content };
-    if (!planSessionTurn(trial, history)) continue;
+    if (!planSessionTurn(trial, history, language)) continue;
     known[last] = trial[last];
     return true;
   }

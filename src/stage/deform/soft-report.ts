@@ -32,6 +32,10 @@ export class SoftReporter {
   private lastKey = '';
   private lastAt = -Infinity;
   private lastSent = -Infinity;
+  /** The scene counter (SoftReport.scene) and what it was counted from: the figure that is drawn and who she is. */
+  private scene = 0;
+  private seenFigure: SoftReportFigure | null = null;
+  private seenWho = '';
   constructor(private readonly where: 'window' | 'unbound', private readonly now: () => number = () => performance.now()) {}
 
   /** The way to the host; without one (the control window's preview, a test) nothing is ever sent. */
@@ -39,30 +43,36 @@ export class SoftReporter {
   /** The host's last word: a page asked lately. */
   get watching(): boolean { return this.watched; }
 
-  /** Once per frame, with the figure that is drawn (null: none). */
-  tick(figure: SoftReportFigure | null): void {
+  /** A scene is another figure, or the same figure under another character (two characters can share a model). A new scene is told at once, not at the next look. */
+  private sceneOf(figure: SoftReportFigure | null, who: string): number {
+    if (figure !== this.seenFigure || who !== this.seenWho) { this.seenFigure = figure; this.seenWho = who; this.scene++; this.lastAt = -Infinity; }
+    return this.scene;
+  }
+
+  /** Once per frame, with the figure that is drawn (null: none) and who she is now (only compared here, never sent). */
+  tick(figure: SoftReportFigure | null, who = ''): void {
     if (!this.send) return;
-    const at = this.now();
+    const at = this.now(), scene = this.sceneOf(figure, who);
     if (at - this.lastAt < (this.watched ? SOFT_REPORT_MS.watched : SOFT_REPORT_MS.idle)) return;
     this.lastAt = at;
-    this.push(figure, at);
+    this.push(figure, at, scene);
   }
 
   /** 「试一下」: the figure does it by itself once and the answer goes back at once. */
-  answer(request: SoftTry, figure: SoftReportFigure | null): void {
+  answer(request: SoftTry, figure: SoftReportFigure | null, who = ''): void {
     let ok = false;
     try { ok = !!figure && figure.trySoft(request.tool, request.side === -1 ? -1 : 1); } catch { ok = false; }
     if (!this.send) return;
-    this.push(figure, this.now(), { id: request.id, ok });
+    this.push(figure, this.now(), this.sceneOf(figure, who), { id: request.id, ok });
   }
 
-  private push(figure: SoftReportFigure | null, at: number, answer?: { id: string; ok: boolean }): void {
+  private push(figure: SoftReportFigure | null, at: number, scene: number, answer?: { id: string; ok: boolean }): void {
     if (!this.send) return;
     if (figure && this.watched) { try { figure.lookSoft(); } catch { /* the page says "checking" until it works */ } }
     let snapshot: SoftSnapshot | null = null;
     try { snapshot = figure ? figure.softReport() : null; } catch { snapshot = null; }
     const looked = snapshot?.looked === true;
-    const report: SoftReport = { model: !!figure, looked, supported: looked && snapshot!.supported, where: this.where,
+    const report: SoftReport = { model: !!figure, looked, supported: looked && snapshot!.supported, where: this.where, scene,
       status: looked ? snapshot!.status.map(entry => ({ tool: entry.tool, usable: entry.usable, reason: entry.reason, ms: quantize(entry.ms) })) : [],
       ...(answer ? { answer } : {}) };
     const key = JSON.stringify({ ...report, answer: undefined });

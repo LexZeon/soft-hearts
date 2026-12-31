@@ -8,14 +8,12 @@ import type { CardLanguage } from '../foundation/character-card';
 export type { SpecialKind };
 
 /**
- * Fallbacks, not a rhythm (the handbook's 「少一点程序感」): the quiet hours are tact (nobody wants a birthday line at 3 a.m.), the
- * chance cap only stops a topic she judged unfitting from coming back every turn (the same reasoning as I-056).
+ * Fallbacks, not a rhythm (the handbook's 「少一点程序感」): the quiet hours are tact (nobody wants a birthday line at 3 a.m.).
+ * I-309: no cap on the turns that carry the day, and nothing she says takes the fact away.
  */
 export const SPECIAL_DAY_LIMITS = Object.freeze({
   /** Local hours [0, 6) are the night: no hint and no line of her own. */
   quietUntilHour: 6,
-  /** The first daytime turn plus at most two more, until her shown reply touches the day. */
-  maxHints: 3,
   /** The one line she says by herself is at most this long (it is hers to write; this only cuts a runaway). */
   lineMaxChars: 40,
   /** I-071: the same cut for a line she writes in English (a short English sentence is about twice the characters of a Chinese one). */
@@ -52,17 +50,18 @@ export function datesToday(now: number, texts: readonly string[] | null | undefi
 }
 
 /**
- * The one private line for the first daytime turn (data for her, not shown). A plain line like I-056's: no block, no marker.
- * 2026-11-10 (I-064 card K11): the first wording ("这一轮可选……也别硬凑") let a small model skip the day for two turns in a row;
- * the day itself is now the point of the turn, the words and the manner stay hers.
+ * The one private line of a daytime turn on the day (I-309): the date fact, and how many replies of today she has already given with it.
+ * Both are true on every turn, whatever she or the user said: nothing here depends on recognising a word in a reply (she may wish it in
+ * other words, at 3 a.m. or in a line of her own). The chat history she sees tells her what was said.
  */
-export function specialDayHintLine(kind: SpecialKind, language: CardLanguage = 'zh-CN'): string {
-  if (language === 'en') return kind === 'birthday'
-    ? "Today is the user's birthday (they told you themselves). This turn, bring it up in your own way: wish them a happy birthday, or work it into what you are talking about. Do not mention \"records\" or \"reminders\". Only if the user is clearly in a bad mood right now, keep them company first and say it a little later."
-    : "Today is your anniversary (the user told you about it). This turn, bring it up in your own way: say something about the day, or work it into what you are talking about. Do not mention \"records\" or \"reminders\". Only if the user is clearly in a bad mood right now, keep them company first and say it a little later.";
-  return kind === 'birthday'
-    ? '今天是用户的生日（他自己告诉过你）。这一轮用你自己的方式提到它，祝他生日快乐，或者顺着话题说起；别提“记录”或“提醒”。只有用户此刻心情明显很差时，才先陪着他，晚点再说。'
-    : '今天是你们的纪念日（用户告诉过你）。这一轮用你自己的方式提到它，说说这一天，或者顺着话题说起；别提“记录”或“提醒”。只有用户此刻心情明显很差时，才先陪着他，晚点再说。';
+export function specialDayHintLine(kind: SpecialKind, language: CardLanguage = 'zh-CN', answered = 0): string {
+  const count = Number.isInteger(answered) && answered > 0 ? answered : 0;
+  if (language === 'en') return (kind === 'birthday'
+    ? "Today is the user's birthday; they told you themselves."
+    : 'Today is your anniversary with the user; they told you about it.')
+    + (count ? ` Replies you have already given today knowing this: ${count}.` : '');
+  return (kind === 'birthday' ? '今天是用户的生日，用户自己告诉过你。' : '今天是你们的纪念日，用户告诉过你。')
+    + (count ? `今天带着这件事，你已经回复过 ${count} 次。` : '');
 }
 
 const WORDS: Record<SpecialKind, RegExp> = {
@@ -77,9 +76,11 @@ export interface SpecialDayRecord {
   kind: SpecialKind;
   /** How many turns carried the line. */
   hints: number;
+  /** How many of those turns she answered to the end (what the line says to her). */
+  answered: number;
   /** The user has talked to her in the daytime of this day (so she no longer opens the day herself). */
   spoke: boolean;
-  /** Done: her shown line touched the day, or the chances ran out, or the user said it first. */
+  /** For the journal and her own line only: a shown line of hers touched the day, or the user said it first. */
   done: boolean;
   first: SpecialDayFirst | null;
   /** The 'expired' line was written (so it is written once). */
@@ -88,7 +89,7 @@ export interface SpecialDayRecord {
 export interface SpecialDayBook { v: 1; records: Record<string, SpecialDayRecord> }
 export const emptyBook = (): SpecialDayBook => ({ v: 1, records: {} });
 export const recordKey = (characterId: string, day: string): string => `${characterId}|${day}`;
-export const freshRecord = (kind: SpecialKind): SpecialDayRecord => ({ kind, hints: 0, spoke: false, done: false, first: null, closed: false });
+export const freshRecord = (kind: SpecialKind): SpecialDayRecord => ({ kind, hints: 0, answered: 0, spoke: false, done: false, first: null, closed: false });
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const KEEP_DAYS = 4;
@@ -106,7 +107,8 @@ export function readBook(raw: unknown, now: number): SpecialDayBook {
     const v = value as Partial<SpecialDayRecord>;
     if (v.kind !== 'birthday' && v.kind !== 'anniversary') continue;
     out.records[key] = {
-      kind: v.kind, hints: typeof v.hints === 'number' && Number.isInteger(v.hints) ? Math.max(0, Math.min(SPECIAL_DAY_LIMITS.maxHints, v.hints)) : 0,
+      kind: v.kind, hints: typeof v.hints === 'number' && Number.isInteger(v.hints) ? Math.max(0, v.hints) : 0,
+      answered: typeof v.answered === 'number' && Number.isInteger(v.answered) ? Math.max(0, v.answered) : 0,
       spoke: v.spoke === true, done: v.done === true, first: v.first === 'her' || v.first === 'user' ? v.first : null, closed: v.closed === true,
     };
   }

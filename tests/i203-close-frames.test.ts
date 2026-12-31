@@ -78,9 +78,9 @@ test('her own choices: the pucker, the hair tuck and the blush are drawn from he
     const chosen = chooseCloseExtras('kiss', r, seq([(i * 0.137) % 1, (i * 0.311) % 1, (i * 0.577) % 1]));
     for (const e of CLOSE_EXTRAS) seen.get(e)!.add(chosen.includes(e));
   }
-  for (const e of CLOSE_EXTRAS) assert.deepEqual([...seen.get(e)!].sort(), [false, true], `${e}: sometimes, not always`);
+  for (const e of CLOSE_EXTRAS) assert.deepEqual([...seen.get(e)!].sort(), e === 'nuzzle' ? [false] : [false, true], `${e}: sometimes, not always (the nuzzle is the forehead's, I-278)`);
   assert.equal(closeExtraChances('hug', r).pucker, 0, 'a hug has no pucker');
-  assert.deepEqual(closeExtraChances('shy', r), { pucker: 0, tuck: 0, blush: 0 });
+  assert.deepEqual(closeExtraChances('shy', r), { pucker: 0, tuck: 0, blush: 0, nuzzle: 0 });
   // The timeline shows a choice only when she made it.
   const base = planCloseMoment({ kind: 'kiss', after: 'shy', via: 'own', mood: WARM, label: 'close', extras: [] }, () => 0.5);
   const chose = planCloseMoment({ kind: 'kiss', after: 'shy', via: 'own', mood: WARM, label: 'close', extras: ['pucker', 'blush', 'tuck'] }, () => 0.5);

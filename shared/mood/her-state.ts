@@ -69,7 +69,7 @@ export interface HearingNow {
 }
 
 /** Things done to her a moment ago (the mood host's contacts). */
-export const HER_CONTACTS = ['pat', 'pinch', 'food'] as const;
+export const HER_CONTACTS = ['pat', 'pinch', 'food', 'hair'] as const;
 export type HerContact = typeof HER_CONTACTS[number];
 export const isHerContact = (value: unknown): value is HerContact => typeof value === 'string' && (HER_CONTACTS as readonly string[]).includes(value);
 /** "A moment ago": typing a message after a pat takes a while. */
@@ -78,8 +78,8 @@ export const HER_CONTACT_RECENT_MS = 30_000;
  * The mood note's "最近原因" for each contact (shared/foundation/mood.ts defaults for rua and food, electron/mood/mood.ts for the cheek). When the
  * turn's mood note already names it, the perception line does not say it again.
  */
-export const CONTACT_MOOD_REASON: Readonly<Record<HerContact, string>> = { pat: '有效摸头', pinch: '有效捏脸', food: '接受一份点心' };
-const CONTACT_WORDS: Readonly<Record<HerContact, string>> = { pat: '摸了摸你的头', pinch: '捏了捏你的脸', food: '喂了你一份点心' };
+export const CONTACT_MOOD_REASON: Readonly<Record<HerContact, string>> = { pat: '有效摸头', pinch: '有效捏脸', food: '接受一份点心', hair: '有效捏头发' };
+const CONTACT_WORDS: Readonly<Record<HerContact, string>> = { pat: '摸了摸你的头', pinch: '捏了捏你的脸', food: '喂了你一份点心', hair: '捏了捏你的头发' };
 
 export interface HerStateNow {
   hearing: HearingNow;
@@ -93,6 +93,8 @@ export interface HerStateNow {
    * step-1 line; the fixed rule tells her to keep what she last knew).
    */
   say?: 'full' | 'brief' | 'none';
+  /** 2026-12-26: this turn's line was said to her aloud (voice input to someone else on stage): she is not told she hears nothing. */
+  spoken?: true;
   /** I-019 喂食认图: what the snack a moment ago was, once recognized (electron/senses/feed-recognition/host.ts recentFoodName). */
   food?: string;
   /**
@@ -161,6 +163,9 @@ export function hearingWords(hearing: HearingNow): string {
   return `${allowed}，现在${KIND[kind]}，${body}；${content}。`;
 }
 
+/** On a turn whose block already tells what you two watch or hear (shared/behaviors/watch-together/): only what her body does with it. */
+export function besideBody(hearing: HearingNow): string { const music = hearing.stage?.music; return music === 'nod' || music === 'dance' ? `${BODY[music]}。` : ''; }
+
 const BRIEF_BODY: Readonly<Record<'still' | 'nod' | 'dance', string>> = { still: '你没跟着动', nod: '你正跟着轻轻点头', dance: '你正跟着跳' };
 const BRIEF_KIND: Readonly<Record<HeardKind, string>> = { rhythm: '在放有节奏的声音', music: '在放歌', show: '在放剧或视频的声音', talk: '有人在说话', sound: '有声音' };
 const BRIEF_UNHEARD: Readonly<Record<HeardKind, string>> = { rhythm: '听不懂歌词', music: '听不懂歌词', show: '听不懂台词', talk: '听不懂在说什么', sound: '听不懂内容' };
@@ -195,12 +200,13 @@ export function contactWords(contacts: readonly HerContact[], food?: string): st
 
 /**
  * The contacts worth a word on this turn: a moment ago, and not already the "最近原因" of the turn's mood note (the persona this
- * turn carries). Newest first.
+ * turn carries). `owed`: she had decided to answer this one and has not (electron/mood/touch/brain.ts untold), so it is said even then: a
+ * cause in the mood note is not your hand on her cheek a moment ago, and the reply passed it over (2026-12-21). Newest first.
  */
-export function contactsToTell(recent: readonly { kind: HerContact; at: number }[], persona: string, now: number): HerContact[] {
+export function contactsToTell(recent: readonly { kind: HerContact; at: number; owed?: boolean }[], persona: string, now: number): HerContact[] {
   const said = (kind: HerContact) => persona.includes(`最近原因：${CONTACT_MOOD_REASON[kind]}`);
   return [...recent].filter(item => isHerContact(item.kind) && Number.isFinite(item.at) && now - item.at >= -1_000 && now - item.at <= HER_CONTACT_RECENT_MS)
-    .sort((a, b) => b.at - a.at).map(item => item.kind).filter((kind, index, all) => all.indexOf(kind) === index && !said(kind));
+    .sort((a, b) => b.at - a.at).filter((item, index, all) => all.findIndex(other => other.kind === item.kind) === index && (item.owed || !said(item.kind))).map(item => item.kind);
 }
 
 /** The transcript block the audio reading path puts into a chat turn (electron/senses/ambient-comments.ts ambientContextText). */

@@ -12,10 +12,12 @@ export { ListenTogetherSwitch } from './ListenTogetherSwitch';
 export { MediaInput } from './MediaInput';
 export type { CallInputEvent } from './MediaInput';
 export { MicrophoneInput } from './MicrophoneInput';
+export { HerSound } from './her-sound';
+export { tellClosed } from './tell-closed';
 export { SystemAudioInput } from './SystemAudio';
 // Panels: ambient transcripts, camera sharing, face check, feed recognition, listening together, the local recognizer, pose sensing, screen sharing, user activity.
 export { AmbientTranscriptHistory } from './AmbientTranscriptHistory';
-export { CAMERA_BOTH_HINT, CAMERA_GROUP_HINT, CameraSharingPanel, cameraWords } from './CameraSharingPanel';
+export { CAMERA_BOTH_HINT, CAMERA_GROUP_HINT, CAMERA_LOCKED, CameraSharingPanel, cameraWords } from './CameraSharingPanel';
 export { FaceCheckPanel, mountFaceCheckLight } from './FaceCheckPanel';
 export { VoiceprintPanel } from './VoiceprintPanel'; // Unbound v1 step 3 只认你的声音
 export { FeedRecognitionPanel } from './FeedRecognitionPanel';
@@ -24,6 +26,7 @@ export { ListenTogetherPanel } from './ListenTogetherPanel';
 export { LocalAsrPanel } from './LocalAsrPanel';
 export { PoseSensingPanel } from './PoseSensingPanel';
 export { DEFAULT_SCREEN_SHARING_OPTIONS, ScreenSharingOptions } from './ScreenSharingOptions';
+export { WindowPlacesPanel } from './WindowPlacesPanel'; // 2026-12-24
 export { UserActivityPanel } from './UserActivityPanel';
 // The stage's camera-derived input: capture smoothing, gaze attention, hand input, pose continuity.
 export { smoothCapturedClip } from './capture-smoothing';
@@ -44,3 +47,6 @@ export { switchWatchTogether, type WatchTogetherApi } from './watch-together-tog
 export { setCameraChooser } from './camera-choice'; // I-190: which camera this window opens
 export { UserAttentionStore } from './user-attention'; // I-189 #1, #2: the host's attention reading in this window
 export type { UserAttentionMessage } from './user-attention';
+export { tellActivity } from './activity-note';
+export type { ActivityEvent } from './activity-note';
+export { senseCardLine, senseNames, whatIsOnWords, type WhatIsOnWords } from './what-is-on-words'; // 2026-12-30: what is on, in words

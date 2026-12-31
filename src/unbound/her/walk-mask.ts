@@ -45,6 +45,8 @@ export class WalkMask implements FigureMotionLayer {
   get armsHeld(): number { return this.inner?.armsHeld ?? 0; }
   restore(): void { this.inner?.restore(); }
   beforeUpdate(delta: number): void { this.inner?.beforeUpdate(delta); }
+  /** The held layer's hands on her body (叉腰): arms only, nothing of her hips and legs, so passed on as is. */
+  afterBody(remember: (bone: Bone) => void): void { this.inner?.afterBody(remember); }
   frame(delta: number): void {
     const step = Number.isFinite(delta) && delta > 0 ? delta / WALK_MASK_S : 0;
     this.progress = this.walking ? Math.min(1, this.progress + step) : Math.max(0, this.progress - step);

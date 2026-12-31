@@ -100,22 +100,33 @@ export function chatModelLabel(saved: string): string {
 }
 
 /**
+ * Claude Code's error output without its notice about a model name it does not know yet:
+ * `[claude-code:unrecognized_model] {"model":"claude-opus-5-6","query_source":"sdk"}`. The notice says nothing went wrong: an older
+ * Claude Code passes a newer model's name on, prints this line and the model answers (72 real calls, 2.1.316, 2026-12-22,
+ * docs/claude/2026-12-22-opus-56-compare.md). Read as an error it turned any later failure into "this account cannot use the model"
+ * or "please update", so whatever reads error text for its cause takes it out first.
+ */
+export function withoutModelNotice(text: string): string {
+  return text.replace(/^[^\S\n]*\[claude-code:unrecognized_model\][^\n]*(?:\n|$)/gim, '');
+}
+
+/**
  * Claude Code refused the model it was started with (I-222 step 4). Read from the real CLI (2.1.316, 2026-11-26, `--model` naming a
  * model that does not exist): a synthetic assistant message with `"error":"model_not_found"` and HTTP 404, then a `result` with
  * is_error and the text "There's an issue with the selected model (<name>). It may not exist or you may not have access to it. Run
- * --model to pick a different model."; stderr says `[claude-code:unrecognized_model] {"model":"<name>",...}`. A refusal for lack of
+ * --model to pick a different model.". (Its stderr line about the name comes with a model that works too: withoutModelNotice.) A refusal for lack of
  * access could not be produced here; the CLI's sentence covers both ("may not exist or you may not have access"), which is all this reads.
  * Returns the model the text names, '' when it names none, or null when the text is not a model refusal.
  */
 export function refusedClaudeModel(detail: unknown): string | null {
-  const text = typeof detail === 'string' ? detail.slice(0, 4000) : '';
-  const named = /issue with the selected model \(([^)\n]{1,160})\)/i.exec(text) ?? /unrecognized_model\]?\s*\{[^}]*"model"\s*:\s*"([^"\n]{1,160})"/i.exec(text);
+  const text = typeof detail === 'string' ? withoutModelNotice(detail.slice(0, 4000)) : '';
+  const named = /issue with the selected model \(([^)\n]{1,160})\)/i.exec(text);
   if (named) return named[1];
   // An organisation that turned the model off (team / enterprise seats: the Pro plan has Opus in Claude Code, the free plan has no Claude
   // Code, Codex T-302). Its wording was not seen here, so only a sentence that says the model itself is unavailable or disabled counts;
   // a limit, a login, an overload or a network error never says that.
   if (/\b(?:model|opus)\b[^.\n]{0,80}\b(?:is not available|isn't available|not available (?:to|for|on|in)|has been disabled|is disabled|not enabled|not allowed)\b/i.test(text)) return '';
-  return /may not exist or you may not have access to it|\bmodel_not_found\b|\bunrecognized_model\b/i.test(text) ? '' : null;
+  return /may not exist or you may not have access to it|\bmodel_not_found\b/i.test(text) ? '' : null;
 }
 
 /**

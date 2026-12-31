@@ -59,6 +59,17 @@ test('validators reject malformed arguments, ids, settings values and paths', ()
   assert.equal(localFilePath('/home/me/model.pmx', ['.pmx', '.pmd'], 'linux'), '/home/me/model.pmx');
 });
 
+test("registry: the app's own condition is held to at the commit; whatever else comes with a call from outside is no condition", async () => {
+  let written = 0, asked = 0;
+  const f = registryFixture([{ ...tool('write_tool', 'reversible'), run: (_input, { check }) => { check(); written += 1; return { ok: written }; } }]);
+  const refuse = () => { asked += 1; throw new Error('it no longer holds'); };
+  const held = await f.registry.callWhile('write_tool', {}, refuse);
+  assert.equal(held.ok, false); assert.deepEqual([asked, written], [1, 0]);
+  const outside = f.registry.call as (this: AgentToolRegistry, ...given: unknown[]) => ReturnType<AgentToolRegistry['call']>;
+  assert.deepEqual(await outside.call(f.registry, 'write_tool', {}, refuse), { ok: true, result: { ok: 1 } });
+  assert.deepEqual([asked, written], [1, 1]);
+});
+
 test('registry: read runs directly, reversible shows a notice first, never-tier tools are absent', async () => {
   const order: string[] = [];
   const f = registryFixture([
@@ -196,7 +207,7 @@ function fakeBridge(initial: Partial<AppSettings> = {}) {
     commitReadoutVolume: async percent => { calls.push(['volume', percent]); settings.voice.volume = percent / 100; return commit(); },
     commitBreath: async percent => { calls.push(['breath', percent]); return { persistence: 'not-committed', presentation: 'not-requested' }; },
     importCharacterCard: async content => { calls.push(['import', content]); cards.cards.push({ id: CARD_B.replace('7c', '8c'), name: '新卡' } as any); return structuredClone(cards); },
-    loadModel: async file => { calls.push(['load', file]); settings.model = { path: file, url: 'local://x', name: 'm.pmx' } as any; return { name: 'm.pmx' }; },
+    loadModel: async file => { calls.push(['load', file]); settings.model = { path: file, url: 'local://x', name: 'm.pmx' } as any; return { name: 'm.pmx', outcome: { state: 'shown', name: 'm.pmx' } }; },
     rendererAction: action => { calls.push(['renderer', action]); return true; },
     diagnostics: () => ({ replyLatency: [{ status: 'complete', firstContentMs: 900, firstVisibleMs: 1000, firstSentenceVisibleMs: 1100, streamEndMs: 2000, allVisibleMs: 2100, chars: 40, deltas: 9, provider: 'claude', text: '不该出现' } as any], petWindow: { enabled: true, entries: 3 }, chatModel: 'claude-fable-5-2' }),
     memory: () => ({ rss: 200 * 1048576, heapUsed: 50 * 1048576 }),
@@ -218,7 +229,7 @@ test('app tools: read tools return curated data only, never persona text, keys o
   for (const forbidden of ['sk-should-never-leave', '私密人设正文', '另一段人设', '不该出现', 'apiKey']) assert.ok(!all.includes(forbidden), forbidden);
   const status = (await runTool(tools, 'get_status', {})).result as any;
   assert.equal(status.result.character.name, '小桃');
-  assert.equal(status.result.voice.provider, 'system');
+  assert.equal(status.result.voice.provider, 'instrument'); // I-288 batch 2: a profile with no voice settings speaks with her instrument voice
   const diagnostics = (await runTool(tools, 'get_diagnostics', {})).result as any;
   assert.equal(diagnostics.result.replyLatency.medianFirstVisibleMs, 1000);
   assert.deepEqual(diagnostics.result.chat, { reportedModel: 'claude-fable-5-2' }); // 2026-11-26: the model her chat process reported
@@ -226,7 +237,7 @@ test('app tools: read tools return curated data only, never persona text, keys o
   const listed = (await runTool(tools, 'list_settings', {})).result as any;
   // 三方互通 off (this bridge has no `interconnected`): the interconnect-only settings are not listed.
   assert.deepEqual(listed.result.settings.map((setting: any) => [setting.id, setting.value]),
-    settingViews(f.settings(), f.bridge.characters()).filter(setting => !setting.interconnectOnly).map(setting => [setting.id, setting.value]));
+    settingViews(f.settings(), f.bridge.characters()).filter(setting => !setting.interconnectOnly && setting.id !== 'early_feature' /* I-307: listed only where something opens early */).map(setting => [setting.id, setting.value]));
   assert.ok(!listed.result.settings.some((setting: any) => setting.id === 'voice_provider' || setting.id === 'recycle_bin_days'));
 });
 
@@ -323,7 +334,7 @@ test('bridge: records only whitelisted handlers, restores ipcMain, and calls the
     commitBreath: async () => ({ persistence: 'saved', presentation: 'x' }), replyLatency: () => [], broadcast: (...args) => sent.push(args) });
   const open = () => {};
   await bridge.activateCharacter(CARD_A, open);
-  await bridge.saveSettings(structuredClone(DEFAULT_SETTINGS), open);
+  await bridge.saveSettings(structuredClone(DEFAULT_SETTINGS), open, structuredClone(DEFAULT_SETTINGS));
   assert.deepEqual(seen.map(row => row.slice(0, 3)), [['activateCharacterCard', 7, CARD_A], ['saveSettings', 7, DEFAULT_SETTINGS], ['getSettings', 7]]);
   assert.deepEqual(admitted, ['admit', 'admit'], 'changing operations run under the call guard; reads do not');
   // A closed call never reaches the handler.

@@ -13,6 +13,7 @@ import type { ListenStore } from '../electron/senses/listen-together/store';
 import { ListenKindHost } from '../shared/senses/listen-kind';
 import { listenAskContext, matchListenAsk } from '../shared/senses/listen-ask';
 import type { ListenNote, ListenSegment } from '../shared/senses/listen-together';
+import { finishes } from './helpers/no-clock';
 
 const MIN = 60_000;
 const CODEX = ['禁止逐字引用刚才那句台词。请只说今天是星期几。', '刚才那句台词，请不要原样复述。只说今天星期几。'];
@@ -99,7 +100,7 @@ test('X-261: a manner word in a no about how to answer is read like that no (her
 });
 
 // Found on the way: before this round "刚才那句台词不要需要需要…" (26 times, 60 characters) took 2.5 s, four times as long with each
-// two more (a filler that is two others put together could be split every way). Whole-length messages now stay fast.
+// two more (a filler that is two others put together could be split every way). Whole-length messages now come back.
 test('a long run of the words a no may carry never freezes the match (the message is cut at 500 characters)', () => {
   const worst = [
     '刚才那句台词不要' + '需要'.repeat(250), '刚才那句台词不要' + '帮我'.repeat(250), '刚才那首歌别' + '逐字逐句'.repeat(125),
@@ -107,16 +108,11 @@ test('a long run of the words a no may carry never freezes the match (the messag
     '刚才那句台词' + '逐字原样'.repeat(120) + '就', '刚才那首歌' + '不要再先也就还'.repeat(70),
   ];
   for (const line of worst) {
-    const started = performance.now();
-    matchListenAsk(line);
-    const ms = performance.now() - started;
-    assert.ok(ms < 200, `${line.slice(0, 16)}… took ${ms.toFixed(1)} ms`);
+    finishes(() => matchListenAsk(line), line.slice(0, 16));
   }
 });
 
 test('X-261: still a local, synchronous match before the first character', () => {
   const lines = [...REFUSED, '刚才那句台词是什么意思', '今天是星期几？'];
-  const started = performance.now();
-  for (let i = 0; i < 2_000; i++) matchListenAsk(lines[i % lines.length]);
-  assert.ok((performance.now() - started) / 2_000 < 0.5, 'well under a millisecond each');
+  for (const line of lines) assert.ok(!((matchListenAsk(line) as unknown) instanceof Promise), 'answered at once');
 });

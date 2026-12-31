@@ -3,6 +3,7 @@
 // (take one of the listed ones away). Everything is local and closed: keys, values and the event words are fixed; anything else (an unknown key, a
 // repeated key, a time out of range, an empty note, two triggers of the wrong kinds) makes the marker malformed and it is dropped silently.
 // Pure: `now` is passed in; times are the local clock. The note is her own words, cleaned and cut here.
+import { wallTime } from '../../foundation/wall-clock';
 import { isAlarmEvent, ALARM_MARK_WORD, type AlarmEvent, type AlarmMarker } from './interface';
 import { ALARM_KNOBS, type AlarmKnobs } from './knobs';
 
@@ -17,7 +18,7 @@ export function cleanAlarmWords(text: unknown, max: number): string {
 
 const midnight = (ms: number) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
 const addDays = (dayStart: number, days: number) => { const d = new Date(dayStart); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime(); };
-const at = (dayStart: number, hour: number, minute: number) => { const d = new Date(dayStart); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, minute).getTime(); };
+const at = (dayStart: number, hour: number, minute: number, now: number) => { const d = new Date(dayStart); return wallTime(d.getFullYear(), d.getMonth(), d.getDate(), hour, minute, now); };
 
 /** A day word → that day's start (local midnight), or null. */
 function resolveDay(word: string, now: number): number | null {
@@ -84,10 +85,10 @@ export function parseAlarmMarker(body: unknown, now: number, knobs: AlarmKnobs =
       if (fields.has('day')) {
         const day = resolveDay(fields.get('day')!.toLowerCase(), now);
         if (day === null) return null;
-        when = at(day, hour ?? (waits ? 0 : knobs.defaultHour), minute); // a day for an event: from the start of that day
+        when = at(day, hour ?? (waits ? 0 : knobs.defaultHour), minute, now); // a day for an event: from the start of that day
       } else {
-        const today = at(midnight(now), hour!, minute);
-        when = !waits && today - now < knobs.minMinutes * MINUTE ? at(addDays(midnight(now), 1), hour!, minute) : today; // a time alone rolls to tomorrow
+        const today = at(midnight(now), hour!, minute, now);
+        when = !waits && today - now < knobs.minMinutes * MINUTE ? at(addDays(midnight(now), 1), hour!, minute, now) : today; // a time alone rolls to tomorrow
       }
     }
     if (when - now > knobs.maxDays * DAY) return null;

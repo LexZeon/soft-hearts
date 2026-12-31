@@ -6,7 +6,7 @@ import {
 } from './character-cards';
 import type { CharacterResponseProfile } from './character-response';
 import { slowWarmUpOf } from '../foundation/character-card';
-import { normalizeCharacterVoice, portableCharacterVoice, sameCharacterVoice, type CharacterVoice } from '../foundation/character-voice';
+import { normalizeCharacterVoice, portableCharacterVoice, sameCharacterVoice, withKeptVoices, type CharacterVoice } from '../foundation/character-voice';
 
 export type CharacterCardFileFormat = 'soft-hearts-v1' | 'soft-hearts-v2' | 'soft-hearts-v3' | 'tavern-v2' | 'tavern';
 
@@ -112,7 +112,7 @@ export function planCharacterCardUpdate(current: CharacterDraft, currentResponse
   const fileVoice = portableCharacterVoice(file.draft.voice);
   const voiceDiffers = !!fileVoice && !sameCharacterVoice(fileVoice, current.voice);
   const takeVoice = voiceDiffers && options.useFileVoice === true;
-  const voice = takeVoice ? fileVoice : normalizeCharacterVoice(current.voice);
+  const voice = takeVoice && fileVoice ? withKeptVoices(normalizeCharacterVoice(current.voice), fileVoice) : normalizeCharacterVoice(current.voice);
   const draft = validateCharacterDraft({ ...text, ...(mood !== undefined ? { mood } : {}), slowWarmUp: warmAfter,
     ...(notes ? { understandingNotes: notes } : {}), ...(language ? { language } : {}), ...(habit !== undefined ? { sleepHabit: habit } : {}), ...(taste ? { musicTaste: taste } : {}), ...(slips ? { slips } : {}),
     ...(milestone ? { milestone } : {}), ...(object ? { object } : {}), ...(voice ? { voice } : {}) });

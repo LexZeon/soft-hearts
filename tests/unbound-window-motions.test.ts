@@ -229,7 +229,7 @@ async function windowMotionsRun(fps: number, seconds: number, script: (t: number
   motions.attach({ figure: g.figure, mesh, reviewed: true, retarget: null, transform: undefined, profile, standard: false });
   motions.setMood(view);
   const bones = MEASURED.map(name => mesh.skeleton.bones.find(b => b.name === name)!);
-  const frames: Quaternion[][] = [], log: string[] = [], states: { chat: boolean; action: boolean; body: boolean; bridge: boolean; reaction: boolean; face: boolean }[] = [];
+  const frames: Quaternion[][] = [], log: string[] = [], states: { chat: boolean; leaving: boolean; action: boolean; body: boolean; bridge: boolean; reaction: boolean; face: boolean }[] = [];
   try {
     for (let i = 0; i <= Math.round(fps * seconds); i++) {
       const t = i / fps, dt = i ? 1 / fps : 0;
@@ -249,7 +249,7 @@ async function windowMotionsRun(fps: number, seconds: number, script: (t: number
       mesh.updateMatrixWorld(true);
       frames.push(bones.map(b => b.getWorldQuaternion(new Quaternion())));
       const clips = motions.clips!;
-      states.push({ chat: clips.chat.getState().active, action: clips.action.active, body: clips.bodyTracks().length > 0, bridge: clips.bridging, reaction: reactions.reacting, face: motions.faceActive });
+      states.push({ chat: clips.chat.getState().active, leaving: clips.chat.getState().phase === 'fading', action: clips.action.active, body: clips.bodyTracks().length > 0, bridge: clips.bridging, reaction: reactions.reacting, face: motions.faceActive });
       // The host's grants and the VMD bytes are real asynchronous steps: they land between frames, never a frame late (batch 6).
       await bytes.settle();
     }
@@ -323,7 +323,8 @@ for (const fps of [60, 30] as const) {
     assert.deepEqual(r.outcomes.map(o => o.status), ['played', 'played', 'played', 'played'], `each action answered "played": ${JSON.stringify(r.outcomes)}`);
     assert.ok(r.during(T.wink + 0.2, T.wink + 0.4).every(s => s.face), 'the wink holds her lids for its short while');
     assert.ok(r.during(T.gesture + 0.5, T.typing - 0.05).every(s => s.chat), 'the chat gesture plays');
-    assert.ok(r.during(T.typing + 0.05, T.typing + 0.2).every(s => !s.chat && s.bridge), 'typing: the gesture ends, the bridge carries what it showed');
+    assert.ok(r.during(T.typing + 0.05, T.typing + 0.2).every(s => s.leaving), 'typing: the gesture is let go at once and runs down by itself');
+    assert.ok(r.during(T.typing + 1.5, T.wave - 0.05).every(s => !s.chat), 'and is home, and stays there');
     assert.ok(r.during(T.wave + 0.5, T.wave + 3).every(s => s.action), 'the wave plays');
     assert.ok(r.during(T.pat + 1.2, T.patOff).every(s => !s.action), 'a pat: the goodbye wave gave way');
     assert.ok(r.during(T.body + 0.5, T.bodyTyping - 0.05).every(s => s.body), 'the automatic body motion plays');

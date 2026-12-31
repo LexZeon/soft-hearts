@@ -10,7 +10,11 @@ import manifest from './bundled-characters.json';
 export const GENE_MODEL_KEY = 'bundled:gene';
 
 export interface BundledCharacterFile { path: string; bytes: number; sha256: string }
-export interface BundledCharacterModel { key: string; name: string; /** Relative to assets/bundled/. */ model: string; files: BundledCharacterFile[] }
+export interface BundledCharacterModel {
+  key: string; name: string; /** Relative to assets/bundled/. */ model: string; files: BundledCharacterFile[];
+  /** The model's own look: the share of MMD's ambient colour left on top of the picture (src/stage/model-loading.ts). Absent: 0. */
+  ambientOnTop?: number;
+}
 
 export const BUNDLED_CHARACTER_MODELS: readonly BundledCharacterModel[] = manifest.models;
 
@@ -25,6 +29,20 @@ export function bundledModelName(key: string): string {
 }
 
 export const bundledCharacterModel = (key: string): BundledCharacterModel | undefined => BUNDLED_CHARACTER_MODELS.find(model => model.key === key);
+
+/**
+ * The model files that have a look of their own, known by content (size, then SHA-256) like every check of a bundled file, so the same file
+ * under another name or folder (the owner's converted copy) has it too, and any other model does not. `sha256` is only asked for when
+ * the size fits.
+ */
+export function ambientOnTopOfModelFile(bytes: number, sha256: () => string): number {
+  let hash: string | undefined;
+  for (const model of BUNDLED_CHARACTER_MODELS) {
+    const file = model.ambientOnTop ? model.files.find(entry => entry.path === model.model && entry.bytes === bytes) : undefined;
+    if (file && file.sha256 === (hash ??= sha256())) return model.ambientOnTop!;
+  }
+  return 0;
+}
 
 /**
  * 2026-11-26 (docs/claude/2026-11-26-update-blank-card.md): a preinstalled model is the same model wherever the app is installed. A source

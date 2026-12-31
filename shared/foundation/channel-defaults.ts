@@ -35,12 +35,12 @@ export const CHANNEL_GATES_STABLE: Readonly<Record<ChannelGateId, boolean>> = Ob
    * 2026-11-19 (off in stable until tried there); before the 0.2.0 release: on in stable too.
    */
   speechBeats: true,
-  /** 「三人同框（Beta）」 (stable follows the development defaults, still marked Beta; I-209): up to three on the full-screen stage. */
+  /** 「三人同框」 (stable follows the development defaults, still marked Beta; I-209): up to three on the full-screen stage. */
   threeOnStage: true,
   /**
    * 「她们都能接话」 (I-209 step 4; on the spending, up to 3 Claude calls and 3 Fish
    * readings per line with this switch on by default: "可以"): on stage, the others decide with their own haiku whether to answer a line. On
-   * in every channel (it only acts while 「三人同框（Beta）」 is on). Off: only the one you clicked answers.
+   * in every channel (it only acts while 「三人同框」 is on). Off: only the one you clicked answers.
    */
   chimeIn: true,
 });

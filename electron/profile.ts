@@ -1,4 +1,4 @@
-import { constants, copyFileSync, mkdirSync } from "node:fs";
+import { constants, copyFileSync, existsSync, linkSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { EDITION } from "../shared/foundation/edition.mjs";
 
@@ -14,6 +14,12 @@ export const PROFILE_FOLDER: string = EDITION.product.profileFolders.stable;
  * as the development channel; scripts/source-profile.mjs seeds it once from the stable profile.
  */
 export const DEVELOPMENT_PROFILE_FOLDER: string = EDITION.product.profileFolders.development;
+
+/** The folder (or a path ending in it) is one of the two that hold the user's real data: the stable profile, the development profile. */
+export function isRealProfileFolder(directory: string): boolean {
+  const last = path.basename(path.resolve(directory));
+  return samePath(last, PROFILE_FOLDER) || samePath(last, DEVELOPMENT_PROFILE_FOLDER);
+}
 
 const samePath = (a: string, b: string) => {
   const left = path.resolve(a), right = path.resolve(b);
@@ -47,6 +53,23 @@ export function profileDirectoryFor(
     : path.join(appDataDirectory, DEVELOPMENT_PROFILE_FOLDER);
 }
 
+/**
+ * The target is there whole or not at all, and one that exists is kept (EEXIST), also when another instance starting at the same moment wins: this
+ * runs before the single-instance lock, and a half-copied settings.json would be set aside as unreadable with the old choices in it (c643-29).
+ */
+function copyWhole(from: string, to: string): void {
+  if (existsSync(to)) return;
+  const temporary = `${to}.${process.pid}.tmp`;
+  try {
+    copyFileSync(from, temporary);
+    try { linkSync(temporary, to); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+      copyFileSync(temporary, to, constants.COPYFILE_EXCL); // a disk without links
+    }
+  } finally { rmSync(temporary, { force: true }); }
+}
+
 export function prepareProfileDirectory(
   appDataDirectory: string,
   override?: string,
@@ -59,12 +82,7 @@ export function prepareProfileDirectory(
   for (const legacy of ["delicate-hearts", "mmd-desk-mate"]) {
     try {
       // Prefer the most recent profile, copy only settings, and retain the source.
-      // COPYFILE_EXCL preserves an existing target even if another instance wins.
-      copyFileSync(
-        path.join(appDataDirectory, legacy, "settings.json"),
-        path.join(directory, "settings.json"),
-        constants.COPYFILE_EXCL,
-      );
+      copyWhole(path.join(appDataDirectory, legacy, "settings.json"), path.join(directory, "settings.json"));
       break;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;

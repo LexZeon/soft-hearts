@@ -2,6 +2,7 @@
 // module turns it into DOM with textContent only (no markup from the model or the host),
 // sends back exactly one tap, and shows the host's receipt. Only the newest card is live.
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { focusBack } from '../foundation/focus-back';
 import { CHAT_SETTING_CANCEL, type ChatSettingCardState, type ChatSettingCardView, type ChatSettingChoiceRequest } from '../../shared/brain/chat-settings';
 
 const STATES: readonly ChatSettingCardState[] = ['open', 'busy', 'applied', 'unchanged', 'cancelled', 'denied', 'expired', 'failed'];
@@ -19,16 +20,16 @@ export function readChatSettingCard(value: unknown): ChatSettingCardView | null 
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   const ids = [v.proposalId, v.replyId, v.settingId].map(item => text(item, 120));
-  const fields = [v.label, v.current, v.proposed].map(item => text(item, 60));
-  const reason = text(v.reason, 80), message = v.message === undefined ? undefined : text(v.message, 200);
-  const detail = v.detail === undefined ? undefined : text(v.detail, 240);
+  const fields = [v.label, v.current, v.proposed].map(item => text(item, 120)); // English runs about twice as long as Chinese
+  const reason = text(v.reason, 80), message = v.message === undefined ? undefined : text(v.message, 500);
+  const detail = v.detail === undefined ? undefined : text(v.detail, 900);
   if (v.kind !== 'chat-setting-card' || v.version !== 1 || ids.some(item => !item) || fields.some(item => item === null)
     || reason === null || message === null || detail === null || typeof v.confirm !== 'boolean' || !STATES.includes(v.state as ChatSettingCardState)
     || !Array.isArray(v.choices) || v.choices.length < 1 || v.choices.length > 4) return null;
   const choices: ChatSettingCardView['choices'] = [];
   for (const raw of v.choices) {
     const choice = raw as Record<string, unknown> | null;
-    const choiceId = text(choice?.choiceId, 20), label = text(choice?.label, 40);
+    const choiceId = text(choice?.choiceId, 20), label = text(choice?.label, 100);
     if (!choiceId || choiceId === CHAT_SETTING_CANCEL || !label || typeof choice?.proposed !== 'boolean' || typeof choice?.current !== 'boolean') return null;
     choices.push({ choiceId, label, proposed: choice.proposed, current: choice.current });
   }
@@ -56,14 +57,18 @@ export function renderChatSettingCard(view: ChatSettingCardView, doc: Doc, onCho
   // R46: everything but the result line folds away (animated) once the card has settled.
   const fold = node(doc, 'div', 'chat-setting-card__fold'), body = node(doc, 'div', 'chat-setting-card__body');
   fold.append(body);
+  const words = node(doc, 'div', 'chat-setting-card__words'); // what the small window scrolls (chat-setting-card.css); the buttons stay outside
+  body.append(words);
   if (settled(view.state)) fold.setAttribute('aria-hidden', 'true');
   root.append(fold);
-  body.append(node(doc, 'p', 'chat-setting-card__title', uiTemplate`Claude 建议调整「${view.label}」`));
-  body.append(node(doc, 'p', 'chat-setting-card__change', uiTemplate`现在：${view.current} → 建议：${view.proposed}`));
-  if (view.detail) body.append(node(doc, 'p', 'chat-setting-card__detail', view.detail)); // I-025: how much, from where, what it turns on
-  if (view.reason) body.append(node(doc, 'p', 'chat-setting-card__reason', view.reason));
+  const title = uiTemplate`Claude 建议调整「${view.label}」`, change = uiTemplate`现在：${view.current} → 建议：${view.proposed}`;
+  words.append(node(doc, 'p', 'chat-setting-card__title', title));
+  words.append(node(doc, 'p', 'chat-setting-card__change', change));
+  body.dataset.title = title; body.dataset.change = change; // the small window keeps this much of the words in sight (window-panels.css)
+  if (view.detail) words.append(node(doc, 'p', 'chat-setting-card__detail', view.detail)); // I-025: how much, from where, what it turns on
+  if (view.reason) words.append(node(doc, 'p', 'chat-setting-card__reason', view.reason));
   const live = view.state === 'open' && !busy;
-  if (view.confirm && live) body.append(node(doc, 'p', 'chat-setting-card__note', uiText('点选后还会弹出确认框。')));
+  if (view.confirm && live) words.append(node(doc, 'p', 'chat-setting-card__note', uiText('点选后还会弹出确认框。')));
   const actions = node(doc, 'div', 'chat-setting-card__actions');
   const button = (choiceId: string, label: string, primary: boolean) => {
     const item = node(doc, 'button', primary ? 'chat-setting-card__choice is-proposed' : 'chat-setting-card__choice', label);
@@ -100,6 +105,7 @@ export interface ChatSettingCardPorts {
 }
 
 interface Shown { root: HTMLElement; view: ChatSettingCardView; busy: boolean; timer?: unknown }
+const talkBox = (card: HTMLElement) => card.ownerDocument?.getElementById('chat-input');
 const defaultTimers = { set: (callback: () => void, ms: number) => setTimeout(callback, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
 
 export class ChatSettingCards {
@@ -141,13 +147,15 @@ export class ChatSettingCards {
     if (!shown) return;
     shown.view = view; shown.busy = busy;
     const next = this.render(view, busy);
+    const back = focusBack(shown.root, talkBox(shown.root)); // the pressed button is disabled, then folded away
     shown.root.replaceWith(next);
+    back();
     shown.root = next;
     if (settled(view.state) && this.ports.settledLifetimeMs !== undefined && shown.timer === undefined)
       shown.timer = this.timers.set(() => {
         // R46: fade out first (chat-setting-card.css), then go; never cut it out mid-read.
         shown.root.dataset.leaving = 'true';
-        shown.timer = this.timers.set(() => { shown.root.remove(); if (this.cards.get(id) === shown) this.cards.delete(id); }, CHAT_SETTING_LEAVE_MS);
+        shown.timer = this.timers.set(() => { const back = focusBack(shown.root, talkBox(shown.root)); shown.root.remove(); back(); if (this.cards.get(id) === shown) this.cards.delete(id); }, CHAT_SETTING_LEAVE_MS);
       }, this.ports.settledLifetimeMs);
   }
 

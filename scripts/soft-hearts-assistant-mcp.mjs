@@ -31,6 +31,16 @@ export function readAssistantCredentials(env = process.env, platform = process.p
   return { endpoint, token };
 }
 
+/**
+ * The model's tool_use id for this call, when Claude Code put it in the request's _meta (`claudecode/toolUseId`, read from claude.exe 2.1.316;
+ * docs/claude/brain-interface.md). Passed on so the app matches the call to its own announcement in the stream (DeepSeek c597 item 1). Plain id
+ * characters only; anything else is left out, and the app then matches by name and order.
+ */
+export function toolUseIdOf(params) {
+  const id = params?._meta?.['claudecode/toolUseId'];
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : undefined;
+}
+
 /** Only well-formed tool descriptors from the app pass through. */
 export function validTools(value) {
   if (!Array.isArray(value)) return [];
@@ -144,7 +154,8 @@ export function createAssistantMcpServer({ connection, respond }) {
           const name = params?.name, args = params?.arguments ?? {};
           if (typeof name !== 'string' || !known.has(name)) { error(id, -32602, `Unknown tool: ${String(name).slice(0, 64)}`); return; }
           try {
-            const frame = await connection.request({ t: 'call', tool: name, args });
+            const use = toolUseIdOf(params);
+            const frame = await connection.request({ t: 'call', tool: name, args, ...(use ? { use } : {}) });
             if (frame.ok) reply(id, { content: text(frame.result ?? null) });
             else reply(id, { content: text(`[${frame.error?.code ?? 'failed'}] ${frame.error?.message ?? '操作失败。'}`), isError: true });
           } catch (failure) {

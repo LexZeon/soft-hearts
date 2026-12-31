@@ -67,7 +67,8 @@ export class CharacterVoiceReading {
   }
   private paintState(): void {
     this.add.disabled = this.off || this.rows.length >= READING_ENTRIES_MAX;
-    this.preview.disabled = this.off || !this.canPreview || !this.options.preview || this.entries().length === 0;
+    const halfTyped = this.rows.some(row => !row.from.trim() !== !row.to.trim()); // a row still being typed is not in entries() yet: try it once it is whole and saved
+    this.preview.disabled = this.off || !this.canPreview || !this.options.preview || halfTyped || this.entries().length === 0;
     this.preview.title = this.previewTip;
   }
   private rowNode(row: Row): HTMLElement {

@@ -112,6 +112,8 @@
   --sh-line-strong: color-mix(in srgb, var(--sh-muted) 45%, var(--sh-line));
   --sh-accent-veil: color-mix(in srgb, var(--sh-accent) 22%, transparent);
   --sh-field: var(--sh-bg);
+  /* explanations on the settings pages (src/settings/readable.css): between the grey and the ink */
+  --sh-note: color-mix(in srgb, var(--sh-muted) 65%, var(--sh-text));
   --sh-tint: color-mix(in srgb, var(--sh-text) 4%, transparent);
   --sh-hover: color-mix(in srgb, var(--sh-text) 8%, transparent);
   --sh-hover-solid: color-mix(in srgb, var(--sh-text) 8%, var(--sh-raise));

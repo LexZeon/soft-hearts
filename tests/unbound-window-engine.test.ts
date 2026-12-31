@@ -10,7 +10,8 @@ import { Quaternion } from 'three';
 import { LEGACY_WINDOW_ENGINE_KEY, WINDOW_STYLE_KEY, announceWindowStyle, parseWindowStyle, readWindowStyle, watchWindowStyle, writeWindowStyle } from '../src/unbound/window-mode/window-style';
 import { WINDOW_STAGE_HOST_METHODS, windowStageHost, type WindowStageHost } from '../src/unbound/window-mode/host-ports';
 import { createWindowStage } from '../src/unbound/window-mode';
-import { WINDOW_BLINK, WINDOW_PAT, WindowLife } from '../src/unbound/window-mode/window-life';
+import { WINDOW_PAT, WindowLife } from '../src/unbound/window-mode/window-life';
+import { BLINK_RHYTHM_KNOBS } from '../shared/behaviors/blink-rhythm/knobs';
 import { WindowBody, unboundPageBeside } from '../src/unbound/window-mode/window-body';
 import { WindowStageNotYet } from '../src/unbound/window-mode/not-yet';
 import { WindowStageGames } from '../src/unbound/window-mode/window-stage-games';
@@ -92,6 +93,7 @@ function fakePetPreload() {
     resolveBehaviorBody: async () => null, resolveBehaviorMotion: async () => null,
     resolveHerLifeMotion: async () => null, // batch 6: her own life's held pose (a read)
     getModelProfile: async () => null, saveModelProfile: async () => true, // 2026-11-27: the check-up cache read and its save (no sense)
+    getModelCapabilities: async () => null, // 2026-12-06 (I-281): the check-up record, read for its 闭眼修整 choice (no sense)
     setRuntimeState: async () => { turnOn(); }, setPerception: async () => { turnOn(); }, setVoiceInput: async () => { senses.microphone = true; },
     startScreenShare: async () => { senses.screen = true; }, setSystemAudio: async () => { senses.listen = true; }, setFaceCheck: async () => { senses.face = true; },
     setPoseSensing: async () => { senses.camera = true; }, toggleUnbound: async () => { turnOn(); return 'entering'; }, setUnbound: async () => { turnOn(); return {}; },
@@ -123,8 +125,8 @@ test('safety: the port is a new frozen object with the allowed methods only, eac
   assert.deepEqual(Object.keys(host), [...WINDOW_STAGE_HOST_METHODS]);
   assert.equal(await host.isBehaviorModelSupported(), true);
   // Batch 5: what was added is the companion stage's own reads of her motions' grants and her answer to a test command; no sense, no Unbound.
-  assert.deepEqual([...WINDOW_STAGE_HOST_METHODS].sort(), ['getBehaviorBodyPlan', 'getModelProfile', 'getRestStand', 'isBehaviorModelSupported', 'reportHerAction', 'reportSoft', 'resolveBehaviorBody',
-    'resolveBehaviorMotion', 'resolveChatGesture', 'resolveHerAction', 'resolveHerLifeMotion', 'saveModelProfile']); // batch 6: the held pose's grant; 2026-11-21: her default stand (a read); 2026-11-27: the check-up cache read and its save; 2026-12-01: reportSoft, what the soft layer can do on this model (a closed report the host checks whole, for the 「软软的」 page)
+  assert.deepEqual([...WINDOW_STAGE_HOST_METHODS].sort(), ['getBehaviorBodyPlan', 'getModelCapabilities', 'getModelProfile', 'getRestStand', 'isBehaviorModelSupported', 'reportHerAction', 'reportSoft', 'resolveBehaviorBody',
+    'resolveBehaviorMotion', 'resolveChatGesture', 'resolveHerAction', 'resolveHerLifeMotion', 'saveModelProfile']); // batch 6: the held pose's grant; 2026-11-21: her default stand (a read); 2026-11-27: the check-up cache read and its save; 2026-12-01: reportSoft, what the soft layer can do on this model (a closed report the host checks whole, for the 「软软的」 page); 2026-12-06: the check-up record (a read, I-281's 闭眼修整)
   for (const name of WINDOW_STAGE_HOST_METHODS) assert.ok(!/perception|screen|voice|audio|face|pose|unbound|runtime/i.test(name.replace('BehaviorModel', '')), `${name} is not a sense or a way out`);
 });
 
@@ -133,7 +135,7 @@ test('the not-yet list and the window stage together answer for every member of 
   for (const name of notYet) assert.ok((STAGE_SURFACE_MEMBERS as readonly string[]).includes(name), `${name} is not a stage surface member`);
   // Batch 4: the games' members moved out of the list into window-stage-games.ts; every one of them is a surface member too.
   const games = Object.getOwnPropertyNames(WindowStageGames.prototype).filter(name => name !== 'constructor' && !name.startsWith('game') && name !== 'pictureParts');
-  for (const name of ['setRps', 'startGive', 'takeGive', 'withdrawGive', 'giveAnchor', 'captureGivePicture', 'handInput', 'startHands', 'handsCommand', 'handsState', 'handsAnchor', 'handsNear']) {
+  for (const name of ['setRps', 'rpsHand', 'startGive', 'takeGive', 'withdrawGive', 'giveAnchor', 'captureGivePicture', 'handInput', 'startHands', 'handsCommand', 'handsState', 'handsAnchor', 'handsNear']) {
     assert.ok(games.includes(name), `${name} is answered by the games' members`);
     assert.ok(!notYet.includes(name), `${name} is no longer a stand-in`);
   }
@@ -168,8 +170,9 @@ test('window life: natural blinks at the pet rhythm; the cursor gives a look (he
     if (i === 100) { assert.ok(t.eyes.yaw > 0.2 && t.eyes.pitch < 0, JSON.stringify(t.eyes)); }
   }
   const gaps = starts.slice(1).map((s, i) => s - starts[i]);
-  assert.ok(starts.length >= 8 && starts.length <= 20, `${starts.length} blinks in a minute`);
-  assert.ok(gaps.every(g => g >= WINDOW_BLINK.minS - 0.05 && g <= WINDOW_BLINK.minS + WINDOW_BLINK.spreadS + 0.05), gaps.join(', '));
+  assert.ok(starts.length >= 8 && starts.length <= 24, `${starts.length} blinks in a minute`);
+  // I-301: the shared rhythm's irregular gaps, never closer than its floor; a double blink's second close comes within half a second
+  assert.ok(gaps.every(g => g < 0.5 || (g >= BLINK_RHYTHM_KNOBS.minIntervalS - 0.05 && g <= 12)), gaps.join(', '));
   assert.deepEqual(life.frame({ dt: 1 / 60, pointer: { x: 1, y: 1 }, eyes: null, follow: false, pat: false }).eyes, { yaw: 0, pitch: 0 });
 });
 

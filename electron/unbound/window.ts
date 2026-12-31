@@ -12,9 +12,12 @@
  * The page is sandboxed, isolated, without Node, and gets only the preload's whitelist (preload-api.ts). It can open no window
  * and navigate nowhere; the session's media permission handler already refuses every window but the companion and controls.
  */
+import { earlyPageQuery } from '../../shared/foundation/early-features';
 import { BrowserWindow } from 'electron';
 import path from 'node:path';
+import { currentUiLanguage } from '../../shared/foundation/ui-language';
 import { applyPetTopmost, joinEverySpace, raisePet } from '../stage'; // no-pet-ok: the stage part's existing function names
+import { herWindowCameUp } from './in-front';
 import type { Rect } from '../../shared/unbound/world';
 import { UNBOUND_PAGE, UNBOUND_PRELOAD, unboundWindowOptions } from './window-options';
 
@@ -47,10 +50,12 @@ export function createUnboundWindow(bounds: Rect, source: UnboundPageSource): Br
  */
 export function raiseUnboundWindow(win: BrowserWindow): void {
   if (!win.isDestroyed()) raisePet(win); // no-pet-ok: the stage part's existing function name
+  herWindowCameUp();
 }
 
-/** Loads the page (dev server or the built file). */
-export async function loadUnboundPage(win: BrowserWindow, source: UnboundPageSource, query: Record<string, string> = {}): Promise<void> {
+/** Loads the page (dev server or the built file), telling it the language the app is running in (src/unbound/page-language.ts). */
+export async function loadUnboundPage(win: BrowserWindow, source: UnboundPageSource, extra: Record<string, string> = {}): Promise<void> {
+  const query: Record<string, string> = { lang: currentUiLanguage(), ...earlyPageQuery(), ...extra };
   if (source.devUrl) {
     const url = new URL(UNBOUND_PAGE, source.devUrl.endsWith('/') ? source.devUrl : `${source.devUrl}/`);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);

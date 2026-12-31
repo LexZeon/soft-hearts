@@ -21,11 +21,15 @@ export interface RecentChat {
    * when there is such a turn; display only: never her words, never part of the history the next message carries.
    */
   shown?: RecentChatShown[];
+  /** 2026-12-25: nothing said in this conversation yet: the talk before it, for the chat page to show as past (never her or the window's history). */
+  last?: { rows: (RecentChatShown & { at: number })[]; more: boolean };
   /**
    * 2026-11-25: whether she has ever opened with the user (an ordinary chat, or her greeting already shown), under any connection; absent when the
    * chat archive is off. Only a character for whom it is not true gets her greeting on a switch or a start (src/brain/greeting-gate.ts).
    */
   opened?: boolean;
+  /** 2026-12-30: the user talked with her before and the page is not showing it (「允许记录」). A flag only: none of the words. */
+  hidden?: true;
 }
 /** One row of `RecentChat.shown`; `performed`: the grey line of a reply that was only a performance. */
 /** `cut` (2026-11-23): the reply's words were cut short; `at` is where the quiet marker sits in `content`, `label` its words (shared/foundation/reply-cut.ts). Display only. */
@@ -55,6 +59,11 @@ export interface MemoryMessage {
   by?: MemorySpeaker;
   /** I-209 step 4: on a stage line the user said to someone else on the full-screen stage (the one the user clicked), that one. */
   to?: MemorySpeaker;
+  /**
+   * On a recollection a character conversion carried over from a stretch of chat that had something said while 「允许记录」 was off: she
+   * remembers it when chatting, and nothing is written from it (conversation-lines.ts). Absent everywhere else.
+   */
+  offRecord?: true;
 }
 export interface MemoryConfig {
   segmentGapMinutes: number;
@@ -90,6 +99,8 @@ export interface MemorySummary {
   turnCount: number;
   sealed: boolean;
   continuationOf?: string;
+  /** A line said on the full-screen stage (I-209): its title starts with the program's own 「同框 · 」. */
+  stage?: boolean;
   /** Present only on a host-authored assistant initiative, never a user statement. */
   origin?: ProactiveOrigin;
 }
@@ -163,6 +174,8 @@ export interface MemoryStageLine {
   text: string;
   at: number;
   role: "user" | "assistant";
+  /** A user line that was still growing (spoken) after it began: until when. */
+  until?: number;
   /** An assistant line: who said it (unset: the archive's own character). A user line: unset (the user). */
   by?: MemorySpeaker;
   /** A user line said to someone else on stage: that one. */

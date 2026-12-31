@@ -17,6 +17,9 @@ import { DEFAULT_MOOD_PARAMETERS, advanceMood, applyMoodLift, createMoodState, g
 import { localDateKey } from '../electron/memory/diary/diary-dates';
 import type { MoodInput } from '../shared/mood/mood-runtime';
 import { HER_NEED_DEJECTION, HER_NEED_TABLE, WELCOME_BACK_LINE, herNeedChatLine, herNeedRelief, herNeedSpeechLine, type HerNeedId, type HerNeedLimitInput } from '../shared/mood/her-needs';
+import { steadyClock } from './helpers/steady-clock';
+
+const clockNow = steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 const SECOND = 1_000, MIN = 60_000, HOUR = 3_600_000, DAY_MS = 24 * HOUR;
 const flat: MoodValues = { D: 50, O: 50, E: 50, N: 50, C: 50 };
@@ -606,16 +609,16 @@ test('service: a pat soothes her through the real interaction path: the glow sho
     startNeed(service, clock);
     const before = service.mood.get().snapshot.values;
     const input = (value: Record<string, unknown>) => service.mood.interaction({ token: service.mood.get().token, ...value } as MoodInput);
-    // A little patting first (the real path budgets patting by the real clock): she perks up a little, not yet soothed.
+    // A little patting first (the real path budgets patting by the clock): she perks up a little, not yet soothed.
     input({ type: 'phase', sessionId: 'pat', phase: 'rua' });
-    await new Promise(resolve => setTimeout(resolve, 330));
+    clockNow.pass(330);
     input({ type: 'rua', sessionId: 'pat', id: 'pat-1', activeMs: 300 });
     assert.equal(service.mood.get().herNeed?.mode, 'need');
     assert.ok(service.mood.get().herNeed!.strength < 1, 'the pat counted');
     // Then two snacks, the way the feeding gesture reports them.
     for (const meal of ['meal-1', 'meal-2']) {
       input({ type: 'phase', sessionId: meal, phase: 'food-wait' });
-      await new Promise(resolve => setTimeout(resolve, 520));
+      clockNow.pass(520);
       input({ type: 'phase', sessionId: meal, phase: 'food-ready' });
       input({ type: 'food', sessionId: meal, id: `release-${meal}` });
     }

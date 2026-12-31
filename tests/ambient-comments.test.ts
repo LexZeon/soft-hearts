@@ -322,3 +322,21 @@ test('a source cue freezes its exact observation and preceding context instead o
   assert.deepEqual(e.offered[0].recordIds, ['session:1', 'session:2']); assert.ok(!e.generated[0].prompt.includes('ANOTHER_NEWER_VALUE'));
   e.comments.interrupt(); assert.deepEqual(e.comments.nextSourceObservation(), observation(3));
 });
+
+test('the clock set back: the thirty seconds after capture became ready do not stretch over the whole jump', () => {
+  const e = environment();
+  e.setSession({ ...e.getSession(), captureReadyAt: e.now() + 3_600_000 }); // ready on the clock as it was
+  e.comments.observe(e.view());
+  assert.equal(e.generated.length, 1);
+});
+
+test('the clock set back: what she hears after the jump is taken up, not held back by the old clock', () => {
+  const e = environment();
+  e.advance(5_000_000);
+  e.setSession({ ...e.getSession(), startedAt: e.now() - 100_000, captureReadyAt: e.now() - 100_000 });
+  const heard = (n: number) => e.comments.noteTranscript({ ...record('session:' + n), startedAt: e.now() - 1_000, endedAt: e.now() - 500 });
+  heard(1);
+  e.advance(-3_600_000);
+  heard(2);
+  assert.deepEqual(e.comments.nextSourceObservation(), observation(2));
+});

@@ -11,6 +11,9 @@ import { CLAUDE_FOLLOW_UP_HEADER, composeSessionPrompt, withoutOpeningContext } 
 import { buildCompanionPersona } from '../electron/brain/conversation-context';
 import { localDateKey } from '../electron/memory/diary/diary-dates';
 import type { MoodInput } from '../shared/mood/mood-runtime';
+import { steadyClock } from './helpers/steady-clock';
+
+steadyClock(1, 12); // noon: three rounds of one test make one day, also when it runs at midnight
 
 const provider = { kind: 'claude' as const, baseUrl: 'https://relationship.invalid/v1', model: 'fixture' };
 
@@ -225,4 +228,25 @@ test('withoutOpeningContext takes the lines out of a follow-up turn and nothing 
   const persona = buildCompanionPersona({ persona: '人设', relationship: '关系', stateContext: '心情', memories: [], protocolInstruction: '尾注' });
   assert.ok(persona.startsWith('人设\n\n关系\n\n心情'));
   assert.ok(!buildCompanionPersona({ persona: '人设', stateContext: '心情', memories: [], protocolInstruction: '尾注' }).includes('关系'));
+});
+
+// 2026-12-26 (trial typed-F5): every typed line carries the text-memorial input, which used to shut the question out of typed chat altogether.
+test('typed chat asks too: that turn carries no memorial invitation, every other turn still does, and 好👌 saves the name', async () => {
+  await withService(async service => {
+    const typed = { textMemorial: true };
+    const first = await chat(service, 'a1', '你好呀', {}, typed);
+    await chat(service, 'a2', '今天天气不错', {}, typed);
+    const invite = (persona: string) => persona.includes('<memorial-data>');
+    assert.ok(invite(first.persona));
+    const asking = await service.begin('a3', '我想去散步', 'Gene', () => {}, typed);
+    assert.ok(asking.persona.includes(NICKNAME_ASK_INSTRUCTION));
+    assert.equal(invite(asking.persona), false, 'the question goes first; no invitation on the same turn');
+    const marker = asking.persona.match(/<sh-state-[a-f0-9]+>/)![0];
+    asking.push('delta', `好呀。以后叫你小糖好不好？\n${marker}${JSON.stringify({ context: 'neutral', delta: {}, confidence: 0.9, reason: '闲聊', nick: '小糖' })}${marker.replace('<', '</')}`);
+    await asking.finish('complete');
+    await service.relationship.flush();
+    const answer = await chat(service, 'a4', '好👌', {}, typed);
+    assert.equal(service.relationship.nickname('gene'), '小糖');
+    assert.ok(invite(answer.persona), 'the invitation is back on the next turn');
+  });
 });

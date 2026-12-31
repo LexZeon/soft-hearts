@@ -9,6 +9,8 @@ import {
   type FeedVerdict,
 } from '../../../shared/senses/feed-recognition';
 import type { FeedImage } from './image';
+import { moveTimes } from '../../../shared/foundation/mood-clock';
+import { tasteOf, type Taste } from '../../../shared/mood';
 import type { FeedRecognitionStore } from './store';
 
 /** The bite the mood host accepted last (electron/mood/mood.ts lastAcceptedFood): its interaction session and what it gave her. */
@@ -17,7 +19,7 @@ export interface FeedJournalEntry { outcome: FeedJournalOutcome; category?: Feed
 export interface FeedTimers { set(callback: () => void, ms: number): unknown; clear(handle: unknown): void }
 
 export interface FeedRecognitionHostOptions {
-  store: Pick<FeedRecognitionStore, 'recognize' | 'note' | 'fed' | 'last'>;
+  store: Pick<FeedRecognitionStore, 'recognize' | 'note' | 'fed' | 'last'> & Partial<Pick<FeedRecognitionStore, 'clears'>>;
   acceptedFood(): AcceptedFood | null;
   /** The active card: its id, compiled persona and language habits ('' when none). */
   character(): { id: string; persona: string; language: string; /** The card's language (cardLanguageOf): an English card's line is asked for in English. Absent: Chinese. */ speech?: CardLanguage } | null;
@@ -47,6 +49,8 @@ export interface FeedRecognitionHostOptions {
   /** One record "you fed her X" + her line (memory, the control window's chat); `current` rechecks the scope inside the archive. */
   archive(message: FeedLineMessage, current: () => boolean): Promise<void>;
   journal?(characterId: string, entry: FeedJournalEntry): void;
+  /** 尝出味道的脸: the taste is known and it is about when her line comes (loved, not to her taste, not food). Once per bite, newest bite only. */
+  face?(characterId: string, sessionId: string, taste: Taste): void;
   /**
    * I-086 我们的小东西 (electron/initiative/give/host.ts keepFed): a picture recognised as food, once her line was shown (or she chose to stay
    * quiet): the name, her line, whether she loves it, and the picture feeding already shrank (in memory; the keeper makes a 256 px copy
@@ -74,6 +78,8 @@ export const FEED_LINE_WAIT_MS = 20_000;
 export const FEED_SHOW_MS = 15_000;
 /** The companion window said "not now" (a reply is still on screen or being read, the user is typing): the host asks again after this. */
 export const FEED_RETRY_MS = 1_000;
+/** Her face waits this long for her line, so both come together; a slower line comes after it. */
+export const FEED_FACE_LINE_WAIT_MS = 5_000;
 /** A bite is chewed within about two seconds; if the mood host still says "eating" this long after that, the phase is stuck and no longer holds her line. */
 export const FEED_EATING_MAX_MS = 8_000;
 const POLL_MS = 150;
@@ -83,7 +89,15 @@ interface Job {
   characterId: string;
   identity: string;
   acceptedAt: number;
+  /**
+   * 「允许记录」 was on when it was accepted, and the store's clears() then: off at that moment, or turned off and on again since, nothing of this
+   * bite is ever kept (what the switch covers while it is off stays unrecorded, also when it comes on a second later).
+   */
+  recorded: boolean;
+  clears: number | undefined;
   biteDelta: Partial<MoodValues> | null;
+  /** How far the computer's clock has been set since (clockMoved): a time worked out before is read with it. */
+  moved: number;
   controller: AbortController;
 }
 /** shown: the companion window put it up; refused: it reported "not now"; lost: no report in time, aborted or never sent. */
@@ -115,6 +129,12 @@ export class FeedRecognitionHost {
     return this.options.timers ?? { set: (callback, ms) => { const handle = setTimeout(callback, ms); handle.unref?.(); return handle; }, clear: handle => clearTimeout(handle as ReturnType<typeof setTimeout>) };
   }
 
+  /** The computer's clock was set (electron/mood/mood-clock.ts): a snack of a moment ago stays one, and a line on its way is not late for it. */
+  clockMoved(by: number): void {
+    moveTimes(by, this.lastFed, 'at');
+    for (const job of this.jobs) { moveTimes(by, job, 'acceptedAt'); job.moved += by; }
+  }
+
   get enabled(): boolean { try { return this.options.store.recognize === true; } catch { return false; } }
 
   /**
@@ -139,7 +159,7 @@ export class FeedRecognitionHost {
     if (!food || !character || food.characterId !== character.id || !identity || this.now() - food.at > FEED_IMAGE_LATE_MS || this.seen.includes(input.sessionId)) return false;
     this.seen.push(input.sessionId);
     if (this.seen.length > 64) this.seen.shift();
-    const job: Job = { sessionId: input.sessionId, characterId: character.id, identity, acceptedAt: food.at, biteDelta: food.delta, controller: new AbortController() };
+    const job: Job = { sessionId: input.sessionId, characterId: character.id, identity, acceptedAt: food.at, recorded: this.recording(), clears: this.options.store.clears?.(character.id), biteDelta: food.delta, moved: 0, controller: new AbortController() };
     this.latest = job;
     this.jobs.add(job);
     this.stats.accepted++;
@@ -162,13 +182,13 @@ export class FeedRecognitionHost {
 
   /** The diary's line for one day (electron/memory/diary/diary-writer.ts `feeds`), or ''. */
   diaryLine(characterId: string, start: number, end: number): string {
-    return feedDiaryLine(this.safe(() => this.options.store.fed(characterId), []), start, end);
+    return this.recording() ? feedDiaryLine(this.safe(() => this.options.store.fed(characterId), []), start, end) : '';
   }
 
   /** "用户约 5 分钟前喂你吃了草莓蛋糕。" for the current character (shared/senses/feed-recognition.ts feedMomentLine), or ''. */
   momentLine(characterId: string, now = this.now()): string {
     const fed = this.lastFed?.characterId === characterId ? this.lastFed : null;
-    const last = fed ? { name: fed.name, at: fed.at } : (() => { const item = this.safe(() => this.options.store.last(characterId), null); return item ? { name: item.name, at: item.lastAt } : null; })();
+    const last = fed ? { name: fed.name, at: fed.at } : (() => { const item = this.recording() ? this.safe(() => this.options.store.last(characterId), null) : null; return item ? { name: item.name, at: item.lastAt } : null; })();
     return feedMomentLine(last, now);
   }
 
@@ -180,6 +200,12 @@ export class FeedRecognitionHost {
     const fed = this.lastFed;
     return fed && fed.characterId === characterId && now - fed.at >= -1_000 && now - fed.at <= FEED_RECENT_NAME_MS ? fed.name : null;
   }
+
+  /** 「允许记录」, one switch for every character: off, no list is read or added to (another character's may still be on the disk). */
+  private recording(): boolean { return this.safe(() => this.options.recording(), false); }
+
+  /** Something of this bite may go to the disk now: recording since it was accepted, without a break. */
+  private mayKeep(job: Job): boolean { return job.recorded && this.recording() && job.clears === this.options.store.clears?.(job.characterId); }
 
   /** The switch turned off, a character switch, quitting: nothing pending speaks. */
   cancel(): void {
@@ -211,18 +237,27 @@ export class FeedRecognitionHost {
       // The bite already counted (B06); what she was fed shifts it (a not-food picture is taken back out).
       const lift = feedMoodLift(verdict, job.biteDelta);
       if (lift) { try { this.options.lift({ id: `feed-taste-${job.sessionId}`, ...lift }, job.characterId); } catch { /* The mood host refused; the line still comes. */ } }
-      const before = verdict.edible ? this.safe(() => this.options.store.note(job.characterId, verdict!, this.now(), this.safe(() => this.options.recording(), false)), 0) : 0;
+      const before = verdict.edible && this.mayKeep(job) ? this.safe(() => this.options.store.note(job.characterId, verdict!, this.now(), true), 0) : 0;
       if (this.latest !== job) return this.end(job, this.lostOutcome(job), verdict); // A newer bite speaks instead.
-      if (!this.safe(() => this.options.available(), false)) return this.end(job, 'failed', verdict);
+      const taste = tasteOf(verdict);
+      let faced = false;
+      const face = () => { if (!faced && taste && this.current(job) && this.latest === job) { faced = true; this.safe(() => this.options.face?.(job.characterId, job.sessionId, taste), undefined); } };
+      // While she is busy (a reply on screen or being read, the user typing) the face waits, as her line does: the two come together.
+      const bound = () => Math.max(this.now() + FEED_LINE_WAIT_MS, job.acceptedAt + FEED_RECENT_NAME_MS) - job.moved;
+      const faceWhenFree = async () => { if (taste && !faced && await this.untilFree(job, bound()) === 'free') face(); };
+      if (!this.safe(() => this.options.available(), false)) { await faceWhenFree(); return this.end(job, 'failed', verdict); }
       const linePrompt = withSpeechLanguage(feedLinePrompt({ persona: character.persona, language: character.language, mood: this.safe(() => this.options.moodContext(), ''), verdict, before, ...(herVoiceRelaxed() ? { relaxed: true } : {}) }), character.speech);
-      const rawLine = await this.within(job, signal => this.options.line(linePrompt, signal), FEED_LINE_TIMEOUT_MS);
+      const asked = this.within(job, signal => this.options.line(linePrompt, signal), FEED_LINE_TIMEOUT_MS);
+      // A slow line does not hold her face back: if she is free by then it comes alone.
+      if (taste && await Promise.race([asked.then(() => false), this.sleep(job, FEED_FACE_LINE_WAIT_MS).then(() => true)]) && this.safe(() => this.options.free(), false)) face();
+      const rawLine = await asked;
       if (!this.current(job) || this.latest !== job) return this.end(job, this.lostOutcome(job), verdict);
       const text = rawLine === null ? null : parseFeedLine(rawLine);
-      if (text === null) return this.end(job, 'failed', verdict);
-      if (text === 'quiet') { this.keep(job, verdict, null, image.dataUrl); return this.end(job, 'quiet', verdict); }
+      if (text === null) { await faceWhenFree(); return this.end(job, 'failed', verdict); }
+      if (text === 'quiet') { await faceWhenFree(); this.keep(job, verdict, null, image.dataUrl); return this.end(job, 'quiet', verdict); }
       // One line per feeding moment: asked again while the companion window says "not now" (a chat reply on screen, being read, the user
       // typing), each try under a new id, until the bound; never stacked, and a newer bite ends this loop (latest !== job).
-      const deadline = Math.max(this.now() + FEED_LINE_WAIT_MS, job.acceptedAt + FEED_RECENT_NAME_MS);
+      const deadline = bound();
       let message: FeedLineMessage;
       for (;;) {
         const wait = await this.untilFree(job, deadline);
@@ -231,7 +266,7 @@ export class FeedRecognitionHost {
         message = { id, text, origin: { kind: 'proactive', id, at, sources: ['feed'], labels: [feedHistoryLabel(verdict)] } };
         const result = await this.show(job, message);
         if (!this.current(job)) return this.end(job, this.lostOutcome(job), verdict);
-        if (result === 'shown') break;
+        if (result === 'shown') { face(); break; }
         if (this.latest !== job) return this.end(job, 'superseded', verdict);
         if (result === 'lost') return this.end(job, 'missed', verdict);
         await this.sleep(job, FEED_RETRY_MS); // refused: not now
@@ -271,7 +306,7 @@ export class FeedRecognitionHost {
       const age = this.now() - job.acceptedAt;
       const eaten = age >= FEED_LINE_AFTER_MS && (this.safe(() => this.options.moodPhase(), '') === 'idle' || age >= FEED_LINE_AFTER_MS + FEED_EATING_MAX_MS);
       if (eaten && this.safe(() => this.options.free(), false)) return 'free';
-      if (this.now() >= deadline) return 'late';
+      if (this.now() >= deadline + job.moved) return 'late';
       await this.sleep(job, POLL_MS);
     }
   }
@@ -317,7 +352,8 @@ export class FeedRecognitionHost {
   }
 
   private keep(job: Job, verdict: FeedVerdict, line: string | null, image: string): void {
-    if (!verdict.edible || !this.options.keep) return;
+    // Asked here, not where it began: she may have waited to be free, and meanwhile the recognition, the recording or she herself was switched.
+    if (!verdict.edible || !this.options.keep || !this.current(job) || !this.mayKeep(job)) return;
     try { this.options.keep({ characterId: job.characterId, name: verdict.name, line, at: job.acceptedAt, loved: verdict.liking === '爱吃', image }); }
     catch { /* Keeping a copy never changes the feed. */ }
   }

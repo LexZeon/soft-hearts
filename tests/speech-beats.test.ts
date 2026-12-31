@@ -41,7 +41,7 @@ test('a reply that is only markers is a performance without words, described in 
   const only = filterSpeechBeats('⟦shy⟧⟦hand-cheek⟧');
   assert.equal(only.text, '');
   assert.equal(only.performanceOnly, true);
-  assert.equal(describeBeats(only.beats), '（害羞地笑了，手放到脸边）');
+  assert.equal(describeBeats(only.beats), '（害羞地笑了，想把手放到脸边）');
   assert.equal(filterSpeechBeats('⟦shy⟧……').performanceOnly, true, 'punctuation alone is still no words');
   assert.equal(filterSpeechBeats('⟦shy⟧嗯').performanceOnly, false);
   assert.equal(filterSpeechBeats('⟦shy⟧🙈').performanceOnly, false, 'an emoji is something to show');

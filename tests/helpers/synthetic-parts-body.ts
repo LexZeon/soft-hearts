@@ -56,6 +56,18 @@ const TAU = Math.PI * 2;
 export interface BodyOptions {
   /** Leave out parts of the build (each test removes what it needs to). */
   noHeadBone?: boolean; noEyes?: boolean; noBlink?: boolean; noHighlight?: 'morph' | 'patch' | 'none' | 'one'; noArms?: boolean;
+  /**
+   * The eyes as many MMD models build them: a coarse iris (fewer points than its lights) on a small bone under the eye bone, and the lights
+   * as materials of their own (目光: a dot; 目光2: a wide arc half the iris's size) on another bone under the eye bone. With them, lights
+   * that are not the eye's: one on each cheek and one on the nose (ハイライト), and, with 'layered-behind', the eye's own lights put deep
+   * in the head instead (a spare set a model hides there). No shape hides the highlights.
+   */
+  eyeRig?: 'layered' | 'layered-behind';
+  /**
+   * With eyeRig: things at the eye that are not the eye. A lens's glint and a tear's shine (materials named as highlights, over the iris,
+   * on the head bone), and lashes on the small bone under the eye bone that carries the iris.
+   */
+  overEye?: boolean;
   /** The face skin carried by a physics bone (a face too broken up to find). */
   faceOnPhysics?: boolean;
   skirt?: 'named' | 'unnamed' | 'physics' | 'none';
@@ -102,7 +114,21 @@ export function synthBody(o: BodyOptions = {}): Synth {
     b.grid('Lock_B', 6, 8, (u, v) => ell((5 + 6 * u) / 96, (40 + 8 * v) / 64, 1.015), () => [[headParent, 0.4], [neck, 0.6]]);
   }
   // Eyes: iris discs behind the skin, highlight patches in front of them (a small piece of their own).
-  if (!o.noEyes) for (const side of [1, -1]) {
+  if (!o.noEyes && o.eyeRig) for (const side of [1, -1]) {
+    const ex = side * 0.45, ez = 0.98, eye = side > 0 ? eyeL : eyeR, name = side > 0 ? '左' : '右', deep = o.eyeRig === 'layered-behind' ? -0.6 : 0;
+    const layer = b.bone(`${name}目前`, eye, ex, 17.95, 0.5), light = b.bone(`${name}目光`, eye, ex, 17.95, 0.5);
+    b.grid('目', 4, 4, (u, v) => [ex + (u - 0.5) * 0.4, 17.95 + (v - 0.5) * 0.4, ez], () => [[layer, 1]], side < 0);                                    // 25 points
+    b.grid('目光', 3, 3, (u, v) => [ex + side * 0.08 + (u - 0.5) * 0.1, 18.02 + (v - 0.5) * 0.1, ez + 0.01 + deep], () => [[layer, 1]], side < 0);      // 16: more than a quarter of the iris's
+    b.grid('目光2', 4, 2, (u, v) => [ex + (u - 0.5) * 0.3, 18.09 + (v - 0.5) * 0.06, ez + 0.012 + deep], () => [[light, 1]], side < 0);                 // an arc, more than 0.4 of the iris across
+    b.grid('頬ハイライト', 3, 3, (u, v) => [ex + (u - 0.5) * 0.1, 17.4 + (v - 0.5) * 0.1, 1.12], () => [[headParent, 1]], side < 0);                    // a cheek's light: under the eye, not over it
+    if (side > 0) b.grid('鼻ハイライト', 3, 3, (u, v) => [(u - 0.5) * 0.1, 17.6 + (v - 0.5) * 0.1, 1.16], () => [[headParent, 1]]);                       // the nose's, on the middle
+    if (o.overEye) {
+      b.grid('GlassHighlight', 3, 3, (u, v) => [ex + side * 0.02 + (u - 0.5) * 0.1, 17.98 + (v - 0.5) * 0.1, ez + 0.06], () => [[headParent, 1]], side < 0); // a lens's glint, right in front of the iris
+      b.grid('涙ハイライト', 3, 3, (u, v) => [ex - side * 0.1 + (u - 0.5) * 0.08, 17.84 + (v - 0.5) * 0.08, ez + 0.02], () => [[headParent, 1]], side < 0);   // a tear's shine, on the iris's lower edge
+      b.grid('睫毛', 6, 1, (u, v) => [ex + (u - 0.5) * 0.5, 18.2 + v * 0.04, ez + 0.02], () => [[layer, 1]], side < 0);                                    // lashes hung on the eye's own small bone
+    }
+  }
+  if (!o.noEyes && !o.eyeRig) for (const side of [1, -1]) {
     const ex = side * 0.45, ez = 0.98;
     b.grid('EyeIris_EYE', 8, 8, (u, v) => [ex + (u - 0.5) * 0.4, 17.95 + (v - 0.5) * 0.4, ez], () => [[side > 0 ? eyeL : eyeR, 1]], side < 0);
     if (o.noHighlight !== 'none' && !(o.noHighlight === 'one' && side < 0)) b.grid('EyeIris_EYE', 3, 3, (u, v) => [ex + side * 0.08 + (u - 0.5) * 0.1, 18.02 + (v - 0.5) * 0.1, ez + 0.01], () => [[side > 0 ? eyeL : eyeR, 1]], side < 0);

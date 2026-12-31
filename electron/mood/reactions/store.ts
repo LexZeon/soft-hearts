@@ -1,7 +1,9 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { makeFolder } from '../../foundation/at-once';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../../foundation/atomic-file';
 import { DISPOSITION_IDS, validateDispositions, type DispositionId, type Dispositions } from '../../../shared/behaviors/reactions/dispositions';
+import type { HeldFile } from '../../foundation/held-file';
 
 /**
  * I-037 新的反应方式, two small files in the profile directory:
@@ -117,15 +119,27 @@ export class ReactionStore {
   private saveSwitch(): void {
     const file = this.file('reactions.json');
     if (!file || this.loaded.switch !== 'ready') return;
-    this.enqueue(file, JSON.stringify(this.data));
+    const text = JSON.stringify(this.data);
+    this.enqueue(file, () => text);
   }
   private saveDispositions(): void {
     const file = this.file('reaction-dispositions.json');
     if (!file || this.loaded.dispositions !== 'ready') return;
-    this.enqueue(file, JSON.stringify({ version: 1, characters: Object.fromEntries(this.characters) } satisfies StoredDispositions));
+    // Made at its turn in the queue: a character taken out meanwhile (the recycle bin) is not written back.
+    this.enqueue(file, () => JSON.stringify({ version: 1, characters: Object.fromEntries(this.characters) } satisfies StoredDispositions));
   }
-  private enqueue(file: string, text: string): void {
-    this.queue = this.queue.then(async () => { await mkdir(path.dirname(file), { recursive: true }); await (this.options.write ?? atomicWriteFile)(file, text); }).catch(() => {});
+  /** Deleting a character (foundation/held-file.ts): her six leave the file and come back with her. */
+  get recyclable(): HeldFile {
+    return {
+      hold: run => { const result = this.queue.then(run); this.queue = result.then(() => undefined, () => undefined); return result; },
+      held: (id, value) => {
+        if (value === undefined) { this.characters.delete(id); return; }
+        try { this.characters.set(id, Object.freeze(validateDispositions(value) as Dispositions)); } catch { /* A broken row, as load() does. */ }
+      },
+    };
+  }
+  private enqueue(file: string, text: () => string): void {
+    this.queue = this.queue.then(async () => { await makeFolder(path.dirname(file)); await (this.options.write ?? atomicWriteFile)(file, text()); }).catch(() => {});
   }
   flush(): Promise<void> { return this.queue; }
 }

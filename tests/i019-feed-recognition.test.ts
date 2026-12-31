@@ -610,6 +610,23 @@ test('I-017 wiring: the next chat turn hears "用户刚才喂你吃了草莓蛋�
   assert.equal(r.host.momentLine('gene'), '用户约 1 分钟前喂你吃了草莓蛋糕。');
 });
 
+// 2026-12-24 (docs/claude/2026-12-24-audit-c637-638-consent.md): 「允许记录」 is one switch for every character; turning it off takes the shown
+// character's list, and another's, still on the disk, is not read while it is off (only the bite of this very run is known).
+test('while 「允许记录」 is off, what another character was fed before is not told: not as the last bite, not as how many times', async () => {
+  const store = { recognize: true, note: () => 4, fed: () => [], last: () => ({ name: '桃子', category: '水果', lastAt: 990_000, count: 4 }) };
+  for (const recording of [true, false]) {
+    const r = rig({ store: store as never, recording: () => recording });
+    assert.equal(r.host.momentLine('other', 1_000_000), recording ? '用户刚刚喂你吃了桃子。' : '');
+    await r.host.accept(true, input());
+    await r.advance(3_000);
+    assert.equal(r.log.lines.length, 1);
+    const asked = JSON.stringify(r.log.lines[0]);
+    const fresh = rig({ store: { ...store, note: () => 0 } as never, recording: () => recording });
+    await fresh.host.accept(true, input()); await fresh.advance(3_000);
+    assert.equal(asked === JSON.stringify(fresh.log.lines[0]), !recording, 'off: the line is asked for as if it were the first time');
+  }
+});
+
 // I-086 我们的小东西: a recognised snack is handed to the keeper once, with her line, the shrunk picture and whether she loves it;
 // never a picture that was not food, never before her line was shown (or she chose quiet).
 test('I-086: a recognised snack goes to the keeper once her line is shown; a not-food picture never does', async () => {

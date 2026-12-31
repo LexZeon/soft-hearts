@@ -320,7 +320,7 @@ export class CharacterResponseControls {
     for (const item of entry?.draft.rules ?? []) { const option = make('option', description(item.when)); option.value = characterResponseRuleKey(item.when); this.ruleList.append(option); }
     this.ruleList.value = exact ? characterResponseRuleKey(exact.when) : '';
     this.summary.textContent = !entry ? uiText('请先保存角色卡，再编辑属于这张卡的反应细调。')
-      : `${description(entry.when)}：${exact ? uiText('此条件有独立细调') : this.inherited(entry) ? uiText('继承更宽条件，新增后可单独调整') : uiText('继承共同设置，新增后可单独调整')}。`;
+      : uiText('{0}：{1}。', description(entry.when), exact ? uiText('此条件有独立细调') : this.inherited(entry) ? uiText('继承更宽条件，新增后可单独调整') : uiText('继承共同设置，新增后可单独调整'));
     this.add.disabled = disabled || Boolean(exact) || (entry?.draft.rules.length ?? 0) >= MAX_CHARACTER_RESPONSE_RULES;
     this.remove.disabled = disabled || !exact; this.inherit.disabled = disabled || !entry?.draft.rules.length;
     for (const [key, slider] of this.tendency) {

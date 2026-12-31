@@ -9,22 +9,32 @@
 //   only the companion window may change its own pointer input, drag itself or report its presentation; a third window cannot change topmost.
 // The companion window's pointer input, presentation, drag and visibility records are made in stage-wiring.ts (wireStage, startStageWindows) and
 // read here as live bindings, with `needs`. No module-level side effects: nothing here runs on import.
-import { screen, type BrowserWindow } from 'electron';
+import { app, screen, type BrowserWindow } from 'electron';
 import type { AppSettings, PetWindowOperation } from '../../shared/contracts';
-import { applyPetWindowSettings, fittedPetScale, keepPetInWorkArea, petRecovery, petViewSettings, scaledPetBounds, sizedPetBounds } from '../stage';
+import { bringForward, CompanionPlaceStore, placeOf, applyPetWindowSettings, fittedPetScale, keepPetInWorkArea, petRecovery, petViewSettings, scaledPetBounds, sizedPetBounds } from '../stage'; // no-pet-ok: the existing names of the stage module
 import { WindowVisibility } from '../stage/window-visibility';
 import { minimizedAway, herHere, windowPresenceFacts } from '../../shared/foundation/step-away';
-import { noteClickThrough, publicSettings, toggledVisibility } from '../settings';
+import { noteClickThrough, publicSettings, shownOrHidden } from '../settings';
 import type { ReplyProofSurface } from '../unbound';
 import type { PartIpc } from './ipc-wiring';
 import { windows } from './shell-wiring';
 import { petHeld, unbound } from './unbound-wiring';
+import { canBeSeen, lookedAtDisplay, recoverySteps, togglePress, whenSeenChanges, type SmallWindowFacts } from '../stage/see-her';
+import { bringSmallPage, smallPageHears, smallPageUp } from './page-life-wiring';
+import { updateTray } from './shell-wiring';
+import { refreshKeepDrawing } from './stage-drawing-wiring';
 import { needs, petPointerInput, petPresentation, petWindowDrag, singleEmojiWindow, windowVisibility, type StageNeeds } from './stage-wiring';
 
 
 let windowOperationRevision = 0;
 let appliedPetScale: number | undefined;
 let appliedPetSize = '';
+let reword: ReturnType<typeof whenSeenChanges> | null = null;
+/**
+ * Her page's last word: hidden, as when other windows cover all of her window (src/stage/page-hidden.ts). Showing her forgets it: the page says
+ * a moment later that she is out, and under an always-on-top window it never does, so the next press hides her.
+ */
+let pageHidden = false;
 
 // Unbound v1 step 1: her companion window hidden only because she is out in Unbound still counts as on screen for her senses (camera, microphone, screen, the computer's sound).
 export const onScreen = (win: BrowserWindow) => { const { pet } = needs; /* read when called */ return !win.isDestroyed() && ((win.isVisible() && !win.isMinimized()) || (win === pet && petHeld())); };
@@ -55,7 +65,8 @@ function publishWindowVisibility(): void {
 export function syncPetWindow(s: AppSettings): void {
   const { pet, petReply } = needs; // read when called
   if (pet && !pet.isDestroyed()) {
-    if (!s.pet.visible && petWindowDrag?.active) { windowOperationRevision++; petWindowDrag.cancel(); }
+    const wanted = s.pet.visible;
+    if (!wanted && petWindowDrag?.active) { windowOperationRevision++; petWindowDrag.cancel(); }
     const scale = s.pet.scale ?? 1;
     const sizeKey = JSON.stringify(s.pet.size ?? null);
     if (!petWindowDrag?.active && (appliedPetScale !== scale || appliedPetSize !== sizeKey)) {
@@ -75,8 +86,9 @@ export function syncPetWindow(s: AppSettings): void {
       appliedPetScale = fitted.scale;
       appliedPetSize = sizeKey;
     }
-    applyPetWindowSettings(pet, unbound?.petSettings(s.pet) ?? s.pet, petPointerInput); // the same path at startup and on every change (electron/stage/pet-window-settings.ts)
+    applyPetWindowSettings(pet, unbound?.petSettings(s.pet) ?? s.pet, petPointerInput, wanted); // the same path at startup and on every change (electron/stage/pet-window-settings.ts)
     if (!petWindowDrag?.active) keepPetInWorkArea(pet, screen); // never over the taskbar strip
+    refreshKeepDrawing(); // "保持置顶" decides whether Chromium may stop drawing her
     petReply?.sync();
     singleEmojiWindow?.sync();
   }
@@ -85,30 +97,89 @@ export function syncPetWindow(s: AppSettings): void {
 export function syncWindowVisibility(): void {
   publishWindowVisibility();
 }
+/** I-297: where the companion's window is now, with its display, for the next start; also when Unbound carried it (unbound-wiring.ts). */
+export function rememberCompanionPlace(bounds: Parameters<typeof placeOf>[0]): void { new CompanionPlaceStore(app.getPath('userData')).save(placeOf(bounds, screen.getAllDisplays())); } // no-pet-ok: the existing file name and class
 async function finishPetWindowOperation(): Promise<void> {
   const { pet, store, mutate, sync } = needs; // read when called
   const revision = windowOperationRevision;
   const result = petWindowDrag?.stop();
   if (!result || !pet || pet.isDestroyed()) return;
   const area = screen.getDisplayMatching(result.bounds).workArea;
-  const scale = fittedPetScale(store.current.pet.scale ?? 1, area);
-  let size = result.operation === 'move' ? store.current.pet.size : { width: result.bounds.width, height: result.bounds.height };
-  if (result.operation === 'move' && size) {
-    const fitted = sizedPetBounds(result.bounds, size, area);
+  rememberCompanionPlace(result.bounds); // I-297: remember the display she was left on no-pet-ok: the existing function name
+  // The size and scale this drag leaves, made from the settings it is given: what a write on the way has changed by its turn stays (review c641 5).
+  const left = (settings: AppSettings) => {
+    let size = result.operation === 'move' ? settings.pet.size : { width: result.bounds.width, height: result.bounds.height };
+    if (result.operation === 'move' && size) {
+      const fitted = sizedPetBounds(result.bounds, size, area);
+      size = { width: fitted.width, height: fitted.height };
+    }
+    return { ...settings, pet: { ...settings.pet, scale: fittedPetScale(settings.pet.scale ?? 1, area), ...(size ? { size } : {}) } }; // no-pet-ok: the settings field
+  };
+  if (result.operation === 'move' && store.current.pet.size) { // no-pet-ok: the settings field
+    const fitted = sizedPetBounds(result.bounds, store.current.pet.size, area); // no-pet-ok: the settings field
     if (Object.entries(fitted).some(([key, value]) => result.bounds[key as keyof typeof fitted] !== value)) pet.setBounds(fitted);
-    size = { width: fitted.width, height: fitted.height };
   }
-  if (scale === (store.current.pet.scale ?? 1) && JSON.stringify(size) === JSON.stringify(store.current.pet.size)) return;
+  const { scale, size } = left(store.current).pet; // no-pet-ok: the settings field
+  if (scale === (store.current.pet.scale ?? 1) && JSON.stringify(size) === JSON.stringify(store.current.pet.size)) return; // no-pet-ok: the settings field
   await mutate(async () => {
     if (revision !== windowOperationRevision) return;
-    await store.persist({ ...store.current, pet: { ...store.current.pet, scale, ...(size ? { size } : {}) } });
+    await store.update(left);
     if (revision === windowOperationRevision) sync();
   });
 }
-export async function togglePet(): Promise<void> {
+function smallWindowFacts(win: BrowserWindow): SmallWindowFacts {
+  return { covered: pageHidden && !needs.store.current.pet.alwaysOnTop, visible: win.isVisible(), minimized: win.isMinimized(), pageUp: smallPageUp() && !win.webContents.isCrashed(), opacity: win.getOpacity(), bounds: win.isMinimized() ? win.getNormalBounds() : win.getBounds() }; // no-pet-ok: the settings field is named pet
+}
+/** The user can see her small window now (the tray's word, and what 显示/隐藏桌宠 does: electron/stage/see-her.ts). */
+export function companionSeen(): boolean {
+  const companion = needs.pet; // read when called; no-pet-ok: the part's existing name for her window
+  return !!companion && !companion.isDestroyed() && canBeSeen(smallWindowFacts(companion), screen.getAllDisplays().map(display => display.workArea));
+}
+/** The tray's word follows what can be seen: her window shown, hidden, minimized or restored by anyone. */
+function trayFollows(companion: BrowserWindow): void {
+  // A move off every display, or a display that goes away, changes what a press does with no show or hide (2026-12-22).
+  const follow = reword = whenSeenChanges(companionSeen, updateTray), moved = (): void => follow();
+  for (const name of ['show', 'hide', 'minimize', 'restore'] as const) companion.on(name as 'show', () => follow('always'));
+  companion.on('move', moved);
+  for (const name of ['display-added', 'display-removed', 'display-metrics-changed'] as const) screen.on(name as 'display-added', moved);
+  companion.once('closed', () => { for (const name of ['display-added', 'display-removed', 'display-metrics-changed'] as const) screen.removeListener(name as 'display-added', moved); });
+}
+/**
+ * Whatever the user pressed to see her, she is seen (docs/claude/2026-12-21-page-comes-back.md): home from the full screen, shown, restored,
+ * on a display, in front of ordinary windows, with a living page. Nothing else changes (size, place on a display that is there, click-through).
+ */
+export async function bringHer(): Promise<void> {
+  await showHer();
+  await bringSmallPage();
+  updateTray();
+}
+/** bringHer's window half: seen as soon as this settles, whether or not her page answers yet. How it was saved; `seen`: her window is on screen. */
+async function showHer(): Promise<{ persistence: string; seen: boolean }> {
+  const { mutate, commitCompanionVisibility } = needs; // read when called
+  if (unbound && unbound.state !== 'normal') unbound.exit(); // also with a full-screen page that no longer answers: its window is closed for it
+  const { persistence } = await mutate(() => commitCompanionVisibility(true));
+  const companion = needs.pet; // read when called; no-pet-ok: the part's existing name for her window
+  if (!companion || companion.isDestroyed()) return { persistence, seen: false };
+  bringForward(companion, { onTop: needs.store.current.pet.alwaysOnTop, asleep: !!smallWindowFacts(companion).covered }); // no-pet-ok: existing names
+  pageHidden = false;
+  reword?.('always');
+  petPresentation.arm('show');
+  return { persistence, seen: companion.isVisible() && !companion.isMinimized() };
+}
+/** Her page is loaded again (its stage may still be loading): the window is where it was; a recovery it missed is told now (the page keeps it until its stage is up). */
+let recoveredUntold = false;
+export function smallPageBack(): void {
+  const companion = needs.pet; // read when called; no-pet-ok: the part's existing name for her window
+  if (!companion || companion.isDestroyed()) return;
+  needs.sync();
+  if (recoveredUntold) { recoveredUntold = false; companion.webContents.send('desk:pet-recovered'); } // no-pet-ok: the existing channel
+  if (!petHeld()) petPresentation.arm('show');
+}
+export async function togglePet(closing = false): Promise<void> {
   const { store, mutate, sync } = needs; // read when called
-  if (unbound && unbound.state !== 'normal') { unbound.exit(); return; } // Unbound U1: 显示/隐藏桌宠 brings the normal companion back
-  await mutate(() => store.persist(toggledVisibility(store.current))); // I-223: only shown / hidden flips; click-through stays as the user saved it
+  // Unbound U1: 显示/隐藏桌宠 brings the normal companion back; and a press never hides a window nobody can see.
+  if (togglePress({ out: !!unbound && unbound.state !== 'normal', wanted: store.current.pet.visible, seen: companionSeen(), closing }) === 'show') return bringHer(); // no-pet-ok: the settings field is named pet
+  await mutate(() => store.update(current => shownOrHidden(current, false))); // I-223: only shown / hidden changes; click-through stays as the user saved it
   sync();
 }
 
@@ -116,6 +187,7 @@ export async function togglePet(): Promise<void> {
 /** Ready-chain step, after Unbound starts: R37's presentation notes, the end of a contact on blur, a drag's finish, a closed companion ends a drag. */
 export function attachPetWindow(pet: BrowserWindow): void {
       for (const name of ['show', 'hide', 'minimize', 'restore', 'close'] as const) pet.on(name as 'show', () => petPresentation.note(name));
+      trayFollows(pet); // no-pet-ok: this function's parameter
       pet.on('blur', () => needs.companion.mood.cancelDirectContact());
       const finishWindowOperation = () => void finishPetWindowOperation().catch(console.error);
       pet.on('blur', finishWindowOperation); pet.on('hide', finishWindowOperation); pet.on('minimize', finishWindowOperation);
@@ -134,8 +206,7 @@ export function registerStageWindowHandlers(host: PartIpc['host'], scopedHost: P
         (sender, view) =>
           mutate(async () => {
             const { store, fitSettingsScale, sync } = needs; // read when called
-            const next = fitSettingsScale(petViewSettings(store.current, view));
-            const saved = await store.persist(next);
+            const saved = await store.update(current => fitSettingsScale(petViewSettings(current, view)));
             sync(sender);
             return saved;
           }),
@@ -156,49 +227,70 @@ export function registerStageWindowHandlers(host: PartIpc['host'], scopedHost: P
         if (!win || win.isDestroyed()) throw new Error("桌宠窗口尚未就绪，请稍后重试。");
         const previousTopmost = store.current.pet.alwaysOnTop;
         const saved = enabled === store.current.pet.alwaysOnTop ? publicSettings(store.current)
-          : await store.persist({ ...store.current, pet: { ...store.current.pet, alwaysOnTop: enabled } });
+          : await store.update(current => ({ ...current, pet: { ...current.pet, alwaysOnTop: enabled } }));
         noteCompanionTopmostWrite(previousTopmost);
         if (win.isDestroyed()) throw new Error("桌宠窗口已关闭，请重新打开应用。");
         sync(sender);
         return saved;
       }), false);
-      host("setPetVisible", (visible: unknown) => mutate(async () => {
-        const { store, commitCompanionVisibility } = needs; // read when called
+      host("setPetVisible", async (visible: unknown) => {
         if (typeof visible !== "boolean") throw new Error("桌宠显示开关不正确。");
-        const result = await commitCompanionVisibility(visible);
-        if (result.persistence === 'not-committed') throw new Error("桌宠窗口尚未就绪，请稍后重试。");
-        if (result.persistence === 'unknown') throw new Error("无法确认桌宠显示设置是否保存，请查看当前设置。");
-        if (result.presentation !== 'applied') throw new Error("显示设置已保存，但窗口显示结果未能确认。");
-        if (visible) petPresentation.arm('show');
-        return publicSettings(store.current);
-      }));
-      host("recoverPet", () => mutate(async () => {
+        const saved = (persistence: string) => { // read when called
+          if (persistence === 'not-committed') throw new Error("桌宠窗口尚未就绪，请稍后重试。");
+          if (persistence === 'unknown') throw new Error("无法确认桌宠显示设置是否保存，请查看当前设置。");
+        };
+        if (visible) { // the same way in as the tray's: also home from the full screen
+          const shown = await showHer();
+          saved(shown.persistence);
+          if (!shown.seen) throw new Error("显示设置已保存，但窗口显示结果未能确认。");
+          void bringSmallPage().then(updateTray); // a dead or stuck page comes back behind it
+          return publicSettings(needs.store.current);
+        }
+        return mutate(async () => {
+          const result = await needs.commitCompanionVisibility(false);
+          saved(result.persistence);
+          if (result.presentation !== 'applied') throw new Error("显示设置已保存，但窗口显示结果未能确认。");
+          return publicSettings(needs.store.current);
+        });
+      });
+      host("recoverPet", async () => {
+        const away = !smallPageHears(); // at the press: on a busy computer her page can be back by itself before the settings below are written
+        const { answer, before, target, told } = await mutate(async () => {
         const { store, controls, pet, companionCommands, noteCompanionTopmostWrite, sync } = needs; // read when called
         companionCommands?.invalidate();
-        unbound?.exit(); // Unbound U1
+        const out = !!unbound && unbound.state !== 'normal'; unbound?.exit(); // Unbound U1
         petWindowDrag?.cancel(); windowOperationRevision++; // A stale drag finish must not resize the recovered companion.
         const window = pet;
         if (!window || window.isDestroyed()) throw new Error("桌宠窗口尚未就绪，请稍后重试。");
-        const area = controls && !controls.isDestroyed()
-          ? screen.getDisplayMatching(controls.getBounds()).workArea
-          : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-        const recovered = petRecovery(store.current, area);
-        // Explicit recovery already raises the native window; persist the same truth.
-        recovered.settings.pet.alwaysOnTop = true;
-        const previousTopmost = store.current.pet.alwaysOnTop;
-        const before = store.current;
-        const saved = await store.persist(recovered.settings);
-        noteClickThrough(needs.appJournal, needs.journalCharacterId(), before, store.current, 'recover'); // the explicit rescue puts the pet back to its defaults, click-through included
-        noteCompanionTopmostWrite(previousTopmost);
+        // The screen the user is looking at: the control window's while they are in it, else the pointer's (the tray, their own Claude).
+        const area = lookedAtDisplay(controls && !controls.isDestroyed() ? { visible: controls.isVisible(), minimized: controls.isMinimized(), focused: controls.isFocused(),
+          display: () => screen.getDisplayMatching(controls.getBounds()) } : null, () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).workArea;
+        const before = { ...smallWindowFacts(window), out, onTop: window.isAlwaysOnTop() };
+        let settingsBefore!: AppSettings, recovered!: ReturnType<typeof petRecovery>; // no-pet-ok: the existing function name
+        const saved = await store.update(current => {
+          recovered = petRecovery(settingsBefore = current, area);
+          recovered.settings.pet.alwaysOnTop = true; // explicit recovery already raises the native window; the same truth is stored
+          return recovered.settings;
+        });
+        noteClickThrough(needs.appJournal, needs.journalCharacterId(), settingsBefore, recovered.settings, 'recover'); // the explicit rescue puts the pet back to its defaults, click-through included
+        noteCompanionTopmostWrite(settingsBefore.pet.alwaysOnTop);
         if (window.isDestroyed()) throw new Error("桌宠窗口已关闭，请重新打开应用。");
         sync();
         // sync may first resize around the previous display's anchor. Center last, then keep it presented.
         appliedPetScale = recovered.settings.pet.scale ?? 1;
         petPresentation.recover(window, recovered.bounds);
-        window.webContents.send("desk:pet-recovered");
-        return saved;
-      }));
+        const told = smallPageHears();
+        if (told) window.webContents.send("desk:pet-recovered"); else recoveredUntold = true; // its new page is told once it is there (smallPageBack)
+        return { answer: saved, before, target: recovered.bounds, told };
+        });
+        // Her window is there first; a page that is dead or has been silent too long comes after it (and nobody else waits for that).
+        const brought = await bringSmallPage(), reopened = away || brought;
+        if (told && brought && !(smallPageHears() && !smallPageUp())) recoveredUntold = true; // the page that was told is the one that ended
+        updateTray();
+        return { ...answer, recovered: recoverySteps({ ...before, reopened }, target) }; // what was wrong, for the one sentence (shared/stage/recovery.ts)
+      });
       host("getPetWindowDiagnostics", () => petPresentation.view());
+      scopedHost('notePageHidden', (sender, hidden: unknown) => { if (sender === needs.pet?.webContents.id) { pageHidden = hidden === true; reword?.('always'); } }, false); // no-pet-ok: the existing field
       scopedHost("reportPetPresentation", (sender, sample: unknown) => { const { pet } = needs; /* read when called */ if (sender !== pet?.webContents.id) throw new Error("请求来源未授权。"); petPresentation.noteRenderer(sample); }, false);
       scopedHost('setPetWindowOperation', (sender, operation: unknown) => {
         const { pet, companion, noteVisionUserActivity } = needs; // read when called
@@ -207,7 +299,7 @@ export function registerStageWindowHandlers(host: PartIpc['host'], scopedHost: P
         if (typeof operation !== 'string' || !['move', 'nw', 'ne', 'sw', 'se'].includes(operation)) throw new Error('窗口操作不正确。');
         if (!pet.isVisible() || pet.isMinimized() || !pet.isFocused()) throw new Error('请先激活桌宠窗口。');
         companion.mood.cancelInteraction();
-        noteVisionUserActivity();
+        noteVisionUserActivity('touch'); // your hand on her window, not your words
         if (!petWindowDrag!.active) windowOperationRevision++;
         petWindowDrag!.start(operation as PetWindowOperation);
       }, false);

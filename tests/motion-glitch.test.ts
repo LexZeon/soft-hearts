@@ -60,3 +60,82 @@ test('the watch: a physics bone that kicks within one frame is a line; one that 
   assert.equal(lines.length, 1); assert.equal(lines[0].kind, 'physics'); assert.equal(lines[0].name, '左胸'); assert.ok(lines[0].size >= PHYSICS_KICK_DEG);
   assert.deepEqual(lines[0].activities, ['chat-gesture']);
 });
+
+// Codex T-928 (12-14 evening): the window hung for 10 s (GPU process restarted) and the journal said head 150°, neck 81° — the last
+// 100 ms step scaled up 100 times, on a pose that never moved. A stall has no velocity to carry; the frame's own turn is what counts.
+test('after a stall a pose that did not move is quiet; a real snap across the stall or just after it is still reported', async () => {
+  const { Skeleton, SkinnedMesh } = await import('three');
+  const { MOTION_GLITCH_STALL_MS } = await import('../src/stage/motion-glitch');
+  const measure = (gapMs: number, across: number, after = 0) => {
+    const neck = new Bone(), head = new Bone(), mesh = new SkinnedMesh();
+    neck.name = 'neck'; head.name = 'head'; neck.add(head);
+    mesh.skeleton = new Skeleton([neck, head]);
+    const reports: [string, number][] = [];
+    let now = 0;
+    const watch = new MotionGlitchWatch(r => reports.push([r.name, Math.round(r.size)]), () => (now += 5_000));
+    const sample = (ms: number) => watch.physics(mesh, [0, 1], () => [], 10, ms);
+    sample(100);
+    neck.rotation.y = 0.81 * Math.PI / 180; head.rotation.y = 0.69 * Math.PI / 180;
+    sample(100);
+    head.rotation.y += across * Math.PI / 180;
+    sample(gapMs);
+    if (after) { head.rotation.y += after * Math.PI / 180; sample(100); }
+    return reports;
+  };
+  assert.deepEqual(measure(10_000, 0), [], 'a 10 s stall on a still pose is not a 150° jump');
+  assert.deepEqual(measure(MOTION_GLITCH_STALL_MS, 0), [], 'the stall threshold itself counts as a stall');
+  assert.deepEqual(measure(10_000, 18), [['head', 18]], 'a real 18° snap across the stall is reported at its own size');
+  assert.deepEqual(measure(10_000, 0, 18), [['head', 18]], 'a real 18° snap on the frame after the stall is reported');
+  assert.deepEqual(measure(10_000, 0, 1.5), [], 'moving on at an ordinary pace after the stall is quiet');
+  // A slower pace that is not a stall still scales the last step (stage-pace P1): 200 ms after 100 ms is twice the step, not a kick.
+  assert.deepEqual(measure(200, 1.5), []);
+});
+
+// DeepSeek c591 item 4 (12-14 night): a 249 ms frame after 16.7 ms frames sat just under the 250 ms stall line, so the 1° step was scaled
+// by 14.9 and a still pose reported a 14.9° kick. A frame far longer than the one before it is a stall too (relative, not only 250 ms).
+test('a frame far longer than the last, just under the stall line, does not turn an ordinary step into a fake kick', async () => {
+  const { Skeleton, SkinnedMesh } = await import('three');
+  const { MOTION_GLITCH_STALL_MS } = await import('../src/stage/motion-glitch');
+  const measure = (gapMs: number, across: number) => {
+    const neck = new Bone(), head = new Bone(), mesh = new SkinnedMesh();
+    neck.name = 'neck'; head.name = 'head'; neck.add(head);
+    mesh.skeleton = new Skeleton([neck, head]);
+    const reports: [string, number][] = [];
+    const watch = new MotionGlitchWatch(r => reports.push([r.name, Math.round(r.size)]), () => 0);
+    const sample = (ms: number) => watch.physics(mesh, [0, 1], () => [], 60, ms);
+    sample(16.7);
+    head.rotation.y = 1.0 * Math.PI / 180; // an ordinary 1 degree step
+    sample(16.7);
+    head.rotation.y += across * Math.PI / 180;
+    sample(gapMs);
+    return reports;
+  };
+  assert.deepEqual(measure(MOTION_GLITCH_STALL_MS - 1, 0), [], 'a still pose across a 249 ms frame is quiet');
+  assert.deepEqual(measure(100, 0), [], 'a still pose across a 100 ms frame is quiet (6 times the last frame)');
+  assert.deepEqual(measure(MOTION_GLITCH_STALL_MS - 1, 18), [['head', 18]], 'a real 18° turn across a 249 ms frame is still reported at its own size');
+  assert.deepEqual(measure(33.4, 0), [], 'twice as long (a slower pace) is still scaled, not a kick');
+});
+
+// DeepSeek c592 item 1: the constant says a frame "this many times longer" is a stall, but the test was `>`: a frame exactly 4x the last
+// one was scaled like a pace change. Still pose after an 8 degree step was reported as a fake 32 degree kick; a real 12 degree turn was missed.
+test('a frame exactly MOTION_GLITCH_STALL_RATIO times the last is a stall (the line itself counts)', async () => {
+  const { Skeleton, SkinnedMesh } = await import('three');
+  const { MOTION_GLITCH_STALL_RATIO } = await import('../src/stage/motion-glitch');
+  const measure = (priorStepDeg: number, across: number, factor: number) => {
+    const neck = new Bone(), head = new Bone(), mesh = new SkinnedMesh();
+    neck.name = 'neck'; head.name = 'head'; neck.add(head);
+    mesh.skeleton = new Skeleton([neck, head]);
+    const reports: [string, number][] = [];
+    const watch = new MotionGlitchWatch(r => reports.push([r.name, Math.round(r.size)]), () => 0);
+    const sample = (ms: number) => watch.physics(mesh, [0, 1], () => ['idle'], 60, ms);
+    sample(16.7);
+    head.rotation.y = priorStepDeg * Math.PI / 180;
+    sample(16.7);
+    head.rotation.y += across * Math.PI / 180;
+    sample(16.7 * factor);
+    return reports;
+  };
+  assert.deepEqual(measure(8, 0, MOTION_GLITCH_STALL_RATIO), [], 'a still pose across the 4x frame has no velocity to carry on');
+  assert.deepEqual(measure(1, 12, MOTION_GLITCH_STALL_RATIO), [['head', 12]], 'a real 12° turn across it is reported at its own size');
+  assert.deepEqual(measure(1, 0, MOTION_GLITCH_STALL_RATIO - 0.5), [], 'just under the line it is still a pace change, scaled');
+});

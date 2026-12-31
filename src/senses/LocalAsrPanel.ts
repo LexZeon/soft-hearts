@@ -15,6 +15,7 @@ registerUiMessages({ 'zh-CN': {}, en: {
   '本机识别已就绪。打开语音输入，我就能听见你；声音只在这台电脑上识别。': 'Local recognition is ready. Turn voice input on and I can hear you; your voice is recognised on this computer only.',
   '正在准备本机识别（加载模型，几秒钟）…': 'Getting local recognition ready (loading the model, a few seconds)…',
   '本机识别正在听 · 声音只在这台电脑上识别，不保存、不上传': 'Local recognition is listening · your voice stays on this computer, never saved or uploaded',
+  '本机识别已准备好，现在没有在听。声音只在这台电脑上识别，不保存、不上传': 'Local recognition is ready and is not listening now. Your voice stays on this computer, never saved or uploaded',
   '本机识别刚才没能正常运行，下次说话时会重新启动。': 'Local recognition did not run properly; it restarts the next time you speak.',
   '删除识别组件': 'Delete recognizer', '已删除本机识别组件。': 'The local speech recognizer was deleted.',
   '已安装 {0} MB · 组件版本 {1} · SenseVoiceSmall（阿里巴巴通义实验室，FunASR 模型许可）· 处理器': 'Installed {0} MB · component version {1} · SenseVoiceSmall (Alibaba Tongyi Lab, FunASR model licence) · CPU',
@@ -30,7 +31,8 @@ export function localAsrPromptText(view: LocalAsrView): string {
   return uiTemplate`想让我听见你说话，需要先下载约 ${poseMegabytes(view.downloadBytes)} MB 的本机识别组件（SenseVoice 中文语音识别）。它只在你的电脑上运行，声音不会离开这台电脑，也不会被保存。现在下载吗？`;
 }
 
-export function localAsrStatusText(view: LocalAsrView): string {
+/** `listening`: something is being listened to now. The recognizer being loaded says nothing of that: it stays loaded for a while after the last word. */
+export function localAsrStatusText(view: LocalAsrView, listening: boolean): string {
   switch (view.phase) {
     case 'unsupported': return '';
     case 'not-installed': return uiTemplate`本机识别组件还没下载（约 ${poseMegabytes(view.downloadBytes)} MB）。打开语音输入时会先问你。`;
@@ -40,7 +42,7 @@ export function localAsrStatusText(view: LocalAsrView): string {
     case 'installing': return uiText('正在校验和安装…');
     case 'idle': return uiText('本机识别已就绪。打开语音输入，我就能听见你；声音只在这台电脑上识别。');
     case 'starting': return uiText('正在准备本机识别（加载模型，几秒钟）…');
-    case 'ready': return uiText('本机识别正在听 · 声音只在这台电脑上识别，不保存、不上传');
+    case 'ready': return listening ? uiText('本机识别正在听 · 声音只在这台电脑上识别，不保存、不上传') : uiText('本机识别已准备好，现在没有在听。声音只在这台电脑上识别，不保存、不上传');
   }
 }
 
@@ -59,6 +61,9 @@ export interface LocalAsrPorts {
   dismiss(): Promise<LocalAsrView>;
   importFiles(): Promise<LocalAsrView>;
   remove(): Promise<LocalAsrView>;
+  /** Whether the microphone or the computer's sound is being listened to (shared/senses/what-is-on.ts), and the word that this changed. */
+  listening(): boolean;
+  onListening(callback: () => void): void;
   /** Bring the voice-input settings into view (the question can be raised from the companion window). */
   reveal?(): void;
   error(message: string): void;
@@ -107,6 +112,7 @@ export class LocalAsrPanel {
     this.importLink.onclick = this.importButton.onclick = run(() => this.ports.importFiles());
     this.removeButton.onclick = run(() => this.ports.remove());
     this.unsubscribe = ports.changed(value => { const view = parseLocalAsrView(value); if (view) this.render(view); });
+    ports.onListening(() => { if (this.view) this.status.textContent = localAsrStatusText(this.view, ports.listening()); });
     void ports.get().then(view => this.render(view), () => { root.hidden = true; });
   }
 
@@ -119,7 +125,7 @@ export class LocalAsrPanel {
     const asking = view.prompt && view.phase === 'not-installed';
     this.question.hidden = !asking;
     this.questionText.textContent = asking ? localAsrPromptText(view) : '';
-    this.status.textContent = localAsrStatusText(view);
+    this.status.textContent = localAsrStatusText(view, this.ports.listening());
     this.cancelButton.hidden = view.phase !== 'downloading';
     this.retryButton.hidden = !(view.phase === 'not-installed' && (view.notice === 'download-failed' || view.notice === 'verify-failed'));
     this.notice.textContent = localAsrNoticeText(view.notice);

@@ -28,6 +28,10 @@ export interface PartMixKnobs {
   readonly closedMouthMaxWaitS: number;
   readonly sentenceOpenS: number;
   readonly lidCeiling: number;
+  readonly squeezeHoldS: number;
+  readonly squeezeOpenS: number;
+  readonly smileLidsRest: number;
+  readonly slyLids: number;
   readonly headHeldRad: number;
   readonly idleUnderHeld: number;
 }
@@ -112,6 +116,22 @@ export const PART_MIX_KNOBS: PartMixKnobs = Object.freeze<PartMixKnobs>({
   // 用户可能怎么说：她笑着眨眼的时候眼皮像压过头了，眼睛下面凹进去
   // 怎么调：笑眼和眨眼加起来最多闭到多少（1 = 正好闭上；小于 1 留一条缝）
   lidCeiling: 1,
+
+  // 用户可能怎么说：她说话的时候为什么老是闭着眼／笑出来那一下眼睛闭得太短，像眨了一下
+  // 怎么调：「笑出声」「满足」闭到位以后再闭多少秒才睁回来（1 = 连闭带睁一秒多；嘴角、脸颊的笑照旧留着）
+  squeezeHoldS: 0.9,
+
+  // 用户可能怎么说：她笑完眼睛一下子就弹开了／睁得太慢，像刚睡醒
+  // 怎么调：闭着的眼睛睁回笑眼用多少秒
+  squeezeOpenS: 0.6,
+
+  // 用户可能怎么说：她一直笑着说话，眼睛眯得看不见眼珠／眼睛睁得太开，不像在笑
+  // 怎么调：笑着说话时眼皮停在哪里（1 = 全闭，0 = 全睁；她心情里的笑眼也算在内）；笑眼本来就闭不到这里的模型不变
+  smileLidsRest: 0.28,
+
+  // 用户可能怎么说：她坏笑的时候像困了／坏笑看不出来，眼睛太圆
+  // 怎么调：「坏笑」时眼皮停在哪里（1 = 全闭，0.35 左右是半眯着看你；每个模型一样）
+  slyLids: 0.36,
 
   // 用户可能怎么说：她点头或歪头的时候，头还在自己晃，像晃着点头
   // 怎么调：点头、歪头这类有意的头部动作多大（弧度）算"占着头"；占满时待机自己的晃动收到下一条那么多

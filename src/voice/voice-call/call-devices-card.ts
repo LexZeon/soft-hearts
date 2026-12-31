@@ -14,6 +14,10 @@ registerUiMessages({
     [CALL_DEVICE_TEXT.headsetMicNote]: 'You are using the headset microphone, so her voice becomes phone quality. For a clearer call, plug in a USB microphone or use the one on a webcam.',
     '好，下一通电话起照这个顺序用麦克风。': 'Done: the next call (and every use of the microphone) follows this order.',
     [CALL_DEVICE_TEXT.hintOff]: 'Do not remind me', [CALL_DEVICE_TEXT.yes]: 'Switch', [CALL_DEVICE_TEXT.no]: 'Keep', [CALL_DEVICE_TEXT.later]: 'Later',
+    [CALL_DEVICE_TEXT.ask]: 'The system microphone is “{now}”. Use “{other}” for calls?',
+    [CALL_DEVICE_TEXT.askHeadphones]: 'The system microphone is “{now}”. Use “{other}” for calls? Your headphones would only be for listening, so her voice stays clear.',
+    [CALL_DEVICE_TEXT.unnamed]: 'Default',
+    [CALL_DEVICE_TEXT.folded]: 'You could use another microphone', [CALL_DEVICE_TEXT.look]: 'Look',
   },
   'zh-CN': {},
 });

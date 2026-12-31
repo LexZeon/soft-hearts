@@ -48,10 +48,10 @@ type Slot = {
   epoch?: Epoch; counter: number; versions: Record<AudioReadingPurpose, number>; canAcquire: boolean;
   lease?: AudioReadingCaptureLease; retiring?: AudioReadingCaptureLease; releaseBlocked: boolean; unrecoverable: boolean;
   captureWork?: Promise<void>; asrWork?: Promise<void>; activeJob?: Job;
-  queue: Job[]; ready: Set<Job>; issued: Set<Job>; highestSequence: number; lastEndMs: number;
+  queue: Job[]; ready: Set<Job>; issued: Set<Job>; highestSequence: number; lastStartMs: number; lastEndMs: number;
 };
 const slot = (): Slot => ({ counter: 0, versions: { music: 0, movie: 0 }, canAcquire: false,
-  releaseBlocked: false, unrecoverable: false, queue: [], ready: new Set(), issued: new Set(), highestSequence: 0, lastEndMs: 0 });
+  releaseBlocked: false, unrecoverable: false, queue: [], ready: new Set(), issued: new Set(), highestSequence: 0, lastStartMs: 0, lastEndMs: 0 });
 const tokenText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 128 && !/[\u0000-\u001f\u007f]/.test(v);
 const phases: Record<AudioReadingPhase, string> = { off: '', waiting: '等待采集就绪', ready: '采集已就绪', paused: '采集已暂停', error: '采集未完成，请重试' };
 
@@ -104,7 +104,8 @@ export class AudioReadingHostBroker {
       || !(input.pcm16 instanceof ArrayBuffer) || !input.pcm16.byteLength || input.pcm16.byteLength % 2 || input.pcm16.byteLength > AUDIO_READING_BROKER_LIMITS.pcmBytes)
       return { accepted: false, reason: 'invalid' };
     if (input.sequence <= s.highestSequence) return { accepted: false, reason: 'duplicate' };
-    if (input.startedAtMs < s.lastEndMs) return { accepted: false, reason: 'overlap' };
+    // A later piece lying wholly before the last one: the computer's clock was put back, nothing overlaps.
+    if (input.startedAtMs < s.lastEndMs && input.startedAtMs + input.pcm16.byteLength / 32 > s.lastStartMs) return { accepted: false, reason: 'overlap' };
     if (s.queue.length >= AUDIO_READING_BROKER_LIMITS.pendingPerSource || s.queue.length + Number(!!s.asrWork) + s.ready.size + s.issued.size >= AUDIO_READING_BROKER_LIMITS.retainedPerSource)
       { this.count('skipped-busy'); return { accepted: false, reason: 'busy' }; } // I-187: counted, so a minute that heard nothing says why
     const generations: Job['generations'] = {};
@@ -113,7 +114,7 @@ export class AudioReadingHostBroker {
     const identity = { ...token, segmentId, sequence: input.sequence, startedAtMs: input.startedAtMs, endedAtMs: input.startedAtMs + input.pcm16.byteLength / 32 };
     if (!Number.isSafeInteger(Math.ceil(identity.endedAtMs))) return { accepted: false, reason: 'invalid' };
     const job: Job = { identity, epoch: s.epoch!, generations, controller: new AbortController(), wav: this.wav(input.pcm16), taken: false, finished: false };
-    s.highestSequence = input.sequence; s.lastEndMs = identity.endedAtMs; s.queue.push(job); this.count('received'); this.pumpAsr(token.source);
+    s.highestSequence = input.sequence; s.lastStartMs = identity.startedAtMs; s.lastEndMs = identity.endedAtMs; s.queue.push(job); this.count('received'); this.pumpAsr(token.source);
     return { accepted: true, segmentId };
   }
 
@@ -235,7 +236,7 @@ export class AudioReadingHostBroker {
     const s = this.slots[source]; this.invalidate(source);
     if (!Number.isSafeInteger(s.counter + 1)) throw new Error('Ambient epoch exhausted');
     s.epoch = { scopeId: this.view.scopeId, number: ++s.counter, controller: new AbortController() };
-    s.canAcquire = true; s.highestSequence = 0; s.lastEndMs = 0; this.phase(source, s.releaseBlocked || s.unrecoverable ? 'error' : 'waiting');
+    s.canAcquire = true; s.highestSequence = 0; s.lastStartMs = 0; s.lastEndMs = 0; this.phase(source, s.releaseBlocked || s.unrecoverable ? 'error' : 'waiting');
   }
   private clearInternal(): void {
     for (const source of audioReadingSources) {

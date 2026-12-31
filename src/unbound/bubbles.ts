@@ -1,16 +1,17 @@
 /**
  * Unbound v1 step 2: the small things drawn beside her head (docs/claude/2026-11-15-unbound-v1-step2-typing.md): her reply bubble
- * (the whole reply, readable, following her), the line the user just sent (shown briefly), and the light for the senses in use.
- * Text only through textContent. The bubble and the line take no mouse (pointer-events: none); the light is only "hit" by the
- * page's own pointer test, so its hover text can show (the window is click-through everywhere else).
+ * (the whole reply, readable, following her), the line the user just sent (shown briefly), and the light for the senses in use (./senses-light.ts).
+ * Text only through textContent. The bubble and the line take no mouse (pointer-events: none).
  */
 import type { UnboundBubble } from '../../shared/unbound/scene';
-import { litSenses, senseLines, SENSE_LABELS, type UnboundSenses } from '../../shared/unbound/senses';
 import { readBubbleLingerMs } from '../../shared/brain';
-import { placeBubble, type HeadSpot } from '../../shared/unbound/typing';
+import { renderReplyWaiting } from '../brain';
+import type { HeadSpot } from '../../shared/unbound/typing';
+import { BUBBLE_FADE_MS, placeBubbleSteady, type BubbleHold } from '../../shared/unbound/bubble-clear';
+import type { Rect } from '../../shared/unbound/world';
+import type { UnboundApi } from '../../electron/unbound/preload-api';
 import { uiText } from '../foundation/ui-language';
 
-const BUBBLE_FADE_MS = 600;
 const SAID_SHOW_MS = 3_500;
 const SAID_MAX_CHARS = 60;
 const NOTICE_SHOW_MS = 7_000;
@@ -50,11 +51,71 @@ export class ReplyBubble {
   private holdable = false;
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
   private size: Win | null = null;
-  constructor(parent: HTMLElement) {
+  /** The help card's window over this page (window px): the bubble stays out from under it. */
+  private card: Rect | null = null;
+  /** The card beside her (a setting card, 「带我去」), the same way. */
+  private beside: Rect | null = null;
+  /** T-1991: the box you type to her in, while it is up. */
+  private box: Rect | null = null;
+  private squeezed = false;
+  private besideLeaving = false;
+  /** T-2045: where this sentence stands against her head; null until it has been placed. */
+  private hold: BubbleHold | null = null;
+  /** The host holds some of this reply back for her voice; a click asks for it. `opened`: you did, so the bubble scrolls instead of following. */
+  private held = false;
+  private opened = false;
+  /** Her reply is on its way and has no words yet: the small window's three dots (electron/unbound/reply-waiting.ts), until its first words or its end. */
+  private thinking = false;
+  /** The pointer is on the bubble: an opened one does not leave while you read it (as the small window's waits). */
+  private over = false;
+  constructor(parent: HTMLElement, showAll: () => void = () => {}) {
     this.node = parent.ownerDocument.createElement('div');
     this.node.className = 'unbound-bubble';
     this.node.hidden = true;
     parent.append(this.node);
+    // Where the help card's window stands: the bubble hears it itself (the page's other listener on this channel only answers 'where').
+    (parent.ownerDocument.defaultView as { unbound?: Pick<UnboundApi, 'onTyping'> } | null | undefined)?.unbound?.onTyping(command => { if (command?.type === 'card') this.keepClear(command.rect ?? null, command.beside, command.box, command.leaving); });
+    // A press on the bubble is for the bubble: never a pull or a touch of her.
+    for (const type of ['mousedown', 'mouseup', 'wheel']) this.node.addEventListener?.(type, event => event.stopPropagation(), { passive: true });
+    this.node.addEventListener?.('mouseenter', () => this.point(true));
+    this.node.addEventListener?.('mouseleave', () => this.point(false));
+    this.node.addEventListener?.('click', event => {
+      event.stopPropagation();
+      if (!this.held || this.opened) return;
+      this.opened = true; this.mark();
+      this.point(this.over);
+      showAll();
+    });
+  }
+  private get reading(): boolean { return this.opened && this.over; }
+  private point(on: boolean): void {
+    this.over = on;
+    if (this.reading) this.pauseLeaving(); else this.goOn();
+  }
+  private pauseLeaving(): void {
+    if (this.hideTimer && this.holdable && !this.fading && !this.node.hidden) { this.clearTimer(); this.waiting ??= this.lingerMs; }
+  }
+  /** Nothing holds a finished bubble any more (no voice, no reader): its countdown runs. */
+  private goOn(): void {
+    const linger = this.waiting;
+    if (this.voice || this.reading || linger === null) return;
+    this.waiting = null;
+    if (!this.node.hidden) this.later(linger, true);
+  }
+  private think(on: boolean): void {
+    if (on === this.thinking) return;
+    this.thinking = on; this.size = null;
+    renderReplyWaiting(this.node, on);
+    if (on) this.node.setAttribute('aria-label', uiText('正在等待回复'));
+  }
+  private mark(): void {
+    this.node.classList[this.held && !this.opened ? 'add' : 'remove']('held');
+    this.node.classList[this.opened ? 'add' : 'remove']('opened');
+  }
+  /** Distance from the pointer to a bubble that takes clicks (px; 0 and below on it; Infinity while it takes none). */
+  distance(px: number, py: number): number {
+    const r = this.held || this.opened ? this.where() : null;
+    return r ? Math.hypot(Math.max(r.x - px, 0, px - (r.x + r.width)), Math.max(r.y - py, 0, py - (r.y + r.height))) : Infinity;
   }
   /** A reply is on screen (the frame-rate governor keeps the full rate while she speaks). */
   get shown(): boolean { return !this.node.hidden; }
@@ -62,10 +123,16 @@ export class ReplyBubble {
   /** The text on screen now (for the speech's proof and the tests). */
   get current(): string { return this.node.hidden ? '' : this.text.trim(); }
   receive(bubble: UnboundBubble): void {
-    if (bubble.id !== this.id) { this.id = bubble.id; this.text = ''; this.rev = 0; }
+    if (bubble.type === 'waiting' && bubble.id === this.id) return; // it has begun (or ended) already
+    const ends = bubble.type === 'done' || bubble.type === 'error', another = bubble.id !== this.id;
+    if (another && ends && !bubble.opens) return; // an older reply's late end is not this one's (it carries no words)
+    if (another) { this.id = bubble.id; this.text = ''; this.rev = 0; this.held = this.opened = this.over = false; this.hold = null; this.mark(); }
+    if (another && ends) { this.later(0, false); return; } // a new reply that said nothing: the last one's words leave the screen
+    if (bubble.type === 'waiting') { this.think(true); this.show(); this.clearTimer(); this.waiting = null; return; }
     if (bubble.type === 'delta' && bubble.hold === true && !bubble.text && !this.text) {
       // I-165: her reply is on its way and will be shown as her voice reaches it: "……" until then (never empty, nothing to prove).
-      this.rev = 0; this.node.textContent = '……'; this.size = null;
+      this.think(false); // her words are here, waiting for her voice: no longer thinking
+      this.rev = 0; this.node.textContent = '……'; this.size = null; this.held = true; this.mark();
       this.show(); this.clearTimer(); this.waiting = null;
       return;
     }
@@ -73,11 +140,31 @@ export class ReplyBubble {
       this.text += bubble.text;
       this.rev = Number.isSafeInteger(bubble.rev) && (bubble.rev as number) > 0 ? bubble.rev as number : 0; // no revision: nothing to prove
       const shown = this.text.trim();
+      if (this.thinking && !shown) return; // still not a word
+      this.think(false);
       this.node.textContent = shown;
       this.size = null;
-      if (shown) { this.show(); this.clearTimer(); this.waiting = null; this.node.scrollTop = this.node.scrollHeight; }
-    } else if (bubble.type === 'done') { this.lingerMs = readBubbleLingerMs(bubble.lingerMs); this.later(this.lingerMs, true); }
-    else this.later(0, false);
+      if (shown) { this.show(); this.clearTimer(); this.waiting = null; if (!this.opened) this.node.scrollTop = this.node.scrollHeight; }
+    } else if (this.thinking) this.later(0, false); // it ended without a word (stopped, failed, only performed): the dots fade
+    else if (bubble.type === 'done') {
+      this.held = false; this.mark(); // everything has been sent
+      this.lingerMs = readBubbleLingerMs(bubble.lingerMs); this.later(this.lingerMs, true); }
+    else { this.held = this.opened = false; this.mark(); this.later(0, false); }
+  }
+  keepClear(card: Rect | null, beside = false, box = false, leaving = false): void {
+    if (box) this.box = card; else if (beside) { this.beside = card; this.besideLeaving = leaving; } else this.card = card;
+  }
+  /** T-2045: the windows open over her screen now (the help card, the box you type in, the card beside her): she keeps her face out from under them. */
+  cardsUp(): { open: Rect[]; leaving: Rect[] } {
+    const up = (rect: Rect | null): rect is Rect => !!rect;
+    return { open: [this.card, this.box, this.besideLeaving ? null : this.beside].filter(up), leaving: [this.besideLeaving ? this.beside : null].filter(up) };
+  }
+  private squeeze(room: Win | undefined): void {
+    if (!room && !this.squeezed) return;
+    this.squeezed = !!room;
+    this.node.style.maxWidth = room ? `${Math.floor(room.width)}px` : '';
+    this.node.style.maxHeight = room ? `min(46vh, ${Math.floor(room.height)}px)` : '';
+    if (room && !this.opened) this.node.scrollTop = this.node.scrollHeight; // the newest words
   }
   /** Beside her head (window pixels), above it when it fits; hidden when her head is not on the window. */
   place(head: HeadSpot | null, win: Win, visible: boolean): void {
@@ -85,8 +172,12 @@ export class ReplyBubble {
     this.node.style.visibility = '';
     this.placed = true;
     if (this.node.hidden) return;
-    this.size ??= { width: this.node.offsetWidth, height: this.node.offsetHeight };
-    const spot = placeBubble(head, this.size, win);
+    if (!this.size) { this.squeeze(undefined); this.size = { width: this.node.offsetWidth, height: this.node.offsetHeight }; } // measured as it is, squeezed after
+    const { spot, hold, moved } = placeBubbleSteady(this.hold, head, this.size, win, this.card, this.beside, this.box);
+    this.hold = hold;
+    // It changed sides: it comes in there instead of flashing across (only its opacity: where it is stays exactly with her).
+    if (moved) this.node.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+    this.squeeze(spot.room);
     this.node.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
   }
   /**
@@ -103,23 +194,21 @@ export class ReplyBubble {
     this.voice = on === true;
     if (this.voice) {
       this.voiceTimer = setTimeout(() => this.voiceSounding(false), VOICE_HOLD_MAX_MS);
-      if (this.hideTimer && this.holdable && !this.fading && !this.node.hidden) { this.clearTimer(); this.waiting ??= this.lingerMs; } // the countdown pauses
+      this.pauseLeaving(); // the countdown pauses
       return;
     }
-    const linger = this.waiting;
-    this.waiting = null;
-    if (linger !== null && !this.node.hidden) this.later(linger, true);
+    this.goOn();
   }
   private show(): void { this.node.hidden = false; this.node.classList.remove('fading'); this.fading = false; }
   private later(ms: number, holdable: boolean): void {
     this.clearTimer();
-    if (holdable && this.voice) { this.waiting = ms; return; } // she is still reading it out
+    if (holdable && (this.voice || this.reading)) { this.waiting = ms; return; } // she is still reading it out, or you are
     this.waiting = null;
     this.holdable = holdable;
     this.hideTimer = setTimeout(() => {
       this.node.classList.add('fading');
       this.fading = true;
-      this.hideTimer = setTimeout(() => { this.node.hidden = true; this.node.classList.remove('fading'); this.fading = false; this.hideTimer = null; }, BUBBLE_FADE_MS);
+      this.hideTimer = setTimeout(() => { this.node.hidden = true; this.think(false); this.node.classList.remove('fading'); this.fading = false; this.hideTimer = null; }, BUBBLE_FADE_MS);
     }, ms);
   }
   private clearTimer(): void { if (this.hideTimer) clearTimeout(this.hideTimer); this.hideTimer = null; }
@@ -140,7 +229,7 @@ export class SaidLine {
   show(text: string): void {
     const line = String(text).replace(/\s+/g, ' ').trim();
     if (!line) return;
-    this.node.textContent = `你：${line.length > SAID_MAX_CHARS ? `${line.slice(0, SAID_MAX_CHARS)}…` : line}`;
+    this.node.textContent = uiText('你：{0}', line.length > SAID_MAX_CHARS ? `${line.slice(0, SAID_MAX_CHARS)}…` : line);
     this.node.hidden = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => { this.node.hidden = true; this.timer = null; }, SAID_SHOW_MS);
@@ -163,56 +252,4 @@ export class SaidLine {
   }
 }
 
-const DOT = 9, GAP = 4, PAD = 6;
-
-/** One small dot per sense in use (its colour: src/unbound/index.html, by data-sense), left of her head; hovering it says which senses are on. Nothing is drawn while none is. */
-export class SensesLight {
-  private readonly node: HTMLDivElement;
-  private readonly tip: HTMLDivElement;
-  private senses: UnboundSenses | null = null;
-  private rect: { x: number; y: number; width: number; height: number } | null = null;
-  private hovered = false;
-  constructor(parent: HTMLElement) {
-    const doc = parent.ownerDocument;
-    this.node = doc.createElement('div'); this.node.className = 'unbound-senses'; this.node.hidden = true;
-    this.tip = doc.createElement('div'); this.tip.className = 'unbound-senses-tip'; this.tip.hidden = true;
-    parent.append(this.node, this.tip);
-  }
-  set(senses: UnboundSenses | null): void {
-    this.senses = senses;
-    const lit = litSenses(senses);
-    this.node.replaceChildren();
-    for (const key of lit) {
-      const dot = this.node.ownerDocument.createElement('span');
-      dot.className = 'unbound-sense-dot'; dot.dataset.sense = key; dot.setAttribute('aria-label', SENSE_LABELS[key]);
-      this.node.append(dot);
-    }
-    this.node.hidden = lit.length === 0;
-    this.tip.textContent = senseLines(senses).map(line => uiText(line)).join('\n'); // I-159: through the language layer (the words are keys of the English copy)
-    if (!lit.length) { this.rect = null; this.hover(false); }
-  }
-  get lit(): number { return litSenses(this.senses).length; }
-  place(head: HeadSpot | null, win: Win, visible: boolean): void {
-    const n = this.lit;
-    if (!n || !visible || !head) { this.node.style.visibility = 'hidden'; this.rect = null; this.hover(false); return; }
-    this.node.style.visibility = '';
-    const width = n * DOT + (n - 1) * GAP + PAD * 2, height = DOT + PAD * 2;
-    const x = Math.min(win.width - width - 4, Math.max(4, head.x - head.r * 1.9 - width)), y = Math.min(win.height - height - 4, Math.max(4, head.y - height / 2));
-    this.rect = { x, y, width, height };
-    this.node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-    this.tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y + height + 4)}px)`;
-  }
-  /** Distance from a pointer to the light (px; 0 and below on it; Infinity while it is not drawn). */
-  distance(px: number, py: number): number {
-    const r = this.rect;
-    if (!r || this.node.hidden) return Infinity;
-    return Math.hypot(Math.max(r.x - px, 0, px - (r.x + r.width)), Math.max(r.y - py, 0, py - (r.y + r.height)));
-  }
-  /** The rectangle it is drawn at now (window px), or null. */
-  where(): { x: number; y: number; width: number; height: number } | null { return this.rect ? { ...this.rect } : null; }
-  hover(on: boolean): void {
-    if (on === this.hovered) return;
-    this.hovered = on;
-    this.tip.hidden = !on || !this.tip.textContent;
-  }
-}
+export { SensesLight } from './senses-light'; // her dots, their hover and the call strip

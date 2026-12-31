@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Quaternion, Scene, Vector3 } from 'three';
+import { Bone, Quaternion, Scene, SkinnedMesh, Vector3 } from 'three';
 import { RPS_TIMING as T, type RpsHand, type RpsPhase, type RpsView } from '../shared/initiative/rps';
 import { NEUTRAL_HAND_STYLE } from '../shared/behaviors/hands/knobs';
 import { WindowGames, stack } from '../src/unbound/window-mode/window-games';
@@ -51,7 +51,9 @@ test('stack: one arm is its own target; a later one is laid over the earlier by 
 });
 
 test('games gates (the old stage\'s): no reach for your mouse while the game or an offer holds her arm; her arms count as held', () => {
-  const games = new WindowGames(new Scene());
+  // A stand-in body whose right hand can carry the reach (2026-12-14: startHands asks the figure on the window).
+  const mesh = new SkinnedMesh(), games = new WindowGames(new Scene(), () => ({ mesh, canAim: () => true }));
+  Object.assign(games.hands.reach, { wristOn: () => new Bone() });
   assert.equal(games.busy, false); assert.equal(games.armsHeld(false), false); assert.equal(games.armsHeld(true), true, 'a pull');
   games.setRps(view('ready', 1));
   assert.equal(games.busy, true); assert.equal(games.armsHeld(false), true, 'the game holds her arm: a beat\'s hand does not start');
@@ -64,6 +66,8 @@ test('games gates (the old stage\'s): no reach for your mouse while the game or 
   assert.equal(games.startHands({ use: 'hold', style: NEUTRAL_HAND_STYLE }), false, 'not during an offer');
   games.withdrawGive('interrupted');
   for (let i = 0; i < 400; i++) games.frame(1 / 60, { mesh: null, pointer: { x: 0, y: 0 }, follow: true, camera: null });
+  assert.equal(games.startHands({ use: 'hold', style: NEUTRAL_HAND_STYLE }), false, 'no figure shown on the window');
+  games.frame(1 / 60, { mesh, pointer: { x: 0, y: 0 }, follow: true, camera: null });
   assert.equal(games.startHands({ use: 'hold', style: NEUTRAL_HAND_STYLE }), true, 'free again');
   assert.equal(games.armsHeld(false), true, 'her reach holds her arm');
   games.dispose();
@@ -169,7 +173,7 @@ interface Run { near: boolean[]; frames: Quaternion[][]; times: number[]; log: s
 async function windowRun(fps: number, scene: Scene_ | null, extra?: (g: Awaited<ReturnType<typeof windowGene>>, t: number) => void): Promise<Run> {
   const g = await windowGene();
   const stageScene = new Scene();
-  const games = new WindowGames(stageScene);
+  const games = new WindowGames(stageScene, () => g.figure);
   const bones = MEASURED.map(name => g.fixture.mesh.skeleton.bones.find(b => b.name === name)!);
   const wrist = g.fixture.mesh.skeleton.bones.find(b => b.name === '右手首')!, chest = g.fixture.mesh.skeleton.bones.find(b => b.name === '上半身2')!;
   const run: Run = { near: [], frames: [], times: [], log: [], wristY: [], chestY: [], anchors: [], wristScreen: [], prop: [] };

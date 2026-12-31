@@ -32,7 +32,12 @@ export class SittingClock {
   note(signal: Reading, at: number, day: string): void {
     if (!Number.isFinite(at) || (this.last && at < this.last.at)) return;
     if (day !== this.day) { this.day = day; this.todayMs = 0; this.standUps = 0; }
-    if (this.last?.seated) this.todayMs += Math.min(MAX_STEP_MS, at - this.last.at);
+    if (this.last) {
+      const gap = at - this.last.at, step = Math.min(MAX_STEP_MS, gap);
+      if (this.last.seated) this.todayMs += step;
+      // Exclude the unobserved part of each gap from the stretch too. A clock jump is not evidence of sitting.
+      if (this.sitSince !== null) this.sitSince += gap - step;
+    }
     const isSeated = seated(signal);
     this.last = { at, seated: isSeated };
     if (!signal.present) {
@@ -54,7 +59,11 @@ export class SittingClock {
   private stoodUp(): void { this.sitSince = null; this.told = 0; this.standUps++; }
 
   /** Minutes of this sitting stretch (0 while not sitting). */
-  minutes(now: number): number { return this.sitSince === null || !(now >= this.sitSince) ? 0 : (now - this.sitSince) / MINUTE; }
+  minutes(now: number): number {
+    if (this.sitSince === null || !this.last || !(now >= this.sitSince)) return 0;
+    // A question can arrive before another signal. Never extend the last reading by more than one step.
+    return (Math.min(now, this.last.at + MAX_STEP_MS) - this.sitSince) / MINUTE;
+  }
   facts(now: number): SittingFacts {
     return { minutes: Math.round(this.minutes(now)), todayMinutes: Math.round(this.todayMs / MINUTE), standUps: this.standUps };
   }

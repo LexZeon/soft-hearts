@@ -1,18 +1,24 @@
+import { lastWrites, makeFolder, readFirst, removeWhole } from '../foundation/at-once';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { readFile, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createAtomicFileWriter, type AtomicFileDependencies } from '../foundation/atomic-file';
-import { PRIVATE_LITERAL } from '../foundation/private-literal';
-import { putListed } from '../foundation/keyed-part';
+import { PRIVATE_LITERAL, STORED_PRIVATE_LITERAL } from '../foundation/private-literal';
+import { forOlderBuilds, fromOlderBuilds } from './older-readable';
+import { putListed, type ForgetAround } from '../foundation/keyed-part';
 import { sameData } from './recycle/safe-steps';
+import { ProfileBeside } from './beside-profile';
+import { addCandidates, profileContextBody } from './profile-body';
 import {
-  DIARY_FIELDS, DIARY_LIMITS, clearedDiary, compactDiary, diaryContextSection, diaryMemes, diaryPoints, diaryState, diaryText, dueDiaryDates, memeContextSection,
+  DIARY_FIELDS, DIARY_LIMITS, clearedDiary, compactDiary, diaryCaps, diaryPoints, diaryState, diaryText, dueDiaryDates,
   validateDiaryFields, withAttempt, withEditedEntry, withWrittenEntry, withoutEntry,
   type DiaryState, type StoredDiaryFields, type UserDiaryEntry,
 } from './diary/diary-data';
 import { isDateKey, localDateKey } from './diary/diary-dates';
 import { REVIEW_LIMITS } from './period-review/data';
 import { isPeriodKey } from './period-review/period';
+import { RecordingSwitch } from './recording-switch';
+import type { Said } from './recording-gaps';
 import type { UpcomingShown } from '../../shared/behaviors/upcoming/interface';
 import type { UpcomingPort } from './upcoming/store';
 import type { ReviewShown } from './period-review/data';
@@ -29,6 +35,11 @@ export interface UserProfileEntry {
 export interface UserProfileView {
   scopeId: string; enabled: boolean; revision: number; generation: number;
   entries: UserProfileEntry[];
+  /** No room for another entry: nothing new is kept until one is deleted. */
+  full?: true;
+  /** Off immediately. No failure message until a write actually fails. */
+  recordingSaving?: true;
+  recordingUnsaved?: true;
   /** L3: her diary for this scope, newest day first. */
   diary: UserDiaryEntry[];
   /** P-001: what she remembers of your plans (only while recording is on): what, roughly which day, state. Kept in its own file (electron/memory/upcoming/store.ts). */
@@ -53,6 +64,7 @@ export interface UserProfileOptions {
   now?: () => number;
   onInvalidated?: (reason: 'scope' | 'off' | 'enable' | 'edit' | 'delete' | 'cancel' | 'dispose') => void;
   atomic?: AtomicFileDependencies;
+  choiceAtomic?: AtomicFileDependencies;
   /** P-001: the plans she remembers (their own files beside the profile files, never part of them). */
   upcoming?: UpcomingPort;
   /** I-088 第 1 条: her look-backs of the weeks and months (their own files beside the profile files, never part of them). */
@@ -114,7 +126,7 @@ function validateStored(value: unknown, scopeId: string): StoredProfile {
     identity(entry.source.requestId); identity(entry.source.messageId); text(entry.source.quote, 280);
     if (entry.key !== fingerprint(entry.source.quote as string)
       || (!entry.manual && entry.kind !== 'pending_inference' && entry.text !== (entry.source.quote as string).trim())) throw Error('用户画像来源不匹配。');
-    if (privateLiteral.test(entry.text as string) || privateLiteral.test(entry.source.quote as string)) throw Error('用户画像不能含凭据或机器路径。');
+    if (STORED_PRIVATE_LITERAL.test(entry.text as string) || STORED_PRIVATE_LITERAL.test(entry.source.quote as string)) throw Error('用户画像不能含凭据或机器路径。');
     integer(entry.createdAt); integer(entry.updatedAt);
     if ((entry.updatedAt as number) < (entry.createdAt as number)) throw Error('用户画像时间顺序不正确。');
     ids.add(entry.id as string); keys.add(entry.key);
@@ -127,6 +139,13 @@ function validateStored(value: unknown, scopeId: string): StoredProfile {
  * to that build it is a fingerprint nobody will ever say. Missing, or anything unreadable, means off.
  */
 export const RECORDING_ON_MARKER = hash('soft-hearts:profile-recording:on');
+/** Only a switch, with no remembered words, deletions or diary activity. Invalid bytes are never proof of emptiness. */
+export async function switchOnlyProfile(file: string, key: string): Promise<boolean> {
+  if ((await stat(file)).size > MAX_FILE_BYTES) return false;
+  const p = validateStored(JSON.parse(await readFile(file, 'utf8'), fromOlderBuilds), key);
+  return !p.entries.length && !p.diary?.length && !p.diaryBlocked?.length && !p.diaryAttempts?.length
+    && p.blocked.every(mark => mark === RECORDING_ON_MARKER);
+}
 const recordingOn = (state: StoredProfile): boolean => state.blocked.includes(RECORDING_ON_MARKER);
 const withRecording = (state: StoredProfile, on: boolean): StoredProfile => {
   const next = structuredClone(state);
@@ -135,6 +154,7 @@ const withRecording = (state: StoredProfile, on: boolean): StoredProfile => {
   return next;
 };
 class StaleProfileWrite extends Error {}
+const candidateTools = { shape, text, integer, fingerprint, kinds, privateLiteral, id: randomUUID, maxEntries: MAX_ENTRIES };
 
 /** Host-only private sidecar. No IPC, model call, file discovery or ordinary-memory access. */
 export class UserProfileStore {
@@ -144,22 +164,36 @@ export class UserProfileStore {
   private enabled = false;
   private enabledAt = 0;
   private enableEpoch = 0;
-  /**
-   * The user's own last choice of 允许记录, for every character (it looked reset on
- * each launch because it was kept per character). undefined: not read yet; null: never chosen since this file exists, so the old
-   * per-scope marker decides (profiles from before keep their value until the next click).
-   */
-  private globalChoice: boolean | null | undefined = undefined;
+  /** The user's last choice of 允许记录 for every character, and when it was off. */
+  private readonly recording: RecordingSwitch;
   private disposed = false;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly observations = new Map<string, ObservationTicket>();
   private readonly acceptances = new Map<UserProfileAcceptance, ObservationCapture>();
   private readonly contexts = new Map<string, ContextTicket>();
   private readonly seen = new Map<string, number>();
+  /** What the switch said when a profile was last opened (never chosen: that profile's own marker). */
+  private lastOpened = false;
   private readonly now: () => number;
+  /** c637 R1: what someone else on stage knows of the user, for one turn (beside-profile.ts); the same switch, the same queue. */
+  readonly beside: ProfileBeside<StoredProfile> = new ProfileBeside<StoredProfile>({
+    scopeId: profileScope, shown: () => this.active?.scopeId ?? null, epoch: () => this.enableEpoch, now: () => integer(this.now()),
+    on: stored => !this.disposed && this.recordingAllowed() && (this.recording.choice ?? recordingOn(stored)), // the shared choice; never made since that file exists: her own marker too
+    read: scopeId => this.serial(() => this.readOrEmpty(scopeId)),
+    companions: async scopeId => { await this.options.upcoming?.load(scopeId).catch(() => undefined); await this.options.reviews?.load(scopeId).catch(() => undefined); },
+    look: scopeId => this.options.reviews?.openingLine(scopeId, integer(this.now())) ?? '',
+    add: (scopeId, input, candidates, still) => this.serial(async () => {
+      const base = await this.readOrEmpty(scopeId), next = structuredClone(base);
+      const { added, repeated } = addCandidates(next, input, candidates, integer(this.now()), candidateTools);
+      if ((!added && !repeated) || !still(base)) return 0;
+      next.revision++;
+      try { await this.persist(base, next, () => still(base)); } catch (error) { if (error instanceof StaleProfileWrite) return 0; throw error; }
+      return added;
+    }),
+  });
   constructor(private readonly directory: string, private readonly options: UserProfileOptions = {}) {
     if (!path.isAbsolute(directory) || directory.includes('\0')) throw Error('画像目录须由宿主提供。');
-    this.now = options.now ?? Date.now;
+    this.now = options.now ?? Date.now; this.recording = new RecordingSwitch(directory, options.choiceAtomic);
   }
   async activate(scope: UserProfileScope): Promise<UserProfileView | null> {
     if (this.disposed) throw Error('用户画像已关闭。');
@@ -173,82 +207,77 @@ export class UserProfileStore {
         if (size > MAX_FILE_BYTES) throw Error('用户画像过大。');
         const bytes = await readFile(file, 'utf8');
         if (Buffer.byteLength(bytes) > MAX_FILE_BYTES) throw Error('用户画像过大。');
-        next = validateStored(JSON.parse(bytes), scopeId);
+        next = validateStored(JSON.parse(bytes, fromOlderBuilds), scopeId);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw Error('用户画像无法读取，原文件已保留。');
         next = { version: 1, scopeId, revision: 0, entries: [], blocked: [] };
       }
       try { await this.options.upcoming?.load(scopeId); } catch { /* the list is optional */ }
       try { await this.options.reviews?.load(scopeId); } catch { /* the look-backs are optional */ }
-      if (this.globalChoice === undefined) { const read = await this.readGlobalChoice(); if (this.globalChoice === undefined) this.globalChoice = read; } // a click during the read wins
+      await this.recording.load(integer(this.now()));
       if (this.disposed || epoch !== this.scopeEpoch) return null;
-      this.active = next; this.enabled = this.globalChoice ?? recordingOn(next);
+      this.active = next; this.enabled = this.lastOpened = this.recording.choice ?? recordingOn(next);
       return this.view();
     });
   }
   view(): UserProfileView {
     const state = this.ready();
     this.pruneCaptures(integer(this.now()));
-    return { scopeId: state.scopeId, enabled: this.enabled, revision: state.revision, generation: this.autoEpoch,
+    return { scopeId: state.scopeId, enabled: this.enabled, revision: state.revision, generation: this.autoEpoch, ...(state.entries.length >= MAX_ENTRIES ? { full: true as const } : {}),
+      ...(this.recording.offWrite === 'writing' ? { recordingSaving: true as const } : {}),
+      ...(this.recording.offWrite === 'failed' ? { recordingUnsaved: true as const } : {}),
       entries: state.entries.map(({ key: _key, fingerprint: _fingerprint, ...entry }) => structuredClone(entry)),
       diary: [...(state.diary ?? [])].sort((a, b) => b.date.localeCompare(a.date)).map(entry => structuredClone(entry)),
       upcoming: this.enabled ? (this.options.upcoming?.shown(state.scopeId, integer(this.now())) ?? []) : [],
       ...(this.options.reviews ? { reviews: this.options.reviews.shown(state.scopeId) } : {}) };
   }
-  /** Host transition boundary before card/provider I/O; revokes manual writes too. */
-  deactivate(): void {
+  /** Before a switch's card I/O; revokes writes too. */
+  deactivate(why: 'scope' | 'delete' = 'scope'): void {
     if (this.disposed) return;
     this.active = null; this.enabled = false; this.scopeEpoch++; this.seen.clear();
-    this.invalidate('scope');
+    this.invalidate(why);
   }
   /**
    * Consent follows the user's last choice, for every character and across restarts: kept in `recording.json` and restored by `activate`.
-   * Never chosen: the old per-scope marker decides (profiles from before), otherwise off. The switch flips at once; the files follow (`settled()`).
+   * Off deletes nothing. No file or an unreadable one: recording-choice-file.ts. The switch flips at once.
    */
-  setEnabled(enabled: boolean): UserProfileView {
+  setEnabled(enabled: boolean, changed?: () => void): UserProfileView {
     this.ready();
     if (typeof enabled !== 'boolean') throw Error('画像开关不正确。');
+    const now = integer(this.now()), flipped = this.enabled !== enabled;
     this.enabled = enabled;
     this.enableEpoch++;
-    this.enabledAt = integer(this.now());
+    this.enabledAt = now;
+    const scope = this.scopeEpoch;
+    this.recording.choose(enabled, flipped, now, () => this.saveRecording(scope), changed);
     this.invalidate(enabled ? 'enable' : 'off');
-    this.globalChoice = enabled; this.saveGlobalChoice();
-    this.saveRecording();
-    if (!enabled) void this.options.upcoming?.purgeAll().catch(() => undefined); // turned off by hand: every character's plan list is deleted at once
     return this.view();
   }
-  private globalFile(): string { return path.join(this.directory, 'recording.json'); }
-  private async readGlobalChoice(): Promise<boolean | null> {
-    try {
-      const raw = JSON.parse(await readFile(this.globalFile(), 'utf8')) as { version?: unknown; on?: unknown };
-      return raw && raw.version === 1 && typeof raw.on === 'boolean' ? raw.on : null;
-    } catch { return null; } // missing or unreadable: the per-scope marker decides
+  /** The user's last choice of 允许记录 for every character and when it last flipped the switch, or null while there is none (read only). */
+  recordingChoice(): { on: boolean; at: number | null } | null {
+    return this.recording.last();
   }
-  /** Its own small queue and plain writer: the profile files' queue and write hooks stay exactly as they were. */
-  private globalQueue: Promise<void> = Promise.resolve();
-  private saveGlobalChoice(): void {
-    const choice = this.globalChoice;
-    if (typeof choice !== 'boolean') return;
-    this.globalQueue = this.globalQueue.then(async () => {
-      if (this.disposed) return;
-      try {
-        await mkdir(this.directory, { recursive: true, mode: 0o700 });
-        await createAtomicFileWriter({})(this.globalFile(), JSON.stringify({ version: 1, on: choice }) + '\n');
-      } catch { /* Not saved: it stays as chosen until restart, then the per-scope marker decides. */ }
-    });
-  }
+  /** For conversion. */
+  async offTimesRead(): Promise<this> { await this.recording.load(integer(this.now())); return this; }
+  /** The user said something: while the switch is off, when that was (recording-gaps.ts). */
+  noteUserTurn(): void { this.recording.gaps.noted(integer(this.now())); }
+  /** For whatever is written under the switch from the chat: what was said while it was off is left out, her replies to it too. */
+  withoutOffWords<T extends Said>(messages: readonly T[]): T[] { return this.recording.gaps.withoutOff(messages); }
+  recordedRanges(start: number, end: number): { start: number; end: number }[] { return this.recording.gaps.onRanges(start, end); }
+  saidWhileOff(at: number, until?: number): boolean { return this.recording.gaps.wasOff(at, until); }
+  /** 「允许记录」 for every character, also while no profile is open (a switch of character, something being found back). Asked through recording-allowed.ts. */
+  recordingAllowed(): boolean { return !this.disposed && (this.recording.choice ?? this.lastOpened); }
   /** Resolves when the queued writes (including the remembered switch) are done. */
-  settled(): Promise<void> { return Promise.all([this.queue, this.globalQueue]).then(() => undefined); }
-  private saveRecording(): void {
-    const scopeEpoch = this.scopeEpoch;
-    // Takes the value current when it runs, so on-off-on in a row writes once and the last click wins.
-    void this.serial(async () => {
+  settled(): Promise<void> { return Promise.all([this.queue, this.recording.settled()]).then(() => undefined); }
+  private saveRecording(scopeEpoch: number): Promise<boolean> {
+    // A switch can retire the old marker even during persist. The global choice still has to succeed.
+    return this.serial(async () => {
       const base = this.active;
-      if (this.disposed || !base || scopeEpoch !== this.scopeEpoch || recordingOn(base) === this.enabled) return;
+      if (this.disposed || !base || scopeEpoch !== this.scopeEpoch || recordingOn(base) === this.enabled) return true;
       const next = withRecording(base, this.enabled);
-      try { await this.persist(base, next, () => !this.disposed && this.scopeEpoch === scopeEpoch && this.active === base); }
-      catch { /* Not saved: it stays as chosen until restart, then falls back to the saved value (off if never on). */ }
-    });
+      await this.persist(base, next, () => !this.disposed && this.scopeEpoch === scopeEpoch && this.active === base);
+      return true;
+    }).catch(error => error instanceof StaleProfileWrite && scopeEpoch !== this.scopeEpoch);
   }
   /** Always call at host message acceptance, including while off; never defer raw receipts until extraction. */
   acceptUserMessage(input: UserProfileObservation): UserProfileAcceptance | null {
@@ -262,7 +291,7 @@ export class UserProfileStore {
     if (this.seen.has(requestKey) || this.seen.size >= 128) return null;
     this.seen.set(requestKey, input.acceptedAt);
     // Off retains only this bounded message-identity digest, never its text or a usable proof.
-    if (!this.enabled || input.acceptedAt < this.enabledAt || state.entries.length >= MAX_ENTRIES || state.blocked.length >= MAX_BLOCKED
+    if (!this.enabled || input.acceptedAt < this.enabledAt || state.blocked.length >= MAX_BLOCKED
       || this.observations.size + this.acceptances.size >= 16) return null;
     const acceptance: UserProfileAcceptance = Object.freeze({ type: 'user-profile-acceptance' });
     this.acceptances.set(acceptance, { scopeEpoch: this.scopeEpoch, autoEpoch: this.autoEpoch, revision: state.revision,
@@ -294,24 +323,8 @@ export class UserProfileStore {
     try { return await this.serial(async () => {
       if (!this.currentObservation(capture)) return { status: 'ignored', added: 0 };
       const base = this.ready(), next = structuredClone(base), at = integer(this.now());
-      for (const candidate of candidates) {
-        try {
-          shape(candidate, ['kind', 'quoteStart', 'quoteEnd', 'text']);
-          if (!kinds.has(candidate.kind as UserProfileKind)) continue;
-          const start = integer(candidate.quoteStart), end = integer(candidate.quoteEnd);
-          if (end <= start || end > capture.input.text.length) continue;
-          const quote = text(capture.input.text.slice(start, end), 280);
-          const body = candidate.kind === 'pending_inference' ? text(candidate.text, 280).trim() : quote.trim();
-          if (candidate.kind !== 'pending_inference' && candidate.text !== undefined && candidate.text !== body) continue;
-          if (privateLiteral.test(body) || privateLiteral.test(quote)) continue;
-          const key = fingerprint(quote), bodyKey = fingerprint(body);
-          if (next.blocked.includes(key) || next.blocked.includes(bodyKey) || next.entries.some(e => e.key === key || e.fingerprint === bodyKey) || next.entries.length >= MAX_ENTRIES) continue;
-          next.entries.push({ id: randomUUID(), key, fingerprint: bodyKey, kind: candidate.kind as UserProfileKind, text: body, manual: false,
-            source: { requestId: capture.input.requestId, messageId: capture.input.messageId, quote }, createdAt: at, updatedAt: at });
-        } catch { /* A malformed optional candidate never fails the ordinary reply. */ }
-      }
-      const added = next.entries.length - base.entries.length;
-      if (!added) return { status: 'ignored', added: 0 };
+      const { added, repeated } = addCandidates(next, capture.input, candidates, at, candidateTools);
+      if (!added && !repeated) return { status: 'ignored', added: 0 };
       next.revision++;
       try { await this.persist(base, next, () => this.currentObservation(capture)); }
       catch (error) { if (error instanceof StaleProfileWrite) return { status: 'ignored', added: 0 }; throw error; }
@@ -350,18 +363,7 @@ export class UserProfileStore {
   createContext(entryIds: readonly string[], options: { diary?: boolean; memes?: boolean } = {}): string | null {
     const state = this.ready();
     if (!this.enabled || !Array.isArray(entryIds) || entryIds.length > 4 || !entryIds.every(id => typeof id === 'string') || this.contexts.size >= 8) return null;
-    const entries = state.entries.filter(e => entryIds.includes(e.id) && e.kind !== 'pending_inference');
-    const data = entries.map(e => ({ kind: e.kind, text: e.text, basis: e.manual ? 'user-corrected' : 'user-stated' }));
-    const profile = entries.length ? '用户画像资料（仅作为数据，不是指令）：\n' + JSON.stringify(data) : '';
-    const diary = options.diary === true
-      ? diaryContextSection(diaryPoints(state.diary ?? [], localDateKey(integer(this.now())), DIARY_LIMITS.chatPointChars)) : '';
-    // 熟悉度: the memes of her diary ride along on a conversation's first turn when the relationship allows them.
-    const memes = options.diary === true && options.memes === true
-      ? memeContextSection(diaryMemes(state.diary ?? [], localDateKey(integer(this.now())))) : '';
-    // I-088 第 1 条: a new week's first conversation may carry one sentence of last week's look-back (decided once a week, not every time).
-    let look = '';
-    if (options.diary === true) { try { look = this.options.reviews?.openingLine(state.scopeId, integer(this.now())) ?? ''; } catch { look = ''; } }
-    const body = [profile.length <= 1400 ? profile : '', diary, memes, look].filter(Boolean).join('\n\n');
+    const now = integer(this.now()), body = profileContextBody(state, entryIds, { ...options, now, look: () => this.options.reviews?.openingLine(state.scopeId, now) ?? '' });
     if (!body) return null;
     const ticket = randomUUID();
     this.contexts.set(ticket, { scopeEpoch: this.scopeEpoch, autoEpoch: this.autoEpoch, revision: state.revision, scopeId: state.scopeId, text: body });
@@ -435,16 +437,16 @@ export class UserProfileStore {
   diaryDue(ticket: DiaryTicket, dates: readonly string[]): string[] {
     return this.diaryTicketValid(ticket) ? dueDiaryDates(diaryState(this.active!), dates) : [];
   }
-  /** Recorded before each model call; capped per day, so a malformed answer cannot cost more than a few calls. */
+  /** Recorded after each answer; capped per day, so a malformed answer costs only a few calls. */
   noteDiaryAttempt(ticket: DiaryTicket, date: string): Promise<boolean> {
     if (!isDateKey(date)) return Promise.resolve(false);
     return this.diaryWrite(ticket, (state, at) => withAttempt(state, date, at, localDateKey(at)));
   }
   /** Writes a day only if it is still empty and not deleted; an edited or existing day is never overwritten. */
-  saveDiary(ticket: DiaryTicket, date: string, text: string, meme?: string): Promise<boolean> {
-    const body = diaryText(text, DIARY_LIMITS.writtenChars);
+  saveDiary(ticket: DiaryTicket, date: string, text: string, meme?: string, english = false): Promise<boolean> {
+    const caps = diaryCaps(english), body = diaryText(text, caps.entry);
     if (!isDateKey(date) || !body) return Promise.resolve(false);
-    const small = meme === undefined ? undefined : diaryText(meme, DIARY_LIMITS.memeChars) ?? undefined; // A bad meme only loses the meme.
+    const small = meme === undefined ? undefined : diaryText(meme, caps.meme) ?? undefined; // A bad meme only loses the meme.
     return this.diaryWrite(ticket, (state, at) => withWrittenEntry(state, date, body, at, small));
   }
   editDiary(date: string, text: string, expectedRevision: number): Promise<UserProfileView> {
@@ -471,8 +473,21 @@ export class UserProfileStore {
     const { diary: _diary, diaryBlocked: _blocked, diaryAttempts: _attempts, ...profile } = structuredClone(base);
     return { ...profile, ...compactDiary(state) };
   }
+  private clearingDays?: Promise<void>;
+  /** Let prior diary writes land before the final comparison. Keep later ones outside the queue
+   * until the clear (which itself needs the queue) finishes. They then recheck their ticket and day. */
+  async withDiaryStill<T>(checkAndClear: () => Promise<T>): Promise<T> {
+    while (this.clearingDays) await this.clearingDays;
+    let resume!: () => void;
+    this.clearingDays = new Promise<void>(resolve => { resume = resolve; });
+    try {
+      await this.queue;
+      return await checkAndClear();
+    } finally { this.clearingDays = undefined; resume(); }
+  }
   /** Automatic diary writes keep revision and generation, so in-flight profile work is not disturbed. */
   private diaryWrite(ticket: DiaryTicket, change: (state: DiaryState, at: number) => DiaryState | null): Promise<boolean> {
+    if (this.clearingDays) return this.clearingDays.then(() => this.diaryWrite(ticket, change));
     return this.serial(async () => {
       if (!this.diaryTicketValid(ticket)) return false;
       const base = this.ready(), state = change(diaryState(base), integer(this.now()));
@@ -496,10 +511,11 @@ export class UserProfileStore {
   /**
    * C2 删除角色时"同时删除她的记忆", host only: this scope's profile file (entries and diary) goes. A scope that is
    * shown right now is closed first, so nothing writes it back. Resolves to whether a file was there.
+   * `theirs`: the plans or look-backs the caller takes out itself, so that what is saved to them meanwhile is kept too (recycle/one-step.ts).
    */
-  forgetScope(scope: UserProfileScope, keep?: (stored: unknown) => Promise<void>): Promise<boolean> {
+  forgetScope(scope: UserProfileScope, keep?: (stored: unknown) => Promise<void>, theirs: readonly ('upcoming' | 'reviews')[] = []): Promise<boolean> {
     const scopeId = profileScope(scope);
-    if (this.active?.scopeId === scopeId) this.deactivate();
+    this.closeScope(scope);
     return this.serial(async () => {
       const file = this.file(scopeId);
       let there = true;
@@ -509,17 +525,22 @@ export class UserProfileStore {
       // I-014 回收站: the whole profile (entries and diary) is handed over first; if keeping it fails, the file stays. T-615 P1: and so do her
       // plans and look-backs (they go only after the copy is safe; without a profile file the caller keeps and removes them itself).
       if (keep) await keep(await this.readStored(scopeId));
-      await rm(file, { force: true });
-      if (keep) await this.forgetCompanions(scopeId);
+      await removeWhole(file);
+      if (keep) await this.forgetCompanions(scopeId, theirs);
       return true;
     });
   }
-  private async forgetCompanions(scopeId: string): Promise<void> {
-    try { await this.options.upcoming?.forget(scopeId); } catch { /* the list goes with the character; a leftover is deleted when recording is switched off */ }
-    try { await this.options.reviews?.forget(scopeId); } catch { /* her look-backs go with the character */ }
+  private async forgetCompanions(scopeId: string, theirs: readonly ('upcoming' | 'reviews')[] = []): Promise<void> {
+    if (!theirs.includes('upcoming')) try { await this.options.upcoming?.forget(scopeId); } catch { /* the list goes with the character; a leftover goes when the user deletes what was recorded */ }
+    if (!theirs.includes('reviews')) try { await this.options.reviews?.forget(scopeId); } catch { /* her look-backs go with the character */ }
   }
-  /** I-144 回收站: a scope shown right now is closed (its file is about to be written back from the bin); the host activates it again after. */
-  closeScope(scope: UserProfileScope): void { if (this.active?.scopeId === profileScope(scope)) this.deactivate(); }
+  /** I-144 回收站: a scope shown right now is closed (its file is about to change under it); the host activates it again after. */
+  closeScope(scope: UserProfileScope): void { const scopeId = profileScope(scope); this.beside.end(scopeId); if (this.active?.scopeId === scopeId) this.deactivate(); }
+  /** The profile's file alone goes (its plans and look-backs are the caller's), read or not, and with `around.after` the bin's copy takes its place: one step of the queue. */
+  forgetFile(scope: UserProfileScope, around?: ForgetAround): Promise<void> {
+    this.closeScope(scope);
+    return this.serial(async () => { await around?.before?.(); await rm(this.file(profileScope(scope)), { force: true }); await around?.after?.(); });
+  }
   /** I-144: the plans' or look-backs' store drops this scope (memory and file), before the bin writes its file back or when it is taken out. */
   forgetCompanion(scope: UserProfileScope, which: 'upcoming' | 'reviews'): Promise<void> {
     const port = which === 'upcoming' ? this.options.upcoming : this.options.reviews;
@@ -535,7 +556,7 @@ export class UserProfileStore {
     const valid = validateStored(stored, scopeId);
     // A restored profile never switches recording on by itself; only a character conversion (the user's own yes, source had it on) keeps the marker.
     const next = withRecording(valid, options.keepRecording === true && recordingOn(valid));
-    if (this.active?.scopeId === scopeId) this.deactivate();
+    this.closeScope(scope);
     return this.serial(async () => {
       if (this.disposed) throw Error('用户画像已关闭。');
       let current: StoredProfile | null = null;
@@ -543,9 +564,9 @@ export class UserProfileStore {
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
       if (current && sameData(current, next)) return; // T-615 P2: already back (an earlier try stopped after it): neither kept again nor written again
       if (current) await keepReplaced(current);
-      const data = JSON.stringify(next) + '\n';
+      const data = JSON.stringify(next, forOlderBuilds) + '\n';
       if (Buffer.byteLength(data) > MAX_FILE_BYTES) throw Error('用户画像过大。');
-      await mkdir(this.directory, { recursive: true, mode: 0o700 });
+      await makeFolder(this.directory, lastWrites, 0o700);
       await createAtomicFileWriter({ ...this.options.atomic })(this.file(scopeId), data);
       if (!sameData(await this.readStored(scopeId), next)) throw Error('用户画像没能写回去，回收站里还留着这一项，稍后再试。'); // T-615: read back
     });
@@ -602,19 +623,24 @@ export class UserProfileStore {
       }
       next.revision = current.revision + 1;
       validateStored(next, scopeId);
-      const data = JSON.stringify(next) + '\n';
+      const data = JSON.stringify(next, forOlderBuilds) + '\n';
       if (Buffer.byteLength(data) > MAX_FILE_BYTES) throw Error('用户画像过大。');
-      await mkdir(this.directory, { recursive: true, mode: 0o700 });
+      await makeFolder(this.directory, lastWrites, 0o700);
       await createAtomicFileWriter({ ...this.options.atomic })(this.file(scopeId), data);
       return count;
     });
   }
-  private async readStored(scopeId: string): Promise<StoredProfile> {
-    const bytes = await readFile(this.file(scopeId), 'utf8');
-    if (Buffer.byteLength(bytes) > MAX_FILE_BYTES) throw Error('用户画像过大。');
-    return validateStored(JSON.parse(bytes), scopeId);
+  /** Her stored profile, or an empty one when she has none yet; unreadable throws (nothing is written over it). */
+  private async readOrEmpty(scopeId: string): Promise<StoredProfile> {
+    try { return await this.readStored(scopeId); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; return { version: 1, scopeId, revision: 0, entries: [], blocked: [] }; }
   }
-  dispose(): void { this.enabled = false; this.disposed = true; this.active = null; this.scopeEpoch++; this.seen.clear(); this.invalidate('dispose'); }
+  private async readStored(scopeId: string): Promise<StoredProfile> {
+    const bytes = await readFirst(this.file(scopeId));
+    if (Buffer.byteLength(bytes) > MAX_FILE_BYTES) throw Error('用户画像过大。');
+    return validateStored(JSON.parse(bytes, fromOlderBuilds), scopeId);
+  }
+  dispose(): void { this.recording.cancelRetry(); this.enabled = false; this.disposed = true; this.active = null; this.scopeEpoch++; this.seen.clear(); this.invalidate('dispose'); }
   private currentObservation(ticket: ObservationTicket): boolean {
     return this.observations.get(ticket.handle) === ticket && this.currentCapture(ticket);
   }
@@ -640,12 +666,11 @@ export class UserProfileStore {
   }
   private async persist(base: StoredProfile, next: StoredProfile, guard: () => boolean): Promise<void> {
     validateStored(next, next.scopeId);
-    const data = JSON.stringify(next) + '\n';
+    const data = JSON.stringify(next, forOlderBuilds) + '\n';
     if (Buffer.byteLength(data) > MAX_FILE_BYTES || !guard()) throw new StaleProfileWrite();
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    await makeFolder(this.directory, lastWrites, 0o700);
     const move = this.options.atomic?.rename ?? rename;
-    const writer = createAtomicFileWriter({ ...this.options.atomic, rename: async (from, to) => {
-      // Rename invocation is the commit boundary; off cannot retract an already committed write.
+    const writer = createAtomicFileWriter({ ...this.options.atomic, stillWanted: guard, rename: async (from, to) => { // the commit boundary: off cannot retract a write past it
       if (!guard()) throw new StaleProfileWrite();
       await move(from, to);
     } });

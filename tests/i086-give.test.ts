@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import {
-  EMPTY_GIVE_LEDGER, giveAllowed, giveDay, giveLean, noteGiveOffer, notePicture, pickGiveItem, pictureAllowed, pictureMoment, type GiveMood,
+  EMPTY_GIVE_LEDGER, giveDay, giveLean, noteGiveOffer, notePicture, pickGiveItem, pictureAllowed, pictureMoment, picturesToday, type GiveMood,
 } from '../shared/behaviors/give/choose';
 import { GIVE_KNOBS } from '../shared/behaviors/give/knobs';
 import { readGiveAnswer, readGivePicture, type GiveEvent } from '../shared/behaviors/give/interface';
@@ -25,6 +25,7 @@ const temps: string[] = [];
 const temp = () => { const dir = mkdtempSync(path.join(os.tmpdir(), 'sh-i086-')); temps.push(dir); return dir; };
 test.after(() => { for (const dir of temps) rmSync(dir, { recursive: true, force: true }); });
 
+const HOUR = 3_600_000;
 const rng = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
 const base = { D: 50, O: 50, E: 50, N: 50, C: 50 };
 const mood = (values: Partial<typeof base> = {}, extra: Partial<GiveMood> = {}): GiveMood => ({ values: { ...base, ...values }, baseline: { ...base }, evidence: 1, longing: 0, A: 0.1, ...extra });
@@ -74,26 +75,17 @@ test('what she hands over: her own fatigue (A) and your night, tiredness → the
   assert.equal(pickGiveItem({ mood: { A: 0.1 }, user: day, playful: true, pictures: [], now: NOON, random: () => 0 }).picture, null, 'no picture yet: the plain snack');
 });
 
-test('how often: at most three a day, spaced; a new day starts over; a picture at most once a day and only on a special moment', () => {
-  let ledger = EMPTY_GIVE_LEDGER, now = NOON;
-  for (let i = 0; i < GIVE_KNOBS.perDay; i++) {
-    assert.equal(giveAllowed(ledger, now), true, `offer ${i + 1}`);
-    ledger = noteGiveOffer(ledger, now);
-    assert.equal(giveAllowed(ledger, now + 60_000), false, 'too soon after the last one');
-    now += GIVE_KNOBS.minGapMs;
-  }
-  assert.equal(giveAllowed(ledger, now), false, 'the day’s offers are used up');
+test('a picture is asked about only on a special moment (whether and how many is hers: tests/i309-give-picture.test.ts; how often she offers: tests/give-willing.test.ts)', () => {
   const tomorrow = new Date(2026, 10, 12, 9, 0).getTime();
-  assert.equal(giveAllowed(ledger, tomorrow), true, 'a new day');
   assert.equal(pictureMoment({ localMinute: 15 * 60, longing: 10, specialDay: false }), null, 'an ordinary afternoon: no picture');
   assert.equal(pictureMoment({ localMinute: 15 * 60, longing: 10, specialDay: true }), 'special-day');
   assert.equal(pictureMoment({ localMinute: 15 * 60, longing: 85, specialDay: false }), 'miss');
   assert.equal(pictureMoment({ localMinute: 1 * 60 + 10, longing: 0, specialDay: false }), 'late');
   let pictures = EMPTY_GIVE_LEDGER;
-  assert.equal(pictureAllowed(pictures, NOON), true);
+  assert.equal(noteGiveOffer(pictures, NOON, () => 0.5).offers, 1);
   pictures = notePicture(pictures, NOON);
-  assert.equal(pictureAllowed(pictures, NOON + 3_600_000), false, 'one a day');
-  assert.equal(pictureAllowed(pictures, tomorrow), true);
+  assert.equal(pictureAllowed(pictures, NOON + 3_600_000), true, 'no "one a day" (I-309 B20)');
+  assert.equal(picturesToday(pictures, NOON + 3_600_000), 1); assert.equal(picturesToday(pictures, tomorrow), 0);
   assert.equal(giveDay(NOON), '2026-11-11');
 });
 
@@ -181,7 +173,7 @@ async function hostRig(dir = temp()): Promise<HostRig> {
   await store.load('gene');
   const host = new GiveHost({ store, enabled: () => state.enabled, mood: id => id === 'gene' ? state.mood : null,
     user: () => ({ localMinute: new Date(state.now).getHours() * 60 + new Date(state.now).getMinutes(), tired: false, stillMinutes: 10 }),
-    specialDay: () => state.special, send: event => { sent.push(event); return true; }, moment: (_id, key) => { moments.push(key); },
+    pictureHere: () => true, specialDay: () => state.special, send: event => { sent.push(event); return true; }, moment: (_id, key) => { moments.push(key); },
     journal: entry => { journal.push(entry); }, recording: () => state.recording, thumb: () => JPEG,
     folder: { list: (_id, list) => { folder.push(`list:${list.length}`); }, picture: () => { folder.push('picture'); } },
     clock: () => state.now, random: rng(5), timers: { set: () => 0, clear: () => {} } });
@@ -190,9 +182,9 @@ async function hostRig(dir = temp()): Promise<HostRig> {
 const settle = async (store: OurThingsStore) => { for (let i = 0; i < 5; i++) { await store.idle(); await new Promise(resolve => setTimeout(resolve, 1)); } };
 // An offer that carries a picture and the card both read the picture back from disk first (host.ts start() / card()); under a
 // loaded machine that read can outlast settle's five rounds, so wait for what the window would see (bounded: a real hang still fails).
-const until = async (check: () => boolean, what: string) => { const end = Date.now() + 10_000; while (!check()) { if (Date.now() > end) assert.fail(`timed out waiting for ${what}`); await new Promise(resolve => setTimeout(resolve, 5)); } };
+const until = async (check: () => boolean, what: string) => { const end = Date.now() + 60_000; while (!check()) { if (Date.now() > end) assert.fail(`timed out waiting for ${what}`); await new Promise(resolve => setTimeout(resolve, 5)); } };
 
-test('host: peek reads her mood, her line says what she hands over, the stage starts only after her line, at most three a day', async () => {
+test('host: peek reads her mood, her line says what she hands over, the stage starts only after her line, less willing after three', async () => {
   const r = await hostRig();
   r.state.enabled = false;
   assert.equal(r.host.peek('gene'), null, '内心循环 / 自动表现 off: nothing');
@@ -216,7 +208,7 @@ test('host: peek reads her mood, her line says what she hands over, the stage st
   const gave = r.store.list('gene').find(t => t.dir === 'gave');
   assert.ok(gave && gave.taken === true && gave.line === '给你，别饿着。');
   // Not taken: nothing to her mood, a record that says so, no guilt anywhere.
-  r.state.now += GIVE_KNOBS.minGapMs;
+  r.state.now += 3 * HOUR;
   assert.ok(r.host.peek('gene'));
   r.host.delivered('gene', 'cue-2', '要不要？');
   await settle(r.store);
@@ -226,13 +218,13 @@ test('host: peek reads her mood, her line says what she hands over, the stage st
   assert.equal(r.moments.length, 1, 'not taken: no write-back');
   assert.equal(r.store.list('gene').filter(t => t.dir === 'gave' && t.taken === false).length, 1);
   // Interrupted: back quietly, nothing kept.
-  r.state.now += GIVE_KNOBS.minGapMs;
+  r.state.now += 3 * HOUR;
   r.host.peek('gene'); r.host.delivered('gene', 'cue-3', '嗯？'); await settle(r.store);
   r.host.cancel(); await settle(r.store);
   assert.equal(r.store.list('gene').filter(t => t.dir === 'gave').length, 2, 'an interrupted offer is not a record');
   assert.ok(r.sent.some(e => e.type === 'cancel'));
-  r.state.now += GIVE_KNOBS.minGapMs;
-  assert.equal(r.host.peek('gene'), null, 'three offers today (the interrupted one counted: her line was said)');
+  r.state.now += 30 * 60_000;
+  assert.equal(r.host.peek('gene'), null, 'not now: three offers today (the interrupted one counted: her line was said)');
   assert.ok(r.journal.every(j => Object.keys(j).every(key => ['type', 'characterId', 'event', 'item', 'why', 'fromFed', 'picture'].includes(key))), 'journal: closed fields only');
 });
 
@@ -260,16 +252,17 @@ test('host: a snack you fed her goes back to you as its picture; kept only with 
   assert.equal(r.store.list('gene').find(t => t.dir === 'gave')?.name, '草莓蛋糕');
 });
 
-test('host: a picture only on a special moment, at most once a day; stored per character; the card comes after the offer', async () => {
+test('host: a picture only on a special moment and only when she said yes; stored per character; the card comes after the offer', async () => {
   const r = await hostRig();
-  r.host.peek('gene'); r.host.delivered('gene', 'cue-1', '给你。'); await settle(r.store);
+  const yes = '{"action":"speak","text":"给你。","picture":true}';
+  r.host.peek('gene'); assert.equal(r.host.pictureAsk('gene'), ''); r.host.answered('gene', yes); r.host.delivered('gene', 'cue-1', '给你。'); await settle(r.store);
   await until(() => r.sent.some(e => e.type === 'offer'), 'the first offer');
   const plain = r.sent.find(e => e.type === 'offer')!;
   assert.equal(plain.type === 'offer' && plain.capture, false, 'an ordinary moment: no picture');
   assert.equal(await r.host.picture(true, { id: plain.id, png: `data:image/png;base64,${Buffer.from(PNG).toString('base64')}` }), false, 'not asked for: refused');
   r.host.answer(true, { id: plain.id, outcome: 'taken' }); await settle(r.store);
-  r.state.special = true; r.state.now += GIVE_KNOBS.minGapMs;
-  r.host.peek('gene'); r.host.delivered('gene', 'cue-2', '今天是特别的日子。'); await settle(r.store);
+  r.state.special = true; r.state.now += 3 * HOUR;
+  r.host.peek('gene'); assert.match(r.host.pictureAsk('gene'), /今天你还没留过/u); r.host.answered('gene', yes); r.host.delivered('gene', 'cue-2', '今天是特别的日子。'); await settle(r.store);
   await until(() => r.sent.filter(e => e.type === 'offer').length >= 2, 'the special offer');
   const special = r.sent.filter(e => e.type === 'offer')[1]!;
   assert.equal(special.type === 'offer' && special.capture, true);
@@ -285,11 +278,11 @@ test('host: a picture only on a special moment, at most once a day; stored per c
   assert.ok(card && card.type === 'card' && card.line === '今天是特别的日子。' && card.picture.startsWith('data:image/png;base64,'));
   assert.ok(r.folder.includes('picture'), 'her folder gets a copy (when on)');
   assert.deepEqual(r.journal.filter(j => j.event === 'picture').map(j => j.picture), ['special-day']);
-  r.state.now += GIVE_KNOBS.minGapMs;
-  r.host.peek('gene'); r.host.delivered('gene', 'cue-3', '再给你一张？'); await settle(r.store);
+  r.state.now += 3 * HOUR;
+  r.host.peek('gene'); assert.match(r.host.pictureAsk('gene'), /今天你留过 1 张，上一张是 15:00 留的/u); r.host.answered('gene', yes); r.host.delivered('gene', 'cue-3', '再给你一张？'); await settle(r.store);
   await until(() => r.sent.filter(e => e.type === 'offer').length >= 3, 'the third offer');
   const third = r.sent.filter(e => e.type === 'offer')[2]!;
-  assert.equal(third.type === 'offer' && third.capture, false, 'one picture a day');
+  assert.equal(third.type === 'offer' && third.capture, true, 'a second one the same day, because she wants to');
 });
 
 test('the narrow messages: exact shapes only', () => {
@@ -305,5 +298,5 @@ test('the narrow messages: exact shapes only', () => {
 test('back to her mood: taken is a small O and D lift with its own cooldown and day count; not taken writes nothing', () => {
   const spec = MOOD_MOMENTS['gave-taken'];
   assert.ok((spec.delta.O ?? 0) > 0 && (spec.delta.D ?? 0) > 0 && Object.keys(spec.delta).length === 2);
-  assert.ok(spec.cooldownMs >= 30 * 60_000 && spec.perDay <= GIVE_KNOBS.perDay);
+  assert.ok(spec.cooldownMs >= 30 * 60_000 && spec.perDay <= 3);
 });

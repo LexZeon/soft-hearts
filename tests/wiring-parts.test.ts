@@ -115,8 +115,8 @@ test('the agent channel recorder still wraps every part\'s register: all of them
   assert.deepEqual(body.slice(stop + 1).map(text => text.slice(0, 40)), ["perceptionSwitches = safetyPart.startAge", "registerQuit(partIpc('shell'));"]);
   assert.match(body[stop + 1], /^perceptionSwitches = safetyPart\.startAgentChannel\(agentOperationsRecorded, partIpc\('safety'\), \{/);
   // The golden's count: every operation the agent channel may reuse is recorded (56 since I-173: deleteCharacter, saveCharacterVoice; 57 since
-  // 2026-11-24: getTtsBudget, read only; 58 since 2026-11-27 T-651: getAudioCaptureState, read only), none missed.
-  assert.equal(golden.agentChannel.recorded.length, 58);
+  // 2026-11-24: getTtsBudget, read only; 58 since 2026-11-27 T-651: getAudioCaptureState, read only; 60 since 2026-12-24: getWindowPlaces, setWindowPlaces, the switch only), none missed.
+  assert.equal(golden.agentChannel.recorded.length, 60);
   assert.deepEqual(golden.agentChannel.notRecorded, []);
 });
 
@@ -154,7 +154,9 @@ test('the help card and the IPC guard stay core: made and registered with nothin
   const fatal = catcher(ipcCall[0]);
   assert.ok(fatal && ts.isCallExpression(fatal), 'registerIPC runs inside the ready chain, whose only catch is the fatal one');
   const handler = (fatal as ts.CallExpression).arguments[0].getText(main);
-  assert.match(handler, /dialog\.showErrorBox\(\s*"soft hearts 启动失败"/); assert.match(handler, /app\.quit\(\)/);
+  assert.match(handler, /tellStartFailed\(e, stopClock\)/);
+  const failed = read('electron/wiring/start-load-wiring.ts'); // the box and the quit it ends in
+  assert.match(failed, /t\('soft hearts 启动失败'\)/); assert.match(failed, /showStartFailed\([^\n]*\n\s*app\.quit\(\);/);
   assert.equal(catcher(fatal!), null, 'and nothing catches around that');
   // The guard: wired at the top level of electron/main.ts; host / scopedHost throw on a foreign sender with nothing catching it.
   const wireIpc = main.statements.filter(s => ts.isExpressionStatement(s) && s.getText(main).startsWith('wireIpc('));

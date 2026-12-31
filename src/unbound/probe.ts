@@ -41,6 +41,8 @@ export interface ProbeContext {
   readonly perf: PerfManager;
   readonly idleLayer: UnboundIdleLayer;
   readonly director: Director;
+  /** I-312: what her wish plays now and what holds it back (window-mode/window-wants.ts). */
+  readonly wants?: () => unknown;
   readonly peekMetrics: PeekMetrics;
   readonly peekForcing: () => boolean;
   readonly nearM: () => number;
@@ -89,6 +91,7 @@ export function createProbe(c: ProbeContext) {
     peek: () => ({ active: c.director.active, phase: c.director.phase, cancelled: c.director.cancelled, nearM: c.nearM(), softPx: c.softPx(),
       eyeDistanceM: c.peekMetrics.eyeDistanceM, eyeOffM: c.peekMetrics.eyeOffM, firstMotionMs: c.peekMetrics.firstMotionMs, holds: [...c.peekMetrics.holds],
       phases: [...c.peekMetrics.phases], closeFrameMs: summarize(c.peekMetrics.closeFrameMs), forcing: c.peekForcing() }),
+    wants: () => c.wants?.() ?? null,
     /** Preview measurement: eye-in-head angles (degrees), her heading and walking, and the director's beat. */
     eyes: () => { const figure = c.figure(); return figure ? { eyes: figure.eyeInHead(), heading: figure.heading * 180 / Math.PI, walking: figure.walking, moving: figure.moving, phase: c.director.phase, active: c.director.active, placement: figure.placement } : null; },
     resetPeekFrames: () => { c.peekMetrics.closeFrameMs.length = 0; },

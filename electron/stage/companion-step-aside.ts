@@ -3,6 +3,7 @@
 //
 // - Only when her body really covers that area (her estimated body, not the transparent window around her, while click-through is on),
 //   only while the user is not dragging her, never right after the user dropped her there (until the control window moves or reappears).
+// - Sideways only, her height on the screen never changes: up, she floated over her own floor each time the control window opened. No room at her sides: she stays, and the user can drag her.
 // - A small move: at most STEP_ASIDE.maxStep DIP, eased over a few hundred milliseconds, every tick a short step (no teleport); she stays
 //   inside the work area. When the control window goes away or no longer needs the room, she walks back the same way.
 // - Her home is only what this object remembers: nothing is saved, and a move by anyone else (the user's drag, recovery, a resize, keeping
@@ -64,22 +65,13 @@ export function coversRegion(win: StepRect, region: StepRect, clickThrough: bool
   const overlapY = Math.min(bottom(body), bottom(region)) - Math.max(body.y, region.y);
   return overlapX >= STEP_ASIDE.minOverlap && overlapY >= STEP_ASIDE.minOverlap;
 }
-function clampInto(win: StepRect, area: StepRect): StepRect {
-  return { ...win, x: Math.round(Math.max(area.x, Math.min(right(area) - win.width, win.x))), y: Math.round(Math.max(area.y, Math.min(bottom(area) - win.height, win.y))) };
-}
-/** The nearest place within maxStep where her body clears the region, inside the work area; null when there is none. */
+/** The nearest place at her side within maxStep where her body clears the region, inside the work area; null when there is none. */
 export function stepAsideTarget(home: StepRect, region: StepRect, area: StepRect, clickThrough: boolean): StepRect | null {
   const body = bodyFootprint(home, clickThrough), m = STEP_ASIDE.margin;
-  const moves = [
-    { dx: Math.floor(region.x - m - right(body)), dy: 0 },
-    { dx: Math.ceil(right(region) + m - body.x), dy: 0 },
-    { dx: 0, dy: Math.floor(region.y - m - bottom(body)) },
-    { dx: 0, dy: Math.ceil(bottom(region) + m - body.y) },
-  ];
   let best: { win: StepRect; distance: number } | null = null;
-  for (const { dx, dy } of moves) {
-    const win = clampInto({ ...home, x: home.x + dx, y: home.y + dy }, area);
-    const distance = Math.hypot(win.x - home.x, win.y - home.y);
+  for (const dx of [Math.floor(region.x - m - right(body)), Math.ceil(right(region) + m - body.x)]) {
+    const win = { ...home, x: Math.round(Math.max(area.x, Math.min(right(area) - home.width, home.x + dx))) };
+    const distance = Math.abs(win.x - home.x);
     if (distance < 1 || distance > STEP_ASIDE.maxStep || coversRegion(win, region, clickThrough)) continue;
     if (!best || distance < best.distance) best = { win, distance };
   }
@@ -194,7 +186,7 @@ export class CompanionStepAside {
     const win = this.ports.window();
     if (!win || win.isDestroyed()) { this.cancelMove(); return; }
     if (this.expected && !near(win.getBounds(), this.expected)) { this.forget(); return; }
-    const t = Math.max(0, Math.min(1, (this.now() - move.start) / move.duration));
+    const t = this.now() < move.start ? 1 : Math.min(1, (this.now() - move.start) / move.duration); // the clock was set back: end the move
     const eased = t * t * t * (t * (t * 6 - 15) + 10); // smootherstep: speed starts and ends at zero
     const next = { x: Math.round(move.from.x + (move.to.x - move.from.x) * eased), y: Math.round(move.from.y + (move.to.y - move.from.y) * eased), width: move.from.width, height: move.from.height };
     this.expected = next;

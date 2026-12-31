@@ -4,6 +4,7 @@
  *
  * Per rendered frame, in this order:
  *   frame(mesh, dt, resetSerial)  after the final pose and the continuity guard, before local physics
+ *   posed(dt)                     a VRM only: once that pose is on the model's own meshes (layer 3 works on those, soft-body.ts)
  *   remove()                      right after render (the companion), or at the start of the next frame (Unbound, the lab)
  * plus hide() when nothing is drawn, configure(tuning) when the lab's tuning changes, dispose() when the owner goes.
  * Layer 2 (follow-through.ts) moves bones and is removed after render; layer 3 (soft-jelly.ts) moves no bone: it sets the vertex
@@ -14,9 +15,11 @@
  */
 import type { SkinnedMesh, Vector3 } from 'three';
 import type { ModelPhysicsTuning } from '../../../shared/stage/physics-tuning';
-import { jellyOff, type FollowRegion, type JellyTuning, type SoftRegion } from '../../../shared/stage/jelly-tuning';
+import { defaultJellyTuning, jellyOff, type FollowRegion, type JellyTuning, type SoftRegion } from '../../../shared/stage/jelly-tuning';
+import { earlyOn } from '../../../shared/foundation/early-features';
 import { buildPhysicsRigPlan, physicsRigSignature } from '../physics-rig';
 import { FollowThrough, type FollowState } from './follow-through';
+import { drawnApart } from './soft-body';
 import { SoftJelly, type SoftState } from './soft-jelly';
 
 export interface StageJellyState {
@@ -35,6 +38,14 @@ export function physicsOwnership(mesh: SkinnedMesh): { bones: Set<number>; chest
 /** What the soft layer's box does itself: the head follows a moment later (the lag of layer 2 there would be a second one). */
 const BOXED: ReadonlySet<FollowRegion> = new Set<FollowRegion>(['head', 'neck']);
 const CHEEKS: ReadonlySet<SoftRegion> = new Set<SoftRegion>(['cheeks']);
+/** I-307: the two layers as the early-features register opens them, for a model with no jelly choice of its own; null when neither is open. */
+function earlyJelly(): JellyTuning | null {
+  const follow = earlyOn('jelly-follow'), soft = earlyOn('jelly-soft');
+  if (!follow && !soft) return null;
+  const jelly = defaultJellyTuning();
+  jelly.follow.enabled = follow; jelly.soft.enabled = soft;
+  return jelly;
+}
 
 export class StageJelly {
   private mesh: SkinnedMesh | null = null;
@@ -48,7 +59,7 @@ export class StageJelly {
 
   /** For a holder: the jelly object for this tuning. Created only when the tuning turns a layer on; kept (and reconfigured) once it exists. */
   static next(current: StageJelly | null, tuning: ModelPhysicsTuning | null | undefined, touch?: { enabled: boolean; strength: number } | null): StageJelly | null {
-    if (!current && jellyOff(tuning?.jelly) && !touch?.enabled) return null;
+    if (!current && jellyOff(tuning?.jelly) && !touch?.enabled && !earlyJelly()) return null;
     const jelly = current ?? new StageJelly(); jelly.configure(tuning); jelly.configureTouch(touch?.enabled === true, touch?.strength ?? 1); return jelly;
   }
 
@@ -72,6 +83,13 @@ export class StageJelly {
       this.follow.apply(dt);
       if (this.follow.idle) this.follow = null;
     }
+    if (!drawnApart(mesh)) this.frameSoft(mesh, dt);
+  }
+  /** After this frame's pose is on the model's own bones (../deform/models.ts onSoftModelPosed); nothing for an MMD model, whose frame() did it. */
+  posed(dt: number): void { if (this.mesh && drawnApart(this.mesh)) this.frameSoft(this.mesh, dt); }
+
+  private frameSoft(mesh: SkinnedMesh, dt: number): void {
+    const jelly = this.jelly();
     if (!this.soft && jelly?.soft.enabled) { this.soft = new SoftJelly(mesh, this.ownership(mesh).chest); this.soft.configure(jelly.soft); this.soft.configureTouch(this.touch.enabled, this.touch.strength); this.soft.yieldTo(this.cheeksYielded ? CHEEKS : null); }
     if (this.soft) {
       this.soft.update(dt);
@@ -91,7 +109,7 @@ export class StageJelly {
   hide(): void { this.follow?.hide(); this.soft?.hide(); }
 
   /** True when nothing is running and the tuning turns nothing on (for any model): the holder may drop this object. */
-  get idle(): boolean { return !this.follow && !this.soft && jellyOff(this.tuning?.jelly) && !this.touch.enabled; }
+  get idle(): boolean { return !this.follow && !this.soft && jellyOff(this.tuning?.jelly) && !this.touch.enabled && !earlyJelly(); }
 
   getState(): StageJellyState { return { follow: this.follow?.getState() ?? null, soft: this.soft?.getState() ?? null }; }
 
@@ -134,10 +152,10 @@ export class StageJelly {
 
   dispose(): void { this.bind(null); this.tuning = null; }
 
-  /** This tuning's jelly part, only when it was made for the bound model's rig (a stale one from a model switch is ignored). */
+  /** This tuning's jelly part when it was made for the bound model's rig (a stale one from a model switch is ignored); else what is open early. */
   private jelly(): JellyTuning | null {
     const tuning = this.tuning;
-    return tuning?.jelly && this.mesh && tuning.rig === this.rig ? tuning.jelly : null;
+    return tuning?.jelly && this.mesh && tuning.rig === this.rig ? tuning.jelly : this.mesh ? earlyJelly() : null;
   }
 
   private ownership(mesh: SkinnedMesh) { return this.owned ??= physicsOwnership(mesh); }

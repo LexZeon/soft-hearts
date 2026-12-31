@@ -12,6 +12,8 @@ import type { ListenTogetherView } from '../../shared/senses/listen-together';
 import type { KeywordRecord } from '../../shared/memory/memory-keywords/keyword-index';
 import { relationshipFileName } from './relationship/store';
 import { characterKey } from './memory-keywords/store';
+import { removeUnreadable } from '../foundation/unreadable-file';
+import path from 'node:path';
 import { userProfileScopeId } from './user-profile';
 import type { MemoryStore } from './memory';
 import type { MemoryRecycleBin, RecycleRawEntry, RecycleSummaryView } from './memory-recycle-bin';
@@ -22,11 +24,14 @@ import type { UserProfileStore } from './user-profile';
 import type { UpcomingHost } from './upcoming/host';
 import type { HerNoteStore } from './her-note/store';
 import type { MovingMemoryHost } from './moving-memory/wiring';
+import { herDayFiles, type HerDayStore } from './her-day/store';
 import type { RelationshipHost } from './relationship/host';
 import type { SpecialDayHost } from './special-day/host';
 import type { SemanticRecall } from './memory-semantic/recall';
-import { filesPort, removeFiles, type CharacterPort, type RecyclePort, type RecycleRegistry, type ScopePort } from './recycle/ports';
-import { recycleCharacter, recycleRowLabels, restoreCharacterEntry, type CharacterRecycleOutcome, type CharacterRestoreOutcome } from './recycle/character';
+import type { ForgetAround } from '../foundation/keyed-part';
+import { filesPort, plainForget, type CharacterPort, type MomentCheck, type RecyclePort, type RecycleRegistry, type ScopePort } from './recycle/ports';
+import { exchangePort, type ExchangePort, type OneStep } from './recycle/one-step';
+import { recycleCharacter, restoreCharacterEntry, type CharacterRecycleOutcome, type CharacterRestoreOutcome } from './recycle/character';
 import type { RpsStore } from '../initiative/rps/store';
 import type { FeedRecognitionStore } from '../senses/feed-recognition/store';
 import type { SongMemoryHost } from '../senses/song-memory';
@@ -39,21 +44,36 @@ import type { KeepsakeHost } from '../initiative/her-folder/keepsake';
 import type { AudioReadingArchive } from '../voice/audio-reading-archive';
 import type { AmbientScopePart } from '../senses/ambient-audio-store';
 import type { CharacterCardStore } from '../cards/character-cards';
+import type { StickerRepository } from '../cards/character-sticker-store';
 import type { CharacterResponseStore } from '../cards/character-response';
 import type { CharacterAvatarStore } from '../cards/character-avatars';
 import type { UpcomingPort } from './upcoming/store';
+import type { SecretSignalStore } from '../initiative/secret-signal/store';
 import type { ReviewPort } from './period-review/store';
 import type { TextMemorialHost } from './text-memorial-host';
-import { ITEM_RESTORERS, isItemKind, takeSongs, type ItemTake } from './recycle/items-wiring';
-import { nothingWent } from './recycle/safe-steps';
+import { characterFilePorts, type CharacterFileStores } from './recycle/character-files';
+import { compileCharacterPersona } from '../../shared/cards';
+import { ITEM_RESTORERS, isItemKind, plansOfNote, type ItemTake } from './recycle/items-wiring';
+import { known, nothingWent, openedFirst, openNow, putOnDisk, takenOut } from './recycle/safe-steps';
+import { herDayDaysPort } from './recycle/her-day-part';
+import { HEARD_ENTRIES, withoutTaken } from './recycle/listen-taken';
+import { onHeardTaken } from '../senses/listen-together/heard-cleared';
+import type { ProfileExtraRow } from './recoverable-forget';
 import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
-export { takeAmbientTranscript, takeAssistantChat, takeChatRecord, takeDiary, takeCardMilestone, takeObjectNote, takeHerNickname, takeListenRaw, takeNickname, takeOurThing, takePlans, takeProfileEntry, takeReview, takeSongs, takeTextMemorial, type ItemTake } from './recycle/items-wiring'; // I-144b: what main.ts wires around each single deletion
+export { songsThroughBin } from './recycle/songs-through-bin-wiring';
+export { stickerKeeper } from './recycle/sticker-items-wiring';
+export { clearDiaryThroughBin } from './recycle/clear-diary-wiring';
+export { registerRecycleIpc, recycleSuspendsProfile } from './recycle/window-ipc';
+export { takeHerDayEntry, takeHerDayFile, takeHerDayWorld } from './recycle/her-day-items-wiring'; // I-287 step 1i: her day's single deletions (electron/wiring/her-day-page-wiring.ts wires them)
+export { takeAmbientTranscript, takeAssistantChat, takeChatRecord, takeDiary, takeCardMilestone, takeObjectNote, takeHerNickname, takeHerNote, takeLeftLetter, takeListenRaw, takeNickname, takeOurThing, takePlans, takeProfileEntry, takeReview, takeSongs, takeTextMemorial, type ItemTake } from './recycle/items-wiring'; // I-144b: what main.ts wires around each single deletion
 
 /**
  * 边说边演 (electron/brain/speech-beats/archive.ts): what describes her replies follows her chat records. Structural, so this part does not import the brain's.
  * A copy is what the bin keeps (no words of anyone: the vocabulary's words, positions, the grey line).
  */
 export interface SpeechBeatsPort {
+  /** Throws while its file cannot be opened. */
+  opened?(): Promise<void>;
   copyScope(scope: MemoryScope): unknown | null;
   copyTurns(scope: MemoryScope, turnIds: readonly string[]): unknown | null;
   removeScope(scope: MemoryScope): Promise<void>;
@@ -62,6 +82,8 @@ export interface SpeechBeatsPort {
 
 /** The stores the bin reads and writes; null/undefined = not running in this session. Read at the moment of each action. */
 export interface RecycleStores {
+  /** The stores that hold in memory what a per-character file says (electron/wiring/recycle-in-step-wiring.ts). */
+  inStep?: CharacterFileStores | null;
   profileDirectory: string;
   bin: MemoryRecycleBin;
   memory: MemoryStore;
@@ -74,12 +96,17 @@ export interface RecycleStores {
   speechBeats?: SpeechBeatsPort | null;
   herNote?: HerNoteStore | null;
   movingMemory?: Pick<MovingMemoryHost, 'store' | 'view'> | null;
+  herDay?: Pick<HerDayStore, 'relativeFiles' | 'relativeDaysFiles' | 'clear' | 'restore' | 'entryCopy' | 'putEntryBack' | 'putFileBack' | 'oneStep'> | null;
   relationship?: Pick<RelationshipHost, 'forget'> & Partial<Pick<RelationshipHost, 'nicknameCopy' | 'restoreNickname' | 'herNicknames' | 'restoreHerNickname' | 'ensureCardMilestone' | 'restoreCardMilestone' | 'objectNotes' | 'restoreObjectNote'>> | null;
   rps?: RpsStore | null;
   feeding?: FeedRecognitionStore | null;
   songs?: SongMemoryHost | null;
+  /** The sticker library (a replaced picture is found back into it). */
+  stickers?: StickerRepository | null;
+  /** 只有你们懂的暗号: one forgotten is found back into it (recycle/secret-signal-items-wiring.ts). */
+  secretSignals?: SecretSignalStore | null;
   listen?: ListenTogether | null;
-  watch?: Pick<WatchTogether, 'forgetCharacter' | 'texts'> | null;
+  watch?: Pick<WatchTogether, 'forgetCharacter' | 'texts' | 'notes'> | null;
   hands?: HandsStore | null;
   ourThings?: OurThingsStore | null;
   keepsakes?: KeepsakeHost | null;
@@ -103,17 +130,41 @@ const nothing = async () => undefined;
 function scopePort(port: Omit<ScopePort, 'per'>): ScopePort { return { per: 'scope', ...port }; }
 function characterPort(port: Omit<CharacterPort, 'per'>): CharacterPort { return { per: 'character', ...port }; }
 
+/**
+ * The ports the profile part carries in its bin entry (PROFILE_EXTRA_ROWS): the registry's own, except her day, which brings only its days and ledger (the
+ * registry's row is all three files, for deleting a character; the world page is the user's own and is not carried by "画像").
+ */
+export function profileExtraPorts(registry: RecycleRegistry, s: RecycleStores): Record<ProfileExtraRow, ExchangePort | null> {
+  return { 'upcoming-plans': registry['upcoming-plans'], 'period-reviews': registry['period-reviews'], 'her-note': registry['her-note'], 'moving-memory': registry['moving-memory'],
+    'her-day': herDayDaysPort(() => s.profileDirectory, () => s.herDay) };
+}
+
 /** The registry: every 'take' row of the data map from the live stores (the type makes a missing row a compile error). */
-export function recycleRegistry(s: RecycleStores): RecycleRegistry {
+export function recycleRegistry(s: RecycleStores, listed?: (id: string) => string[]): RecycleRegistry {
   const root = () => s.profileDirectory;
   const sid = (scope: MemoryScope) => userProfileScopeId(scope);
-  const files = (rels: (id: string) => string[], remove: (id: string) => Promise<unknown>, more: { drop?(id: string): Promise<unknown>; reloaded?(id: string): unknown; folders?(id: string): string[] } = {}) =>
+  type Forget<T> = (target: T, around?: ForgetAround) => Promise<unknown>;
+  const files = (rels: (id: string) => string[], remove: Forget<string>, more: { reloaded?(id: string): unknown; folders?(id: string): string[]; putBack?(id: string, around: Required<ForgetAround>): Promise<unknown> } = {}) =>
     filesPort<'character', string>('character', { root, rels, remove, ...more });
-  const scopeFiles = (rel: (scope: MemoryScope) => string, remove: (scope: MemoryScope) => Promise<unknown>, more: { drop?(scope: MemoryScope): Promise<unknown>; reloaded?(scope: MemoryScope): unknown } = {}) =>
-    filesPort<'scope', MemoryScope>('scope', { root, rels: scope => [rel(scope)], remove, ...more });
-  const plainRemove = (rels: string[]) => removeFiles(s.profileDirectory, rels);
-  const { memory, notes, keywords, semantic, profiles, upcoming, herNote, movingMemory, relationship, rps, feeding, songs, listen, watch, hands, ourThings,
+  const scopeFiles = (rel: (scope: MemoryScope) => string, remove: Forget<MemoryScope>) => filesPort<'scope', MemoryScope>('scope', { root, rels: scope => [rel(scope)], remove });
+  /**
+   * What rides in the profile part's entry: one file of a store with its own write queue. Looked at, taken out and written back as one step of that queue
+   * (`step`, recycle/one-step.ts), so a save at the same moment is never between the bin's copy and the swap.
+   */
+  const steppedFiles = (rel: (scope: MemoryScope) => string, remove: (scope: MemoryScope) => Promise<unknown>, step: OneStep): ScopePort & ExchangePort => ({
+    ...filesPort<'scope', MemoryScope>('scope', { root, rels: scope => [rel(scope)], remove, putBack: (scope, around) => step(scope, 'put', async () => { await around.before(); await around.after(); return { touched: true }; }) }),
+    ...exchangePort({ root, rels: scope => [rel(scope)], step }),
+  });
+  const herDayRel = (id: string) => herDay ? herDay.relativeFiles(id) : herDayFiles(id);
+  const plainRemove = (rels: string[], around?: ForgetAround) => plainForget(s.profileDirectory, rels)(around);
+  /** Nothing of hers to keep: what her own file was moved aside to (unreadable) still goes (the store's forget does both). */
+  const asides = async (rels: string[]) => { for (const rel of rels) await removeUnreadable(path.join(s.profileDirectory, rel)); };
+  /** A shared store whose copy and removal are both immediate (the file is written after): asked and taken out with nothing in between. */
+  const atOnce = (now: unknown, check: MomentCheck | undefined) => { check?.(now); };
+  const { memory, notes, keywords, semantic, profiles, upcoming, herNote, movingMemory, herDay, relationship, rps, feeding, songs, listen, watch, hands, ourThings,
     keepsakes, specialDay, ambient, cards, responses, avatars, textInvitations, bin, speechBeats } = s;
+  const cardTexts = { ids: () => cards?.publicState().cards.map(card => card.id) ?? [],
+    persona: (id: string) => cards?.publicState().cards.some(card => card.id === id) ? compileCharacterPersona(cards.getCard(id)) : null };
 
   const keywordRel = (id: string) => [`memory-keywords/${characterKey(id)}.json`];
   const vectorRel = (id: string) => [`memory-vectors/${characterKey(id)}.json`];
@@ -132,92 +183,106 @@ export function recycleRegistry(s: RecycleStores): RecycleRegistry {
   const movingRel = (scope: MemoryScope) => `user-profiles/moving-memory-${sid(scope)}.json`;
   const journalPort = (store: MemoryStore) => scopePort({
     capture: scope => store.recycleCopy(scope),
-    remove: scope => store.forgetScope(scope),
+    remove: (scope, _captured, check) => store.forgetScope(scope, undefined, check),
     restore: async (scope, captured) => { await store.recycleRestore(scope, captured); },
   });
 
   return {
+    ...characterFilePorts(root, () => s.inStep ?? {}, cardTexts),
     'chat-memory': journalPort(memory),
     'memory-scopes': characterPort({
       capture: async id => memory.ownersCopy(id),
-      remove: id => memory.forgetOwners(id),
+      remove: (id, _captured, check) => memory.forgetOwners(id, check),
       restore: (id, captured) => memory.restoreOwners(id, captured),
+      ready: async id => {
+        await openedFirst('memory-scopes', { opened: () => memory.ownersOpened() });
+        try { await memory.verifyOwners(id, listed?.(id) ?? []); }
+        catch (cause) { throw new Error('聊天或画像还有无法确认归属的连接，或连接索引未能保存，什么都没删。如果还要删记忆，请点“取消”，先保留角色卡。可以在角色页对别的角色各点一次“换成她”，再回来试。如果还是不行，说明有些旧聊天已经认不出是谁的，暂时删不了记忆。只想删卡，请取消勾选“同时删除她的记忆”，再点“删除”。只删卡会保留记忆，但卡在回收站到期后，这些记忆就打不开了，重新导入也接不上。', { cause }); }
+      },
     }),
     // Her notebook leaves with her chat memory (MemoryStore tells it); its copy is taken first and put back after the chat memory.
     'memory-notes': notes ? scopePort({
-      capture: async scope => notes.recycleCopy(memory.recordIds(scope)),
-      remove: nothing,
+      capture: async scope => known(notes, () => notes.recycleCopy(memory.recordIds(scope))),
+      remove: async (scope, _captured, check) => atOnce(check && notes.recycleCopy(memory.recordIds(scope)), check),
       restore: (_scope, captured) => notes.recycleRestore(captured as MemoryNotesPart),
     }) : null,
     // Their entries also go with a chat record's turns (MemoryStore.onTurnsRemoved); this is the whole scope's copy, put back with it.
     'speech-beats': speechBeats ? scopePort({
-      capture: async scope => speechBeats.copyScope(scope),
-      remove: scope => speechBeats.removeScope(scope),
+      capture: async scope => { await openNow(speechBeats); return speechBeats.copyScope(scope); },
+      remove: (scope, _captured, check) => { atOnce(check && speechBeats.copyScope(scope), check); return speechBeats.removeScope(scope); },
       restore: (scope, captured) => speechBeats.restore(scope, captured),
     }) : null,
-    'memory-keywords': files(keywordRel, id => keywords ? keywords.forgetCharacter(id) : plainRemove(keywordRel(id))),
-    'memory-vectors': files(vectorRel, id => semantic ? semantic.forgetCharacter(id) : plainRemove(vectorRel(id))),
-    'user-profile': scopeFiles(profileRel, scope => profiles ? profiles.forgetScope(scope) : plainRemove([profileRel(scope)]), {
-      drop: async scope => { profiles?.closeScope(scope); await plainRemove([profileRel(scope)]); },
-    }),
-    'upcoming-plans': scopeFiles(upcomingRel, scope => profiles ? profiles.forgetCompanion(scope, 'upcoming') : plainRemove([upcomingRel(scope)])),
+    'memory-keywords': files(keywordRel, (id, around) => keywords ? keywords.forgetCharacter(id, around) : plainRemove(keywordRel(id), around)),
+    'memory-vectors': files(vectorRel, (id, around) => semantic ? semantic.forgetCharacter(id, around) : plainRemove(vectorRel(id), around)),
+    // Her plans and look-backs are rows of their own: here the profile's file alone goes (the profile store would take them with it, kept or not).
+    'user-profile': scopeFiles(profileRel, (scope, around) => profiles ? profiles.forgetFile(scope, around) : plainRemove([profileRel(scope)], around)),
+    'upcoming-plans': steppedFiles(upcomingRel, scope => profiles ? profiles.forgetCompanion(scope, 'upcoming') : plainRemove([upcomingRel(scope)]),
+      (scope, _kind, run) => profiles?.companionStores().upcoming?.oneStep(sid(scope), run) ?? run()),
     'upcoming-marks': upcoming ? scopePort({
-      capture: async scope => upcoming.marks.recycleCopy(memory.recordIds(scope)),
-      remove: async (_scope, captured) => { const ids = (captured as { items?: { value: string }[] } | null)?.items?.map(item => item.value) ?? []; upcoming.marks.remove(ids); await upcoming.marks.flush(); },
+      capture: async scope => known(upcoming.marks, () => upcoming.marks.recycleCopy(memory.recordIds(scope))),
+      remove: async (scope, captured, check) => {
+        atOnce(check && upcoming.marks.recycleCopy(memory.recordIds(scope)), check);
+        const ids = (captured as { items?: { value: string }[] } | null)?.items?.map(item => item.value) ?? []; upcoming.marks.remove(ids); await upcoming.marks.flush();
+      },
       restore: (_scope, captured) => upcoming.marks.recycleRestore(captured as never),
     }) : null,
-    'period-reviews': scopeFiles(reviewRel, scope => profiles ? profiles.forgetCompanion(scope, 'reviews') : plainRemove([reviewRel(scope)])),
-    'her-note': scopeFiles(herNoteRel, scope => herNote ? herNote.clear(scope) : plainRemove([herNoteRel(scope)]),
-      { drop: scope => herNote ? herNote.reload(scope) : nothing(), reloaded: scope => herNote?.reload(scope) }),
-    'moving-memory': scopeFiles(movingRel, scope => movingMemory ? movingMemory.store.clear(scope) : plainRemove([movingRel(scope)]),
-      { drop: scope => movingMemory ? movingMemory.store.reload(scope) : nothing(), reloaded: scope => movingMemory?.store.reload(scope) }),
-    relationship: files(relationshipRel, id => relationship ? relationship.forget(id) : plainRemove(relationshipRel(id))),
+    'period-reviews': steppedFiles(reviewRel, scope => profiles ? profiles.forgetCompanion(scope, 'reviews') : plainRemove([reviewRel(scope)]),
+      (scope, _kind, run) => profiles?.companionStores().reviews?.oneStep(sid(scope), run) ?? run()),
+    'her-note': steppedFiles(herNoteRel, scope => herNote ? herNote.clear(scope) : plainRemove([herNoteRel(scope)]), (scope, _kind, run) => herNote?.oneStep(scope, run) ?? run()),
+    'moving-memory': steppedFiles(movingRel, scope => movingMemory ? movingMemory.store.clear(scope) : plainRemove([movingRel(scope)]),
+      (scope, _kind, run) => movingMemory?.store.oneStep(scope, run) ?? run()),
+    // I-287: her day (the time bar, her entries, her world, the ledger of when she was seen): one pair of files per character, byte for byte.
+    // Taken out and put back as one step of the store's queues (her-day/store.ts oneStep), so no write of hers lands between the bin's copy and the swap.
+    'her-day': { ...files(herDayRel, (id, around) => herDay ? herDay.clear(id) : plainRemove(herDayRel(id), around), { putBack: (id, around) => herDay ? herDay.restore(id, 'all', around.after) : plainRemove(herDayRel(id), around) }),
+      ...exchangePort<string>({ root, rels: herDayRel, step: (id, kind, run) => herDay ? herDay.oneStep(id, kind, run, 'all') : run() }) },
+    relationship: files(relationshipRel, (id, around) => relationship ? relationship.forget(id, around) : plainRemove(relationshipRel(id), around)),
     rps: rps ? characterPort({
-      capture: async id => rps.recycleCopy(id),
-      remove: async id => { rps.forget(id); await rps.flush(); },
-      restore: async (id, captured) => { rps.recycleRestore(id, captured as never); await rps.flush(); },
+      capture: async id => { await openNow(rps); return rps.recycleCopy(id); },
+      remove: async (id, _captured, check) => { atOnce(check && rps.recycleCopy(id), check); await takenOut(rps, () => rps.forget(id)); },
+      restore: async (id, captured, check) => { atOnce(check && rps.recycleCopy(id), check); await putOnDisk('rps', rps, () => rps.recycleRestore(id, captured as never), () => rps.recycleTakeOut(id)); },
     }) : null,
     feeding: feeding ? characterPort({
-      capture: async id => feeding.recycleCopy(id),
-      remove: async id => { feeding.forget(id); await feeding.flush(); },
-      restore: async (id, captured) => { feeding.recycleRestore(id, captured as never); await feeding.flush(); },
+      capture: async id => { await openNow(feeding); return feeding.recycleCopy(id); },
+      remove: async (id, _captured, check) => { atOnce(check && feeding.recycleCopy(id), check); await takenOut(feeding, () => feeding.forget(id)); },
+      restore: async (id, captured, check) => { atOnce(check && feeding.recycleCopy(id), check); await putOnDisk('feeding', feeding, () => feeding.recycleRestore(id, captured as never), () => feeding.recycleTakeOut(id)); },
     }) : null,
-    'song-memory': files(songRel, id => songs ? songs.clear(id) : plainRemove(songRel(id)),
-      { drop: id => songs ? songs.clear(id) : nothing(), reloaded: id => songs?.reload(id) }),
+    'song-memory': { ...files(songRel, (id, around) => songs ? songs.clear(id, around) : plainRemove(songRel(id), around)), drop: (id: string) => songs ? songs.clear(id) : asides(songRel(id)) },
     'listen-together': listen ? characterPort({
-      capture: async id => listen.recycleCopy(id),
-      remove: async id => { listen.forgetCharacter(id); await listen.core.flush(); },
-      restore: async (id, captured) => { listen.recycleRestore(id, captured as never); await listen.core.flush(); },
+      capture: async id => known(listen, () => listen.recycleCopy(id)),
+      remove: async (id, _captured, check) => { atOnce(check && listen.recycleCopy(id), check); listen.forgetCharacter(id); await listen.core.flush(); },
+      restore: (id, captured) => putOnDisk('listen-together', listen, () => listen.recycleRestore(id, captured as never), () => listen.core.forgetCharacter(id)),
     }) : null,
     // Her watch notes, their keywords and the screenshot cache go together; the keywords file is its own row (put back after this one).
-    'watch-notes': files(watchRel, id => watch ? watch.forgetCharacter(id) : plainRemove(watchRel(id)),
-      { drop: async id => { watch?.texts.forget(id); }, reloaded: id => watch?.texts.forget(id) }),
-    hands: files(handsRel, id => hands ? hands.forget(id) : plainRemove(handsRel(id))),
-    'our-things': files(thingsRel, id => ourThings ? ourThings.forget(id) : plainRemove([...thingsRel(id), ...thingsFolder(id)]), { folders: thingsFolder }),
-    'people-things': files(peopleRel, id => notes ? notes.people.forgetCharacter(id) : plainRemove(peopleRel(id)), { reloaded: id => notes?.people.reloaded(id) }),
+    // drop: with no note yet there can still be cached screenshots and set-aside copies of hers, notes' and keywords' (the data map's watch-screens row follows this one).
+    'watch-notes': { ...files(watchRel, (id, around) => watch ? watch.forgetCharacter(id, around) : plainRemove(watchRel(id), around),
+      { putBack: (id, around) => watch ? watch.notes.putBack(id, around) : plainRemove(watchRel(id), around), reloaded: id => watch?.texts.forget(id) }), drop: (id: string) => watch ? watch.forgetCharacter(id) : asides(watchRel(id)) },
+    hands: files(handsRel, (id, around) => hands ? hands.forget(id, around) : plainRemove(handsRel(id), around)),
+    'our-things': files(thingsRel, (id, around) => ourThings ? ourThings.forget(id, around) : plainRemove([...thingsRel(id), ...thingsFolder(id)], around), { folders: thingsFolder }),
+    'people-things': files(peopleRel, (id, around) => notes ? notes.people.forgetCharacter(id, around) : plainRemove(peopleRel(id), around), { reloaded: id => notes?.people.reloaded(id) }),
     'ambient-transcripts': ambient ? scopePort({
       capture: scope => ambient.recycleCopy(scope),
-      remove: scope => ambient.forgetScope(scope),
+      remove: (scope, _captured, check) => ambient.forgetScope(scope, check),
       restore: (scope, captured) => ambient.recycleRestore(scope, captured as AmbientScopePart),
     }) : null,
     'text-invitations': textInvitations ? journalPort(textInvitations) : null,
     'special-day': specialDay ? characterPort({
-      capture: async id => specialDay.recycleCopy(id),
-      remove: id => specialDay.forgetCharacter(id),
-      restore: (id, captured) => specialDay.recycleRestore(id, captured),
+      capture: async id => known(specialDay, () => specialDay.recycleCopy(id)),
+      remove: async (id, _captured, check) => { atOnce(check && specialDay.recycleCopy(id), check); await specialDay.forgetCharacter(id); },
+      restore: async (id, captured, check) => { atOnce(check && specialDay.recycleCopy(id), check); await putOnDisk('special-day', specialDay, () => specialDay.recycleRestore(id, captured), () => specialDay.forgetCharacter(id)); },
     }) : null,
     keepsakes: keepsakes ? characterPort({
       capture: async id => keepsakes.recycleCopy(id),
-      remove: id => keepsakes.forgetCharacter(id),
-      restore: (id, captured) => keepsakes.recycleRestore(id, captured),
+      remove: async (id, _captured, check) => { atOnce(check && keepsakes.recycleCopy(id), check); await keepsakes.forgetCharacter(id); },
+      restore: async (id, captured, check) => { atOnce(check && keepsakes.recycleCopy(id), check); await putOnDisk('keepsakes', keepsakes, () => keepsakes.recycleRestore(id, captured), () => keepsakes.forgetCharacter(id)); },
     }) : null,
     // Her own earlier entries ride inside the new one, byte for byte, and go back into the bin under their own ids and times.
     'recycle-bin': characterPort({
       capture: async id => { const entries = await bin.rawEntries(id); return entries.length ? { entries } : null; },
       remove: async (id, captured) => {
         const ids = (captured as { entries?: { id: string }[] } | null)?.entries?.map(entry => entry.id) ?? bin.summaries(id).map(entry => entry.id);
-        for (const entryId of ids) await bin.remove(entryId);
+        for (const entryId of ids) await bin.remove(entryId, true);
       },
+      isBack: async (id, kept) => { const entries = (kept as { entries?: { raw: RecycleRawEntry }[] } | null)?.entries; return Array.isArray(entries) && bin.settled(id, entries.map(entry => entry?.raw)); },
       restore: async (id, captured) => {
         const entries = (captured as { entries?: { raw: RecycleRawEntry }[] } | null)?.entries;
         if (!Array.isArray(entries)) throw new Error('回收站里这一项的数据不完整，原文件已保留。');
@@ -228,13 +293,14 @@ export function recycleRegistry(s: RecycleStores): RecycleRegistry {
       capture: async id => cards.recycleCopy(id),
       remove: nothing, // the host removes the card itself (CharacterResponseService.remove)
       restore: async (id, captured) => { await cards.recycleRestore(id, captured); },
+      room: () => cards.assertRoom(),
     }) : null,
     'character-response': responses ? characterPort({
       capture: async id => responses.recycleCopy(id),
       remove: nothing, // goes with the card
       restore: (id, captured) => responses.recycleRestore(id, captured),
     }) : null,
-    'character-avatars': files(avatarRel, id => avatars && UUID.test(id) ? avatars.remove(id) : plainRemove(avatarRel(id))),
+    'character-avatars': files(avatarRel, (id, around) => avatars && UUID.test(id) ? avatars.remove(id, around) : plainRemove(avatarRel(id), around)),
   };
 }
 
@@ -257,6 +323,8 @@ export interface RecycleHostDeps {
   change<T>(kind: RecycleEntryKind | 'delete-character', characterId: string, run: () => Promise<T>): Promise<T>;
   /** After any change: the windows read the bin again (and what came back). */
   changed?(kind: RecycleEntryKind, characterId: string): void;
+  /** Something left its place (deleted, or replaced by what was found back): what she already read of it has to leave her too (read-gone.ts). */
+  gone?(kind: RecycleEntryKind, characterId: string): void;
 }
 
 const day = (ms: number) => { const date = new Date(ms); return `${date.getMonth() + 1}月${date.getDate()}日`; };
@@ -267,7 +335,6 @@ export function memoryPartTold(outcome: unknown): { replaced: RecycleSummaryView
   const said = Array.isArray(value.said) ? value.said.filter((code): code is RecycleRestoreSaid => code === 'people-newer-decision') : [];
   return { replaced, ...(said.length ? { said } : {}) };
 }
-const NOT_THERE ='回收站里没有这一项（可能已经找回或到期清理了）。';
 
 export interface RecycleHost {
   view(): RecycleBinView;
@@ -285,13 +352,13 @@ export interface RecycleHost {
   recycled<T>(take: () => Promise<ItemTake | null> | ItemTake | null, remove: () => Promise<T> | T, removed?: (result: T) => boolean, entered?: (entry: RecycleSummaryView) => void): Promise<T>;
   restore(entryId: unknown): Promise<{ restored: RecycleSummaryView; failed: string[]; replaced: RecycleSummaryView | null; said?: RecycleRestoreSaid[] }>;
   deleteForGood(entryId: unknown): Promise<void>;
-  setDays(days: unknown): Promise<number>;
+  setDays(days: unknown, deleteNow?: unknown): Promise<number>;
 }
 
 export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
   const characterPorts = (removeCard: () => Promise<void> = () => Promise.reject(new Error('角色卡只能从角色页删除。'))) => {
     const stores = deps.stores();
-    return { bin: stores.bin, registry: recycleRegistry(stores), providerScopes: (id: string) => deps.providerScopes(id),
+    return { bin: stores.bin, registry: recycleRegistry(stores, id => deps.providerScopes(id)), providerScopes: (id: string) => deps.providerScopes(id),
       removeCard: () => removeCard(), cardExists: (id: string) => deps.cardExists(id) };
   };
   // An entry whose thing still lives in its own list (the moving memory stays there after "删掉这一件") is finished there when it expires.
@@ -303,8 +370,11 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
       await moving.store.dropVersion({ characterId: summary.characterId, providerScope: value.providerScope }, value.chosenAt);
   };
   deps.bin.finalize = finalize;
+  deps.bin.cleaner = (part, data) => { const taken = HEARD_ENTRIES.includes(part) ? deps.stores().listen?.core.taken : null; return taken ? withoutTaken(part, data, taken) : null; };
+  onHeardTaken(() => void deps.bin.clean().catch(() => undefined));
   const ensureFinalize = () => deps.bin;
   const told = (kind: RecycleEntryKind, characterId: string) => { try { deps.changed?.(kind, characterId); } catch { /* Status only. */ } };
+  const left: typeof told = (kind, characterId) => { told(kind, characterId); try { deps.gone?.(kind, characterId); } catch { /* It is gone all the same. */ } };
 
   return {
     view: () => { const b = ensureFinalize(); return { days: b.retentionDays, entries: b.ready ? b.summaries() : [], ready: b.ready }; },
@@ -312,7 +382,7 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
     deleteCharacter: (characterId, forgetMemories, removeCard) => deps.change('delete-character', characterId, async () => {
       ensureFinalize();
       const outcome = await recycleCharacter(characterId, deps.characterName(characterId), forgetMemories, characterPorts(removeCard));
-      told('character', characterId);
+      left('character', characterId);
       return outcome;
     }),
 
@@ -328,8 +398,8 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
         // L-01 #3: the merged names only this note wrote (the prune after it clears them); notes that cannot be told are not pruned either.
         const peopleJoined = await notes.people?.joinedClearedWith(scope.characterId, [note.recordId]).catch(() => []) ?? [];
         const entry = await stores.bin.put({ characterId: scope.characterId, characterName: deps.characterName(scope.characterId), part: 'memory-note', count: 1,
-          label: `${day(note.segmentAt)}那段聊天的笔记` }, { kind: 'memory-note', providerScope: scope.providerScope, part, keyword, ...(peopleJoined.length ? { peopleJoined } : {}) });
-        try { const state = await notes.deleteNote(recordId); told('memory-note', scope.characterId); return state; }
+          label: `${day(note.segmentAt)}那段聊天的笔记` }, { kind: 'memory-note', providerScope: scope.providerScope, ...await plansOfNote(stores, scope, note.recordId), part, keyword, ...(peopleJoined.length ? { peopleJoined } : {}) });
+        try { const state = await notes.deleteNote(recordId); left('memory-note', scope.characterId); return state; }
         catch (error) { await stores.bin.discard(entry.id).catch(() => {}); throw error; }
       });
     },
@@ -342,10 +412,11 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
         if (!shown) return moving.view(scope);
         if (!stores.bin.ready) throw new Error('回收站还没准备好，这一件没有删，稍后再试。');
         const entry = await stores.bin.put({ characterId: scope.characterId, characterName: deps.characterName(scope.characterId), part: 'moving-memory', count: 1,
-          label: `最打动她的那一件（${shown.date}）` }, { kind: 'moving-memory', providerScope: scope.providerScope, chosenAt });
+          label: `最打动她的那一件（${shown.date}）` }, { kind: 'moving-memory', providerScope: scope.providerScope, chosenAt,
+          version: moving.store.current(scope) }); // its words ride along, as her note's do: 「允许记录」 off empties the list the entry points into
         const deleted = await moving.store.deleteCurrent(scope, chosenAt).catch(error => { void stores.bin.discard(entry.id).catch(() => {}); throw error; });
         if (!deleted) await stores.bin.discard(entry.id).catch(() => {});
-        else told('moving-memory', scope.characterId);
+        else left('moving-memory', scope.characterId);
         return moving.view(scope);
       });
     },
@@ -361,7 +432,7 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
         const keyword = await stores.keywords?.entry(copy.characterId, note.id).catch(() => null) ?? null;
         const entry = await stores.bin.put({ characterId: copy.characterId, characterName: deps.characterName(copy.characterId), part: 'listen-note', count: 1,
           label: `一起听的一条笔记（${day(note.startedAt)}）` }, { kind: 'listen-note', part: copy.part, keyword });
-        try { const view = listen.deleteNote(id); told('listen-note', copy.characterId); return view; }
+        try { const view = listen.deleteNote(id); left('listen-note', copy.characterId); return view; }
         catch (error) { await stores.bin.discard(entry.id).catch(() => {}); throw error; }
       });
     },
@@ -379,21 +450,19 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
       catch (error) {
         // T-615 I2: taken out again only when nothing went (a fresh copy is exactly the kept one); otherwise it is now the only copy of what did go.
         if (await nothingWent(async () => (await take())?.data ?? null, item.data)) await stores.bin.discard(entry.id).catch(() => {});
-        else told(item.kind, item.characterId);
+        else left(item.kind, item.characterId);
         throw error;
       }
       if (removed && !removed(result)) await stores.bin.discard(entry.id).catch(() => {});
-      else { told(item.kind, item.characterId); try { entered?.(entry); } catch { /* status only */ } }
+      else { left(item.kind, item.characterId); try { entered?.(entry); } catch { /* status only */ } }
       return result;
     },
 
     restore: async entryId => {
-      const b = ensureFinalize();
-      const summary = typeof entryId === 'string' ? b.summaries().find(item => item.id === entryId.toLowerCase()) : undefined;
-      if (!summary) throw new Error(NOT_THERE);
+      const summary = await ensureFinalize().forPress(entryId, true);
       if (summary.part === 'chat' || summary.part === 'profile') {
         const outcome = await deps.restoreMemoryPart(summary.id);
-        told(summary.part, summary.characterId);
+        left(summary.part, summary.characterId);
         return { restored: summary, failed: [], ...memoryPartTold(outcome) }; // L-01 #4: the newer profile it swapped into the bin reaches the window too
       }
       return deps.change(summary.part, summary.characterId, async () => {
@@ -413,64 +482,19 @@ export function createRecycleHost(deps: RecycleHostDeps): RecycleHost {
           await stores.bin.remove(summary.id);
           outcome = { restored: summary, failed: [], replaced, ...(said.length ? { said } : {}) };
         }
-        told(summary.part, summary.characterId);
+        left(summary.part, summary.characterId);
         return outcome;
       });
     },
 
     deleteForGood: async entryId => {
       const b = ensureFinalize();
-      const summary = typeof entryId === 'string' ? b.summaries().find(item => item.id === entryId.toLowerCase()) : undefined;
-      if (!summary) throw new Error(NOT_THERE);
+      const summary = await b.forPress(entryId, false);
       await deps.change(summary.part, summary.characterId, () => b.deleteForGood(summary.id));
       told(summary.part, summary.characterId);
     },
 
-    setDays: async days => { const value = await ensureFinalize().setRetentionDays(days); return value; },
+    setDays: async (days, deleteNow) => { const value = await ensureFinalize().setRetentionDays(days, deleteNow); return value; },
   };
 }
 
-/**
- * The control window's IPC (control window only). Everything returns the bin's view: names, kinds, counts, times. 「永久删除」 is here and
- * nowhere else: the agent channel can list and find back, never delete for good.
- */
-export function registerRecycleIpc(host: (method: string, operation: (...args: any[]) => unknown) => void, recycle: () => RecycleHost | null): void {
-  const get = () => { const value = recycle(); if (!value) throw new Error('回收站还没准备好，稍后再试。'); return value; };
-  const empty: RecycleBinView = { days: 7, entries: [], ready: false };
-  host('getRecycleBin', () => recycle()?.view() ?? empty);
-  host('restoreRecycleEntry', async (id: unknown) => {
-    const outcome = await get().restore(id);
-    return { view: get().view(), failed: outcome.failed.length > 0, replaced: !!outcome.replaced, failedNames: recycleRowLabels(outcome.failed), said: outcome.said ?? [] }; // 2026-11-26: the names (data map labels) of what did not come back, and what the restore has to tell
-  });
-  host('deleteRecycleEntryForGood', async (id: unknown) => { await get().deleteForGood(id); return get().view(); });
-  host('setRecycleBinDays', async (days: unknown) => { await get().setDays(days); return get().view(); });
-}
-
-/**
- * Whether finding an entry of this kind back closes the shown profile first (main.ts activates it again after). The I-144 kinds did; of the
- * I-144b kinds only the profile's own (its file is written back); plans need the profile open (「允许记录」 is read from it), and a chat
- * record or a transcript can bring plans back with it.
- */
-export function recycleSuspendsProfile(kind: RecycleEntryKind | 'delete-character'): boolean {
-  return ['memory-note', 'moving-memory', 'listen-note', 'profile-entry', 'diary-day', 'diary-all'].includes(kind);
-}
-
-/**
- * I-144b: 「清除她记得的歌」 (the control window) and the agent channel's clear_song_memory go through the bin. Same shape as the channel's song
- * bridge: the undo it offers finds the entry back (and is a no-op once the entry has been found back or has expired).
- */
-export function songsThroughBin(recycle: () => RecycleHost | null, stores: () => RecycleStores, characterId: () => string):
-  { count(): Promise<number>; clear(): Promise<{ count: number; restore(): Promise<void> }> } {
-  return {
-    count: async () => { const songs = stores().songs, id = characterId(); return songs && id ? songs.count(id) : 0; },
-    clear: async () => {
-      const host = recycle(), s = stores(), songs = s.songs, id = characterId();
-      if (!host || !songs || !id) throw new Error('回收站还没准备好，她记得的歌没有清除，稍后再试。');
-      let entryId: string | null = null;
-      const outcome = await host.recycled(() => takeSongs(s, id), () => songs.clear(id), result => result.count > 0, entry => { entryId = entry.id; });
-      return { count: outcome.count, restore: async () => {
-        if (entryId && host.view().entries.some(entry => entry.id === entryId)) await host.restore(entryId);
-      } };
-    },
-  };
-}

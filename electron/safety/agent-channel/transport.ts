@@ -8,7 +8,8 @@ export interface AgentServerHandlers {
   /** Current token, or null when the channel is off (every login then fails). */
   token(): string | null;
   list(): unknown;
-  call(tool: unknown, args: unknown): Promise<AgentCallResult>;
+  /** `use`: the call frame's optional `use` field as sent (the assistant shim's tool_use id); other handlers ignore it. */
+  call(tool: unknown, args: unknown, use?: unknown): Promise<AgentCallResult>;
   authFailed?(): void;
   connections?(count: number): void;
 }
@@ -133,7 +134,7 @@ export class AgentChannelServer {
       recent.push(now);
       if (frame.t === 'list') { send({ t: 'result', id, ok: true, result: this.handlers.list() }); return; }
       busy = true;
-      void this.handlers.call(frame.tool, frame.args).catch((): AgentCallResult => ({ ok: false, error: { code: 'failed', message: '操作失败。' } }))
+      void this.handlers.call(frame.tool, frame.args, frame.use).catch((): AgentCallResult => ({ ok: false, error: { code: 'failed', message: '操作失败。' } }))
         .then(result => {
           busy = false;
           try { send({ t: 'result', id, ...result }); }

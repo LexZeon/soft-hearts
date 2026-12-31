@@ -3,10 +3,12 @@
 // and src/wiring/*.ts, tests/helpers/renderer-source.ts) by its name or by the call that registers it, and run in a sandbox with
 // fakes, so the check follows the code when it moves. Added where a mutation of src/main.ts made no test fail (the record lists them).
 import { test } from 'node:test';
+import { boxHoldsDraft, giveWordsBack } from '../src/brain/send-guard';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { rendererSource } from './helpers/renderer-source';
+import { whatIsOnWords } from '../src/senses/what-is-on-words';
 
 const source = rendererSource();
 const ast = ts.createSourceFile('renderer.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -67,15 +69,15 @@ test('a committed comment becomes a chat row in the control window only', () => 
 });
 
 /** applyRuntime with recording fakes; returns what it touched. */
-function applyRuntimeWith(isPet: boolean, next: Record<string, unknown>) {
+function applyRuntimeWith(isPet: boolean, next: Record<string, unknown>, sound: unknown = null) {
   const inputs = new Map<string, { checked: boolean }>(), texts = new Map<string, string>(), sharing: unknown[] = [], looks: unknown[] = [], cleared: unknown[][] = [];
   const names = {
     isPet, runtime: { voiceInput: false, screenSharing: false, cameraSharing: false, voiceOwner: null, cameraOwner: null }, visionRuntime: { supported: true, status: '' },
     screenSharingOptions: { update: (value: unknown) => sharing.push(value) }, lookButton: { update: (value: unknown) => looks.push(value) }, lookMeButton: { update: (value: unknown) => looks.push(value) },
-    petUI: null, mediaInput: null, clearChat: (...args: unknown[]) => cleared.push(args), uiText, uiTemplate,
+    petUI: null, mediaInput: null, ambientAudioController: sound ? { facts: { capture: sound } } : null, followers: new Set(), whatIsOnWords, clearChat: (...args: unknown[]) => cleared.push(args), uiText, uiTemplate,
     $: (id: string) => { if (!inputs.has(id)) inputs.set(id, { checked: false }); return inputs.get(id); }, text: (id: string, value: string) => texts.set(id, value),
   };
-  const sandbox = run(fn('applyRuntime'), names);
+  const sandbox = run([fn('applyRuntime'), fn('showWhatIsOn'), fn('whatIsOnFacts')].join('\n'), names);
   sandbox.applyRuntime({ voiceInput: false, screenSharing: false, cameraSharing: false, voiceOwner: null, cameraOwner: null, ...next });
   return { inputs, texts, sharing, looks, cleared, runtime: sandbox.runtime };
 }
@@ -90,6 +92,10 @@ test('the switches, the privacy lines and the sharing options show only what the
   const voice = applyRuntimeWith(false, { voiceInput: true });
   assert.deepEqual(['runtime-voice', 'runtime-screen', 'runtime-camera', 'runtime-camera-images'].map(id => voice.inputs.get(id)?.checked), [true, false, false, false]);
   assert.equal(voice.texts.get('privacy-indicator'), '语音输入已开启');
+  // 2026-12-30: the computer's sound has no switch in this window; it was captured while these lines said everything was off.
+  const sound = applyRuntimeWith(false, {}, { slots: { 'system-audio': { dance: true }, microphone: null } });
+  assert.equal(sound.texts.get('privacy-indicator'), '电脑的声音已开启'); assert.match(sound.texts.get('privacy-state')!, /另外开着：电脑的声音/u);
+  assert.deepEqual([(sound.inputs.get('header-sense-dot') as unknown as { hidden: boolean }).hidden, (off.inputs.get('header-sense-dot') as unknown as { hidden: boolean }).hidden], [false, true]);
   const pet = applyRuntimeWith(true, { screenSharing: true });
   assert.equal(pet.inputs.size, 0, 'the pet window has no privacy switches to set');
   assert.equal(pet.texts.size, 0);
@@ -103,7 +109,7 @@ test('her look-line is shown only on the visible pet, with an empty box and no r
       isPet: true, hostVisible: true, activeChat: null, shownInitiatives: new Set<string>(), activeVisionSpeechId: null, initiativeGeneration: 0, provisionalInitiative: null,
       heldLines: { vision: () => false }, speech: { stop: () => record.push('stop'), speak: async () => {} }, settings: { voice: { enabled: false } },
       petUI: { showAnswer: () => { record.push('show'); return {}; }, hideAnswer: () => {}, finishAnswer: () => {} },
-      $: () => ({ value: '' }), formatVisionPresentation: (m: { text: string }) => m.text, retractInitiative: () => {}, rememberInitiative: () => {}, endReplySpeech: () => {},
+      boxHoldsDraft, $: () => ({ value: '' }), formatVisionPresentation: (m: { text: string }) => m.text, retractInitiative: () => {}, rememberInitiative: () => {}, endReplySpeech: () => {},
       prepareVisionDelivery: async () => {}, window: { desktop: { cancelVisionInitiative: async () => { record.push('cancel'); }, updatePetReply: async () => {}, ackVisionInitiative: async () => {} } },
       ...over,
     };
@@ -116,6 +122,18 @@ test('her look-line is shown only on the visible pet, with an empty box and no r
   assert.deepEqual(outcome({ activeChat: 'r1' }), ['cancel']);
   assert.deepEqual(outcome({ $: () => ({ value: '在打字' }) }), ['cancel']);
   assert.deepEqual(outcome({ isPet: false }), [], 'the control window never shows it');
+});
+
+test('a small line of hers waits while the user writes, and not for words a failed send put back', () => {
+  const box = { value: '' };
+  const free = (over: Record<string, unknown> = {}): boolean => run(`${fn('herLineFree').replace(/^export /u, '')}\nvar free = herLineFree();`,
+    { hostVisible: true, document: { hidden: false }, activeChat: null, composing: false, boxHoldsDraft, $: () => box, ...over }).free;
+  assert.equal(free(), true);
+  for (const over of [{ hostVisible: false }, { document: { hidden: true } }, { activeChat: 'r1' }, { composing: true }]) assert.equal(free(over), false, JSON.stringify(over));
+  giveWordsBack(box, '刚才没发出去的话');
+  assert.equal(free(), true, 'put back and left alone');
+  box.value += '，再加一句';
+  assert.equal(free(), false, 'the user goes on with it');
 });
 
 test('the page hidden or the window hidden drops the draft\'s screen snapshots', () => {
@@ -179,8 +197,8 @@ test('the 100 ms pointer tick reads the cursor only with follow-mouse on, and he
 test('voice conversation events of an older row, an unknown group or another reply change nothing', () => {
   const calls: string[] = [];
   const nodes: { textContent: string }[] = [];
-  const sandbox = run(`${fn('receiveVoiceConversation')}\n${setters('history', 'voiceSpeechReady')}`, {
-    voiceContinuationStatus: null, windowKind: 'controls', callControls: null, voiceSpeechReady: null, voiceUiGroups: new Map(), voiceReplyIds: new Set<string>(),
+  const sandbox = run(`${fn('dropHeld')}\n${fn('receiveVoiceConversation')}\n${setters('history', 'voiceSpeechReady')}`, {
+    voiceContinuationStatus: null, windowKind: 'controls', callControls: null, voiceSpeechReady: null, voiceUiGroups: new Map(), voiceReplyIds: new Set<string>(), mediaInput: null,
     history: [], trimReplyHistory: (h: unknown[]) => h, text: () => {}, uiText,
     addMessage: (_role: string, content: string) => { const node = { textContent: content }; nodes.push(node); return node; },
     beginChat: (chat: { id: string }) => calls.push(`begin ${chat.id}`), onStream: (event: { id: string }) => calls.push(`stream ${event.id}`),
@@ -198,20 +216,21 @@ test('voice conversation events of an older row, an unknown group or another rep
   assert.deepEqual(calls, ['begin r1', 'stream r1']);
 });
 
-test('the windows\' chat channel ignores another card context and a speech-ended of an older reading', () => {
+test('the windows\' chat channel: her talk is shared for the same character only, a clear always counts, a speech-ended of an older reading does not', () => {
   const posts: unknown[] = [], ended: unknown[][] = [], cleared: unknown[][] = [];
   const names = {
-    chatContext: () => '3:akiko', chatChannel: { postMessage: (m: unknown) => posts.push(m) }, history: [], activeChat: null, activeUser: null, reply: '', chatOwner: null,
+    chatWho: () => 'akiko', chatChannel: { postMessage: (m: unknown) => posts.push(m) }, history: [], activeChat: null, activeUser: null, reply: '', chatOwner: null,
     ordinaryReplyPresentation: { id: 'r1', context: 'new' }, finishReplySpeechPresentation: (...args: unknown[]) => ended.push(args),
     clearChat: (...args: unknown[]) => cleared.push(args), replyPresentation: { close: () => {} },
     refilledRowsFor: () => undefined, // 边说边演: no grey lines in this fixture
   };
   const sandbox = run(fn('receiveChat'), names);
-  sandbox.receiveChat({ type: 'request-state', context: '2:akiko' });
-  sandbox.receiveChat({ type: 'clear', context: '2:akiko' });
-  assert.deepEqual(posts, [], 'another card context gets no answer');
-  assert.deepEqual(cleared, [], 'another card context clears nothing');
-  sandbox.receiveChat({ type: 'request-state', context: '3:akiko' });
+  sandbox.receiveChat({ type: 'request-state', context: 'gene' });
+  assert.deepEqual(posts, [], 'a window with another character gets no answer');
+  sandbox.receiveChat({ type: 'clear', greeting: true, context: 'gene' });
+  sandbox.receiveChat({ type: 'clear', greeting: true, context: 'akiko' });
+  assert.deepEqual(cleared, [[false, false, false], [false, true, false]], 'both clear; only the same character greets');
+  sandbox.receiveChat({ type: 'request-state', context: 'akiko' });
   assert.equal(posts.length, 1);
   sandbox.receiveChat({ type: 'speech-ended', id: 'r1', replyContext: 'old' });
   assert.deepEqual(ended, [], 'an older reading of the same reply does not end the current one');
@@ -238,20 +257,25 @@ test('the recycle bin\'s 「最近删除的」 under the profile and the memoria
   // Found by the 11-17 candidate smoke: the companion window built both panels with the recycle API and its first getRecycleBin was refused
   // ("请求来源未授权") at every start. The companion window gets no list; the control window keeps it.
   const mount = (isPet: boolean) => {
-    const got: { profile?: unknown; memorials?: unknown } = {};
+    const got: { profile?: unknown; memorials?: unknown; api?: unknown } = {};
+    const companionApi = { tag: 'companion' };
     const desktop = { tag: 'desktop' };
     const element = () => ({ hidden: false, onclick: null, addEventListener: () => {} });
     run(`${fn('mountUserProfile')}\nmountUserProfile();`, {
       isPet, window: { desktop }, characterState: { activeId: 'gene' }, notify: () => {}, closeProfileForNotice: () => {}, $: element,
-      UserProfilePanel: class { constructor(...args: unknown[]) { got.profile = args[5]; } setMemorials() {} refreshMemorials() {} },
+      UserProfilePanel: class { constructor(...args: unknown[]) { got.api = args[2]; got.profile = args[5]; } setMemorials() {} refreshMemorials() {} setWaitForAnswer() {} setElsewhere() {} },
+      companionProfile: () => ({ api: companionApi, elsewhere: {} }), // src/memory/companion-profile.ts: tests/nickname-small-window.test.ts
+      WaitForAnswerSection: class {}, document: {}, waitForAnswer: null, settings: {}, save: async () => {}, // I-304's switch there: tests/i304-wait-answer-setting.test.ts
       TextMemorialPanel: class { constructor(...args: unknown[]) { got.memorials = args[2]; } },
     });
-    return { got, desktop };
+    return { got, desktop, companionApi };
   };
   const pet = mount(true);
+  assert.equal(pet.got.api, pet.companionApi, 'the companion window\'s page is given the ports without the control window\'s calls'); // no-pet-ok: this test's existing name
   assert.equal(pet.got.profile, undefined, 'the pet window\'s profile panel gets no recycle API');
   assert.equal(pet.got.memorials, undefined, 'the pet window\'s memorials get no recycle API');
   const controls = mount(false);
+  assert.equal(controls.got.api, controls.desktop);
   assert.equal(controls.got.profile, controls.desktop, 'the control window keeps the list under the profile');
   assert.equal(controls.got.memorials, controls.desktop, 'the control window keeps the list under the memorials');
 });
@@ -265,7 +289,38 @@ test('I-174: a press or a key does not cut the line she is saying; the host is t
     initiativeGeneration: 0, textMemorialOffer: null, activeMemorialSpeechId: 'memorial', activeVisionSpeechId: 'her-line', provisionalInitiative: { id: 'p' },
     // no-pet-ok: petUI is the renderer's existing name
     speech: { stop: () => done.push('speech stopped') }, petUI: { hideAnswer: () => done.push('hidden'), hideAnswerFor: () => done.push('hidden') },
-    lastProactiveInput: -Infinity, performance: { now: () => 1000 }, window: { desktop: { noteVisionUserActivity: async () => { done.push('host told'); } } } });
+    tellActivity: () => { done.push('host told'); } }); // tellActivity: src/senses/activity-note.ts (tests/touch-speech-waits.test.ts)
   sandbox.handler();
   assert.deepEqual(done, ['host told'], 'her line goes on (before: stopped and hidden)');
+});
+
+// 2026-12-21 (docs/claude/2026-12-21-reading-settled.md): the reading facts between this window and the host.
+test('the host ended a reading: it ends here with the held reply of that id, and this window sends nothing back', () => {
+  const log: string[] = [], quiet = () => ({ cancel() {}, over() {} });
+  const sandbox = run('var voiceSpeechReady = { replyId: "r" }; function setVoiceSpeechReady(value) { voiceSpeechReady = value; } var handler = ' + argumentOf('window.desktop.onReplySpeechCancelled').getText(ast) + ';', {
+    speechBeats: quiet, bubbleFollow: quiet, mediaInput: null, ordinaryReplyPresentation: null, finishReplySpeechPresentation() {}, readingStops: { hostEnded: (id: string) => { log.push('ended ' + id); } }, speech: { stop: () => log.push('told the host') } });
+  sandbox.handler('other'); assert.equal(sandbox.voiceSpeechReady?.replyId, 'r');
+  sandbox.handler('r'); assert.equal(sandbox.voiceSpeechReady, null); assert.deepEqual(log, ['ended other', 'ended r']);
+});
+
+test('a finished reply held for its bubble: the host is told it is held, and why when it is dropped before it is read', () => {
+  const log: unknown[][] = [];
+  const names = { voiceContinuationStatus: null, windowKind: 'controls', callControls: null, activeChat: null, replyPresentation: null, voiceUiGroups: new Map([['e\0g', {}]]), voiceReplyIds: new Set(['r']), shown: () => true, settings: { voice: { enabled: true } },
+    speechDropWhy: () => null, reportReadingDropped: (_api: unknown, why: string, id: string) => { log.push(['dropped', why, id]); }, window: { desktop: { noteReplySpeechHeard: async (...args: unknown[]) => { log.push(args); } } }, speech: { stop: (why: string) => log.push(['stop', why]) } };
+  const sandbox = run('var voiceSpeechReady = { replyId: "r", epoch: "e", presentationReady: false }; function setVoiceSpeechReady(value) { voiceSpeechReady = value; }\n' + fn('dropHeld') + '\n' + fn('receiveVoiceConversation'), names);
+  sandbox.receiveVoiceConversation({ type: 'speech', owner: 'controls', epoch: 'e', groupId: 'g', replyId: 'r', text: '好呀。' });
+  assert.deepEqual(log, [['r', -1, 'held']]); assert.ok(sandbox.voiceSpeechReady.pendingSpeech);
+  log.length = 0; sandbox.receiveVoiceConversation({ type: 'cancelled', owner: 'controls', epoch: 'e', groupId: 'g' });
+  assert.deepEqual(log, [['dropped', 'chat-busy', 'r'], ['stop', 'superseded']]); assert.equal(sandbox.voiceSpeechReady, null);
+});
+
+test('the next line is with her: what was said about the one before it goes, another failure stays', () => {
+  let started: (chat: Record<string, unknown>) => void = () => { throw Error('nobody listens'); };
+  const settled: string[] = [], begun: string[] = [], quiet = () => {};
+  const page = run(fn('wireChatStream'), { window: { desktop: { onStream: quiet, onReplyRhythm: quiet, onPauseTalk: quiet, onCompanionCommandView: quiet, onChatStarted: (listener: typeof started) => { started = listener; } } },
+    immersiveNotice: { settle: (from: string) => { settled.push(from); } }, beginChat: (chat: { id: string }) => { begun.push(chat.id); }, beginReadoutControl: quiet, readingVoices: { own: quiet }, isPet: false, // no-pet-ok: the companion window flag
+    onStream: quiet, replyPresentation: {}, wireReplyReveal: quiet, bubbleFollow: {}, presentCompanionCommand: quiet, labelReplySpeaker: quiet });
+  page.wireChatStream();
+  started({ id: 'stop-reading', readoutControl: true }); assert.deepEqual(settled, [], 'a word to stop the reading is no line to her');
+  started({ id: 'second' }); assert.deepEqual([settled, begun], [['chat'], ['second']]);
 });

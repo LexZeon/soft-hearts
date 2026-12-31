@@ -12,6 +12,7 @@ import { syntheticFrame } from '../electron/senses/pose/pipeline';
 import { startPoseWorker, type WorkerEnd } from '../electron/senses/pose/worker';
 import { KILL_WAIT_MS, QUIT_GRACE_MS, STOP_GRACE_MS, WorkerExits } from '../electron/senses/pose/worker-exit';
 import { createPoseQuitGate, POSE_QUIT_LIMIT_MS } from '../electron/senses/pose/quit-gate';
+import { until } from './helpers/until';
 
 // ---------------------------------------------------------------- a runtime whose runs can be held open
 
@@ -160,7 +161,7 @@ test('worker "stop" with a frame in flight: frames stop, the frame finishes, ses
   const log: string[] = [];
   const fake = heldOrt(log);
   const r = workerRig(t, fake, log);
-  for (let i = 0; i < 400 && !r.toHost.length; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  await until(() => r.toHost.length);
   assert.equal(r.toHost[0]?.type, 'ready');
   r.send({ type: 'port' }, [r.sensor]);
   fake.hold();
@@ -197,7 +198,7 @@ test('worker "stop" before anything was loaded ends at once; a CPU failure relea
   const cpuLog: string[] = [];
   const fake = heldOrt(cpuLog);
   const r = workerRig(t, fake, cpuLog, { prefer: 'cpu', dmlBad: true });
-  for (let i = 0; i < 400 && !r.toHost.length; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  await until(() => r.toHost.length);
   assert.equal(r.toHost[0]?.type, 'ready');
   r.send({ type: 'port' }, [r.sensor]);
   fake.failCpu();

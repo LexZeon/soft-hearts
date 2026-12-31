@@ -2,11 +2,14 @@
 // host sends plain views (shared/initiative/her-folder.ts). The switch turns on only through the host's native folder dialog: the renderer
 // never sends a path. A restore names an action id the host gave; opening only shows the folder (the host checks it is on).
 import {
-  HER_FOLDER_KEEP_DAYS, isHerFolderActionKind,
-  type HerFolderActionKind, type HerFolderActionView, type HerFolderNoteView, type HerFolderView,
+  HER_FOLDER_KEEP_DAYS, HER_FOLDER_REFUSALS, isHerFolderActionKind,
+  type HerFolderActionKind, type HerFolderActionView, type HerFolderNoteView, type HerFolderRefusal, type HerFolderView,
 } from '../../shared/initiative/her-folder';
 import type { HerFolderControlRequest, HerOwnFolderView } from '../../shared/initiative/her-own-folder';
+import type { LeftRequest } from '../../shared/initiative/left-with-her';
 import { uiText } from '../foundation/ui-language';
+import { focusBack } from '../foundation/focus-back';
+import { LeftWithHerBox } from './left-with-her-box';
 
 type Tr = (source: string, ...values: readonly unknown[]) => string;
 
@@ -57,7 +60,7 @@ export interface HerFolderPanelPorts {
   restore(actionId: string): Promise<HerFolderView>;
   open(): Promise<boolean>;
   /** I-247: the switch that lets her ask, and 收回 (the host's restore call carries them: the preload may not grow). */
-  control?(request: HerFolderControlRequest): Promise<HerFolderView>;
+  control?(request: HerFolderControlRequest | LeftRequest): Promise<HerFolderView>;
   changed(callback: (view: HerFolderView) => void): () => void;
   error(message: string): void;
 }
@@ -75,11 +78,15 @@ export class HerFolderPanel {
   private readonly askToggle: HTMLInputElement;
   private readonly ownLine: HTMLParagraphElement;
   private readonly revokeButton: HTMLButtonElement;
+  /** 寄放她这 (default off): in the page only while the host sends its part of the view. */
+  private readonly left: LeftWithHerBox;
   private view: HerFolderView | null = null;
   private busy = false;
+  private leftShown = false;
+  private recipientRevision = 0;
   private readonly unsubscribe: () => void;
 
-  constructor(root: HTMLElement, private readonly ports: HerFolderPanelPorts, private readonly doc: Doc = document) {
+  constructor(private readonly root: HTMLElement, private readonly ports: HerFolderPanelPorts, private readonly doc: Doc = document) {
     const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') => {
       const value = doc.createElement(tag); if (className) value.className = className; if (text) value.textContent = text; return value;
     };
@@ -118,18 +125,28 @@ export class HerFolderPanel {
     const recentHeading = el('h4', '', uiText('她最近做了什么'));
     this.list = el('ol', 'her-folder-actions');
     root.replaceChildren(heading, row, this.status, this.folder, this.actions, askRow, this.ownLine, this.revokeButton, recentHeading, this.list);
-    this.unsubscribe = ports.changed(view => { this.view = view; this.render(); });
+    this.left = new LeftWithHerBox(doc, async request => !!this.ports.control && await this.run(() => this.ports.control!(request)) && !!this.view?.left); // switched off meanwhile: not done, what was typed stays
+    this.unsubscribe = ports.changed(view => {
+      if (view.left?.who !== this.view?.left?.who) this.recipientRevision++;
+      this.view = view; this.render();
+    });
     this.render();
-    void ports.get().then(view => { this.view = view; this.render(); }, error => { this.ports.error(String(error)); this.render(); });
+    void ports.get().then(view => { if (!this.view) { this.view = view; this.render(); } }, error => { this.ports.error(String(error)); this.render(); });
   }
 
   dispose(): void { this.unsubscribe(); }
 
-  private async run(operation: () => Promise<HerFolderView>): Promise<void> {
-    if (this.busy) return;
+  /** True when it was done. */
+  private async run(operation: () => Promise<HerFolderView>): Promise<boolean> {
+    if (this.busy) return false;
     this.busy = true; this.render();
-    try { this.view = await operation(); }
-    catch (error) { this.ports.error(String(error instanceof Error ? error.message : error)); }
+    const revision = this.recipientRevision;
+    try {
+      const result = await operation();
+      if (revision === this.recipientRevision) this.view = result;
+      return true;
+    }
+    catch (error) { this.ports.error(String(error instanceof Error ? error.message : error)); return false; }
     finally { this.busy = false; this.render(); }
   }
 
@@ -164,6 +181,8 @@ export class HerFolderPanel {
     });
     if (!items.length) { const empty = this.doc.createElement('li'); empty.className = 'hint'; empty.textContent = uiText('还没有'); items.push(empty); }
     this.list.replaceChildren(...items);
+    if (view?.left) { this.left.render(view.left, this.busy); if (!this.leftShown) this.root.append(this.left.root); } else if (this.leftShown) this.left.root.remove();
+    this.leftShown = !!view?.left;
   }
 }
 
@@ -174,14 +193,29 @@ export function readHerFolderNote(value: unknown): HerFolderNoteView | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   if (v.kind !== 'her-folder-note' || v.version !== 1 || typeof v.noteId !== 'string' || !v.noteId || v.noteId.length > 120
-    || !isHerFolderActionKind(v.action) || typeof v.name !== 'string' || !v.name || v.name.length > 120 || (v.state !== 'open' && v.state !== 'gone')) return null;
-  return { kind: 'her-folder-note', version: 1, noteId: v.noteId, action: v.action, name: v.name, state: v.state };
+    || typeof v.name !== 'string' || v.name.length > 120 || (v.state !== 'open' && v.state !== 'gone')) return null;
+  const base = { kind: 'her-folder-note' as const, version: 1 as const, noteId: v.noteId, name: v.name, state: v.state as 'open' | 'gone' };
+  if (v.action === 'failed') return HER_FOLDER_REFUSALS.includes(v.why as HerFolderRefusal) ? { ...base, action: 'failed', why: v.why as HerFolderRefusal, ...(v.remove === true ? { remove: true } : {}) } : null;
+  return isHerFolderActionKind(v.action) && v.name ? { ...base, action: v.action } : null;
 }
 
 const NOTE_WORD: Readonly<Record<HerFolderActionKind, string>> = {
   created: '已放进她的文件夹：{0}', changed: '她改了文件夹里的：{0}', appended: '她接着写了：{0}', trashed: '已挪进她的回收站：{0}', restored: '已恢复：{0}',
 };
-export function herFolderNoteText(view: HerFolderNoteView, tr: Tr = uiText): string { return tr(NOTE_WORD[view.action], view.name); }
+// Why nothing was written, for the user (a reason not listed: an error).
+const FAILED_WORD: Partial<Record<HerFolderRefusal, string>> = {
+  partial: '原文件太长，她只看得到开头，没有整篇换掉', encoding: '原文件读不出文字，没有改它', missing: '文件夹打不开，或者要动的东西不在了', moved: '文件夹不在原来的位置了',
+  stale: '文件夹已经关掉或换过', size: '超过单个文件的大小上限', total: '超过文件夹的总量上限', name: '这个文件名不能用', extension: '这个文件名不能用',
+};
+/** The folder itself is the trouble: a button to open it would do nothing. */
+const NO_FOLDER: readonly unknown[] = ['moved', 'stale'];
+export function herFolderNoteText(view: HerFolderNoteView, tr: Tr = uiText): string {
+  if (view.action !== 'failed') return tr(NOTE_WORD[view.action], view.name);
+  if (!view.name) return tr('她这次想放的文件没写成');
+  // 'failed': the file may have changed before the error (its record is written after it), so neither way is claimed.
+  if (view.why === 'failed') return tr('出了错，没能确认有没有改成：{0}', view.name);
+  return tr(view.remove ? '没能挪进她的回收站：{0}（{1}）' : '没能写进她的文件夹：{0}（{1}）', view.name, tr(FAILED_WORD[view.why!] ?? '出了错'));
+}
 
 export interface HerFolderNotePorts {
   open(request: { noteId: string }): Promise<boolean>;
@@ -212,14 +246,23 @@ export class HerFolderNotes {
     button.className = 'take-me-there__button';
     button.textContent = uiText('打开她的文件夹');
     button.onclick = () => {
+      const back = focusBack(root, root.ownerDocument?.getElementById('chat-input')); // a disabled button loses the focus
       button.disabled = true;
       void this.ports.open({ noteId: view.noteId }).then(ok => { if (!ok) this.clear(); },
-        error => this.ports.error?.(String(error instanceof Error ? error.message : error))).finally(() => { button.disabled = false; });
+        error => this.ports.error?.(String(error instanceof Error ? error.message : error))).finally(() => {
+          button.disabled = false;
+          if (this.shown?.root !== root) back(); // the note is gone
+          else if (root.ownerDocument?.activeElement === root.ownerDocument?.body) button.focus?.({ preventScroll: true });
+        });
     };
-    root.append(text, button);
+    root.append(text, ...(NO_FOLDER.includes(view.why) ? [] : [button]));
     this.shown = { root, noteId: view.noteId };
     if (this.ports.prepend) container.prepend(root); else container.append(root);
   }
 
-  clear(): void { this.shown?.root.remove(); this.shown = null; }
+  clear(): void {
+    const root = this.shown?.root, back = focusBack(root, root?.ownerDocument?.getElementById('chat-input'));
+    root?.remove(); this.shown = null;
+    back();
+  }
 }

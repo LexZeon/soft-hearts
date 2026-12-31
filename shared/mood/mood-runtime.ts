@@ -12,6 +12,7 @@ import type { ReplyRhythmView } from '../brain';
 import type { IdleGestureView, IdleGestureWhy } from '../stage';
 import type { BoredomTimingWhy } from '../initiative';
 import type { ReplyLingerWhy } from '../brain';
+import type { WorryHush, WorryView } from '../behaviors/worried-look/worry';
 import type { TouchFeedWhy } from '../behaviors/touch-feed-effect/interface';
 import type { BlushWhy } from '../behaviors/blush/interface';
 import type { FeedCueView, FeedCueWhy } from '../initiative';
@@ -24,15 +25,27 @@ export interface MoodParameterIdentity { characterId: string; token: string }
 /** A retired direct contact only; it never invalidates the character/chat context. */
 export interface DirectContactCancellation extends MoodParameterIdentity { sessionId: string }
 
+/** I-309: she sits beside you at her own thing, since when. */
+export interface BesideView { readonly since: number }
+
 export interface MoodView {
   characterId: string;
   revision: number;
   token: string;
+  /**
+   * Round 3D (Codex T-1961): the conversation she is in, as an opaque key (electron/brain/conversation-key.ts: a hash with a salt of this run,
+   * never the archive's id). The same conversation keeps its key, a new one gets another; the stage keeps her replies' order per character and
+   * conversation with it (src/unbound/window-mode/window-turn-order.ts turnScope). Added by the host's wiring to the view the windows get;
+   * absent while a change of context is under way, and on the views of the others on the full-screen stage.
+   */
+  conversation?: string;
   developerMode: boolean;
   expressions: boolean;
   /** Transient native lifecycle notification, carried by the existing typed mood bridge. */
   directContactCancellation?: DirectContactCancellation;
   storageError?: string;
+  /** Her saved mood could not be read at this start and began again (electron/mood/mood-file.ts). */
+  startedOver?: true;
   parameters: MoodParameters;
   snapshot: MoodSnapshot;
   /** Separate host sidecar; never added to portable mood/card values. */
@@ -43,6 +56,12 @@ export interface MoodView {
   relationship?: RelationshipView;
   /** 她自己的生活 (electron/stage/her-life/host.ts): what she is doing while the user is away. State names and times only. */
   herLife?: HerLifeView;
+  /** By her own mark (electron/initiative/said-words/). Only while 自动表现 is on. */
+  beside?: BesideView;
+  /** I-313: you are in danger, or were tonight, and she is not calm herself (shared/behaviors/worried-look/worry.ts). Only while 自动表现 is on. */
+  worry?: WorryView;
+  /** The same, for whoever is in front of you, told or not: she begins nothing playful and nothing of her own. No look of hers comes of it. Only while 自动表现 is on. */
+  worryHush?: WorryHush;
   /** 她也会需要你 (electron/mood/her-needs/host.ts): the small feeling she has now, or the warmth after she was soothed. A name, times and a strength. Only while 自动表现 is on. */
   herNeed?: HerNeedView;
   /**
@@ -121,18 +140,21 @@ export interface MoodView {
   behavior?: BehaviorMotionPlan;
   /** Fixed host presentation lease; normal candidate pool remains closed. */
   body?: BodyMotionPlan;
+  /** false: the host takes no snack for her (someone on stage beside the desktop companion); a picture dragged over her is not hers. */
+  snacks?: false;
   /** Same accepted host cue and content-qualified static FK properties; never a new reward. */
   bodyPose?: import('../stage').BodyPosePresentation | null;
 }
-export type MoodInput =
+/** An input names the context its window made it in (MoodView.token and .conversation; no conversation: the window knew none). */
+export type MoodInput = { conversation?: string } & (
   | { token: string; sessionId: string; type: 'wake'; id: string }
-  | { token: string; sessionId: string; type: 'phase'; phase: MoodPhase }
+  | { token: string; sessionId: string; type: 'phase'; phase: MoodPhase; /** 'cheek' only: the cheek was already held in another context, pressed as this session; her face for it goes on. */ press?: string; /** 'cheek' only: it is a lock of her hair that is held (absent: her cheek). */ part?: 'hair' }
   | { token: string; sessionId: string; type: 'rua'; id: string; activeMs: number }
   /** One normal-release report; the host shares rua freshness and bounds by its own clock. */
-  | { token: string; sessionId: string; type: 'cheek'; id: string; activeMs: number; /** I-256: how far the held cheek was pulled, 0–1 (absent: no soft pinch); the host reads it as a closed number. */ strength?: number }
+  | { token: string; sessionId: string; type: 'cheek'; id: string; activeMs: number; /** I-256: how far the held cheek was pulled, 0–1 (absent: no soft pinch); the host reads it as a closed number. */ strength?: number; /** As on its phase. */ part?: 'hair' }
   /** I-256: while held, the pull's strength crossed a step (1 or 2), once each; the host has her pick her face again with it. */
   | { token: string; sessionId: string; type: 'cheek-step'; id: string; step: 1 | 2 }
-  | { token: string; sessionId: string; type: 'food'; id: string };
+  | { token: string; sessionId: string; type: 'food'; id: string });
 
 export const MOOD_LABELS: Record<MoodSnapshot['primary'], string> = {
   calm: '平静', close: '亲近', content: '满足', happy: '愉快', excited: '兴奋',

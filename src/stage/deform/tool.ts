@@ -10,6 +10,7 @@ import type { DeformKnobs, DeformToolName } from '../../../shared/stage/deform-t
 import type { PartSource, PartWeights, ModelParts } from './parts/types';
 import type { PuffInput } from './puff/puff-drive';
 import type { BoxInput } from './box/box-drive';
+import type { PressNow } from './press/press-tool';
 
 /** Her head as posed this frame: a point of the model at rest (model space) → where the head carries it now (world). */
 export interface HeadNow {
@@ -53,6 +54,8 @@ export interface DeformFrame {
   readonly puff: PuffInput | null;
   /** What her face and body are doing that gives the boxes a shape (box/box-drive.ts): read only, null when nothing hands it over. */
   readonly box: BoxInput | null;
+  /** How much closer than usual a kiss, a hug or a close look brought her face now, and the camera (press/press-tool.ts): read only, null: none. */
+  readonly press?: PressNow | null;
 }
 
 /** `owned`: per vertex how much of it a physics part moves (hair, skirt, chest), switched on or not (owned.ts): a tool leaves that share alone. */
@@ -99,8 +102,16 @@ export interface DeformTool {
   cut(drop: boolean): void;
   /** She does it by herself once (no hand, no event, no reward); `keep`: until told otherwise (the frame-time comparison). False: it cannot. */
   tryOut(side: 1 | -1, keep?: boolean): boolean;
+  /** A tap on her cheek (no pinch): a small give that rings back; only the grab tool has it. */
+  poke?(side: 1 | -1): boolean;
   /** A turn of her head the tool asks for while she shows it off by herself (rad, + her left): her figure adds it to her pose, the layer writes no bone. */
   trialTurn?(): number;
+  /** A lean of her upper body toward the screen the tool asks for while she shows it off by herself (rad, forward): added by her figure, like trialTurn. */
+  trialLean?(): number;
+  /** The press only: how much closer than usual her face may come now (world units; 0: none), for the director (soft-layer.ts pressReach). */
+  closer?(): number;
+  /** The press only: where the glass fog forms (press-tool.ts fog), for the window that draws it (soft-layer.ts pressFog). */
+  fog?(): { epoch: number; spot: { at: readonly number[]; width: number; share: number } | null };
   /** For the lab and tests. */
   state(): Record<string, number>;
   /** The pinch tool only: how far the hand dragged in the pinch now or last pressed, 0–1 (dragStrength; null: it is off). Read while held (steps) and at the release. */

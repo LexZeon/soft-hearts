@@ -6,6 +6,12 @@ import type { TtsConfig, TtsEmotion, TtsProvider, TtsStyleBinding } from "../fou
 export type { TtsConfig, TtsEmotion, TtsProvider, TtsStyleBinding };
 /** The paid cloud voices: the host synthesizes PCM and the window plays it (the system voice is the window's own engine). */
 export const isCloudTtsProvider = (provider: unknown): provider is "bailian" | "fish" => provider === "bailian" || provider === "fish";
+/**
+ * I-288: the voices the window plays through its own sound player (src/voice/EmotionalVoice.ts StreamingVoicePlayer): the cloud ones, whose
+ * sound the host makes, and her instrument voice, which the window makes itself (free, no key, no host request). The system voice is the
+ * only one spoken by the browser's engine.
+ */
+export const isPlayerTtsProvider = (provider: unknown): provider is "bailian" | "fish" | "instrument" => isCloudTtsProvider(provider) || provider === "instrument";
 
 /** An accepted chat identity only; its transient style is resolved by the host. */
 export interface SpeechRequestContext { replyId: string; segmentIndex?: number }
@@ -29,7 +35,8 @@ export const MAX_TTS_STYLE_BINDINGS = 64;
 
 export const DEFAULT_TTS_INSTRUCTION = "";
 export const DEFAULT_TTS_CONFIG: Readonly<TtsConfig> = Object.freeze({
-  provider: "system",
+  // I-288: her own instrument voice is the default; the system voice (the default before) is one choice among the others.
+  provider: "instrument",
   apiHost: "",
   region: "",
   model: "qwen-audio-3.1-tts-flash",
@@ -60,7 +67,9 @@ export type TtsStreamEvent =
 
 export type SpeechWireEvent =
   | (TtsStreamEvent & { id: string })
-  | { id: string; type: "error"; message: string; cancelled?: boolean };
+  | { id: string; type: "error"; message: string; cancelled?: boolean }
+  /** I-306: `id` is a reply's: the tone frozen with her mood for it, for a window that reads it whole. */
+  | { id: string; type: "tone"; tone: SpeechTone };
 
 export interface TtsSynthesisResult {
   /** Request dispatch to the first decoded nonempty PCM bytes, not physical speaker latency. */
@@ -69,7 +78,7 @@ export interface TtsSynthesisResult {
   requestId?: string;
 }
 
-/** Whether a provider has what it needs to speak: the system voice always does; a paid one needs its key (and Bailian its host). */
+/** Whether a provider has what it needs to speak: the instrument and system voices always do; a paid one needs its key (and Bailian its host). */
 export function ttsProviderReady(config: Pick<TtsConfig, "apiKey" | "apiHost" | "fishApiKey">, provider: TtsProvider): boolean {
   if (provider === "bailian") return Boolean(config.apiKey?.trim() && config.apiHost?.trim());
   if (provider === "fish") return Boolean(config.fishApiKey?.trim());

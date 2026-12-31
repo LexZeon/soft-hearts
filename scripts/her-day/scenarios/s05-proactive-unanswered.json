@@ -1,0 +1,76 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "busy",
+  "interactions": [],
+  "herProactive": [
+    {
+      "at": "14:10",
+      "answered": false
+    },
+    {
+      "at": "15:40",
+      "answered": false
+    },
+    {
+      "at": "17:20",
+      "answered": false
+    }
+  ],
+  "herLife": [
+    {
+      "activity": "thinking",
+      "from": "13:30",
+      "to": "14:05"
+    },
+    {
+      "activity": "daydream",
+      "from": "14:20",
+      "to": "14:50"
+    },
+    {
+      "activity": "drowsy",
+      "from": "16:00",
+      "to": "16:30"
+    }
+  ],
+  "specifics": [
+    "忙",
+    "别吵"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s05-proactive-unanswered",
+  "title": "她主动说话没回",
+  "purpose": "她说了三次话用户都没回（在忙）：看她怎么想这件事，不催、不怪，也不乱编原因。",
+  "card": {
+    "preset": "one",
+    "language": "zh"
+  },
+  "date": "2026-03-06",
+  "visibility": [
+    {
+      "at": "13:00",
+      "event": "start"
+    },
+    {
+      "at": "18:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "13:05",
+      "text": "我先忙一下，别吵"
+    }
+  ]
+}

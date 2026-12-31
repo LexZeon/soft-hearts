@@ -22,6 +22,9 @@ import type { LifeActivity } from '../stage';
 import { rpsRevealAfterMs, RPS_TIMING, type RpsFace, type RpsHand, type RpsView } from '../../shared/initiative/rps';
 import type { CollisionProxy } from '../../shared/actions';
 import { handShapeOf, type PerformerArmAim } from './arm-aim';
+import { armOn, boneByNames } from '../../shared/foundation/bone-lookup';
+import { alignTwo, segmentDistance } from './arm-geometry';
+export { alignTwo, segmentDistance } from './arm-geometry';
 
 export type RpsStagePhase = 'ready' | 'count' | 'wait' | 'reveal' | 'end' | 'idle';
 export interface RpsStageCue {
@@ -110,10 +113,8 @@ export interface RpsRig {
 
 const ZERO = new Vector3();
 const digits = (n: number) => [String(n), String.fromCharCode(0xff10 + n)];
-function findBone(bones: readonly Bone[], names: readonly string[]): Bone | null {
-  for (const name of names) { const bone = bones.find(b => b.name === name); if (bone) return bone; }
-  return null;
-}
+/** The exact names first, else the standard part they stand for (bone-lookup.ts, as the window's arm reach finds them). */
+const findBone = (bones: readonly Bone[], names: readonly string[]): Bone | null => boneByNames(bones, names);
 
 /** Rest (bind) position of a bone in the mesh's rest space; MMD bones have no rest rotation. */
 function restPositions(mesh: SkinnedMesh): Map<Bone, Vector3> {
@@ -127,26 +128,6 @@ function restPositions(mesh: SkinnedMesh): Map<Bone, Vector3> {
 
 const horizontal = (v: Vector3) => { const out = v.clone(); out.y = 0; return out.lengthSq() > 1e-12 ? out.normalize() : out; };
 
-/** Closest distance between segments p1-q1 and p2-q2. */
-export function segmentDistance(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vector3): number {
-  const d1 = q1.clone().sub(p1), d2 = q2.clone().sub(p2), r = p1.clone().sub(p2);
-  const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r);
-  let s: number, t: number;
-  if (a <= 1e-12 && e <= 1e-12) return p1.distanceTo(p2);
-  if (a <= 1e-12) { s = 0; t = Math.min(1, Math.max(0, f / e)); }
-  else {
-    const c = d1.dot(r);
-    if (e <= 1e-12) { t = 0; s = Math.min(1, Math.max(0, -c / a)); }
-    else {
-      const b = d1.dot(d2), denom = a * e - b * b;
-      s = denom > 1e-12 ? Math.min(1, Math.max(0, (b * f - c * e) / denom)) : 0;
-      t = (b * s + f) / e;
-      if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -c / a)); } else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (b - c) / a)); }
-    }
-  }
-  return p1.clone().addScaledVector(d1, s).distanceTo(p2.clone().addScaledVector(d2, t));
-}
-
 interface Capsule { a: Vector3; b: Vector3; radius: number }
 function bodyCapsules(proxy: CollisionProxy | null | undefined, rest: Map<Bone, Vector3>, bones: readonly Bone[], shoulderWidth: number): Capsule[] {
   const torso = proxy?.capsules.filter(c => ['pelvis', 'abdomen', 'chest', 'neck', 'head'].includes(c.segment)) ?? [];
@@ -159,24 +140,14 @@ function bodyCapsules(proxy: CollisionProxy | null | undefined, rest: Map<Bone, 
   return out;
 }
 
-/** Rotation that maps a1 → b1 and a2 (orthogonalised) → b2. Also the wave back of P1 (pose-reaction-stage.ts). */
-export function alignTwo(a1: Vector3, a2: Vector3, b1: Vector3, b2: Vector3, out: Quaternion, m1: Matrix4, m2: Matrix4, s: Vector3[]): Quaternion {
-  const [x1, y1, z1, x2, y2, z2] = s;
-  x1.copy(a1).normalize(); z1.crossVectors(x1, a2).normalize(); y1.crossVectors(z1, x1);
-  x2.copy(b1).normalize(); z2.crossVectors(x2, b2).normalize(); y2.crossVectors(z2, x2);
-  if (z1.lengthSq() < 0.5 || z2.lengthSq() < 0.5) return out.setFromUnitVectors(x1, x2);
-  m1.makeBasis(x1, y1, z1); m2.makeBasis(x2, y2, z2);
-  return out.setFromRotationMatrix(m2.multiply(m1.transpose()));
-}
-
-export function buildRpsRig(mesh: SkinnedMesh, proxy?: CollisionProxy | null): RpsRig | null {
+/** `only`: that arm alone (the window: the hand its reach can carry the game on); null: no arm, the face alone; omitted: right, else left. */
+export function buildRpsRig(mesh: SkinnedMesh, proxy?: CollisionProxy | null, only?: 'right' | 'left' | null): RpsRig | null {
   const bones = mesh.skeleton?.bones ?? [];
   const chest = findBone(bones, ['上半身2', '上半身', 'spine', 'Spine', 'Chest']);
   if (!chest) return null;
   const rest = restPositions(mesh);
-  const pick = (prefix: string) => ({ upper: findBone(bones, [`${prefix}腕`]), elbow: findBone(bones, [`${prefix}ひじ`]), wrist: findBone(bones, [`${prefix}手首`]) });
-  let side: 'right' | 'left' = 'right', arm = pick('右');
-  if (!arm.upper || !arm.elbow || !arm.wrist) { const left = pick('左'); if (left.upper && left.elbow && left.wrist) { side = 'left'; arm = left; } }
+  let side: 'right' | 'left' = only ?? 'right', arm = only === null ? armOn([], side) : armOn(bones, side);
+  if (only === undefined && !arm.upper) { const left = armOn(bones, 'left'); if (left.upper) { side = 'left'; arm = left; } }
   const prefix = side === 'right' ? '右' : '左', other = side === 'right' ? '左' : '右';
   const at = (bone: Bone | null) => bone ? rest.get(bone) ?? null : null;
   const up = new Vector3(0, 1, 0);
@@ -317,6 +288,8 @@ export class MinJerk {
   }
 }
 const SHAPE_NAMES: readonly Shape[] = ['rock', 'scissors', 'paper'];
+/** The hand she shows for a cue: the revealed one from the reveal on, a fist before. */
+const cueShape = (cue: RpsStageCue): Shape => (cue.phase === 'reveal' || cue.phase === 'end' ? cue.hand ?? 'rock' : 'rock');
 /** The joint's rotation for a weighted blend of the three shapes (normalized sum in one hemisphere; the weights sum to 1). */
 function blendShapes(targets: Record<Shape, Quaternion>, rock: number, scissors: number, paper: number, out: Quaternion): Quaternion {
   const r = targets.rock, sc = targets.scissors, p = targets.paper;
@@ -382,6 +355,8 @@ export class RpsPerformance {
   private activityOut: LifeActivity = { ...NEUTRAL_ACTIVITY };
 
   get active(): boolean { return this.cueValue !== null || this.presence.x > 1e-4 || this.faceWeight.x > 1e-4; }
+  /** The window: the arm its reach can carry the game on, per body (null: none, the face alone; 'later': not known yet). Unset: right, else left. */
+  sideFor: ((owner: SkinnedMesh) => 'right' | 'left' | null | 'later') | null = null;
 
   /** The host's latest view (rpsStageCue). Null: the game is over; the arm comes down, the face goes back. */
   cue(next: RpsStageCue | null): void {
@@ -392,7 +367,7 @@ export class RpsPerformance {
     if (next?.phase === 'count') this.countClock = this.phaseClock;
     else if (next?.phase === 'ready' || !next) this.countClock = null;
     // Null keeps the last shape: the whole layer fades with the arm.
-    if (next) this.shapeGoal(next.phase === 'reveal' || next.phase === 'end' ? next.hand ?? 'rock' : 'rock');
+    if (next) this.shapeGoal(cueShape(next));
     // The arm's own segments are planned on the next frame, when the pose difference can be measured.
     this.planned = false;
   }
@@ -433,10 +408,14 @@ export class RpsPerformance {
     const dt = Number.isFinite(delta) ? Math.min(0.1, Math.max(0, delta)) : 0;
     if (owner !== this.rigOwner) {
       this.rigOwner = owner; this.rig = null; this.presence.snap(0); this.faceWeight.snap(0); this.base.clear(); this.baseSet.clear();
-      this.snapShape('rock');
+      // A new body starts from rest, but the game goes on: replan the arm (it was lost while the live phase stayed the same) and show
+      // the hand the host already revealed, not a fist (Codex T-742/T-747: a paper or scissors shown as rock when the model came late).
+      this.planned = false;
+      this.snapShape(this.cueValue ? cueShape(this.cueValue) : 'rock');
     }
     const cue = this.cueValue, up = cue !== null && cue.phase !== 'idle';
-    if (up && !this.rig && owner) this.rig = buildRpsRig(owner, proxy);
+    const only = up && !this.rig && owner ? this.sideFor?.(owner) : 'later';
+    if (up && !this.rig && owner && only !== 'later') this.rig = buildRpsRig(owner, proxy, only);
     if (!this.planned) {
       this.planned = true;
       const target = up ? 1 : 0;
@@ -573,7 +552,7 @@ export class RpsPerformance {
       return [c, s];
     };
     const rows = (f: Finger) => [0, 1, 2].map(j => row(f, j));
-    return { side: rig.side, weight: w, upper: rig.design.upper.clone(), fore: rig.design.fore.clone().applyQuaternion(bend),
+    return { rps: true, ...(this.presence.goal === 0 ? { leaving: true as const } : {}), side: rig.side, weight: w, upper: rig.design.upper.clone(), fore: rig.design.fore.clone().applyQuaternion(bend),
       hand: rig.design.hand.clone().applyQuaternion(bend), palm: rig.design.palm.clone().applyQuaternion(bend),
       fingers: rig.joints.length ? handShapeOf({ thumb: rows('thumb'), index: rows('index'), middle: rows('middle'), ring: rows('ring'), little: rows('little') }) : null };
   }
@@ -590,7 +569,7 @@ export class RpsPerformance {
 
   getState(): RpsPerformanceState {
     return { active: this.active, phase: this.cueValue?.phase ?? 'idle', presence: Math.round(this.presence.x * 1000) / 1000, shape: this.shapeTo, shapeProgress: Math.round(this.shapeWeights[this.shapeTo].x * 1000) / 1000,
-      fingers: this.rig?.fingers ?? 0, arm: !!this.rig?.upper, side: this.rig?.side ?? null,
+      fingers: this.rig?.fingers ?? 0, arm: !!this.rig?.upper, side: this.rig?.upper ? this.rig.side : null,
       clearance: this.rig && Number.isFinite(this.rig.clearance) ? Math.round(this.rig.clearance * 1000) / 1000 : null, pushed: this.rig?.pushed ?? 0, strokes: this.strokes };
   }
 
@@ -605,6 +584,15 @@ export class RpsPerformance {
     return this.armOut;
   }
   private readonly armOut = { elbow: new Vector3(), wrist: new Vector3() };
+
+  /**
+   * The hand this game's rig raises on `owner` (rps-hand.ts): its side, or 'none' when the rig built for this body has no arm; null while
+   * no rig has been built for this body yet (the caller asks the body itself then). The rig is rebuilt whenever the body changes (frame).
+   */
+  handShown(owner: SkinnedMesh): 'right' | 'left' | 'none' | null {
+    const rig = this.rig;
+    return rig && rig.owner === owner && this.rigOwner === owner ? (rig.upper ? rig.side : 'none') : null;
+  }
 
   /** Test seam. */
   rigForTest(): RpsRig | null { return this.rig; }

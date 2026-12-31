@@ -17,11 +17,13 @@
  *   when nothing is read aloud. Her voice still reads on when the device is ready; its first sentence ends the pace (`heard(..., 'start')`)
  *   and `shown` never goes back, so the bubble neither retreats nor repeats. Later stalls (the next sentence, a sentence that never ends) still
  *   release. A hot device never paces: the first sentence starts within the limit and everything above is as before.
+ *   "First" means the first one with something to say: a reply that opens with a stage direction (heard as 'skip' at once) waits for the
+ *   sentence after it the same way, it does not count as a voice that stopped coming.
  * A cancelled, late or superseded reading never touches a newer reply: every call names its reply and only the current one counts.
  */
 import { BUBBLE_FOLLOW_KNOBS, type BubbleFollowKnobs, type BubbleFollowMode } from './knobs';
 
-export type BubbleFollowRelease = 'over' | 'cancelled' | 'error' | 'interrupted' | 'stall' | 'off' | 'superseded';
+export type BubbleFollowRelease = 'over' | 'cancelled' | 'error' | 'interrupted' | 'stall' | 'off' | 'superseded' | 'click';
 export type BubbleHeardPhase = 'start' | 'end' | 'skip';
 
 interface Segment { end: number; knownAt: number; startAt: number | null; endAt: number | null; skipped: boolean }
@@ -66,6 +68,9 @@ export class BubbleFollow {
       msPerChar: null, pausedAt: null, lastCap: 0, voiced: false, pace: null, pacedBy: null };
     return true;
   }
+
+  /** Its bubble went away and another is coming for the same reply: what that one let go does not stay let go. */
+  forget(): void { this.reply = null; }
 
   /** Why reply `id` ever paced instead of waiting for her voice (null: never). */
   pacedBy(id: string): 'device' | 'synth' | null { return this.current(id)?.pacedBy ?? null; }
@@ -224,11 +229,20 @@ export class BubbleFollow {
   /** A first sentence overdue by firstStallMs starts the pace (at the moment it was due, so a late timer catches up the same way); a pace steps. */
   private settle(reply: Reply, now: number): void {
     if (reply.pausedAt !== null) return;
-    if (!reply.pace && !reply.voiced) {
-      const first = reply.segments.get(0);
-      if (first && first.end >= 0 && first.startAt === null && now >= first.knownAt + this.knobs.firstStallMs) this.startPace(reply, first.knownAt + this.knobs.firstStallMs, 'synth');
+    if (!reply.pace) {
+      const first = this.awaitedFirst(reply);
+      if (first && now >= first.knownAt + this.knobs.firstStallMs) this.startPace(reply, first.knownAt + this.knobs.firstStallMs, 'synth');
     }
     this.stepPace(reply, now);
+  }
+
+  /** Her first sentence with something to say, while none has sounded (null: one did, or it is not written yet). */
+  private awaitedFirst(reply: Reply): Segment | null {
+    if (reply.voiced) return null;
+    let index = 0;
+    while (reply.segments.get(index)?.skipped) index++;
+    const first = reply.segments.get(index);
+    return first && first.end >= 0 && first.startAt === null ? first : null;
   }
 
   private startPace(reply: Reply, at: number, by: 'device' | 'synth'): void {
@@ -265,8 +279,8 @@ export class BubbleFollow {
   private paceAt(reply: Reply): number | null {
     const pace = reply.pace;
     if (!pace) {
-      const first = reply.segments.get(0);
-      return !reply.voiced && first && first.end >= 0 && first.startAt === null ? first.knownAt + this.knobs.firstStallMs : null;
+      const first = this.awaitedFirst(reply);
+      return first ? first.knownAt + this.knobs.firstStallMs : null;
     }
     const segment = reply.segments.get(pace.next);
     return segment && segment.end >= 0 ? Math.max(pace.due, segment.knownAt) : null;
@@ -282,17 +296,21 @@ export class BubbleFollow {
   private stallAt(reply: Reply): number | null {
     // Pacing (her first sentence did not sound in time): nothing is overdue while the pace goes on; only a pace stuck with nothing to show.
     if (reply.pace) return reply.pace.lastAt + this.knobs.sentenceMaxMs;
+    // Her first sentence is known (the reading asked for it): it should sound soon, and when it does not the pace starts (`settle`), nothing
+    // is released here.
+    if (this.awaitedFirst(reply)) return null;
     let latest = -1;
     for (const [index, segment] of reply.segments) if (segment.startAt !== null && index > latest) latest = index;
-    if (latest < 0) {
-      // Its first sentence is known (the reading asked for it): it should sound soon, and when it does not the pace starts (`settle`), nothing
-      // is released here. Not even that: a backstop.
-      const first = reply.segments.get(0);
-      return first && first.end >= 0 ? null : reply.begunAt + this.knobs.sentenceMaxMs;
+    // Not even that: a backstop.
+    if (latest < 0) return reply.begunAt + this.knobs.sentenceMaxMs;
+    // A sentence that is only a stage direction is marked heard the moment it is planned, often while the one before it still sounds: what is
+    // still sounding decides, and the wait for the next one starts when the last sound ended, not at that mark.
+    let ended = 0;
+    for (const segment of reply.segments.values()) {
+      if (segment.startAt !== null && segment.endAt === null) return segment.startAt + this.knobs.sentenceMaxMs;
+      ended = Math.max(ended, segment.endAt ?? 0);
     }
-    const heard = reply.segments.get(latest)!;
-    if (heard.endAt === null) return heard.startAt! + this.knobs.sentenceMaxMs;
     const next = reply.segments.get(latest + 1);
-    return next && next.end >= 0 ? Math.max(heard.endAt, next.knownAt) + this.knobs.nextStallMs : null;
+    return next && next.end >= 0 ? Math.max(ended, next.knownAt) + this.knobs.nextStallMs : null;
   }
 }

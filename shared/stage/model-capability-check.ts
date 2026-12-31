@@ -19,6 +19,8 @@ import {
 /** Bump to check every model again on its next load (the user's choices are kept; haiku's answer and matches are dropped). */
 export const MODEL_CHECK_VERSION = 1;
 export const MAX_CHECK_NAMES = 1024;
+/** Said when the hand-set records are at their ceiling (electron/stage/model-capability-store.ts). */
+export const CAPABILITY_RECORDS_FULL = '手调过开关的模型已经到上限了，这一个没有保存。以前调过的都原样留着。';
 export const MAX_CHECK_NAME_LENGTH = 64;
 export const MAX_CANDIDATES_PER_SLOT = 3;
 export const MODEL_CHECK_TIMEOUT_MS = 30_000;
@@ -60,7 +62,7 @@ export interface CapabilityPreviewRequest { requestId: string; id: ModelCapabili
 
 /** 中文名 of each capability: the character page's rows and the channel's list (list_model_capabilities) read this one table. */
 export const CAPABILITY_LABELS: Readonly<Record<ModelCapabilityId, string>> = Object.freeze({
-  closeEyes: '能闭眼', blush: '能脸红', mouth: '有口型', sleepPose: '能做睡姿', gesture: '能做手势', drowsyFace: '困的脸', tears: '能流泪',
+  closeEyes: '能闭眼', lidShape: '闭眼修整', blush: '能脸红', mouth: '有口型', sleepPose: '能做睡姿', gesture: '能做手势', drowsyFace: '困的脸', tears: '能流泪',
 });
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -99,7 +101,7 @@ export function missingNeeds(profile: ModelProfile | null): ModelCheckWanted {
   if (!profile) return { morphs: [], bones: [] };
   const card = deriveModelCapabilities(profile);
   for (const id of MODEL_CAPABILITY_IDS) {
-    if (card[id].detected) continue;
+    if (card[id].detected && !card[id].sideOut) continue; // one arm out (eitherArm): haiku is still asked for its bones
     for (const slot of CAPABILITY_NEEDS[id].morphs?.flat() ?? []) if ((profile.morphs[slot]?.index ?? -1) < 0) morphs.add(slot);
     for (const bone of CAPABILITY_NEEDS[id].bones ?? []) if (!profile.bones.map[bone]) bones.add(bone);
   }

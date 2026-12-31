@@ -4,6 +4,8 @@
 import { cardLanguageOf, type CardLanguage } from '../foundation/character-card';
 import { cleanNickname } from '../memory';
 import { ASSISTANT_NAME, ASSISTANT_CLI_NAME } from '../foundation/assistant-name';
+import { sourceCopy, type CopyText } from '../foundation/ui-language';
+import type { TtsProvider } from '../foundation/tts-config';
 
 /** The names the user decides one by one before anything starts: keep it, take Claude's suggestion, or type one. */
 export type ConversionNameRole = 'her-name' | 'her-nickname' | 'user-nickname';
@@ -136,6 +138,8 @@ export interface ConversionPreview {
   copied: string[];
   notCopied: string[];
   voice: string;
+  /** Set only when the default voice for new characters costs money: the new card has no voice of its own, so she reads with it (conversionVoiceCost). */
+  voiceCost?: string;
   /** Per-character settings: what is carried to the new card and what stays off (shown in the popup). */
   settings: { carried: string[]; off: string[] };
   /** Model calls this will make on the user's own Claude Code (one long persona call + memory batches). */
@@ -404,23 +408,35 @@ export function resolveConversionAliases(listed: readonly ConversionName[], chos
  * (the assistant said "about 3", it was 4 with one re-ask): one persona call and one per memory batch; a call whose answer is not
  * usable is asked once more, so the most it can be is twice that.
  */
-export function conversionCostText(calls: number, model: string, effort: string): string {
+export function conversionCostText(calls: number, model: string, effort: string, say: CopyText = sourceCopy): string {
   const memory = Math.max(0, calls - 1);
-  return `会用你自己的 ${ASSISTANT_CLI_NAME}（${model}，思考强度${effort === 'low' ? '低' : effort === 'high' ? '高' : '中'}）：一共 ${calls} 次调用（人设 1 次${memory ? `、记忆 ${memory} 次` : ''}）；`
-    + `哪一次翻得不合格会重问一次，每次多 1 次，最多一共 ${calls * 2} 次。算在你的套餐额度里，不另外花钱。大约要几分钟，可以随时取消。`;
+  return say(memory ? '会用你自己的 {0}（{1}，思考强度{2}）：一共 {3} 次调用（人设 1 次、记忆 {4} 次）；哪一次翻得不合格会重问一次，每次多 1 次，最多一共 {5} 次。算在你的套餐额度里，不另外花钱。大约要几分钟，可以随时取消。'
+    : '会用你自己的 {0}（{1}，思考强度{2}）：一共 {3} 次调用（人设 1 次）；哪一次翻得不合格会重问一次，每次多 1 次，最多一共 {5} 次。算在你的套餐额度里，不另外花钱。大约要几分钟，可以随时取消。',
+    ASSISTANT_CLI_NAME, model, say(effort === 'low' ? '低' : effort === 'high' ? '高' : '中'), calls, memory, calls * 2);
 }
 
 /**
  * Fix 4: what the assistant shows first, before it asks any name (the first turn of the third test asked a name first and gave the
  * cost a turn later, as "about 3"). Plain text written here from the preview, never by the model.
  */
-export function conversionIntroText(preview: Pick<ConversionPreview, 'source' | 'target' | 'copied' | 'notCopied' | 'cost'>): string {
+export function conversionIntroText(preview: Pick<ConversionPreview, 'source' | 'target' | 'copied' | 'notCopied' | 'cost' | 'voiceCost'>): string {
   return [
     `会新建一个${CONVERSION_TARGET_LABELS[preview.target]}角色，原来的「${preview.source.name}」一个字都不动，之后两边记忆不同步。`,
     `带过去（翻译后复制一次）：${preview.copied.join('；')}。`,
     `不带：${preview.notCopied.join('；')}。`,
+    ...(preview.voiceCost ? [`声音：${preview.voiceCost}`] : []),
     `额度：${preview.cost}`,
   ].join('\n');
+}
+
+/**
+ * What the new card's reading costs (2026-12-26): the conversion leaves her own voice behind, so the new card reads with the default voice for new
+ * characters; when that is a paid one, it is said before anything starts. '' for a free default. True also while the key is missing or the month's
+ * limit holds it back: then another voice reads, and what this one costs is unchanged.
+ */
+export function conversionVoiceCost(provider: TtsProvider, say: CopyText = sourceCopy): string {
+  return provider === 'bailian' ? say('新角色的默认声音现在是百炼，新卡会跟着用它：换到她以后，用百炼每读一句都会用你的百炼账号计费；不想花钱，可以在「角色」页「她的声音」里给新卡换成免费的声音。')
+    : provider === 'fish' ? say('新角色的默认声音现在是 Drama 3，新卡会跟着用它：换到她以后，用 Drama 3 每读一句都会用你的 Fish Audio 账号计费；不想花钱，可以在「角色」页「她的声音」里给新卡换成免费的声音。') : '';
 }
 
 /** Fix 5: the field of prepare's result that asks the model to show `intro` first (the Claude 助手 shows it itself and drops it). */
@@ -431,20 +447,22 @@ export const CONVERSION_NOT_COPIED: readonly string[] = Object.freeze([
   '心情数值（新角色从自己的基线开始）',
   '按心情反应细调、她的反应倾向、贴图和动作细调（新卡用默认的，可以在角色页再调）',
   '“更真实的情绪”开关（要你在新卡上自己同意一次）',
+  '她的声音、卡里声明的里程碑和物件（新卡上要重新选、重新声明）',
   '你说过的带时间的打算（用户画像里的“她记得的事”）',
 ]);
 
-export function conversionCopiedLines(counts: ConversionCounts, target: CardLanguage): string[] {
-  const language = target === 'en' ? '英文' : '中文';
+export function conversionCopiedLines(counts: ConversionCounts, target: CardLanguage, say: CopyText = sourceCopy): string[] {
+  const language = say(target === 'en' ? '英文' : '中文');
   return [
-    `人设：按意思翻成${language}（不逐字，不用原作台词），之后跑一遍导入自查`,
-    `聊天笔记（她整理的聊天要点）：${counts.notesCarried} 条${counts.notes > counts.notesCarried ? `（共 ${counts.notes} 条，带最近的 ${counts.notesCarried} 条）` : ''}，翻成${language}`,
-    `你的画像：${counts.profileEntries} 条，翻成${language}`,
-    `最近 ${CONVERSION_LIMITS.diaryDays} 天的日记：${counts.diaryDays} 天（含只属于你们的梗 ${counts.memes} 个），翻成${language}`,
-    ...(counts.reviews ? [`她写的每周、每月回顾：最近的 ${counts.reviews} 段，翻成${language}`] : []),
-    `认识的天数和熟悉度：${counts.knownDays} 天${counts.metDate ? `（${counts.metDate} 认识）` : ''}，原样带过去`,
+    say('人设：按意思翻成{0}（不逐字，不用原作台词），之后跑一遍导入自查', language),
+    counts.notes > counts.notesCarried ? say('聊天笔记（她整理的聊天要点）：{0} 条（共 {1} 条，带最近的 {0} 条），翻成{2}', counts.notesCarried, counts.notes, language)
+      : say('聊天笔记（她整理的聊天要点）：{0} 条，翻成{1}', counts.notesCarried, language),
+    say('你的画像：{0} 条，翻成{1}', counts.profileEntries, language),
+    say('最近 {0} 天的日记：{1} 天（含只属于你们的梗 {2} 个），翻成{3}', CONVERSION_LIMITS.diaryDays, counts.diaryDays, counts.memes, language),
+    ...(counts.reviews ? [say('她写的每周、每月回顾：最近的 {0} 段，翻成{1}', counts.reviews, language)] : []),
+    counts.metDate ? say('认识的天数和熟悉度：{0} 天（{1} 认识），原样带过去', counts.knownDays, counts.metDate) : say('认识的天数和熟悉度：{0} 天，原样带过去', counts.knownDays),
     // Fix 5: no "昵称：按你的选择" line (each nickname has its own line right below it in the popup).
-    '模型：和原来一样',
+    say('模型：和原来一样'),
   ];
 }
 
@@ -456,16 +474,19 @@ export function conversionCopiedLines(counts: ConversionCounts, target: CardLang
  */
 export interface ConversionRecordingSource { global?: boolean | null; otherConnection?: boolean }
 const PERMISSIONS_OFF = '“更真实的情绪”、屏幕、摄像头、麦克风、付费朗读等授权：不带，要你在新卡上或全局设置里自己同意';
+/** The same while the default voice for new characters is a paid one: her new card reads with it at once, so paid reading is not among what waits for a yes. */
+const PERMISSIONS_OFF_PAID_DEFAULT = '“更真实的情绪”、屏幕、摄像头、麦克风等授权：不带，要你在新卡上或全局设置里自己同意';
 /** What the popup says about the per-character settings: what is carried and what stays off. */
-export function conversionSettingsLines(recording: boolean, source: ConversionRecordingSource = {}): { carried: string[]; off: string[] } {
+export function conversionSettingsLines(recording: boolean, source: ConversionRecordingSource = {}, paidDefault = false, say: CopyText = sourceCopy): { carried: string[]; off: string[] } {
+  const PERMISSIONS = say(paidDefault ? PERMISSIONS_OFF_PAID_DEFAULT : PERMISSIONS_OFF);
   if (typeof source.global === 'boolean') return source.global
-    ? { carried: ['「允许记录」：原来开着，新卡也开着——这是所有角色共用的一个开关（跟着你最后一次的选择），转换不改它'], off: [PERMISSIONS_OFF] }
-    : { carried: [], off: ['「允许记录」：这是所有角色共用的一个开关（跟着你最后一次的选择），现在关着，新卡也关着。带过去的画像和日记在打开之前不会被用到；想用要在用户画像里自己打开', PERMISSIONS_OFF] };
-  const which = source.otherConnection ? '（按带过去的那份画像：当前连接没有画像，用的是之前用过的另一个连接的）' : '';
+    ? { carried: [say('「允许记录」：原来开着，新卡也开着——这是所有角色共用的一个开关（跟着你最后一次的选择），转换不改它')], off: [PERMISSIONS] }
+    : { carried: [], off: [say('「允许记录」：这是所有角色共用的一个开关（跟着你最后一次的选择），现在关着，新卡也关着。带过去的画像和日记在打开之前不会被用到；想用要在用户画像里自己打开'), PERMISSIONS] };
+  const which = source.otherConnection ? say('（按带过去的那份画像：当前连接没有画像，用的是之前用过的另一个连接的）') : '';
   return recording
-    ? { carried: [`「允许记录」：原来开着，新卡也开着${which}（带过去的画像和日记要靠它才会被用到，她也才会继续写新的日记）`], off: [PERMISSIONS_OFF] }
+    ? { carried: [say('「允许记录」：原来开着，新卡也开着{0}（带过去的画像和日记要靠它才会被用到，她也才会继续写新的日记）', which)], off: [PERMISSIONS] }
     : { carried: [],
-      off: [`「允许记录」：原来就关着，新卡也关着${which}。带过去的画像和日记在打开之前不会被用到，也不会写新的日记；想用要在用户画像里自己打开`, PERMISSIONS_OFF] };
+      off: [say('「允许记录」：原来就关着，新卡也关着{0}。带过去的画像和日记在打开之前不会被用到，也不会写新的日记；想用要在用户画像里自己打开', which), PERMISSIONS] };
 }
 
 /** True when the card can be converted to `target` (its own language differs). */

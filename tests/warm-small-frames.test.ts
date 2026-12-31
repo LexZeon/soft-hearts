@@ -42,6 +42,10 @@ test('a rotation of her mood token alone is a mood change; anything that decides
     assert.equal(visionContextChange(before, visionContextKey(parts(over))), 'off', what);
   assert.equal(visionContextChange(before, visionContextKey(parts({ screen: false, camera: false }))), 'off', 'every sense off');
   assert.equal(visionContextKey(parts({ screen: false, camera: false })), '');
+  // 2026-12-23: between two conversations there is no speech scope; the new one being ready does not empty the page a second time
+  assert.equal(visionContextChange(before, visionContextKey(parts({ speech: '', scope: '' }))), 'seeing', 'the old conversation ended');
+  assert.equal(visionContextChange(visionContextKey(parts({ speech: '', scope: '' })), before), 'settled', 'the new one is ready');
+  assert.equal(visionContextChange(visionContextKey(parts({ speech: '', scope: '', visible: false })), before), 'seeing', 'and her window changed too');
   assert.equal(visionContextChange('synthetic-old', before), 'seeing', 'an identity this module did not make counts as seeing');
 });
 
@@ -66,7 +70,7 @@ test('the wiring: a mood-only rotation keeps what she was shown (no forget, no a
     surprisePreviewHost: { invalidate() {} }, languageAuthoring: { invalidate() {} }, visualAuthoring: { invalidate() {} }, bodyAuthoring: { invalidate() {} },
     visualSelfRuntime: { clear() {} }, lookAttachments: { abort: ping('lookAttachments.abort') }, lookTurns: { clear: ping('lookTurns.clear') },
     forgetCallFrames: ping('forgetCallFrames'), broadcast: (channel: string) => { log.push(`broadcast ${channel}`); },
-    visionContextKey, visionContextChange, awayVision: createAwayVision(),
+    visionContextKey, visionContextChange, awayVision: createAwayVision(), screenFrom: (display: number | null) => display,
   };
   const refresh = evaluate<() => string>(`let visionGeneration = 0, visionContextIdentity = '', visualSelfIdentity = '', visualSelfScreenSourceId = null, visualSelfCameraOwnerId = null;
 ${wiringFunction('clearMoodScope')}\n${wiringFunction('clearVisionContext')}\n${wiringFunction('refreshVisionContext')}\nreturn refreshVisionContext;`, env);
@@ -99,7 +103,7 @@ test('the wiring (2026-11-25/26, only the user cutting in interrupts her): a sou
     visualSelfRuntime: { clear() {} }, lookAttachments: { abort() {} }, lookTurns: { clear() {} }, forgetCallFrames() {},
     waitsForHer: (what: string) => { log.push(`waits ${what} busy=${busy}`); return busy; },
     broadcast: (channel: string, payload?: unknown) => { log.push(`broadcast ${channel} ${JSON.stringify(payload ?? null)}`); },
-    visionContextKey, visionContextChange, awayVision: createAwayVision(),
+    visionContextKey, visionContextChange, awayVision: createAwayVision(), screenFrom: (display: number | null) => display,
   };
   const refresh = evaluate<() => string>(`let visionGeneration = 0, visionContextIdentity = '', visualSelfIdentity = '', visualSelfScreenSourceId = null, visualSelfCameraOwnerId = null;
 ${wiringFunction('clearMoodScope')}\n${wiringFunction('clearVisionContext')}\n${wiringFunction('sightOff')}\n${wiringFunction('refreshVisionContext')}\nreturn refreshVisionContext;`, env);
@@ -142,7 +146,7 @@ function lookKit() {
 
 async function world() {
   const claude = await fakeClaudeStream();
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, callGlances: { stays: true, cap: 40, outside: true } });
   const kit = lookKit();
   const messages: ChatMessage[] = [];

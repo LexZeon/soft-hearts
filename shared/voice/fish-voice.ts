@@ -21,6 +21,9 @@ const DIRECTIONS: Readonly<Record<FishMood, string>> = Object.freeze({
   firm: '[a little annoyed, serious, natural, like everyday chatting]',
   focused: '[clear and attentive, natural, like everyday chatting]',
   sleepy: '[sleepy, unhurried, natural, like everyday chatting]',
+  // I-313: you are in danger. Never crying, never shouting: 2026-11-10's rounds found anything breathy far too quiet.
+  worried: '[worried about you, soft, slower, natural]',
+  urgent: '[urgent, worried about you, a little faster, clear, natural]',
 });
 /**
  * The mood part alone, for a character that has its own acting style (I-070 step 2): the same words as DIRECTIONS without
@@ -33,6 +36,8 @@ const MOOD_WORDS: Readonly<Partial<Record<FishMood, string>>> = Object.freeze({
   firm: 'a little annoyed, serious',
   focused: 'clear and attentive',
   sleepy: 'sleepy, unhurried',
+  worried: 'worried about you, soft, slower',
+  urgent: 'urgent, worried about you, a little faster, clear',
 });
 
 /** The longest acting style kept, in characters (any language). */
@@ -118,8 +123,12 @@ export interface FishBudgetView {
   bytes: number;
   /** Spent this month at the price of the moment of each request, in micro-dollars. */
   spentMicroUsd: number;
-  /** Present once, on the push that crossed this month's limit: show "本月 Drama 3 额度用完了，先用系统声音" one time. */
+  /** Present once, on the push that crossed this month's limit: show FISH_BUDGET_NOTICE one time. */
   notice?: boolean;
+  /** This month's total cannot be known or kept (the record does not open, was damaged, or takes no write): a set cap counts as reached. */
+  unreadable?: boolean;
+  /** The reply being read now filled the limit and is read to its end, paid (the host's own view, FishBudget.viewWhile; the windows are not told). */
+  finishing?: boolean;
 }
 export const EMPTY_FISH_BUDGET = (at: Date): FishBudgetView => ({ month: fishMonthKey(at), bytes: 0, spentMicroUsd: 0 });
 export function validFishBudgetView(value: unknown): FishBudgetView | null {
@@ -127,13 +136,20 @@ export function validFishBudgetView(value: unknown): FishBudgetView | null {
   const v = value as Record<string, unknown>;
   if (typeof v.month !== 'string' || !/^\d{4}-\d{2}$/u.test(v.month)) return null;
   if (!Number.isSafeInteger(v.bytes) || (v.bytes as number) < 0 || !Number.isSafeInteger(v.spentMicroUsd) || (v.spentMicroUsd as number) < 0) return null;
-  return { month: v.month, bytes: v.bytes as number, spentMicroUsd: v.spentMicroUsd as number, ...(v.notice === true ? { notice: true } : {}) };
+  return { month: v.month, bytes: v.bytes as number, spentMicroUsd: v.spentMicroUsd as number, ...(v.notice === true ? { notice: true } : {}), ...(v.unreadable === true ? { unreadable: true } : {}) };
 }
 
-/** This month's limit is used up: spending in the current month reached the cap. A view from an earlier month is a new month. */
+/**
+ * A view from a month before the clock's: the month it counted is over. One from a later month is the clock set back, and counts as the host
+ * counts it (electron/voice/fish-voice-host.ts: the clock's month is judged with everything from it on).
+ */
+export const fishViewIsPast = (view: Pick<FishBudgetView, 'month'>, at: Date): boolean => view.month < fishMonthKey(at);
+
+/** This month's limit stops her: spending reached the cap, or cannot be known. A view from an earlier month is a new month. */
 export function fishBudgetExhausted(view: FishBudgetView | null | undefined, capUsd: unknown, at: Date): boolean {
-  if (!view || view.month !== fishMonthKey(at)) return false;
-  return view.spentMicroUsd >= fishCapMicroUsd(capUsd);
+  if (!view || fishViewIsPast(view, at)) return false;
+  const cap = fishCapMicroUsd(capUsd);
+  return view.spentMicroUsd >= cap || (view.unreadable === true && Number.isFinite(cap));
 }
 
 /** "$0.42" style, for the settings line. */
@@ -142,4 +158,6 @@ export function formatUsd(microUsd: number): string {
   return usd > 0 && usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`;
 }
 
-export const FISH_BUDGET_NOTICE = '本月 Drama 3 额度用完了，先用系统声音';
+export const FISH_BUDGET_NOTICE = '本月 Drama 3 额度用完了，先用她自己的乐器声';
+/** Said once when a set cap cannot be checked because the month's record cannot be read or written. */
+export const FISH_UNREADABLE_NOTICE = '本月的 Drama 3 花费记录读写不了，设了上限，先用她自己的乐器声';

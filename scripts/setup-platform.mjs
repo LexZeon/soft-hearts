@@ -1,8 +1,11 @@
 import path from 'node:path';
+import os from 'node:os';
 import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { discoverClaude } from './claude-discovery.mjs';
+import { EDITION, SLOT_AGENTS } from '../shared/foundation/edition.mjs';
 
 export function platformTarget(platform, arch) {
   const supported = { win32: ['x64', 'arm64'], darwin: ['x64', 'arm64'], linux: ['x64'] };
@@ -167,12 +170,87 @@ function defaultStatusRunner(file, env) {
   });
 }
 
-export function applicationEnvironment(env, nodeExecutable, claudePath) {
+// `variable`: the variable the app's own discovery reads as "exactly this file" (CLAUDE_PATH for Claude Code; an edition's own, or
+// null when its agent has none: then the found program is not passed on and the app looks it up itself).
+export function applicationEnvironment(env, nodeExecutable, agentPath, variable = 'CLAUDE_PATH') {
   const child = { ...env, PATH: `${path.dirname(nodeExecutable)}${path.delimiter}${env.PATH ?? ''}` };
   delete child.ELECTRON_RUN_AS_NODE;
   delete child.PSExecutionPolicyPreference;
-  if (claudePath) child.CLAUDE_PATH = claudePath;
+  if (agentPath && variable) child[variable] = agentPath;
   return child;
+}
+
+// I-272 step 1b (the editions on a Mac): which agent this edition's chat uses (shared/foundation/edition.json, the chat slot). Its
+// program name is what setup prints, its command what it looks up. The Claude edition keeps every check it had. Another edition's
+// agent is only looked up as a file by this shared code and is never started by it (as scripts/setup.ps1: found or not, nothing
+// else); what more an edition wants to ask its own agent, it brings itself (editionSetup below).
+export const CHAT_AGENT = Object.freeze({ id: SLOT_AGENTS.chat.id, command: SLOT_AGENTS.chat.command, program: SLOT_AGENTS.chat.program });
+export const CLAUDE_CODE_COMMAND = 'claude';
+const AGENT_COMMAND = /^[a-z0-9][a-z0-9._-]{0,39}$/;
+
+// An agent's program on macOS or Linux, the order the app itself uses (electron/brain/agent-program/discover.ts): PATH, then the
+// usual install folders (a Dock or Finder start has only the short system PATH). File metadata only: nothing is run or opened.
+export async function findAgentProgram(command, env, options = {}) {
+  if (!AGENT_COMMAND.test(command)) return { status: 'missing', path: null };
+  const platform = options.platform ?? process.platform;
+  const isExecutable = options.isExecutable ?? executableFile;
+  const home = options.home ?? env.HOME ?? os.homedir();
+  for (const entry of (env.PATH ?? '').split(':')) {
+    const folder = entry.replace(/^"|"$/g, '');
+    // Never implicitly search the working directory through an empty PATH item.
+    if (!folder) continue;
+    const candidate = path.posix.resolve(folder, command);
+    if (await isExecutable(candidate)) return { status: 'found', path: candidate };
+  }
+  const usual = [path.posix.join(home, '.local', 'bin', command), ...(platform === 'darwin' ? [`/opt/homebrew/bin/${command}`] : []), `/usr/local/bin/${command}`, `/usr/bin/${command}`];
+  for (const candidate of usual) if (await isExecutable(candidate)) return { status: 'found', path: candidate };
+  return { status: 'missing', path: null };
+}
+
+// An edition's own part of setup on macOS and Linux: scripts/editions/<edition id>/setup-unix.mjs, when the edition has one (the
+// Claude edition has none, and an edition without one gets the plain lookup and nothing else). Its default export may hold:
+//   find(env, options)   -> { status, path }: where its agent's program is, instead of the plain lookup (file metadata only);
+//   pathVariable         the variable its own discovery reads as "exactly this file": setup names it when it is wrong and passes
+//                        the found program on in it, as it does CLAUDE_PATH for Claude Code;
+//   signedIn(file, env)  -> the lines to print about whether the agent is signed in. This is the one place another edition's agent
+//                        may be started during setup, and the edition decides whether its agent's terms allow that.
+export async function editionSetup(root, id = EDITION.id, load = file => import(pathToFileURL(file).href)) {
+  const file = path.join(root, 'scripts', 'editions', id, 'setup-unix.mjs');
+  if (!(await stat(file).then(found => found.isFile(), () => false))) return {};
+  return (await load(file)).default ?? {};
+}
+
+// Where this edition's chat agent is: Claude Code the way it always was; another agent by its edition's own lookup, or the plain one.
+export async function findChatAgent(env, { agent = CHAT_AGENT, own = {}, ...options } = {}) {
+  if (agent.command === CLAUDE_CODE_COMMAND) return discoverClaude({ env, ...options });
+  return own.find ? own.find(env, options) : findAgentProgram(agent.command, env, options);
+}
+
+// The line about another edition's agent: where it is, or what is missing (the sentence scripts/setup.ps1 prints on Windows).
+export function chatAgentLine(agent, found, variable = null) {
+  if (found.status === 'found') return `${agent.program}: ${found.path}`;
+  if (found.status === 'invalid-override') return `${agent.program}: ${variable ?? 'its path variable'} points at something that is not an executable file. Fix or unset it; no fallback was selected.`;
+  return `${agent.program} (${agent.command}) was not found. The app can start, but chat needs ${agent.program} installed and signed in (see START-HERE.md).`;
+}
+
+// What setup says about this edition's chat agent, and the only places it may start that agent. Claude Code is asked for its
+// version and, read-only, whether it is signed in (as before). Another edition's agent is never started from here: one line says
+// where its program is or that it is missing, and only the edition's own check, when it brings one, adds more. That check is left
+// out of a later start (--start), which only starts her.
+export async function chatAgentReport({ agent = CHAT_AGENT, found, env, own = {}, variable = null, start = false,
+  otherAgents = () => findOtherAgents(env), version = claudeVersion, loggedIn = claudeLoggedIn }) {
+  if (agent.command !== CLAUDE_CODE_COMMAND) {
+    const lines = [chatAgentLine(agent, found, variable)];
+    if (found.path && own.signedIn && !start) lines.push(...await own.signedIn(found.path, env));
+    return lines;
+  }
+  const lines = [];
+  if (found.status === 'missing') lines.push(otherAgentHint(await otherAgents()));
+  lines.push(found.path ? `Claude Code: ${found.path} (version ${await version(found.path)})` : `Claude Code: ${found.status}. ${claudeNextStep(found.status)}`);
+  const signedIn = found.path ? await loggedIn(found.path, env) : null;
+  if (signedIn === true) lines.push('Claude Code reports that you are signed in. Chat will use your own login; this does not prove a reply works yet.');
+  else if (signedIn === false) lines.push('Claude Code is installed but not signed in. Sign in once: run "claude" in a terminal and finish the official sign-in (https://code.claude.com/docs/en/setup), then chat will work. The Claude desktop app\'s own sign-in is not used.');
+  return lines;
 }
 
 export function packagingArguments(platform, arch, args) {

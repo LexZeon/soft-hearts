@@ -48,7 +48,7 @@ test('备用路：调用之后、进程启动之前关共享并中止这轮聊�
     const task: ClaudeTask = { kind: 'chat', model: '', workingDirectory: fake.root, writable: false, prompt: '【此刻的感知】用户叫你看屏幕，本轮附了画面。',
       // The first read is the call's own (validation); the user turns sharing off right after, while the adapter prepares the process.
       get imageDataUrls() { if (++reads === 1) queueMicrotask(() => controller.abort()); return controller.signal.aborted ? [] : [image]; } };
-    await assert.rejects(streamClaude(task, controller.signal, () => {}, process.execPath, [fake.script]));
+    await assert.rejects(streamClaude(task, controller.signal, () => {}, process.execPath, [fake.script], { firstResponseTimeoutMs: 180_000 }));
     await assert.rejects(access(fake.record), '没有进程收到这条消息');
   } finally { await rm(fake.root, { recursive: true, force: true }); }
 });
@@ -61,7 +61,7 @@ test('备用路：进程启动之前这一帧被丢掉（没有中止，例如�
       get prompt() { return sharing ? '【此刻的感知】用户叫你看屏幕，本轮附了画面。' : '【此刻的感知】用户开着屏幕共享，但这一轮你没看画面。'; },
       get imageDataUrls() { if (sharing) queueMicrotask(() => { sharing = false; }); return sharing ? [image] : []; } };
     let text = '';
-    await streamClaude(task, new AbortController().signal, (type, value) => { if (type === 'delta') text += value; }, process.execPath, [fake.script]);
+    await streamClaude(task, new AbortController().signal, (type, value) => { if (type === 'delta') text += value; }, process.execPath, [fake.script], { firstResponseTimeoutMs: 180_000 }); // a real process on a busy machine
     assert.equal(text, '嗯。', '文字照常发出、照常回复');
     const content = blocks(await readFile(fake.record, 'utf8'));
     assert.ok(content.every(block => block.type === 'text'), '没有图片块离开本机');
@@ -74,7 +74,7 @@ test('备用路：共享一直开着，图照常写进 stdin（对照）', async
   const fake = await fakeClaude();
   try {
     const task: ClaudeTask = { kind: 'chat', model: '', workingDirectory: fake.root, writable: false, prompt: '你看看我屏幕', imageDataUrls: [image] };
-    await streamClaude(task, new AbortController().signal, () => {}, process.execPath, [fake.script]);
+    await streamClaude(task, new AbortController().signal, () => {}, process.execPath, [fake.script], { firstResponseTimeoutMs: 180_000 });
     const content = blocks(await readFile(fake.record, 'utf8'));
     assert.deepEqual(content.map(block => block.type), ['text', 'image']);
   } finally { await rm(fake.root, { recursive: true, force: true }); }

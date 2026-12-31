@@ -12,8 +12,8 @@
  * Built once per model; no DOM, no WebGL.
  */
 import { Bone, BufferAttribute, BufferGeometry, MeshBasicMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3 } from 'three';
-import { FINGERS, FINGER_JOINTS, NAMED_FACE_SHAPE_IDS, STANDARD_POSE, type Finger, type FingerSlot, type MorphSlot, type NamedFaceShape, type StandardBone } from '../../../shared/foundation/universal-skeleton';
-import type { LoadedModel } from '../../stage';
+import { FINGERS, FINGER_JOINTS, NAMED_FACE_SHAPE_IDS, STANDARD_POSE, type Finger, type FingerSlot, type MorphSlot, type StandardBone, type VrmFaceShape, VRM_ONLY_FACE_SHAPES } from '../../../shared/foundation/universal-skeleton';
+import type { LoadedModel, MorphBind } from '../../stage';
 
 /** One bone of the standard skeleton: its name, parent (index, parents first), rest position (model units), and the model bone it drives. */
 export interface StandardBoneSpec {
@@ -163,12 +163,14 @@ export function standardRig(specs: readonly StandardBoneSpec[]) {
  * A morph of the standard skeleton: its name (what the engine looks up) and the expression slot it stands for, or (I-164, slot null)
  * the named face shape of her face actions it is (cheekPuff, tongueOut …: the face exclusive finds it by that name).
  */
-export interface StandardMorphSpec { readonly name: string; readonly slot: MorphSlot | null; readonly shape?: NamedFaceShape }
+export interface StandardMorphSpec { readonly name: string; readonly slot: MorphSlot | null; readonly shape?: VrmFaceShape;
+  /** What it writes when that is not the slot's expression as the model has it (smile-split.ts: a whole-face smile taken apart). */
+  readonly binds?: readonly MorphBind[] }
 /**
  * The standard face: each expression slot by Gene's own name (あ, まばたき, 笑い…), plus the names the engine's own cues look for
  * that Gene spells otherwise (intent-layer.ts: a smile is にやり). Only slots in `has` (the model can show them).
  */
-export function standardMorphSpec(has: (slot: MorphSlot) => boolean, hasShape: (shape: NamedFaceShape) => boolean = () => false): StandardMorphSpec[] {
+export function standardMorphSpec(has: (slot: MorphSlot) => boolean, hasShape: (shape: VrmFaceShape) => boolean = () => false): StandardMorphSpec[] {
   const out: StandardMorphSpec[] = [];
   for (const [slot, entry] of Object.entries(STANDARD_POSE.morphSlots) as [MorphSlot, { name: string }][]) if (has(slot)) out.push({ name: entry.name, slot });
   // ui-zh-ok: MMD morph name the engine's smile cue looks for (intent-layer.ts FACE_MORPHS), not interface text
@@ -176,7 +178,7 @@ export function standardMorphSpec(has: (slot: MorphSlot) => boolean, hasShape: (
   // I-164 (docs/claude/2026-11-20-vrm-gaps.md), after everything above so its indices stay: the pucker (Gene has none, so no Gene name) and
   // the named shapes her face actions write, each under the name the action's clip uses.
   if (has('mouthPucker')) out.push({ name: 'mouthPucker', slot: 'mouthPucker' });
-  for (const shape of NAMED_FACE_SHAPE_IDS) if (hasShape(shape)) out.push({ name: shape, slot: null, shape });
+  for (const shape of [...NAMED_FACE_SHAPE_IDS, ...Object.keys(VRM_ONLY_FACE_SHAPES) as VrmFaceShape[]]) if (hasShape(shape)) out.push({ name: shape, slot: null, shape });
   return out;
 }
 

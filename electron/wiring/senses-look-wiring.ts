@@ -1,55 +1,53 @@
 // 感知's wiring, 看 (docs/claude/2026-11-17-split-senses-wiring.md; moved from electron/wiring/senses-wiring.ts, which keeps wireSenses,
 // the needs and the register entry; before that from electron/main.ts).
 // 看: the camera, microphone and screen switches (MediaRuntime) and what follows a change (mediaChanged), camera and screen capture, the
-//   look (lookTurns / lookAttachments / screenGlance / cameraGlance / closer look), the visual state, her proactive visual topic (R10),
-//   her visual self, watch-along, where you are (I-081), 「截取画面」, and their 15 handlers. The camera and screen privacy gates are here
+//   look (lookTurns / lookAttachments / screenGlance / cameraGlance / closer look), the visual state, her visual self, watch-along and
+//   the handlers of its state. Her proactive visual topic (R10): senses-look-proactive-wiring.ts. The windows' other messages to 看
+//   (switches, camera frames, attachments, 「截取画面」, where you are I-081): senses-look-handlers-wiring.ts. The camera and screen privacy gates
 //   (tests/senses-privacy-gates.test.ts, tests/pose-privacy.test.ts, tests/camera-two-switches.test.ts, tests/screen-rough-only.test.ts).
 // - wireLook runs last inside wireSenses (its switches take 语音输入's recognizer route on construction); everything it makes only stores
 //   its ports on construction. At its end it hands 她听, 语音输入 and the sensor windows what they read from it.
 // - State other parts read is module-level here and exported (senses-wiring.ts exports it again): userInputUntil, visionGeneration,
 //   visionSupported, visionStatus, proactiveVisionEnabled; other parts write two of them through setVisionSupported / setVisionStatus.
-// - The sync step, the save step and the saved step are top-level functions (electron/main.ts's step lists name them; the wiring golden
-//   expands their bodies in place).
+// - The sync step, the save step and the saved step: electron/wiring/senses-look-steps-wiring.ts.
 // No module-level side effects: nothing here runs before electron/main.ts has set the profile folder (app.setPath('userData')).
-import { ownLineYields, type OwnLineCause } from '../../shared/voice';
-import { app, desktopCapturer, nativeImage, screen, type BrowserWindow } from 'electron';
+import { isTouchCause, ownLineYields, touchAnswerHold, type OwnLineCause } from '../../shared/voice';
+import { desktopCapturer, nativeImage, screen, type BrowserWindow } from 'electron';
 import { createHash } from 'node:crypto';
-import path from 'node:path';
-import type { AppSettings, Attachment } from '../../shared/contracts';
+import type { Attachment } from '../../shared/contracts';
 import { t } from '../../shared/foundation/ui-language';
-import { acceptVisionOptionsPatch, GLANCE_PROMPT, GLANCE_SYSTEM_PROMPT, listenWordsOn, SEE_AND_SAY, visionTopicPersonaTail, type CameraLookMiss, type ScreenLook, type VisionRuntimeState } from '../../shared/senses';
-import { cardLanguageOf, personalizeLanguageContext } from '../../shared/cards';
-import { withSpeechLanguage } from '../../shared/brain';
-import { proactiveChatFor } from './proactive-chat-wiring';
-import { CameraGlance, CameraSampleBroker, CameraTrayEye, captureProactiveFrames, CloserLook, createWatchAlong, curiosityFrom, LookAttachments,
-  LookTurns, PROACTIVE_VISION_DEFAULT, ProactiveVision, ScreenGlance, ScreenSnapshots, UserGazeHost, VisionPresentationGuard,
-  VisionProviderSupport, VisualSelfRuntime, WindowsForegroundProbe, type VisualSelfLease, type VisualSelfSnapshot } from '../senses';
+import { acceptVisionOptionsPatch, GLANCE_PROMPT, GLANCE_SYSTEM_PROMPT, listenWordsOn, SEE_AND_SAY, type CameraLookMiss, type ScreenLook, type VisionRuntimeState } from '../../shared/senses';
+import { cardLanguageOf } from '../../shared/cards';
+import { CameraGlance, CameraSampleBroker, CameraTrayEye, CloserLook, createWatchAlong, curiosityFrom, LookAttachments,
+  createScreenFrom, LookTurns, PROACTIVE_VISION_DEFAULT, ScreenGlance, ScreenSnapshots, UserGazeHost, 
+  screenCaptures, VisionProviderSupport, VisualSelfRuntime, WindowsForegroundProbe, type VisualSelfLease, type VisualSelfSnapshot, voiceSpeakerFor } from '../senses';
 import { MediaRuntime, callGlancesRevoked, cameraImagesRevoked, type MediaOwner } from '../senses/media-runtime';
-import { saveResetsVision, visionContextChange, visionContextKey } from '../senses/vision-context';
+import { visionContextChange, visionContextKey } from '../senses/vision-context';
 import { waitsForHer } from './quiet-wiring';
 import { poseCameraPolicy } from '../senses/pose/electron-wiring';
-import { chatAvailability, smallCall } from '../brain';
+import { chatAvailability } from '../brain';
 import { quickLineWithClaude } from '../initiative';
-import type { SettingsStore } from '../settings';
-import { PROFILE_FOLDER } from '../profile';
 import type { PartIpc } from './ipc-wiring';
-import { broadcast, ownerFor, tray, trayImage, windows } from './shell-wiring';
+import { broadcast, liveTray, ownerFor, trayImage, windows } from './shell-wiring';
 import { lifeFeeds, unbound } from './unbound-wiring';
 import { relayCameraHeld } from './unbound-senses-wiring';
 import { faceCheck, keepForSensorWindows, localAsr, poseSensing, userActivity, type SensesNeeds } from './senses-wiring';
-import { audioCapture, audioReading, ambientComments, keepLookForListen, listenTogether, watchTogether, type ListenPart } from './senses-listen-wiring';
+import { audioReading, ambientComments, keepLookForListen, listenTogether, watchTogether, type ListenPart } from './senses-listen-wiring';
 import { asrTask, keepLookForVoice, type VoiceInputPart } from './senses-voice-input-wiring';
 import { wireSeeAndSay } from './see-and-say-wiring';
+import { herHereNow } from './stage-wiring'; // shown, or only minimized
+import { keepForSteps } from './senses-look-steps-wiring';
 import { createAwayVision, leaveClearsVision } from '../../shared/foundation/step-away';
-import { screenCaptures } from '../senses';
-import { registerScreenSource, screenSourceChoice } from './screen-source-wiring'; // I-190
+import { onScreenSourceChanged, registerScreenSource, screenSourceChoice } from './screen-source-wiring'; // I-190
+import { wireLookTopic } from './senses-look-proactive-wiring';
+import { wireLookHandlers } from './senses-look-handlers-wiring';
 
 // State other parts read (live bindings) and, for two of them, write through the setters below.
-/** Until when the user counts as typing or acting (her own lines hold back). Set by noteVisionUserActivity. */
-export let userInputUntil = 0;
-/** Bumped when the vision context ends or the user acts: a later look or line from before is stale. */
+/** Until when you count as acting (her own lines hold back), and as typing (own-line.ts touchAnswerHold). */
+export let userInputUntil = 0, userTypingUntil = 0;
+/** Bumped when the vision context ends or the user acts: what is from before is stale. */
 export let visionGeneration = 0;
-/** Whether the current connection is known to take a picture (a chat with a picture that went through says yes). */
+/** Whether the current connection is known to take a picture (one that went through says yes). */
 export let visionSupported = false;
 /** The vision status line the windows show. */
 export let visionStatus = '';
@@ -59,31 +57,6 @@ export let proactiveVisionEnabled = PROACTIVE_VISION_DEFAULT; // R10 starts off 
 export let screenActivityNow: () => string | null = () => null;
 export function setVisionSupported(value: boolean): void { visionSupported = value; }
 export function setVisionStatus(value: string): void { visionStatus = value; }
-
-// The sync step and the save steps below call these (set by wireLook, which runs while electron/main.ts is evaluated, long before
-// any sync or save).
-let clearVisionContext!: (keepReply?: boolean) => void;
-let refreshVisionContext!: () => string;
-let publishVisionState!: () => void;
-function keepForSteps(clear: () => void, refresh: () => string, publish: () => void): void {
-  clearVisionContext = clear; refreshVisionContext = refresh; publishVisionState = publish;
-}
-/** Sync step (感知): what she sees follows the settings. */
-export function syncVisionContext(): void {
-  refreshVisionContext();
-}
-/** Save step (感知): a new connection or persona starts what she sees over (I-222: not a model). */
-export function saveVisionReset(next: AppSettings, _baseline: unknown, store: SettingsStore): void {
-  if (saveResetsVision(store.current, next)) {
-    clearVisionContext(waitsForHer('connection')); // 2026-11-25: after her reply
-    visionSupported = false;
-    visionStatus = '';
-  }
-}
-/** Saved step (感知): the windows learn what she can see now. */
-export function savedVisionState(): void {
-  publishVisionState();
-}
 
 /** 看, made last: its switches (MediaRuntime) take 语音输入's recognizer route on construction. */
 export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInputPart) {
@@ -96,11 +69,13 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
   const { cancelAmbientPlayback } = listen.provides;
   const { syncAudioCapture, voiceRoute, revokeVoice } = voice.provides;
   // ---- 看
-  const media = new MediaRuntime(() => syncAudioCapture(), poseCameraPolicy(() => poseSensing), voiceRoute.policy); // no pose host: the camera is refused as 'unavailable', never shared instead
+  const media = new MediaRuntime(now => { syncAudioCapture(); watchTogether?.screenSharing(now.screenSharing); }, poseCameraPolicy(() => poseSensing), voiceRoute.policy); // no pose host: the camera is refused as 'unavailable', never shared instead
   // One host gate serves visual and audio opportunities.
   const visionSupport = new VisionProviderSupport();
   let visionContextIdentity = '';
   const awayVision = createAwayVision(); // I-171
+  const screenFrom = createScreenFrom({ sharing: () => media.state.screenSharing, choice: () => screenSourceChoice().current,
+    moved: () => { screenGlance.forgetPictures(); userActivity?.screenChanged(false); watchTogether?.session.sourceMoved(); } }); // I-221: another source
   const visualSelfRuntime = new VisualSelfRuntime();
   let visualSelfIdentity = '';
   let visualSelfRevision = 0;
@@ -120,24 +95,24 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
   // opening or closing shows or hides the companion's "让她看清楚屏幕吗？" (屏幕只读大概, src/senses/LookOfferPrompt.ts).
   const lookTurns = new LookTurns(Date.now, offer => broadcast('desk:look-offer', offer), { holds: SEE_AND_SAY.holdOnNo }); // I-168: "别看" holds nothing
   const lookScope = () => { try { return `${speechScope()}|${media.revision}`; } catch { return ''; } };
-  const lookState = () => ({ screen: media.state.screenSharing, camera: media.sharesCameraFrames() && !!media.state.cameraOwner, scope: lookScope(), screenOpening: media.openings.screen, cameraHeld: media.state.cameraHeld === true });
+  const lookState = () => ({ screen: media.state.screenSharing, camera: media.sharesCameraFrames() && !!media.state.cameraOwner, scope: lookScope(), screenOpening: media.openings.screen, cameraHeld: media.state.cameraHeld === true, guest: !!voiceSpeakerFor(faceCheck) });
   // I-036 「发图片」: the small frame a message carries, kept ready by the owner window (never captured on send); with 「姿势识别」 also on,
   // only when the pose changed or none went for 10 minutes (electron/senses/camera-glance.ts). The tray eye shows while either switch is on.
   // I-081: the latest pose position and screen interest for her gaze, memory only; the companion window polls it (userGaze).
   const userGaze = new UserGazeHost();
   const cameraGlance = new CameraGlance({ frame: () => media.cameraAttachment(), poseOn: () => media.state.cameraLocal === true,
     signal: () => poseSensing?.latestSignal() ?? null, opening: () => media.openings.camera });
-  const cameraEye = new CameraTrayEye((eye, tip) => { tray?.setImage(trayImage(eye)); tray?.setToolTip(t(tip)); });
+  const cameraEye = new CameraTrayEye((eye, tip) => { liveTray()?.setImage(trayImage(eye)); liveTray()?.setToolTip(t(tip)); });
   // 识图第 1 步: the frames a message carries, decided first and taken only after a yes (electron/senses/look-attachments.ts).
   const closerLook = new CloserLook({ curiosity: () => { try { return curiosityFrom(needs.companion?.mood.get() ?? null); } catch { return null; } }, sight: () => { const { companion } = needs; return companion ? watchTogether?.session.sight(companion.currentScope().characterId) ?? null : null; } }); // I-085 第 3 步: her own closer look while watching together
   // I-166: a small frame from each sense that is on (no "别看"), every turn; her own closer look.
   const seeing = () => ({ camera: media.sharesCameraFrames() && !!media.state.cameraOwner && media.state.cameraHeld !== true, screen: media.state.screenSharing === true && !lookTurns.refusedIn(lookState()) });
-  const see = wireSeeAndSay({ seeing, screenKey: () => `${media.openings.screen}|${media.revision}|${visionGeneration}`, thumbnail: signal => captureGlanceThumbnail(signal), fromDataURL: url => nativeImage.createFromDataURL(url), language: () => cardLanguageOf(needs.characterCards.getActive()),
+  const see = wireSeeAndSay({ seeing, visitor: () => !!voiceSpeakerFor(faceCheck), screenKey: () => `${media.openings.screen}|${media.revision}|${visionGeneration}`, thumbnail: signal => captureGlanceThumbnail(signal), fromDataURL: url => nativeImage.createFromDataURL(url), language: () => cardLanguageOf(needs.characterCards.getActive()),
     sampleCamera: signal => { const owner = windows().find(win => ownerFor(win.webContents.id) === media.state.cameraOwner); if (media.sharesCameraFrames() && owner) return captureSharedCamera(owner.webContents.id, signal); return Promise.resolve(null); },
     journal: entry => appJournal.record({ type: 'see-and-say', characterId: journalCharacterId(), ...entry }) });
   const lookAttachments = new LookAttachments(lookTurns, {
     ...see.lookPorts,
-    noteActivity: () => { noteVisionUserActivity(); refreshVisionContext(); },
+    noteActivity: () => { noteVisionUserActivity('app'); refreshVisionContext(); },
     state: lookState,
     sharesCameraFrames: () => media.sharesCameraFrames(),
     revision: () => media.revision,
@@ -175,95 +150,23 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
   lifeFeeds.activityState = () => userActivity?.view().state ?? 'unknown';
   /** This turn's rough reading: only with sharing on and no "别看" holding (then her line says nothing about what the user does). */
   const roughForTurn = () => media.state.screenSharing && !lookTurns.refusedIn(lookState()) ? screenGlance.rough() : undefined;
-  const visionPresentation = new VisionPresentationGuard({
-    surface: replySurface,
-    identity: () => { try { return `${speechScope()}:${visionGeneration}`; } catch { return ''; } },
-    eligible: visionEligible,
-  });
-  const proactiveVision: ProactiveVision = new ProactiveVision({
-    gate: proactiveSpeechGate,
-    current: () => visionEligible(), unable: (id, stage) => needs.innerLoopHost.opening.unable(id, stage), // I-020 #10 备选: no frame or no line, she may pick once more
-    capture: async signal => {
-      const { store } = needs; // read when called
-      const generation = visionGeneration;
-      const supported = await visionSupport.supports({ ...store.current.provider }, signal);
-      signal.throwIfAborted();
-      if (generation !== visionGeneration) throw new Error('Vision context changed');
-      visionSupported = supported;
-      if (!visionSupported) {
-        visionStatus = '当前连接的图像能力未确认；API 模型可先发送一次附图验证。';
-        publishVisionState();
-        return [];
-      }
-      visionStatus = '';
-      publishVisionState();
-      return captureProactiveFrames({ screenOn: () => media.state.screenSharing, screen: s => screenSnapshots.sampleOnce(s), media,
-        camera: async s => {
-          const owner = windows().find(win => ownerFor(win.webContents.id) === media.state.cameraOwner);
-          if (media.sharesCameraFrames() && owner) return captureSharedCamera(owner.webContents.id, s);
-          return null;
-        } }, signal);
-    },
-    generate: async (attachments, signal) => {
-      const { store, personalizeLanguage, characterCards, companion } = needs; // read when called
-      const settings = structuredClone(store.current);
-      const languageProfile = settings.provider.kind === 'claude' ? personalizeLanguage?.effectiveProfile(characterCards.getActive().id) : undefined;
-      settings.persona += visionTopicPersonaTail(companion.mood.chatContext(), attachments.map(a => a.source), proactiveChatFor(() => ({ companion, characterCards }))(), cardLanguageOf(characterCards.getActive())); // I-178: + what you two talked about lately, and the spoken-words-only sentence
-      const request = { id: proactiveVision.pendingId!, messages: [{ role: 'user' as const, content: '请依据明确开启的这一刻画面，生成一次简短主动话题。此句由应用触发，不是用户发言。' }], attachments };
-      const visualLease = visualSelfRuntime.accept('accepted-proactive-vision', request.id, attachments, Date.now() + 60_000);
-      let text = '';
-      const append = (part: string) => { if (text.length + part.length > 2_000) throw new Error('Vision reply too long'); text += part; };
-      try {
-      if (settings.provider.kind === 'claude') await smallCall({ kind: 'chat', model: settings.provider.model,
-        workingDirectory: path.join(store.directory, 'chat'), writable: false,
-        get prompt() { const data = visualSelfData(visualLease);
-          return withSpeechLanguage(`${settings.persona}${personalizeLanguageContext(languageProfile)}${data ? `\n\n${data}` : ''}\n\n${request.messages[0].content}`, cardLanguageOf(characterCards.getActive())); },
-        imageDataUrls: attachments.map(frame => frame.dataUrl), imageTemporaryRoot: path.join(app.getPath('temp'), PROFILE_FOLDER, 'chat') },
-        signal, (type, value) => { if (type === 'delta') append(value); });
-      return text;
-      } finally { visualSelfRuntime.cancel(visualLease); }
-    },
-    offer: message => {
-      const { pet } = needs; // read when called
-      if (!visionEligible() || !pet || pet.isDestroyed()) return false;
-      pet.webContents.send('desk:vision-initiative', { type: 'offer', message, ...unbound?.holdVisionLine(message), ...(userActivity?.presence().presence === 'meeting' ? { silent: true as const } : {}) });
-    },
-    present: (message, signal) => visionPresentation.present(message, signal),
-    presentationCurrent: message => visionPresentation.current(message),
-    cancelOffer: id => broadcast('desk:vision-initiative', { type: 'cancel', id }),
-    archive: async message => {
-      const { companion } = needs; // read when called
-      const scope = companion.currentScope(), generation = visionGeneration, acceptedScope = speechScope();
-      await companion.memory.appendInitiative(scope, { id: message.id, text: message.text, at: message.origin.at, origin: message.origin });
-      if (generation !== visionGeneration || !visionEligible()) return;
-      try { if (acceptedScope !== speechScope()) return; } catch { return; }
-      broadcast('desk:vision-initiative-delivered', message);
-      broadcast('desk:memory-changed', undefined);
-    },
-    onError: stage => { visionStatus = stage === 'archive' ? '主动画面话题的文字保存失败，请查看聊天记忆。' : '本次主动画面话题已跳过；不会重试采集或请求模型。'; publishVisionState(); },
-  });
-  function visionEligible(): boolean {
-    const { companion, store, petWindowDrag, pending } = needs; // read when called
-    return !!companion && !!store && proactiveVisionEnabled && (media.state.screenSharing || media.sharesCameraFrames())
-      && herOnScreen()
-      && !petWindowDrag?.active && Date.now() >= userInputUntil
-      // New opportunities check speech busy state in the shared tick. A confirmed
-      // presentation must remain valid while its own final PCM is playing.
-      && companion.mood.get().snapshot.phase === 'idle'
-      && ![...pending.values()].some(task => task.kind === 'chat');
-  }
+  // R10, her own visual topic: senses-look-proactive-wiring.ts.
+  const { visionPresentation, proactiveVision, visionEligible } = wireLookTopic({ needs, media, visionSupport, visualSelfRuntime, screenSnapshots, see,
+    visualSelfData, captureGlanceThumbnail, publishVisionState });
   function visionState(): VisionRuntimeState {
     return { autoCapture: false, intervalSeconds: screenSnapshots.state.intervalSeconds, // R09's switch stays retired; nothing keeps a frame in the background (屏幕只读大概)
       proactiveVision: proactiveVisionEnabled, supported: visionSupported, status: visionStatus };
   }
   function publishVisionState(): void { broadcast('desk:vision-runtime', visionState()); }
-  /** You did something: nothing new of hers starts for a while; a line she is saying ends only for a clear intent (I-174: own-line.ts). */
-  function noteVisionUserActivity(cause: OwnLineCause = 'input'): void {
+  /** You did something: nothing new of hers starts for a while (own-line.ts, I-174). */
+  function noteVisionUserActivity(cause: OwnLineCause): void {
     const keepLine = !ownLineYields(cause);
-    userInputUntil = Date.now() + 15_000;
+    userInputUntil = Date.now() + 15_000; userTypingUntil = touchAnswerHold(cause, Date.now(), userTypingUntil);
+    const until = userInputUntil, typing = cause === 'input' ? userTypingUntil : 0; // the timer ends them too: the clock may be set back meanwhile
+    setTimeout(() => { if (userInputUntil === until) userInputUntil = 0; if (userTypingUntil === typing) userTypingUntil = 0; }, 15_000).unref?.();
     visionGeneration++;
     visualSelfRuntime.cancelActive();
-    cancelProactiveVision(true, keepLine);
+    cancelProactiveVision(true, isTouchCause(cause) ? 'touch' : keepLine);
     if (!keepLine) cancelAmbientPlayback();
     ambientComments?.interrupt();
     syncFatigueActivity();
@@ -309,9 +212,9 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
     const visible = !!pet && onScreen(pet); // Unbound v1 step 2: her screen look still works while she is out (her companion window hidden but held)
     const display = visible ? screen.getDisplayMatching(pet!.getBounds()) : null;
     const away = awayVision({ visible, window: pet ?? null, /* no-pet-ok: the companion window */ displayId: display?.id ?? null }); // I-171: a minimize keeps the identity
-    const identity = visionContextKey({ speech, scope, visible: away.visible, display: away.displayId, screen: media.state.screenSharing, camera: media.state.cameraSharing, cameraOwner: media.state.cameraOwner ?? null });
+    const identity = visionContextKey({ speech, scope, visible: away.visible, display: screenFrom(away.displayId), screen: media.state.screenSharing, camera: media.state.cameraSharing, cameraOwner: media.state.cameraOwner ?? null });
     const change = visionContextChange(visionContextIdentity, identity); // 2026-11-21: her mood token alone no longer retires the warm process
-    if (change === 'seeing') clearVisionContext(); else if (change === 'off') sightOff(); else if (change === 'mood') clearMoodScope(); // 'grew': nothing to clear
+    if (change === 'seeing') clearVisionContext(); else if (change === 'off') sightOff(); else if (change === 'mood') clearMoodScope(); else if (change === 'settled') clearVisionContext(false, true); // 'grew': nothing to clear
     visionContextIdentity = identity;
     proactiveSpeechGate.setScope(scope);
     refreshVisualSelfContext(scope, display ? String(display.id) : null);
@@ -377,10 +280,10 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
       visualSelfRuntime.completeCapture(token, frame, Date.now(), requestedAt + 2_000);
     return frame;
   }
-  /** I-066 你现在方便吗: her last interaction, the local camera's "somebody in front" (P1, only while it runs), the opt-in screen look (sharing on). */
+  /** I-066: the last interaction, the camera's "somebody in front"; sharing on: screen look, front program. */
   function presencePorts() {
-    return { lastInteractionAt: () => needs.companion?.mood.get().snapshot.lastInteractionAt ?? null, person: () => poseSensing?.latestSignal()?.present === true ? true : null,
-      screen: { on: () => media.state.screenSharing === true && !lookTurns.refusedIn(lookState()) && chatAvailability.isAvailable(), capture: (signal: AbortSignal) => captureGlanceThumbnail(signal) },
+    return { lastInteractionAt: () => { const c = needs.companion; return c?.userAt == null ? null : c.mood.asOf(c.userAt); }, person: () => poseSensing?.latestSignal()?.present === true ? true : null,
+      screen: { on: () => media.state.screenSharing === true && !lookTurns.refusedIn(lookState()) && chatAvailability.isAvailable(), capture: (signal: AbortSignal) => captureGlanceThumbnail(signal), callInFront: () => screenGlance.callInFront() },
       looked: (look: ScreenLook | 'failed') => { appJournal.record({ type: 'presence-look', characterId: journalCharacterId(), look }); } };
   }
   /**
@@ -389,7 +292,7 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
    * conversation after that reply: desk:vision-context-cleared { afterReply }), and the refresh after the release finds nothing left to end.
    */
   function releaseCameraOnLeave(win: BrowserWindow, owner: MediaOwner): void {
-    const away = !leaveClearsVision(win, owner, herOnScreen()), camera = media.state.cameraSharing && media.state.cameraOwner === owner;
+    const away = !leaveClearsVision(win, owner, herHereNow()), camera = media.state.cameraSharing && media.state.cameraOwner === owner;
     if ((media.state.screenSharing || media.state.cameraSharing || proactiveVision.pendingId || lookAttachments.busy) && (!away || camera)) clearVisionContext(away);
     if (camera) {
       const previous = { ...media.state };
@@ -397,7 +300,6 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
       mediaChanged(previous);
     }
   }
-  let sourceSelection = { at: 0, ids: new Set<string>() };
   function mediaChanged(previous: typeof media.state): void {
     const { pending } = needs; // read when called
     const next = media.state;
@@ -429,20 +331,22 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
     publishSenses();
     voiceCall.check(); // I-091: voice input off ends a call at once
   }
+  onScreenSourceChanged(() => { refreshVisionContext(); }); // I-221: at once, not at the next second
   keepForSteps(clearVisionContext, refreshVisionContext, publishVisionState);
   keepForSensorWindows({ needs, media, mediaChanged, cameraGlance, userGaze, cameraEye, cameraSamples, presencePorts });
   keepLookForListen({ media, mediaChanged, lookTurns, lookState, screenSnapshots, userGaze });
   keepLookForVoice({ media, mediaChanged, lookAttachments, seeAndSay: see.finish(lookAttachments) });
+  // What the windows tell 看: senses-look-handlers-wiring.ts.
+  const handlers = wireLookHandlers({ needs, media, cameraSamples, lookTurns, lookAttachments, screenGlance, userGaze, see, lookState,
+    noteVisionUserActivity, mediaChanged });
   return {
     provides: { media, visionSupport, visualSelfRuntime, cameraSamples, screenSnapshots, lookTurns, userGaze, cameraGlance, cameraEye, lookAttachments, screenGlance,
       watchAlong, visionPresentation, proactiveVision, lookScope, lookState, roughForTurn, visionEligible, visionState, publishVisionState, noteVisionUserActivity,
       clearVisionContext, refreshVisionContext, refreshVisualSelfContext, chatContextData, captureSharedCamera, presencePorts, mediaChanged, releaseCameraOnLeave,
-      forgetScreenSelection: () => { sourceSelection = { at: 0, ids: new Set() }; } },
+      forgetScreenSelection: handlers.forgetScreenSelection },
     register(registrar: PartIpc): void {
       const { host, scopedHost } = registrar;
       registerScreenSource(registrar); // I-190: which screen or window sharing reads
-      // What the handlers read: set before the ready chain registers (registerIPC) and not replaced later.
-      const { pet, companion } = needs;
       host("getRuntimeState", () => ({ ...media.state }), false);
       host('getVisionRuntime', () => visionState(), false);
       scopedHost('setVisionOptions', (_sender, value: unknown) => {
@@ -455,78 +359,7 @@ export function wireLook(needs: SensesNeeds, listen: ListenPart, voice: VoiceInp
         publishVisionState();
         return visionState();
       }, false);
-      scopedHost('noteUserInput', () => { noteVisionUserActivity(); }, false);
-      // L2 (pretrial issue 6): typing to her lifts her out of her own thing (she looks up; the message hears what she was doing).
-      scopedHost('noteChatTyping', () => { companion.noteTyping(); screenGlance.noteTalk(); see.typing(); faceCheck?.host.noteTalk(); }, false); // 屏幕只读大概: a browser in front may get one small look, in the background; I-135: typing after being away triggers a face check
-      // 屏幕只读大概: "不用" on the companion's "让她看清楚屏幕吗？" closes her offer without a frame, like a short "不用" in words (electron/senses/look-turns.ts).
-      scopedHost('declineLookOffer', (sender, id: unknown) => sender === pet?.webContents.id && lookTurns.decline(id, lookState()), false);
-      scopedHost('cancelVisionInitiative', () => { noteVisionUserActivity(); }, false);
-      // 2026-11-21: on the screen as her senses count it (onScreen): her companion window held hidden while she is out in full-screen Unbound
-      // gives the frame she was asked for (before: refused, every camera look failed while she was out). A "别看" said meanwhile wins.
-      scopedHost('publishCameraSample', (sender, id: unknown, frame: unknown) => {
-        const owner = windows().find(win => win.webContents.id === sender);
-        if (!media.sharesCameraFrames() || media.state.cameraHeld === true || media.state.cameraOwner !== ownerFor(sender)
-          || !owner || !onScreen(owner)) { cameraSamples.refuse(sender, id); return false; }
-        return cameraSamples.accept(sender, id, frame);
-      }, false);
-      host('noteVisionUserActivity', noteVisionUserActivity, false);
-      scopedHost(
-        "setRuntimeState",
-        (sender, patch) => {
-          const previous = { ...media.state };
-          const next = media.update(patch, ownerFor(sender), owner => audioCapture?.selectChatOwner(owner) ?? owner);
-          mediaChanged(previous);
-          return next;
-        },
-        false,
-      );
-      scopedHost(
-        "publishCameraFrame",
-        (sender, frame) => media.publishCamera(ownerFor(sender), frame),
-        false,
-      );
-      // 识图第 1 步: an ordinary message carries no frame; only one that asks her to look (or the button, or a yes to her offer).
-      // The decision comes first and a frame is taken only after a yes (electron/senses/look-attachments.ts).
-      host("sharedAttachments", (hint?: unknown) => lookAttachments.request(hint), false);
-      host("screenSources", async () => {
-        const sources = await desktopCapturer.getSources({
-          types: ["screen", "window"],
-          thumbnailSize: { width: 320, height: 180 },
-          fetchWindowIcons: false,
-        });
-        sourceSelection = {
-          at: Date.now(),
-          ids: new Set(sources.map((s) => s.id)),
-        };
-        return sources.map((s) => ({
-          id: s.id,
-          name: s.name,
-          thumbnail: s.thumbnail.toDataURL(),
-        }));
-      });
-      host("captureScreen", async (id: unknown) => {
-        if (
-          typeof id !== "string" ||
-          !sourceSelection.ids.has(id) ||
-          Date.now() - sourceSelection.at > 60000
-        )
-          throw new Error("请重新选择要截取的屏幕或窗口。");
-        const sources = await desktopCapturer.getSources({
-          types: [id.startsWith("screen:") ? "screen" : "window"],
-          thumbnailSize: { width: 1600, height: 1000 },
-          fetchWindowIcons: false,
-        });
-        const selected = sources.find((s) => s.id === id);
-        sourceSelection = { at: 0, ids: new Set() };
-        if (!selected || selected.thumbnail.isEmpty())
-          throw new Error("该画面无法截取，请重新选择。");
-        return {
-          source: "screen",
-          dataUrl: `data:image/jpeg;base64,${selected.thumbnail.toJPEG(75).toString("base64")}`,
-        };
-      });
-      // I-081: where pose sensing says you are, in the companion window's pointer units (the companion window only; null otherwise). Memory only.
-      scopedHost('userGaze', sender => { const bounds = pet && !pet.isDestroyed() && sender === pet.webContents.id ? pet.getBounds() : null; return bounds ? userGaze.read(bounds, screen.getDisplayMatching(bounds).bounds) : null; }, false);
+      handlers.register(registrar);
     },
   };
 }

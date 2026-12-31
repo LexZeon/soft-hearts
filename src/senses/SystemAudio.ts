@@ -1,6 +1,9 @@
+import { uiText } from '../foundation/ui-language';
 import type { SystemAudioState } from "../../shared/foundation/runtime-state";
 import { OnsetFlux } from "../../shared/senses/music-detect/onset";
 import { AudioFrameClock } from "./audio-frame-clock";
+import { listeningContext } from "./listening-context";
+import { soundServiceReady } from "../voice";
 
 export interface SystemAudioSample {
   /** Monotonic seconds; all energy values are bounded to 0..1. */
@@ -59,7 +62,7 @@ function connectionError(error: unknown, stage: ConnectionStage, state: Interact
   if (name) details.push(name);
   if (state.focused !== undefined) details.push(state.focused ? "窗口已聚焦" : "窗口未聚焦");
   if (state.activated !== undefined) details.push(state.activated ? "有点击激活" : "无点击激活");
-  message += `（${details.join("；")}）`;
+  message += uiText('（{0}）', details.join(uiText('；')));
   return new Error(message);
 }
 
@@ -158,10 +161,13 @@ export class SystemAudioInput {
     }
   }
 
-  /** Host lease release waits for late capture and owned context closure too. */
-  async releaseOwned(): Promise<void> {
+  /**
+   * Host lease release waits for the permission going off and owned context closure, and for a late capture too. `waitForOpening` false:
+   * not for an open still under way. After stop() it holds nothing: what it brings later is stopped unread.
+   */
+  async releaseOwned(waitForOpening = true): Promise<void> {
     const pending = this.starting;
-    await this.stop(); await pending; await this.grantQueue; await this.closing;
+    await this.stop(); if (waitForOpening) await pending; await this.grantQueue; await this.closing;
   }
 
   dispose(): void {
@@ -197,12 +203,15 @@ export class SystemAudioInput {
       if (!permission?.active) throw new Error("系统声音未获授权，请重新开启。");
       stage = "capture";
       interaction = interactionState();
+      const ready = soundServiceReady(); // beside the capture, so the graph below adds no wait of its own
       const stream = await navigator.mediaDevices.getDisplayMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-        video: true,
+        // Sound only, no picture (2026-12-22, docs/claude/2026-12-22-system-audio-while-out.md): a picture could only come from
+        // her own window, which is hidden while she is out in full screen and never draws a frame there, so the ask was never
+        // answered and she heard nothing until the window came back.
+        video: false,
       });
-      // Chromium also requires a video grant: the host supplies this companion window only.
-      // Stop that compatibility track immediately without reading or displaying frames.
+      // Should a picture come anyway, stop it at once without reading or displaying frames.
       for (const track of stream.getVideoTracks()) track.stop();
       if (!this.isCurrent(revision)) { this.stopTracks(stream); return; }
       this.stream = stream;
@@ -214,7 +223,13 @@ export class SystemAudioInput {
       this.releaseListeners = () => { for (const track of tracks) track.removeEventListener("ended", ended); };
       stage = "context";
       interaction = interactionState();
-      const context = this.context = new AudioContext();
+      // Switched off while the sound service wakes (the stream is stopped by then): the release waiting on this start does not wait with it.
+      await new Promise<void>(go => { this.abandonWait = go; void ready.then(go); });
+      this.abandonWait = null;
+      if (!this.isCurrent(revision)) return;
+      const context = await listeningContext(ready);
+      if (!this.isCurrent(revision)) { void context.close().catch(() => {}); return; }
+      this.context = context;
       const analyser = this.analyser = context.createAnalyser();
       analyser.fftSize = 2048;
       analyser.smoothingTimeConstant = 0.65;
@@ -292,7 +307,10 @@ export class SystemAudioInput {
 
   private stopTracks(stream: MediaStream): void { for (const track of stream.getTracks()) track.stop(); }
 
+  private abandonWait: (() => void) | null = null;
+
   private releaseCapture(): void {
+    this.abandonWait?.(); this.abandonWait = null;
     this.releasePcm();
     cancelAnimationFrame(this.frame); this.frame = 0;
     this.releaseListeners?.(); this.releaseListeners = null;
@@ -300,8 +318,9 @@ export class SystemAudioInput {
     this.source = null; this.analyser = null; this.onsetAnalyser = null;
     const context = this.context; this.context = null;
     if (context && context.state !== "closed") {
-      this.closing = Promise.all([this.closing, context.close()]).then(() => {});
-      void this.closing.catch(() => this.options.onError("系统声音资源释放未完成，请关闭窗口后重试。"));
+      // Told once here; `closing` itself never fails, or every later release would (releaseOwned waits for it) and the host would open none after it.
+      const closed = context.close().catch(() => this.options.onError("系统声音资源释放未完成，请关闭窗口后重试。"));
+      this.closing = Promise.all([this.closing, closed]).then(() => {});
     }
     const stream = this.stream; this.stream = null;
     if (stream) this.stopTracks(stream);

@@ -37,6 +37,18 @@ export interface CodexTaskContinue {
   mode: CodexTaskMode;
 }
 export type CodexApprovalDecision = "accept" | "decline" | "cancel";
+/** One file change to approve. `path` and `diff` are what the card shows first; everything else says what they leave out. */
+export interface CodexTaskFileChange {
+  path: string;
+  diff: string;
+  /** The path is shortened: said in words. */
+  pathCut?: string;
+  /** The preview does not show every line: said in words, above it. */
+  cut?: string;
+  /** The whole text in pages, when there is more than the preview shows; `limit` when even that ends early. */
+  full?: string[];
+  limit?: string;
+}
 export interface CodexTaskApproval {
   taskId: string;
   approvalId: string;
@@ -44,7 +56,7 @@ export interface CodexTaskApproval {
   reason: string;
   command?: string;
   workingDirectory?: string;
-  files?: Array<{ path: string; diff: string }>;
+  files?: CodexTaskFileChange[];
   /** Elevation can exceed the initially selected sandbox; show before accepting. */
   permissionWarning?: string;
   decisions: CodexApprovalDecision[];

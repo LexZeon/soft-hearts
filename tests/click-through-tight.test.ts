@@ -7,6 +7,7 @@ import { classifyPetPoint, type HitDocument } from '../src/stage/pointer-passthr
 import { COARSE_MARGIN_PX, FigureCatch, figureTarget } from '../src/unbound/catch-region';
 import { InteractiveToggle } from '../shared/unbound/hit-test';
 import type { StageAlpha } from '../src/stage/pixel-probe';
+import { until } from './helpers/until';
 
 const CLEAR: PaintStyle = { backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', boxShadow: 'none',
   borderTopWidth: '0px', borderTopStyle: 'none', borderLeftWidth: '0px', borderLeftStyle: 'none', borderBottomWidth: '0px', borderBottomStyle: 'none', borderRightWidth: '0px', borderRightStyle: 'none' };
@@ -88,15 +89,13 @@ const SOLID: StageAlpha = { inner: 255, outer: 255 }, EMPTY: StageAlpha = { inne
 
 test('figure catch: inside her fat capsule but on empty pixels does not catch (bounding shape is not her silhouette)', async () => {
   const r = rig({ alpha: EMPTY, body: -30 });
-  r.region.move(100, 100, 0); await sleep(30);
-  assert.equal(r.state.probes >= 1, true, 'the frame was asked');
+  r.region.move(100, 100, 0); await until(() => r.state.probes >= 1, 'the frame was asked'); await sleep(30);
   assert.equal(r.toggle.interactive, false);
 });
 
 test('figure catch: on her drawn pixels catches; clicking, head pat, hands, pull all start from this catch', async () => {
   const r = rig({ alpha: SOLID, body: -5 });
-  r.region.move(100, 100, 0); await sleep(30);
-  assert.equal(r.toggle.interactive, true);
+  r.region.move(100, 100, 0); await until(() => r.toggle.interactive);
 });
 
 test('figure catch: far from every capsule nothing is read and nothing is caught', async () => {
@@ -108,28 +107,23 @@ test('figure catch: far from every capsule nothing is read and nothing is caught
 
 test('figure catch: her light or a game control takes the mouse directly, whatever the frame says', async () => {
   const r = rig({ alpha: EMPTY, body: 400, other: -2 });
-  r.region.move(100, 100, 0); await sleep(10);
-  assert.equal(r.toggle.interactive, true);
+  r.region.move(100, 100, 0); await until(() => r.toggle.interactive);
   assert.equal(r.state.probes, 0);
 });
 
 test('figure catch: a press held after catching keeps her (pull) even over empty pixels; letting go and leaving frees the mouse', async () => {
   const r = rig({ alpha: SOLID, body: -5 });
-  r.region.move(100, 100, 0); await sleep(30);
-  assert.equal(r.toggle.interactive, true);
+  r.region.move(100, 100, 0); await until(() => r.toggle.interactive);
   r.state.alpha = EMPTY; r.state.body = 90; r.pointer.buttons = 1;
-  r.region.move(300, 300, 1); await sleep(300);
+  r.region.move(300, 300, 1); await sleep(300); // pause-ok: it stays
   assert.equal(r.toggle.interactive, true, 'a drag started on her stays hers');
-  r.pointer.buttons = 0; r.pointer.inside = false; r.region.reset(); await sleep(10);
-  assert.equal(r.toggle.interactive, false);
+  r.pointer.buttons = 0; r.pointer.inside = false; r.region.reset(); await until(() => !r.toggle.interactive);
 });
 
 test('figure catch: when she walks off from under a still pointer the mouse is given back', async () => {
   const r = rig({ alpha: SOLID, body: -5 });
-  r.region.move(100, 100, 0); await sleep(30);
-  assert.equal(r.toggle.interactive, true);
+  r.region.move(100, 100, 0); await until(() => r.toggle.interactive);
   r.state.alpha = EMPTY;
   await sleep(700);
-  r.region.refresh(); await sleep(300);
-  assert.equal(r.toggle.interactive, false);
+  r.region.refresh(); await until(() => !r.toggle.interactive, 'the mouse is given back');
 });

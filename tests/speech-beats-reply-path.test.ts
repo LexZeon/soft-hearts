@@ -90,7 +90,7 @@ test('performance-only (on): no bubble text, no reading, the grey line, kept onc
   assert.equal(w.shown.join(''), '', 'nothing for the bubble or the archive text');
   assert.ok(!w.log.includes('speech recorded'), 'nothing is read aloud');
   const final = beatEvents(w.events).at(-1)?.speechBeats?.final;
-  assert.deepEqual(final, { performanceOnly: true, line: '（害羞地笑了，手放到脸边）', history: '⟦shy⟧⟦hand-cheek⟧' });
+  assert.deepEqual(final, { performanceOnly: true, line: '（害羞地笑了，想把手放到脸边）', history: '⟦shy⟧⟦hand-cheek⟧' });
   assert.deepEqual(beatEvents(w.events).flatMap(event => event.speechBeats?.beats ?? []), [{ word: 'shy', at: 0 }, { word: 'hand-cheek', at: 0 }]);
   assert.ok(!/（/u.test(sessionShown(w.tasks[0]) ?? ''), 'never a bracket action as her words');
   await settle(() => w.archived.length === 1, 'kept once');

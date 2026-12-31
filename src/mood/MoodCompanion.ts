@@ -1,9 +1,11 @@
 import { uiText, uiTemplate } from '../foundation/ui-language';
 import type { MoodInput, MoodView, MoodParameterIdentity } from "../../shared/mood/mood-runtime";
 import { MoodPanel } from "./MoodPanel";
-import { DEFAULT_PET_INTERACTION_CONFIG, PetInteraction, validatePetInteractionConfig, type PetHeadRegion, type PetInteractionConfig, type PetInteractionEvent, type PetInteractionFeedback, type PetInteractionState } from "./PetInteraction";
+import { TapWatch, type TapWatchPorts } from './tap-watch';
+import { DEFAULT_PET_INTERACTION_CONFIG, PetInteraction, validatePetInteractionConfig, type HairHold, type PetHeadRegion, type PetInteractionConfig, type PetInteractionEvent, type PetInteractionFeedback, type PetInteractionState } from "./PetInteraction";
 import { MoodTouchChannel } from './mood-touch-channel';
 import { MoodViewLifetime, type MoodReadTicket } from './mood-view-lifetime';
+import { handStays, sameMoodContext, type MoodContext } from '../../shared/mood/mood-context';
 import { MoodTouchSession, type LocalMoodInput } from './touch-session';
 import { PetWindowDiagnosticsPanel } from '../stage';
 import { UnboundSwitch, type UnboundControlApi } from '../unbound';
@@ -44,20 +46,28 @@ export function matchesDirectContactCancellation(view: Pick<MoodView, 'character
 
 /** Ordered narrow input; a context change invalidates queued work and late responses. */
 export class MoodInputQueue {
-  private token = "";
+  private context: MoodContext | null = null;
   private epoch = 0;
   private disposed = false;
   private queue: Promise<void> = Promise.resolve();
   constructor(private readonly send: (input: MoodInput) => Promise<MoodView>, private readonly receive: (view: MoodView) => void, private readonly error: (message: string) => void) {}
-  setToken(token: string): void { if (token !== this.token) { this.token = token; this.invalidate(); } }
+  /**
+   * The context the inputs are made in (null: none, nothing is sent). True: it moved (another character, mood token or conversation:
+   * shared/mood/mood-context.ts): what is queued belongs to the last one and is never sent. The windows' one answer to "did the context move".
+   */
+  setContext(view: MoodContext | null): boolean {
+    if (sameMoodContext(view, this.context)) return false;
+    this.context = view && { characterId: view.characterId, token: view.token, conversation: view.conversation };
+    this.invalidate(); return true;
+  }
   invalidate(): void { this.epoch++; }
   push(input: LocalMoodInput): Promise<void> {
-    const epoch = this.epoch, token = this.token;
+    const epoch = this.epoch, context = this.context;
     const pending = this.queue.then(async () => {
-      if (this.disposed || epoch !== this.epoch || !token) return;
+      if (this.disposed || epoch !== this.epoch || !context) return;
       try {
-        const view = await this.send({ ...input, token } as MoodInput);
-        if (!this.disposed && epoch === this.epoch && token === this.token) this.receive(view);
+        const view = await this.send({ ...input, token: context.token, ...(context.conversation ? { conversation: context.conversation } : {}) } as MoodInput);
+        if (!this.disposed && epoch === this.epoch) this.receive(view);
       } catch (error) { if (!this.disposed && epoch === this.epoch) this.error(String(error)); }
     });
     this.queue = pending;
@@ -72,6 +82,9 @@ export interface MoodCompanionOptions {
   surface: HTMLElement;
   getHeadRegion(): PetHeadRegion | null;
   canInteract(): boolean;
+  /** A press on a cheek that lands on a strand of hair does not pinch (optional: nothing blocks without it). */
+  blocksCheekStart?(x: number, y: number): boolean;
+  hairStart?(x: number, y: number): HairHold | null;
   onFeedback(feedback: PetInteractionFeedback): void;
   onInteraction(active: boolean): void;
   onView(view: MoodView): void;
@@ -89,6 +102,8 @@ export interface MoodCompanionOptions {
   onError?(message: string): void;
   /** I-136 step 5a 拉她 (companion window): the stage and the host report (pet-pull.ts). */
   pull?: import("./pet-pull").PetPullOptions;
+  /** A tap on her (tap-watch.ts, companion window): what is under the point, and the host report. */
+  tap?: Pick<TapWatchPorts, 'hit' | 'send' | 'knocks'>;
   /** I-256: how far the held cheek went in the pinch that ends now (0–1), for its one release report; null: none. */
   pinchStrength?(): number | null;
   /** Developer comparison switch for procedural small motions and expression (runtime only, default on). */
@@ -131,6 +146,8 @@ export class MoodCompanion {
   private localSpeed = 0;
   private localHover = 0;
   private input: PetInteraction | null = null;
+  private taps: TapWatch | null = null;
+  get hairHeld(): boolean { return this.input?.hairHeld ?? false; }
   private view: MoodView | null = null;
   private unsubscribe: (() => void) | null = null;
   private toggle: HTMLElement | null = null;
@@ -212,6 +229,8 @@ export class MoodCompanion {
     if (this.options.isPet) this.input = new PetInteraction(this.options.surface, {
       getHeadRegion: () => this.options.getHeadRegion(),
       canInteract: () => Boolean(this.view) && this.options.canInteract(),
+      hairStart: this.options.hairStart ? (x, y) => this.options.hairStart!(x, y) : undefined,
+      blocksCheekStart: this.options.blocksCheekStart ? (x, y) => this.options.blocksCheekStart!(x, y) : undefined,
       blocksPoint: (x, y) => isPetControlPoint(this.options.surface.ownerDocument, x, y),
       onState: state => this.inputState(state),
       onFeedback: feedback => {
@@ -219,14 +238,21 @@ export class MoodCompanion {
         this.localSpeed = feedback.speed; this.localHover = feedback.hover ?? (feedback.contact ? 1 : 0);
         this.fadePetUI(feedback); this.renderFeedback(); this.options.onFeedback(feedback);
       },
-      onEvent: event => this.inputEvent(event),
+      onEvent: event => { if (event.type === 'cheek' || event.type === 'food') this.taps?.used(); this.inputEvent(event); },
       onSnack: (file, sessionId) => { if (!this.disposed) this.options.onSnack?.(file, sessionId); },
       onError: message => this.error(message),
       onCancel: reason => this.reset(reason),
       config: this.interactionConfig,
-      pull: this.options.pull,
+      pull: this.options.pull && { stage: this.options.pull.stage, send: report => { this.taps?.used(); this.options.pull!.send(report); } },
       pinchStrength: this.options.pinchStrength,
     });
+    // After the touch input, so a pinch or a pull reports first and takes the press.
+    const tap = this.options.tap;
+    // no-pet-ok: existing option name
+    if (this.options.isPet && tap) this.taps = new TapWatch(this.options.surface, { hit: (x, y) => tap.hit(x, y), send: (report, at) => { this.touch.tapped(); tap.send(report, at); }, knocks: count => { tap.knocks?.(count); },
+      canTouch: () => !this.disposed && Boolean(this.view) && this.options.canInteract(),
+      // no-pet-ok: existing function name
+      blocks: (x, y) => isPetControlPoint(this.options.surface.ownerDocument, x, y) });
     this.touchChannel = new MoodTouchChannel({
       isPet: this.options.isPet,
       token: () => this.view?.token ?? null,
@@ -246,7 +272,7 @@ export class MoodCompanion {
     try { const view = await this.api.getMood(); this.applyView(view, ticket); }
     catch (error) {
       if (!this.disposed && this.viewLifetime.isCurrent(ticket)) {
-        this.viewLifetime.invalidate(); this.inputQueue.setToken(''); this.clearFatigueView(); this.error(String(error));
+        this.viewLifetime.invalidate(); this.inputQueue.setContext(null); this.clearFatigueView(); this.error(String(error));
       }
     }
   }
@@ -255,15 +281,14 @@ export class MoodCompanion {
     let expected: string | null | undefined;
     try { expected = this.options.getCharacterId?.(); } catch { expected = null; }
     if (this.options.getCharacterId && (!expected || expected !== view.characterId)) {
-      this.inputQueue.setToken(''); this.clearFatigueView(); return;
+      this.inputQueue.setContext(null); this.clearFatigueView(); return;
     }
     // Preserve the legacy mood bridge when no active-card authority is supplied,
     // but never infer the new per-character fatigue display from a model/provider.
     if (!expected) view = { ...view, fatigue: undefined };
-    const changed = this.view?.token !== view.token;
+    const before = this.view, changed = this.inputQueue.setContext(view); // another character, mood token or conversation: the touch in progress ends with it
     this.view = structuredClone(view);
-    this.inputQueue.setToken(view.token);
-    if (changed) { this.touchChannel?.invalidate(); this.resetLocal(); }
+    if (changed) { this.touchChannel?.invalidate(); this.resetLocal(before); }
     else if (this.options.isPet && matchesDirectContactCancellation(view, this.lastSession)) this.reset('native-blur');
     const storageError = "storageError" in view && typeof view.storageError === "string" ? view.storageError : "";
     if (storageError && storageError !== this.lastStorageError) this.error(storageError);
@@ -272,7 +297,7 @@ export class MoodCompanion {
     this.options.onView(view);
     let actualDegradation = "";
     try { actualDegradation = this.options.getDegradation?.() ?? ""; } catch (error) { this.error(String(error)); }
-    const degradation = [view.expressions ? actualDegradation || uiText("局部表情与姿态；用户选择的动作优先") : uiText("自动情绪表现已暂停；真实鼠标带动仍保留"), storageError ? uiTemplate`保存失败：${storageError}` : ""].filter(Boolean).join("；");
+    const degradation = [view.expressions ? actualDegradation || uiText("局部表情与姿态；用户选择的动作优先") : uiText("自动情绪表现已暂停；真实鼠标带动仍保留"), storageError ? uiTemplate`保存失败：${storageError}` : ""].filter(Boolean).join(uiText('；'));
     this.panel.update({ ...view, degradation });
     this.panel.setVisible(view.developerMode);
     if (!view.developerMode) this.panelClosed = false;
@@ -385,7 +410,7 @@ export class MoodCompanion {
   }
   private renderFeedback(): void {
     if (!this.options.isPet) return;
-    const phase = { idle: uiText("日常"), "rua-hover": uiTemplate`等待摸头 ${Math.round(this.localHover * 100)}%`, rua: uiText("接触"), 'cheek-hover': uiText('脸颊可捏'), cheek: uiText('捏脸持握'), "feeding-wait": uiText("等待点心"), "feeding-ready": uiText("张嘴准备"), "feeding-accepted": uiText("接受点心") }[this.localPhase];
+    const phase = { idle: uiText("日常"), "rua-hover": uiTemplate`等待摸头 ${Math.round(this.localHover * 100)}%`, rua: uiText("接触"), 'cheek-hover': uiText('脸颊可捏'), cheek: this.input?.state.part === 'hair' ? uiText('捏头发持握') : uiText('捏脸持握'), "feeding-wait": uiText("等待点心"), "feeding-ready": uiText("张嘴准备"), "feeding-accepted": uiText("接受点心") }[this.localPhase];
     this.feedback.textContent = uiTemplate`${phase} · 速度 ${this.localSpeed.toFixed(2)} W/s`;
     this.feedback.dataset.phase = this.localPhase;
     this.feedback.dataset.sessionId = this.input?.state.sessionId ?? '';
@@ -394,19 +419,21 @@ export class MoodCompanion {
     this.feedback.dataset.touchConfig = this.view?.developerMode ? JSON.stringify(this.interactionConfig) : '';
     this.positionCompact();
   }
-  private resetLocal(): void {
+  /** The touch in progress ends here. `before`: her last view, when a new one moved the context: a hand still on her goes on as a new touch (nothing on screen lets go). */
+  private resetLocal(before: MoodView | null = null, reason?: string): void {
     this.touch.resetLocal();
+    if (handStays(before, this.view) && this.input?.renew()) return;
     this.localPhase = "idle"; this.localSpeed = 0; this.localHover = 0; this.renderFeedback();
     this.fadePetUI({ contact: false, feeding: false, hover: 0 });
     this.suppressInputState = true;
-    try { this.input?.reset(); } finally { this.suppressInputState = false; }
+    try { this.taps?.released(reason); this.input?.reset(); } finally { this.suppressInputState = false; }
     this.options.onInteraction(false);
   }
   reset(reason?: string): void {
     const sessionId = this.lastSession;
-    this.inputQueue.invalidate(); this.resetLocal();
+    this.inputQueue.invalidate(); this.resetLocal(null, reason);
     if (reason === 'context' || reason === 'character' || reason === 'disconnect') {
-      this.viewLifetime.invalidate(); this.inputQueue.setToken(''); this.touchChannel?.invalidate();
+      this.viewLifetime.invalidate(); this.inputQueue.setContext(null); this.touchChannel?.invalidate();
       this.clearFatigueView(); this.options.onScopeInvalidated?.();
       if (reason !== 'disconnect') void this.refreshView();
       return;
@@ -437,7 +464,7 @@ export class MoodCompanion {
     this.toggle?.removeEventListener("click", this.toggleDeveloper);
     this.compact?.removeEventListener("click", this.openControls);
     this.expressions.removeEventListener("click", this.toggleExpressions);
-    this.input?.dispose(); this.input = null; this.inputQueue.dispose();
+    this.taps?.dispose(); this.taps = null; this.input?.dispose(); this.input = null; this.inputQueue.dispose();
     this.touchChannel?.dispose(); this.touchChannel = null; this.lifeToggle.dispose();
     if (this.compactTimer !== null) clearInterval(this.compactTimer); this.compactTimer = null;
     if (this.options.isPet) {

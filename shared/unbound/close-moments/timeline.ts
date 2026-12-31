@@ -32,11 +32,15 @@ export interface CloseChannels {
    * spring eases it) and how far it has slid from her temple to behind her ear (0..1).
    */
   tuck: number; slide: number;
+  /** I-278: her head bowed so her forehead leads (rad), and a slow small rub of it from side to side (rad, on top of the tilt). */
+  bow: number; nuzzle: number;
 }
-export const REST_CHANNELS: Readonly<CloseChannels> = Object.freeze({ lean: 0, tilt: 0, closed: 0, pucker: 0, arms: 0, wrap: 0, smile: 0, laugh: 0, shy: 0, blush: 0, away: 0, wink: 0, soft: 0, reach: 0, turn: 0, tuck: 0, slide: 0 });
-const ACT = ['lean', 'tilt', 'closed', 'pucker', 'arms', 'wrap', 'reach', 'turn'] as const;
+export const REST_CHANNELS: Readonly<CloseChannels> = Object.freeze({ lean: 0, tilt: 0, closed: 0, pucker: 0, arms: 0, wrap: 0, smile: 0, laugh: 0, shy: 0, blush: 0, away: 0, wink: 0, soft: 0, reach: 0, turn: 0, tuck: 0, slide: 0, bow: 0, nuzzle: 0 });
+const ACT = ['lean', 'tilt', 'closed', 'pucker', 'arms', 'wrap', 'reach', 'turn', 'bow', 'nuzzle'] as const;
 const AFTER = ['smile', 'laugh', 'shy', 'blush', 'away', 'wink', 'soft'] as const;
 const PULSE = ['tuck', 'slide'] as const;
+/** Angles (rad), either way of the middle; every other channel is a share, 0..1. */
+const ANGLES: ReadonlySet<keyof CloseChannels> = new Set(['lean', 'tilt', 'bow', 'nuzzle']);
 /** I-203: in `back`, the face's arrival (the loop's hips and toes) is out within this share of backS: she steps back only off her toes. */
 export const REACH_OUT_SHARE = 0.6;
 
@@ -45,7 +49,7 @@ export const S5 = (u: number): number => { const x = Math.min(1, Math.max(0, Num
 const ramp = (t: number, from: number, to: number) => to <= from ? (t >= to ? 1 : 0) : S5((t - from) / (to - from));
 
 /** Has she chosen this extra (I-203; a plan from before extras: none)? */
-const chose = (plan: CloseMomentPlan, extra: 'pucker' | 'tuck' | 'blush') => Array.isArray(plan.extras) && plan.extras.includes(extra);
+const chose = (plan: CloseMomentPlan, extra: 'pucker' | 'tuck' | 'blush' | 'nuzzle') => Array.isArray(plan.extras) && plan.extras.includes(extra);
 
 /**
  * The act's channels at `t` s into the lean (they stay at their end values through the hold). I-203, the kiss storyboard: she starts at the
@@ -58,9 +62,20 @@ export function leanChannels(plan: CloseMomentPlan, t: number): CloseChannels {
   if (plan.kind !== 'shy') { out.reach = ramp(t, 0.4 * a, a); out.turn = ramp(t, 0.35 * a, a); } // the face to its arrival point, the head to its side
   if (plan.kind === 'kiss') { out.closed = ramp(t, 0.55 * a, a); if (chose(plan, 'pucker')) out.pucker = ramp(t, 0.6 * a, a); }
   else if (plan.kind === 'hug') { out.arms = ramp(t, 0.1 * a, 0.8 * a); out.wrap = ramp(t, 0.45 * a, a); out.closed = ramp(t, 0.6 * a, a); out.smile = 0.3 * ramp(t, 0.5 * a, a); }
+  else if (plan.kind === 'forehead') { // she looks at you first; her lids go down as her head does, and she is there a moment later
+    out.bow = (plan.bowRad ?? 0) * ramp(t, 0.3 * a, a); out.closed = ramp(t, 0.25 * a, 0.72 * a); out.smile = 0.22 * plan.show * ramp(t, 0.6 * a, a);
+  }
   else { out.away = 0.85 * ramp(t, 0.1 * a, a); out.blush = plan.show * 0.8 * u; out.shy = plan.show * 0.7 * u; }
   if (plan.kind !== 'shy' && chose(plan, 'blush')) out.blush = 0.7 * plan.show * ramp(t, 0.4 * a, a);
   return out;
+}
+
+/** I-278: the rub, `t` s into the hold: from the middle, side to side and back to rest before she lets go (zero speed at both ends). */
+export const NUZZLE = Object.freeze({ fromS: 0.8, durS: 2.4, rad: 0.05 });
+export function nuzzleAt(plan: CloseMomentPlan, t: number): number {
+  const u = (t - NUZZLE.fromS) / NUZZLE.durS;
+  if (!chose(plan, 'nuzzle') || !(u > 0) || u >= 1) return 0;
+  return (plan.tiltRad >= 0 ? -1 : 1) * NUZZLE.rad * Math.sin(2 * Math.PI * u) * S5(u / 0.35) * (1 - S5((u - 0.65) / 0.35));
 }
 
 /**
@@ -118,7 +133,7 @@ export function backChannels(plan: CloseMomentPlan, from: CloseChannels, t: numb
     for (const key of [...ACT, ...AFTER]) {
       const v = velocity[key];
       if (typeof v === 'number' && Number.isFinite(v)) out[key] += v * backS * h10;
-      if (key !== 'lean' && key !== 'tilt') out[key] = Math.min(1, Math.max(0, out[key]));
+      if (!ANGLES.has(key)) out[key] = Math.min(1, Math.max(0, out[key]));
     }
   }
   if (plan.after === 'wink' && !cancelled) out.wink = Math.max(out.wink, winkAt(t - 0.35 * backS));

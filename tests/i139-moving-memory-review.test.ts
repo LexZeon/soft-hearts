@@ -70,7 +70,7 @@ test('store: a stored version whose words read like an instruction is never load
 function host(messages: { list: Timed[] }, consent: { on: boolean; ticket?: DiaryTicket | null } = { on: true }) {
   const dir = tmp();
   const memory = createMovingMemory(dir, { enabled: () => true, profiles: { diaryTicket: () => consent.on ? (consent.ticket === undefined ? ticket : consent.ticket) : null, diaryTicketValid: () => consent.on },
-    scope: () => scope, messages: () => messages.list, character: () => ({ persona: '' }), model: () => 'sonnet', ask: async () => '{"keep":true}', now: () => now });
+    scope: () => scope, messages: () => messages.list, character: () => ({ persona: '', english: false }), model: () => 'sonnet', ask: async () => '{"keep":true}', now: () => now });
   return { dir, memory };
 }
 
@@ -135,7 +135,7 @@ test('handoff: a record deleted while she thinks cannot be quoted', async () => 
   const dir = tmp(), store = new MovingMemoryStore(dir), messages = { list: [...ARCHIVE] }, events: HandoffEvent[] = [], queue: (() => void)[] = [];
   let release!: (text: string) => void;
   const handoff = new MovingMemoryHandoff({ enabled: () => true, profiles: { diaryTicket: () => ticket, diaryTicketValid: t => t === ticket }, store, scope: () => scope,
-    messages: () => messages.list, character: () => ({ persona: '' }), model: () => 'sonnet', ask: () => new Promise<string>(resolve => { release = resolve; }),
+    messages: () => messages.list, character: () => ({ persona: '', english: false }), model: () => 'sonnet', ask: () => new Promise<string>(resolve => { release = resolve; }),
     timers: { set: callback => { queue.push(callback); return queue.length; }, clear: () => {} }, now: () => now, report: event => events.push(event) });
   try {
     handoff.noteNewProcess(); queue.splice(0).forEach(callback => callback());

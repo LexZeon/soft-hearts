@@ -1,6 +1,7 @@
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-file';
+import type { HeldFile } from '../foundation/held-file';
 import { validateLanguageCharacterId, validateLanguageRevision } from '../../shared/cards/personalize-language';
 
 export interface CharacterRevision<P> { revision: number; profile: P }
@@ -29,14 +30,24 @@ export class CharacterRevisionStore<P> {
       if((await stat(this.file)).size>MAX_BYTES)throw Error('Too large');const bytes=await readFile(this.file);if(bytes.length>MAX_BYTES)throw Error('Too large');
       const raw=object(JSON.parse(bytes.toString('utf8')),['version','entries']);
       if(raw.version!==1||!Array.isArray(raw.entries)||raw.entries.length>MAX_ENTRIES)throw Error('Invalid storage');
-      for(const value of raw.entries){const row=object(value,['characterId','revision','profile','previous']),id=validateLanguageCharacterId(row.characterId),revision=validateLanguageRevision(row.revision);
-        if(entries.has(id)||revision<1)throw Error('Invalid revision');const entry:Entry<P>={revision,profile:this.codec.validate(row.profile)};
-        if(row.previous!==undefined){const previous=object(row.previous,['revision','profile']),previousRevision=validateLanguageRevision(previous.revision);
-          if(previousRevision>=revision)throw Error('Invalid previous revision');entry.previous={revision:previousRevision,profile:this.codec.validate(previous.profile)};}
+      for(const value of raw.entries){const [id,entry]=this.row(value);
+        if(entries.has(id))throw Error('Invalid revision');
         entries.set(id,entry);
       }
     }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT'){this.entries.clear();this.storageError=this.codec.corruptMessage??`${this.codec.label}存档无法读取，原 ${this.codec.file} 已保留。修复并重新启动前不能覆盖。`;return;}}
     this.entries=entries;this.storageError='';
+  }
+  private row(value:unknown):[string,Entry<P>]{
+    const row=object(value,['characterId','revision','profile','previous']),id=validateLanguageCharacterId(row.characterId),revision=validateLanguageRevision(row.revision);
+    if(revision<1)throw Error('Invalid revision');const entry:Entry<P>={revision,profile:this.codec.validate(row.profile)};
+    if(row.previous!==undefined){const previous=object(row.previous,['revision','profile']),previousRevision=validateLanguageRevision(previous.revision);
+      if(previousRevision>=revision)throw Error('Invalid previous revision');entry.previous={revision:previousRevision,profile:this.codec.validate(previous.profile)};}
+    return [id,entry];
+  }
+  /** Deleting a character (foundation/held-file.ts): her entry leaves the file and comes back with her. */
+  get recyclable():HeldFile{
+    return {hold:run=>this.mutate(run),held:(id,value)=>{if(value===undefined||this.storageError){this.entries.delete(id);return;}
+      try{this.entries.set(id,this.row(value)[1]);}catch{/* A broken entry is not taken into memory. */}}};
   }
   private exists(id:string):boolean{return this.characterIds().includes(id);}
   private character(value:unknown):string{const id=validateLanguageCharacterId(value);if(!this.exists(id))throw Error('角色卡不存在，请重新读取角色列表。');return id;}

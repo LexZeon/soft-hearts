@@ -1,8 +1,9 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createReadStream, type BigIntStats } from 'node:fs';
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { flushFile } from '../foundation/atomic-file';
+import { lastWrites, makeFolder } from '../foundation/at-once';
+import { atomicWriteFile } from '../foundation/atomic-file';
 import { isModelFileExtension } from '../../shared/foundation/model-format';
 import { AppArchiveChanged, type OwnAppArchive } from './own-app-archive';
 import {
@@ -112,6 +113,8 @@ export class BlushCalibrationStore {
   private readBlocked = false;
   private storageError = '';
   private queue: Promise<unknown> = Promise.resolve();
+  /** The key each approved path was last found to have. */
+  private readonly knownKeys = new Map<string, string>();
   private readonly modelFiles: ModelFiles;
 
   constructor(private readonly directory: string, private readonly options: StoreOptions = {}) {
@@ -123,7 +126,7 @@ export class BlushCalibrationStore {
     return this.serialize(async () => {
       let raw: unknown;
       try {
-        await mkdir(this.directory, { recursive: true });
+        await makeFolder(this.directory);
         const info = await stat(this.file);
         if (!info.isFile() || info.size > MAX_FILE_BYTES) throw new Error('Invalid calibration file');
         raw = JSON.parse(await readFile(this.file, 'utf8'));
@@ -156,7 +159,15 @@ export class BlushCalibrationStore {
   }
 
   /** No model contents or paths are copied or persisted. Cache is keyed by local stat identity. */
-  async keyForModel(approvedModelPath: string): Promise<string> {
+  /** Windows is ending the session: looking at the model again would not come back, so a change goes to the key just found for it. */
+  keyForModel(approvedModelPath: string): Promise<string> {
+    const known = this.knownKeys.get(approvedModelPath);
+    const identify = () => this.identify(approvedModelPath).then(key => { this.knownKeys.set(approvedModelPath, key); return key; });
+    // Without a known key there is nothing to fall back on, and a quit does not wait for a first reading of a big model.
+    return known === undefined ? identify() : lastWrites.run(identify, () => known);
+  }
+
+  private async identify(approvedModelPath: string): Promise<string> {
     if (!isModelKeyPath(approvedModelPath)) throw new Error('请使用主进程已授权的本地 PMX/PMD/VRM 模型。');
     let canonical: string;
     try { canonical = await this.modelFiles.realpath(approvedModelPath); }
@@ -215,14 +226,10 @@ export class BlushCalibrationStore {
       const next = new Map(this.profiles); next.set(validatedKey, calibration);
       const revision = this.revision + 1;
       const stored: StoredCalibrations = { version: 1, revision, profiles: [...next].map(([modelKey, calibration]) => ({ modelKey, calibration })) };
-      const temporary = `${this.file}.${randomUUID()}.tmp`;
       try {
-        await mkdir(this.directory, { recursive: true });
-        await writeFile(temporary, JSON.stringify(stored, null, 2), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
-        await flushFile(temporary); // L-02
-        await rename(temporary, this.file);
+        await makeFolder(this.directory);
+        await atomicWriteFile(this.file, JSON.stringify(stored, null, 2));
       } catch (error) {
-        await rm(temporary, { force: true }).catch(() => {});
         this.storageError = '脸红校准保存失败，原文件和上次生效值保持不变。请检查本机数据目录后重试。';
         throw new Error(this.storageError);
       }

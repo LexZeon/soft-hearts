@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MediaInput } from '../src/senses/MediaInput';
 import { MicrophoneInput } from '../src/senses/MicrophoneInput';
+import { SPEAKER_ASK_MS } from '../src/senses/speaker-wait';
 import { AudioCaptureHost } from '../electron/senses/audio-capture-host';
 import { MediaRuntime } from '../electron/senses/media-runtime';
 import { VoiceInputPipeline } from '../electron/voice/voice-input-pipeline';
@@ -12,7 +13,7 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 const receipt = (seq: number): VoicePcmReceipt => ({ state: 'queued', groupId: 'group', segmentId: 'segment-' + seq, captureSeq: seq });
 async function fixture(run: (value: { media: MediaInput; feed(samples: Float32Array): void; timers: Map<number, () => void>;
-  signals: string[]; submissions: number[]; errors: string[]; statuses: string[]; setSubmit(fn: (seq: number) => Promise<VoicePcmReceipt>): void; stopped(): boolean }) => Promise<void>, allowStart = true, pipeline?: VoiceInputPipeline, extra: { pushToTalk?: boolean } = {}) {
+  signals: string[]; submissions: number[]; errors: string[]; statuses: string[]; setSubmit(fn: (seq: number) => Promise<VoicePcmReceipt>): void; stopped(): boolean }) => Promise<void>, pipeline?: VoiceInputPipeline, extra: { pushToTalk?: boolean } = {}) {
   const names = ['window', 'navigator', 'AudioContext', 'setTimeout', 'clearTimeout'] as const;
   const descriptors = new Map(names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   const timers = new Map<number, () => void>(), signals: string[] = [], submissions: number[] = [], errors: string[] = [], statuses: string[] = [];
@@ -29,7 +30,7 @@ async function fixture(run: (value: { media: MediaInput; feed(samples: Float32Ar
     const state = hostRuntime.update({ voiceInput: false }, 'controls');
     void media.applyRuntime(state);
   };
-  const captureHost = new AudioCaptureHost({ available: owner => owner === 'controls',
+  const captureHost = new AudioCaptureHost({ later: () => () => {}, available: owner => owner === 'controls',
     publish: state => { microphoneWork = microphone.apply(state.slots.microphone); },
     lost: () => disableVoice() });
   hostRuntime = new MediaRuntime(state => { captureHost.setChat(state.voiceInput ? state.voiceOwner : null); });
@@ -43,8 +44,6 @@ async function fixture(run: (value: { media: MediaInput; feed(samples: Float32Ar
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { desktop: {
     openVoiceCapture: async () => {
       signals.push('open');
-      // MediaInput's real canStartVoice gate precedes this successful host open.
-      // A rejected draft gate therefore never mints a descriptor or acquires media.
       hostRuntime.update({ voiceInput: true }, 'controls', owner => captureHost.selectChatOwner(owner));
       return pipeline?.open(1, 'epoch') ?? { captureSessionId: 'capture', epoch: 'epoch' };
     },
@@ -66,11 +65,11 @@ async function fixture(run: (value: { media: MediaInput; feed(samples: Float32Ar
   } } } });
   Object.defineProperty(globalThis, 'AudioContext', { configurable: true, value: AudioFixture });
   Object.defineProperty(globalThis, 'setTimeout', { configurable: true, value: (fn: () => void, ms: number) => {
+    if (ms === SPEAKER_ASK_MS) return 0; // whether it is the speaker that keeps it waiting: tests/slow-speaker-call.test.ts
     assert.equal(ms, 1500); const id = ++timerSeq; timers.set(id, fn); return id;
   } });
   Object.defineProperty(globalThis, 'clearTimeout', { configurable: true, value: (id: number) => { timers.delete(id); } });
   media = new MediaInput({ windowKind: 'controls', pushToTalk: extra.pushToTalk, onTranscript: () => { throw Error('legacy auto-chat must not run'); },
-    canStartVoice: () => allowStart,
     onVoiceStatus: message => statuses.push(message),
     onError: message => { errors.push(message); disableVoice(); } });
   microphone = new MicrophoneInput({ owner: 'controls',
@@ -122,13 +121,6 @@ test('rejected or overflowing PCM pauses capture once without retrying the same 
   });
 });
 
-test('unhandled visible voice originals gate a new capture before IPC or microphone acquisition', async () => {
-  await fixture(async ({ signals, errors, stopped }) => {
-    assert.deepEqual(signals, []); assert.equal(stopped(), false);
-    assert.equal(errors.length, 1); assert.match(errors[0], /草稿/);
-  }, false);
-});
-
 test('automatic pause endpoint drains accepted PCM and seals one actual host group without manual talk actions', async () => {
   const completed = deferred<VoiceTextCompletion>(), rows: string[] = [], settlements: VoiceTextSettlement[] = [];
   let through = 0, requests = 0;
@@ -145,7 +137,7 @@ test('automatic pause endpoint drains accepted PCM and seals one actual host gro
     assert.deepEqual(rows, ['自动停顿的合成语音']); assert.equal(settlements.length, 1); assert.equal(settlements[0].status, 'complete');
     assert.equal(signals.filter(value => value === 'endpoint').length, 1); assert.equal(signals.includes('finish-speaking'), false);
     assert.deepEqual(errors, []);
-  }, true, pipeline); } finally { pipeline.dispose(); }
+  }, pipeline); } finally { pipeline.dispose(); }
 });
 
 test('microphone off cancels an in-flight synthetic recognizer without converting off into a seal or late user row', async () => {
@@ -162,7 +154,7 @@ test('microphone off cancels an in-flight synthetic recognizer without convertin
     assert.equal(timers.size, 0); assert.equal(signals.includes('cancel'), true);
     assert.equal(signals.includes('endpoint'), false); assert.equal(signals.includes('finish-speaking'), false);
     assert.deepEqual(rows, []); assert.deepEqual(settlements, []);
-  }, true, pipeline); } finally { recognized.resolve('cleanup'); pipeline.dispose(); }
+  }, pipeline); } finally { recognized.resolve('cleanup'); pipeline.dispose(); }
 });
 
 test('actual microphone voice status uses English while presentation refresh never opens or submits capture', async () => {
@@ -199,5 +191,5 @@ test('hold T to talk: without T the microphone is thrown away; held, all of it i
     assert.equal(submissions.length, 1, 'a tap sends nothing');
     assert.deepEqual(signals.slice(before), [], 'and says nothing');
     assert.deepEqual(errors, []);
-  }, true, undefined, { pushToTalk: true }); } finally { performance.now = realNow; }
+  }, undefined, { pushToTalk: true }); } finally { performance.now = realNow; }
 });

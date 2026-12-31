@@ -3,6 +3,7 @@
 // setting or grants a permission, and the renderer only ever holds an id from this closed set. No part of her prompt is involved.
 
 import { TAKE_ME_THERE_PLACES, type TakeMeTherePlaceId } from './take-me-there-places';
+import { finds } from '../foundation/word-needs';
 import { EDITION, editionLacksText, type Edition, type LackableFeature } from '../foundation/edition.mjs';
 
 export type TakeMeThereId =
@@ -31,7 +32,7 @@ const OLD_DESTINATIONS = {
   'fish-key': { leafId: 'voice-emotional', title: 'Drama 3 语音' }, // I-070: the same page, where the user picks Drama 3 and enters its key
   'voice-scheme': { leafId: 'voice-system', title: '朗读声音' },
   'delete-memory': { leafId: 'memory-list', title: '聊天记忆' },
-  'delete-data': { leafId: 'privacy-data', title: '数据与记录' },
+  'delete-data': { leafId: 'privacy-data', title: '数据、备份与退出' },
   'import-character': { leafId: 'character-add', title: '新增角色' },
   'import-model': { leafId: 'model-local', title: '导入模型' },
   'her-folder': { leafId: 'memory-her-folder', title: '她的文件夹' }, // I-050
@@ -189,13 +190,13 @@ function matchAnyPlace(text: unknown, characterName?: unknown): TakeMeThereId | 
   if (typeof text !== 'string') return null;
   const { rules, ask } = ruleSetFor(requesterWords(characterName));
   for (const clause of text.slice(0, 1000).split(/[，。！？!?,.;；\n]+/u)) {
-    if (!clause.trim() || NO.test(clause)) continue;
-    const asked = ask.test(clause);
+    if (!clause.trim() || finds(NO, clause)) continue;
+    const asked = finds(ask, clause);
     for (const rule of rules) {
-      if (rule.strong?.some(pattern => pattern.test(clause))) return rule.id;
-      if (asked && rule.weak?.some(pattern => pattern.test(clause))) return rule.id;
+      if (rule.strong?.some(pattern => finds(pattern, clause))) return rule.id;
+      if (asked && rule.weak?.some(pattern => finds(pattern, clause))) return rule.id;
     }
-    for (const rule of PLACE_RULES) if (rule.patterns.some(pattern => pattern.test(clause))) return rule.id;
+    for (const rule of PLACE_RULES) if (rule.patterns.some(pattern => finds(pattern, clause))) return rule.id;
   }
   return null;
 }

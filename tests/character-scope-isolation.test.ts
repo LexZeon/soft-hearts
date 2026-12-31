@@ -89,24 +89,28 @@ test('G1 match counts are per character, and go when the diary is cleared or "�
   const profiles = new UserProfileStore(path.join(directory, 'user-profiles'));
   let current: UserProfileScope = { characterId: 'card-gene', providerScope };
   const forgotten: string[] = [];
-  const management = new UserProfileManagement(profiles, () => {}, () => current, (scope, reason) => { forgotten.push(`${scope.characterId}:${reason}`); rps.forget(scope.characterId); });
+  const management = new UserProfileManagement(profiles, () => {}, () => current, { off: () => { forgotten.push('off'); rps.putAway(); },
+    diaryCleared: scope => { forgotten.push(`${scope.characterId}:diary-cleared`); rps.forget(scope.characterId); }, erase: async () => { forgotten.push('erase'); rps.forgetAll(); return 0; } });
   const expected = () => { const view = management.get()!; return { scopeId: view.scopeId, generation: view.generation, revision: view.revision }; };
 
   // Turning recording on keeps them; clearing Gene's diary clears only Gene's counts.
   await management.activate(current);
   management.setEnabled({ ...expected(), enabled: true });
   assert.equal(rps.games('card-gene').length, 1);
-  await management.clearDiary(expected());
+  await management.clearDiary({ ...expected(), counts: true }); // the box ticked (without it they stay: tests/kept-memory.test.ts)
   assert.deepEqual(rps.games('card-gene'), []);
   assert.equal(rps.games('card-alice').length, 1, 'another character keeps hers');
 
-  // Turning "允许记录" off for Alice clears Alice's.
+  // Turning "允许记录" off on Alice's page deletes nothing; what was recorded goes only when the user asks for it, and then everyone's does.
   current = { characterId: 'card-alice', providerScope };
   await management.activate(current);
   management.setEnabled({ ...expected(), enabled: true });
+  await assert.rejects(management.eraseRecorded(expected()), /什么都没删/u, 'refused while the switch is on');
   management.setEnabled({ ...expected(), enabled: false });
+  assert.equal(rps.games('card-alice').length, 1, 'off: kept');
+  assert.deepEqual(await management.eraseRecorded(expected()), { left: 0 });
   assert.deepEqual(rps.games('card-alice'), []);
-  assert.deepEqual(forgotten, ['card-gene:diary-cleared', 'card-alice:recording-off']);
+  assert.deepEqual(forgotten, ['card-gene:diary-cleared', 'off', 'erase']);
   await rps.flush();
   const saved = JSON.parse(await readFile(path.join(directory, 'rps.json'), 'utf8'));
   assert.deepEqual(saved.characters, {}, 'the file no longer holds them either');

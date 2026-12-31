@@ -10,14 +10,16 @@
  */
 import type { CloseAct, CloseReading } from './chooser';
 
-export const CLOSE_EXTRAS = ['pucker', 'tuck', 'blush'] as const;
+export const CLOSE_EXTRAS = ['pucker', 'tuck', 'blush', 'nuzzle'] as const;
+/** I-278: a forehead takes these two (forehead/plan.ts draws them); 'nuzzle' is only its. */
+const FOREHEAD_EXTRAS: readonly CloseExtra[] = Object.freeze(['blush', 'nuzzle']);
 export type CloseExtra = (typeof CLOSE_EXTRAS)[number];
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 
 /** The chance of each extra for this act (each 0..1, drawn on its own). A shy step back takes none: it is a different act. */
 export function closeExtraChances(kind: CloseAct, r: CloseReading): Record<CloseExtra, number> {
-  if (kind === 'shy') return { pucker: 0, tuck: 0, blush: 0 };
+  if (kind === 'shy' || kind === 'forehead') return { pucker: 0, tuck: 0, blush: 0, nuzzle: 0 };
   return {
     // A kiss: most often, more when she is bold and warm, less when tense.
     pucker: kind === 'kiss' ? clamp01(0.5 + 0.3 * r.boldness + 0.2 * r.warmth - 0.3 * r.tension) : 0,
@@ -25,6 +27,7 @@ export function closeExtraChances(kind: CloseAct, r: CloseReading): Record<Close
     tuck: clamp01(0.18 + 0.3 * (1 - r.boldness) + 0.15 * r.tension + 0.1 * r.warmth),
     // Blushing as she comes close: tenser and warmer.
     blush: clamp01(0.35 + 0.3 * r.tension + 0.1 * r.warmth),
+    nuzzle: 0,
   };
 }
 
@@ -40,5 +43,7 @@ export function parseCloseExtras(value: unknown, kind?: CloseAct): CloseExtra[] 
   const set = new Set(value.filter((v): v is CloseExtra => (CLOSE_EXTRAS as readonly unknown[]).includes(v)));
   if (kind && kind !== 'kiss') set.delete('pucker'); // a hug has no pucker
   if (kind === 'shy') set.clear();
+  if (kind && kind !== 'forehead') set.delete('nuzzle');
+  if (kind === 'forehead') for (const extra of set) if (!FOREHEAD_EXTRAS.includes(extra)) set.delete(extra);
   return CLOSE_EXTRAS.filter(extra => set.has(extra));
 }

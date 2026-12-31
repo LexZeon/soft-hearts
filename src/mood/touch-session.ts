@@ -25,6 +25,8 @@ export class MoodTouchSession {
   private last = '';
   private lifecycle = 0;
   private idleTimer: unknown = null;
+  /** The session known to the host is a pinch. */
+  private pinch = false;
 
   constructor(private readonly push: (input: LocalMoodInput) => void, private readonly timers: TouchSessionTimers = REAL_TIMERS) {}
 
@@ -52,9 +54,10 @@ export class MoodTouchSession {
       return;
     }
     this.last = state.sessionId!;
+    this.pinch = state.phase === 'cheek';
     if (state.phase === 'feeding-accepted') return; // food acceptance must reach the host first.
     const phase = state.phase === 'feeding-wait' ? 'food-wait' : state.phase === 'feeding-ready' ? 'food-ready' : state.phase === 'cheek' ? 'cheek' : 'rua';
-    this.push({ type: 'phase', phase, sessionId: this.last });
+    this.push({ type: 'phase', phase, sessionId: this.last, ...(phase === 'cheek' && state.press ? { press: state.press } : {}), ...(phase === 'cheek' && state.part ? { part: state.part } : {}) });
   }
 
   /** A measured dose of a pat or a pinch, or the snack accepted at her mouth (then "food-eating"). */
@@ -64,6 +67,18 @@ export class MoodTouchSession {
       this.push(event);
       this.push({ type: 'phase', phase: 'food-eating', sessionId: event.sessionId });
     }
+  }
+
+  /**
+   * That press was a tap (tap-watch.ts). The pinch it opened at the press (a held or drawn cheek must not start late) was none: it ends now,
+   * without the tail's wait (a pinch reports only at its release), so the click is the one touch and its face is not held back.
+   */
+  tapped(): void {
+    if (this.idleTimer === null || !this.pinch) return;
+    this.clearIdleTimer();
+    const sessionId = this.last;
+    this.last = '';
+    this.push({ type: 'phase', phase: 'idle', sessionId });
   }
 
   /** Forget the session locally (a new scope, a reset): a pending end is dropped. */

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatReplySegments } from '../src/brain/reply-segments';
+import { IncrementalReplySegments } from '../shared/voice/incremental-reply-segments';
 
 test('Chinese and Japanese prose is one sentence per paragraph with closing quotes', () => {
   assert.equal(formatReplySegments('今天很难。先歇一会！好吗？'), '今天很难。\n\n先歇一会！\n\n好吗？');
@@ -50,6 +51,19 @@ test('lists, list continuation, headings, tables, quotes, logs and indented code
   assert.equal(formatReplySegments('> Quote. Same。\nLazy continuation. Same。'), '> Quote. Same。\nLazy continuation. Same。');
 });
 
+// 2026-12-23 (docs/claude/2026-12-23-late-showing.md): "一、一杯…" was taken for item one of a list, which has no sentence end, so her bubble and
+// her voice waited for the whole reply.
+test('a stammered or counted number at the start is speech: its first sentence is whole as soon as it ends', () => {
+  for (const [first, rest] of [['一、一杯都喝完啦！', '真棒。再来一杯？'], ['十、十分钟就好。', '等我。'], ['三、二、一！', '开始啦。'], ['3、2、1！', '开始啦。']] as const) {
+    assert.equal(formatReplySegments(first + rest).split('\n\n')[0], first, first);
+    const live = new IncrementalReplySegments(); let whole: string | undefined, arrived = '';
+    for (const char of first + rest) { arrived += char; whole = live.push(char)[0]?.text; if (whole) break; }
+    assert.equal(whole, first); assert.equal(arrived.length, first.length, `${first}: nothing after it is needed`);
+  }
+  // numbered items stay whole, one after another
+  for (const list of ['一、第一项。继续。\n二、二楼那项。继续。', '1、第一项。继续。\n2、第二项。继续。', '十一、十个杯子。继续。', '二、三楼那项。继续。', '1、2 楼那项。继续。', '一）一个杯子。继续。']) assert.equal(formatReplySegments(list), list);
+});
+
 test('existing whitespace, CRLF and paragraphs are preserved without trailing separators', () => {
   assert.equal(formatReplySegments('One.\r\nTwo.\r\n\r\n三。四。\t五。'), 'One.\r\nTwo.\r\n\r\n三。\n\n四。\t\n\n五。');
   for (const source of ['', '   ', 'First', 'First.', 'First. ', '你好。', 'Hello...']) assert.equal(formatReplySegments(source), source);
@@ -90,4 +104,16 @@ test('long prose and large structured replies retain the complete final text', (
   assert.equal(formatted.split('\n\n').length, 12_000);
   const code = '```log\n' + 'INFO a. b。\n'.repeat(12_000) + '```';
   assert.equal(formatReplySegments(code), code);
+});
+
+// c629 item 13: the same stammer in Arabic digits is speech too; a numbered list whose items begin with digits stays a list.
+test('a stammer in Arabic digits ends its sentence at once; numbered lists are not broken up', () => {
+  const first = '1、1杯都喝完啦！';
+  assert.equal(formatReplySegments(first + '真棒。再来一杯？').split('\n\n')[0], first);
+  const live = new IncrementalReplySegments();
+  const got: string[] = [];
+  for (const char of first + '真') got.push(...live.push(char).map(part => part.text));
+  assert.deepEqual(got, [first]);
+  for (const list of ['1、100元的那个。很贵。', '1、1.5倍速。听着快。', '2、3号楼在左边。走过去。', '1、先喝水。再睡觉。\n2、别熬夜。听话。'])
+    assert.equal(formatReplySegments(list), list);
 });

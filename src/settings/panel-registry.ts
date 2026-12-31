@@ -63,12 +63,14 @@ export const PANEL_SECTIONS: readonly PanelSection[] = Object.freeze([
   section('her-characters', 'her', 10, '角色', 'characters', ['character-page'], { owns: ['character-wall', 'character-add'] }),
   section('her-card', 'her', 20, '人设与心情模板', 'characters', ['character-cards']),
   section('her-model', 'her', 30, '模型与动作', 'appearance', ['appearance-model-section', 'motion-library'], { owns: ['import-model', 'use-bundled-model', 'appearance-motion', 'motion-library'] }),
+  // I-024 这个模型能做什么 (mounted after the character cards): its own section since 12-06; the one-section view had put it away for good.
+  section('her-checkup', 'her', 35, '这个模型能做什么', 'characters', ['model-capabilities']),
   section('her-camera', 'her', 40, '镜头与物理', 'appearance', ['camera-section', 'model-physics-controls'], { owns: ['camera-edit', 'camera-section', 'frame-full', 'physics-hair-enabled', 'physics-chest-enabled', 'physics-quality', 'model-physics-controls'] }),
   // 「软软的」 (2026-12-01): the soft layer, 「碰了才软」 (moved from 还在试用的功能) and 待着时头动得多少 (moved from 镜头与物理): all about how she gives and moves.
   section('her-soft', 'her', 45, '软软的', 'appearance', ['soft-layer-setting', 'soft-touch-gate', 'head-rhythm-setting'], { owns: ['soft-layer-setting', 'soft-layer-enabled', 'soft-touch-gate', 'channel-gate-touch-soft', 'head-rhythm-setting'] }),
   section('her-emoji', 'her', 50, '表情与贴纸', 'appearance', ['single-emoji-controls']),
-  section('her-natural', 'her', 60, '自然表现', 'appearance', ['appearance-natural'], { owns: ['follow-mouse', 'breath', 'pet-fps', 'appearance-natural'] }), // no-pet-ok: the old element id of the frame-rate control
-  section('her-mood', 'her', 70, '心情与反应', 'characters', ['character-response-controls', 'blush-calibration', 'reaction-dispositions']),
+  section('her-natural', 'her', 60, '自然表现', 'appearance', ['appearance-natural'], { owns: ['follow-mouse', 'smile-eyes-on-return', 'easy-stand', 'ground-shadow', 'breath', 'pet-fps', 'appearance-natural'] }), // no-pet-ok: the old element id of the frame-rate control
+  section('her-mood', 'her', 70, '心情与反应', 'characters', ['mood-started-over', 'character-response-controls', 'blush-calibration', 'reaction-dispositions']),
   section('her-reactions', 'her', 80, '新的反应方式', 'privacy', ['reactions']),
   section('her-mood-judge', 'her', 90, '心情调整员', 'privacy', ['mood-judge']),
 
@@ -79,6 +81,8 @@ export const PANEL_SECTIONS: readonly PanelSection[] = Object.freeze([
   section('memory', 'chat-memory', 40, '记忆', 'memory', ['memory-panel'], { owns: ['memory-query', 'memory-list', 'memory-detail', 'memory-parameters'] }),
   section('her-folder', 'chat-memory', 50, '她的文件夹', 'memory', ['her-folder']),
   section('her-own-time', 'chat-memory', 60, '她自己的时间', 'memory', ['her-own-time']),
+  // I-287 她的一天: left out of the strip, the search and the sidebar while the host says the page is not for this build (the panel hides itself: src/memory/HerDayPanel.ts).
+  section('her-day', 'chat-memory', 65, '她的一天', 'memory', ['her-day'], { hideWhenEmpty: true }),
   section('moving-memory', 'chat-memory', 70, '最打动她的一件事', 'memory', ['moving-memory'], { hideWhenEmpty: true }),
   section('our-things', 'chat-memory', 80, '我们的小东西', 'memory', ['our-things']),
   section('people-things', 'chat-memory', 90, '你生活里的人和事', 'memory', ['people-things']),
@@ -87,10 +91,11 @@ export const PANEL_SECTIONS: readonly PanelSection[] = Object.freeze([
   section('voice-out', 'voice-senses', 10, '朗读与试听', 'providers', ['providers-voice', 'emotional-voice'], { owns: ['providers-voice', 'system-voice-options', 'emotional-voice', 'speech-beats-switch'] }),
   section('her-voice', 'voice-senses', 20, '她的声音', 'characters', ['character-voice-controls']),
   section('voice-in', 'voice-senses', 30, '语音输入', 'providers', ['providers-asr'], { owns: ['providers-asr', 'local-asr', 'voiceprint'] }),
-  section('senses', 'voice-senses', 40, '麦克风、屏幕和摄像头', 'privacy', ['privacy-card', 'privacy-sharing'], { owns: ['runtime-voice', 'runtime-screen', 'runtime-camera', 'privacy-sharing'] }),
+  section('senses', 'voice-senses', 40, '麦克风、屏幕和摄像头', 'privacy', ['privacy-card', 'privacy-sharing'], { owns: ['runtime-voice', 'runtime-screen', 'delete-shots-on-share-off', 'runtime-camera', 'privacy-sharing'] }),
   section('face-check', 'voice-senses', 50, '认出是不是你', 'privacy', ['face-check']),
   section('pose-sensing', 'voice-senses', 60, '姿态与视线感知', 'privacy', ['pose-sensing']),
   section('user-activity', 'voice-senses', 70, '知道你是不是在忙', 'privacy', ['user-activity']),
+  section('window-places', 'voice-senses', 75, '知道你别的程序的窗口在哪', 'privacy', ['window-places']),
   section('feed-recognition', 'voice-senses', 80, '喂食认图', 'privacy', ['feed-recognition']),
   section('proactive', 'voice-senses', 90, '她主动找你说话', 'privacy', ['proactive-talk-section'], { owns: ['proactive-talk-section'] }),
 
@@ -127,7 +132,8 @@ export function legacyLeaves(nodes: readonly ControlNavigationNode[] = CONTROL_N
 /** Which section an old (page, target) pair opens. A target nobody lists falls back to the first section of that old page, so an unknown address still lands somewhere. */
 export function sectionForLocation(tab: ControlPage, target: string, forEdition: Edition = edition()): PanelSection | undefined {
   const here = PANEL_SECTIONS.filter(entry => entry.tab === tab && sectionAvailable(entry, forEdition));
-  return here.find(entry => ownedIds(entry).includes(target)) ?? here.find(entry => entry.show.includes(target));
+  return here.find(entry => ownedIds(entry).includes(target)) ?? here.find(entry => entry.show.includes(target))
+    ?? (target.startsWith('early-') ? here.find(entry => entry.show.includes('channel-gates')) : undefined); // one row of 「实验功能」 (early-ids.ts)
 }
 
 /** The compatibility map, written out: every old leaf id, and where it opens now. */

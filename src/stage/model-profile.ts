@@ -1,9 +1,10 @@
 import { Bone, Matrix4, Vector3, type SkinnedMesh } from 'three';
 import type { ProfileSource } from './model-adapter/types';
 import type { BlushAnchors } from './procedural-blush';
+import { faceForward, faceFrame, orderEyes, type FaceFrame } from './face-frame';
 import {
   acceptCachedProfile, buildModelProfile, calibratedWeight, profileBindings, summarizeModelProfile,
-  type ModelProfile, type ModelProfileCacheView, type ModelProfileInput, type ModelProfileSummary, type ProfileBone, type StandardBone, type Vec3,
+  type ModelProfile, type ModelProfileCacheView, type ModelProfileInput, type ModelProfileSummary, type ProfileBone, type ProfileIdentity, type StandardBone, type Vec3,
 } from '../../shared/stage/model-profile';
 import type { HaikuMatches } from '../../shared/stage/model-capability';
 import { mergeHaikuMatches, modelCheckNames, verifyHaikuCandidates, type HaikuCandidates, type ModelCheckNames } from '../../shared/stage/model-capability-check';
@@ -110,9 +111,9 @@ export function legacyMorphIndices(dictionary: Record<string, number> | undefine
 }
 
 /** Pinch-only cheek anchors from measured eyes and mouth (same head-local frame as probeBlushAnchors). I-164: a VRM's too (src/unbound/her/vrm-blush.ts). */
-export function cheekAnchorsFrom(eyes: readonly Vector3[], mouth: Vector3 | null): BlushAnchors | null {
+export function cheekAnchorsFrom(eyes: readonly Vector3[], mouth: Vector3 | null, frame: FaceFrame | null = null): BlushAnchors | null {
   if (eyes.length !== 2 || !mouth) return null;
-  const [leftEye, rightEye] = [...eyes].sort((a, b) => a.x - b.x).map(point => point.clone());
+  const [leftEye, rightEye] = orderEyes(eyes, frame).map(point => point.clone());
   const spacing = leftEye.distanceTo(rightEye);
   if (!(spacing > 1e-5)) return null;
   const right = rightEye.clone().sub(leftEye).normalize(), midpoint = leftEye.clone().add(rightEye).multiplyScalar(0.5);
@@ -120,8 +121,7 @@ export function cheekAnchorsFrom(eyes: readonly Vector3[], mouth: Vector3 | null
   const drop = up.length();
   if (drop < spacing * 0.3 || drop > spacing * 3) return null;
   up.normalize();
-  const forward = right.clone().cross(up).normalize();
-  if (forward.dot(midpoint) < 0) forward.negate();
+  const forward = faceForward(right, up, frame, midpoint);
   const center = midpoint.clone().lerp(mouth, 0.56);
   const left = center.clone().addScaledVector(right, -spacing * 0.54), rightCheek = center.clone().addScaledVector(right, spacing * 0.54);
   return { leftEye: tuple(leftEye), rightEye: tuple(rightEye), mouth: tuple(mouth), leftCheek: tuple(left), rightCheek: tuple(rightCheek),
@@ -166,7 +166,7 @@ export class StageModelProfile {
   /** Head-local cheek anchors for the pinch region when the blush probe fails (null for the reviewed Gene). */
   cheekAnchors: BlushAnchors | null = null;
   /** I-024: this mesh's counts and part names (to match a host record to it), and its rest data until the model check is done. */
-  private readonly checkIdentity: { vertices: number; bones: readonly string[]; morphs: readonly string[] } | null = null;
+  private readonly checkIdentity: ProfileIdentity | null = null;
   private checkInput: ModelProfileInput | null = null;
   /** I-024: the profile as the names found it (the card's "名字认出" and the check read this); `profile` adds haiku's matches. */
   readonly namedProfile: ModelProfile | null = null;
@@ -176,12 +176,16 @@ export class StageModelProfile {
   /** The model's rest data (I-152: from the loaded model's adapter; a bare MMD mesh is read as itself). */
   private readonly restSource: ProfileSource;
 
-  constructor(model: SkinnedMesh | ProfileSource, options: { reviewed: boolean; cached?: unknown }) {
+  /**
+   * `nameCheck` false (I-284, a VRM on the standard skeleton, src/unbound/model/standard-profile.ts): its part names are the standard
+   * skeleton's own, put there by the VRM's humanoid map, so the I-024 check has none of the model's own names to show haiku (checkNames null).
+   */
+  constructor(model: SkinnedMesh | ProfileSource, options: { reviewed: boolean; cached?: unknown; nameCheck?: boolean }) {
     this.reviewed = options.reviewed === true;
     const source = this.restSource = isProfileSource(model) ? model : meshProfileSource(model);
     try {
       const input = source.input();
-      const identity = { vertices: input.positions.length / 3, bones: input.bones.map(bone => bone.name), morphs: input.morphs.map(morph => morph.name) };
+      const identity = { vertices: input.positions.length / 3, bones: input.bones.map(bone => bone.name), morphs: input.morphs.map(morph => morph.name), parents: input.bones.map(bone => bone.parent) }; // parents: c610 §3, the cached wrists are checked
       const cached = options.cached === undefined || options.cached === null ? null : acceptCachedProfile(options.cached, identity);
       this.source = cached ? 'cache' : 'computed';
       this.namedProfile = cached ?? buildModelProfile(input);
@@ -191,7 +195,7 @@ export class StageModelProfile {
       this.fromHaiku = merged?.merged ?? {};
       this.checkIdentity = identity;
       // Rest data for the I-024 check; it needs no full skin weights.
-      this.checkInput = { positions: input.positions, skinBone: input.skinBone, bones: input.bones, morphs: input.morphs };
+      this.checkInput = options.nameCheck === false ? null : { positions: input.positions, skinBone: input.skinBone, bones: input.bones, morphs: input.morphs };
     } catch { this.profile = this.namedProfile = null; this.fromHaiku = {}; this.source = 'unavailable'; this.checkIdentity = null; this.checkInput = null; }
     this.fresh = this.source === 'computed';
     const bindings = this.profile ? profileBindings(this.profile, this.reviewed) : null;
@@ -203,8 +207,8 @@ export class StageModelProfile {
     for (const listener of builtListeners) try { listener(this); } catch { /* The check never changes how a model loads. */ }
   }
 
-  /** This mesh's counts and names, in the shape acceptCachedProfile compares (null without a profile). */
-  identity(): { vertices: number; bones: readonly string[]; morphs: readonly string[] } | null { return this.checkIdentity; }
+  /** This mesh's counts, names and parents, in the shape acceptCachedProfile compares (null without a profile). */
+  identity(): ProfileIdentity | null { return this.checkIdentity; }
   /** I-024: the names haiku may read (this model's own morph and bone names, nothing else); null once released. */
   checkNames(): ModelCheckNames | null { return this.checkInput ? modelCheckNames(this.checkInput) : null; }
   /** haiku's names checked on this mesh's rest data with the profile's own vertex rules; only what passed. */
@@ -221,7 +225,11 @@ export class StageModelProfile {
     return bone && bone.name === entry?.name ? bone : undefined;
   }
 
-  /** Converts measured face points into the stage's head bone space (rest pose); skipped for the reviewed Gene. */
+  /**
+   * Converts measured face points into the stage's head bone space (rest pose); skipped for the reviewed Gene. The eyes are the
+   * source's where it has them (I-284: a VRM's eye bones are look pivots, so the fallback cheeks must not be measured from them),
+   * else the profile's own pair.
+   */
   attachHead(head: Bone | undefined): void {
     this.contactEyes = []; this.mouthLocal = null; this.cheekAnchors = null;
     const proportions = this.profile?.proportions;
@@ -230,10 +238,17 @@ export class StageModelProfile {
       const root = this.restSource.root;
       root.updateMatrixWorld(true); head.updateWorldMatrix(true, false);
       const local = (point: Vec3) => head.worldToLocal(root.localToWorld(new Vector3(...point)));
-      const eyes = proportions.eyes ? [local(proportions.eyes.left), local(proportions.eyes.right)] : [];
+      const seenEyes = this.restSource.eyes;
+      // A pair the head could hold (the profile's own bounds); otherwise the profile's pair, as before.
+      const plausible = (pair: readonly Vec3[]): boolean => {
+        const [a, b] = pair, spacing = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        return Number.isFinite(spacing) && spacing > proportions.headSize * 0.05 && spacing < proportions.headSize;
+      };
+      const eyes = seenEyes && seenEyes.length === 2 && plausible(seenEyes) ? seenEyes.map(local)
+        : proportions.eyes ? [local(proportions.eyes.left), local(proportions.eyes.right)] : [];
       const mouth = proportions.mouth.source !== 'estimate' ? local(proportions.mouth.point) : null;
       if (![...eyes, ...(mouth ? [mouth] : [])].every(point => [point.x, point.y, point.z].every(Number.isFinite))) return;
-      this.contactEyes = eyes; this.mouthLocal = mouth; this.cheekAnchors = cheekAnchorsFrom(eyes, mouth);
+      this.contactEyes = eyes; this.mouthLocal = mouth; this.cheekAnchors = cheekAnchorsFrom(eyes, mouth, faceFrame(head, root));
     } catch { this.contactEyes = []; this.mouthLocal = null; this.cheekAnchors = null; }
   }
 }

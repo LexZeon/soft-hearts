@@ -11,6 +11,9 @@ import type { ExpressionRecipe } from '../../../shared/stage';
 import type { PoseSimulation, PoseSimulationResult } from '../../mood';
 import { HER_ACTION_DETAILS, HER_ACTION_SPECS, type HerActionId, type HerActionPlayResult } from '../../../shared/actions';
 import { ASSISTANT_NAME } from '../../../shared/foundation/assistant-name';
+import { idleHoldEntries, type IdleHoldDeps } from './entries-idle';
+import { asleepEntries } from './entries-asleep';
+import { instrumentEntries, type InstrumentTestDeps } from './entries-instrument';
 
 /**
  * The registry of test entries (D2 / I-008, docs/claude/2026-11-03-test-commands.md). Every entry only calls a feature's
@@ -43,6 +46,10 @@ export interface TestCommandDeps {
   needs: { start(id: HerNeedId): 'ok' | 'no-character' | 'expressions-off' };
   /** M1 音频律动由她决定: asks the stage to judge again at once. */
   music: { rejudge(): void };
+  /** 待机定格 (the real-shots tool): entries-idle.ts. */
+  idle: IdleHoldDeps['idle'];
+  /** 乐器声 (I-288): entries-instrument.ts. */
+  instrument: InstrumentTestDeps['instrument'];
   /** E1 惊喜 / 害羞 previews: every window's stage plays it on its model (the same request as the buttons). False: no companion window to show it. */
   expression: { play(recipe: ExpressionRecipe): boolean };
   /**
@@ -275,7 +282,7 @@ export function buildTestEntries(deps: TestCommandDeps): TestEntries {
     id, name, aliases, summary,
     run: () => {
       if (kind === null) deps.watchAlong.pretend(null);
-      if (deps.userActivity.pretend(kind) === 'switch-off') return say('（测试：隐私页的“知道你是不是在忙”是关着的，她不读这个。先打开它。）');
+      if (deps.userActivity.pretend(kind) === 'switch-off') return say('（测试：「声音与感知 → 知道你是不是在忙」是关着的，她不读这个。先打开它。）');
       return say(kind === 'busy' ? '（测试：假装你正在专心做事，约 10 分钟。她的无聊涨得慢，开口时更偏向这次不说，更常发呆、想事情、不出声哼歌，下一轮聊天会带一句“用户在专心做事”。不读你真实的键盘和鼠标。）'
         : kind === 'pause' ? '（测试：假装你忙了一阵刚停下来歇口气，约 5 分钟。下一轮聊天会带一句“刚停下来歇口气”。不读你真实的键盘和鼠标。）'
           // I-066 你现在方便吗
@@ -309,8 +316,8 @@ export function buildTestEntries(deps: TestCommandDeps): TestEntries {
       switch (result.status) {
         case 'played': return result.detail === HER_ACTION_DETAILS.approximate
           // Skeleton step 2: the model lacks the shape; the stage built it from its own near ones (the character page says which).
-          ? say('（测试：她做了一次“{0}”（动的是{1}）。她的模型没有专门的表情，这次是用相近的表情拼的近似，角色页写了用的是哪些。看桌面上的她。）', { 0: name, 1: say(spec.parts) })
-          : say('（测试：她做了一次“{0}”（动的是{1}）。看桌面上的她。）', { 0: name, 1: say(spec.parts) });
+          ? say('（测试：她开始做“{0}”了（动的是{1}）。她的模型没有专门的表情，这次是用相近的表情拼的近似，角色页写了用的是哪些。看桌面上的她。）', { 0: name, 1: say(spec.parts) })
+          : say('（测试：她开始做“{0}”了（动的是{1}）。看桌面上的她。）', { 0: name, 1: say(spec.parts) });
         case 'missing': return say('（测试：她的模型缺{0}，“{1}”这个动作跳过了，别的照常。）', { 0: parts, 1: name });
         case 'unfit': return result.detail === HER_ACTION_DETAILS.structure && result.missing.length
           ? say('（测试：她的模型里{0}没接在标准的位置上，做“{1}”会把它和身体扯开，所以跳过了；别的动作照常。）', { 0: parts, 1: name })
@@ -412,6 +419,9 @@ export function buildTestEntries(deps: TestCommandDeps): TestEntries {
       aliases: ['想不想跳', '重新判', '重新判断', '重判', '判一次', '跳不跳', '要不要跳', '音乐律动', '律动', '让她重新判一次'],
       run: () => { deps.music.rejudge(); return say('（测试：已让她重新判一次想不想跳。要有音乐在放才看得出来，结果看开发者面板里的“想跳”一行。）'); },
     },
+    ...idleHoldEntries(deps),
+    ...asleepEntries(deps),
+    ...instrumentEntries(deps),
     // E1 惊喜 / 害羞: the same request as the 「预览」 buttons (角色页「心情和反应」, the developer mood panel); any model, missing parts skipped.
     {
       id: 'E1.surprise', name: '预览：惊喜', summary: '她马上做一次“惊喜”：眉毛一扬、眼睛睁大、小“o”嘴、头微微后仰，然后自然回落（任何模型，缺的部位跳过）',

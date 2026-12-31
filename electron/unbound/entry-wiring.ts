@@ -8,10 +8,12 @@ import { dialog, type BrowserWindow, type MessageBoxOptions } from 'electron';
 import type { FaceCheckView } from '../../shared/senses';
 import type { UnboundState } from '../../shared/unbound/scene';
 import type { PerceptionSwitches } from '../safety';
-import { onWatchChange } from '../senses';
+import { onSwitched } from '../senses';
 import { UnboundEntry, type ToggleResult } from './entry';
+import { entryAnswer, entryButtons } from './entry-answer';
 import { UnboundEntryStore } from './entry-store';
-import { PermissionBundle, bundleFactsFrom, bundleSwitch, failedNotice, faceReadinessFrom, notOpenedNotice, openedNote, tellBundleOfWatch, type BundleItem } from './permission-bundle';
+import { createEntryBundle } from './entry-bundle';
+import { type PermissionBundle, bundleFactsFrom, bundleSwitch, failedNotice, faceReadinessFrom, notOpenedNotice, openedNote, type BundleItem } from './permission-bundle';
 
 export interface UnboundEntryWiring {
   profileDirectory: string;
@@ -21,8 +23,12 @@ export interface UnboundEntryWiring {
   /** The user's own switches' host paths (electron/safety/agent-channel/bridge.ts); null until the control window registered them. */
   switches(): PerceptionSwitches | null;
   face(): FaceCheckView | null;
-  /** A chat reply is being written. */
-  replyRunning(): boolean;
+  /** 识别方式 is the address the user filled in: the voice leaves this computer. */
+  voiceAway(): boolean;
+  /** A reply to words you spoke is being written. */
+  voiceReplyRunning(): boolean;
+  /** The microphone is on only because a call opened it: hanging up closes it. */
+  callOpenedMicrophone(): boolean;
   /** The control window, to hold the page when it is on screen. */
   parent(): BrowserWindow | null;
   translate(text: string, params?: Record<string, string>): string;
@@ -43,42 +49,43 @@ export interface UnboundEntryHandle {
   askAgain(): Promise<boolean>;
   /** At start, once the windows and the face check are up: a session left by a run that died while she was out. */
   recover(): Promise<void>;
+  /** What the user turned off while she was out (it stays off until they turn it on). */
+  turnedOff(): BundleItem[];
+  /** Done with what the last switch brought about (the screen 一起看 had opened going off with it). */
+  settled(): Promise<void>;
 }
-
-const noGuard = () => {};
 
 export function createUnboundEntry(wiring: UnboundEntryWiring): UnboundEntryHandle {
   const store = new UnboundEntryStore(wiring.profileDirectory);
   const switches = () => { const value = wiring.switches(); if (!value) throw new Error('控制窗口尚未就绪。'); return value; };
-  const set = async (item: BundleItem, on: boolean): Promise<void> => {
+  const set = async (item: BundleItem, on: boolean, guard: () => void): Promise<void> => {
     const { kind, purposes } = bundleSwitch(item, on);
-    await switches().set(kind, on, purposes, noGuard);
+    await switches().set(kind, on, purposes, guard, 'app'); // the bundle's own step, never the user's hand
   };
   const read = () => bundleFactsFrom(switches().read());
   const face = () => faceReadinessFrom(wiring.face());
   let bundle: PermissionBundle | null = null;
   let stopWatching: (() => void) | null = null;
-  const loaded = store.ready.then(record => {
-    bundle = new PermissionBundle({
-      read, face, set, save: session => store.setSession(session), replyRunning: () => wiring.replyRunning(),
+  const loaded = createEntryBundle(store, {
+      read, face, set, out: () => wiring.state() !== 'normal', voiceReplyRunning: () => wiring.voiceReplyRunning(), callOpenedMicrophone: () => wiring.callOpenedMicrophone(),
       every: (ms, run) => { const timer = setInterval(run, ms); timer.unref?.(); return () => clearInterval(timer); },
-      wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
       log: line => console.info(line),
       kept: items => wiring.kept?.(items),
-    }, record.session);
-    // 2026-11-24: 一起看 beginning or ending while she is out; the bundle tells the user's hand from its own steps (permission-bundle.ts).
+  }).then(made => {
+    bundle = made;
+    // 2026-12-21: every switch of these senses, with whose it was, from the switches' own host paths (electron/senses/switch-hand.ts).
     stopWatching?.();
-    stopWatching = onWatchChange(change => tellBundleOfWatch(bundle, change));
+    stopWatching = onSwitched(note => bundle?.switched(note));
     return new UnboundEntry({
-      allowed: wiring.allowed, state: wiring.state, enter: wiring.enter, exit: wiring.exit, bundle, read, face, translate: wiring.translate,
+      allowed: wiring.allowed, error: wiring.error, state: wiring.state, enter: wiring.enter, exit: wiring.exit, bundle: made, read, face, voiceAway: () => wiring.voiceAway(), translate: wiring.translate,
       skipAsk: () => store.skipAsk, setSkipAsk: signature => store.setSkipAsk(signature),
       ask: async page => {
         const options: MessageBoxOptions = { type: 'question', title: `soft hearts · ${page.title}`, message: page.message, detail: page.detail,
-          buttons: [page.cancel, page.confirm], defaultId: 0, cancelId: 0, noLink: true, checkboxLabel: page.checkbox, checkboxChecked: false };
+          ...entryButtons(page), noLink: true, checkboxLabel: page.checkbox, checkboxChecked: false };
         const parent = wiring.parent();
         const result = parent && !parent.isDestroyed() && parent.isVisible() && !parent.isMinimized()
           ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
-        return { confirmed: result.response === 1, remember: result.response === 1 && result.checkboxChecked === true };
+        return entryAnswer(result); // only the confirm button is a yes (entry-answer.ts)
       },
       outcome: outcome => {
         const opened = openedNote(outcome, wiring.translate); // I-159 D: what this entry turned on, beside her for a few seconds
@@ -104,8 +111,10 @@ export function createUnboundEntry(wiring: UnboundEntryWiring): UnboundEntryHand
       return (await loaded).toggle();
     },
     modeChanged: state => ready(entry => entry.modeChanged(state)),
-    quit: async () => { await (await loaded).quit(); },
+    quit: async () => { await (await loaded).quit(); await store.flush(); }, // what the user turned off while the file was held is tried once more
     askAgain: () => store.clearSkipAsk(),
+    turnedOff: () => bundle?.turnedOff ?? [],
+    settled: async () => { await bundle?.settled(); },
     recover: async () => { await loaded; await bundle?.recover(); },
   };
 }

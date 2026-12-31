@@ -30,7 +30,7 @@ const OLD_LINE = asLine(OLD), CURRENT_LINE = asLine(CURRENT), OTHER_LINE = asLin
 const EXTERNAL = 'Q:\\Third-party\\unrelated.exe --manual';
 const REST = 'Q:\\Other\\github.exe';
 const add = (name: string) => ['mcp', 'add', '--transport', 'stdio', '--scope', 'user',
-  '--env=ELECTRON_RUN_AS_NODE=1', name, '--', CURRENT.command, ...CURRENT.args];
+  '--env=ELECTRON_RUN_AS_NODE=1', '--env=SOFT_HEARTS_REGISTERED_BY=app', name, '--', CURRENT.command, ...CURRENT.args];
 const remove = (name: string) => ['mcp', 'remove', name, '--scope', 'user'];
 const LIST = ['mcp', 'list'];
 const successfulOrder = [LIST, add(SPARE), remove(NAME), add(NAME), remove(SPARE)];
@@ -149,7 +149,7 @@ type Check = {
 const checks: Check[] = [
   { id: 'M02', title: 'wrapped ANSI current launch is a no-op', state: 'linked', message: /已接上/,
     entries: { [NAME]: CURRENT_LINE }, list: '\u001b[32m' + NAME + ':\u001b[0m ' + CURRENT_LINE.slice(0, 71) + '\r\n' + CURRENT_LINE.slice(71) + ' - ✗ Failed to connect — synthetic status' },
-  { id: 'M03', title: 'user registered same name with recognizable old shim', state: 'stale', message: /不是自动登记的/,
+  { id: 'M03', title: 'user registered same name with recognizable old shim', state: 'stale', message: /没有它是自动登记的记录/,
     registered: false, entries: { [NAME]: OLD_LINE } },
   { id: 'M04', title: 'redacted launch, missing status, duplicate scope or non-shim launch', state: 'unverified', message: /没能读出/,
     entries: { [NAME]: EXTERNAL },

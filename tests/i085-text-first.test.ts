@@ -102,7 +102,7 @@ test('和她一起看 (text first, the default): an ordinary message carries the
     assert.deepEqual(turn.images, [], words);
     assert.ok(turn.line.includes(watchTextLine(45 * SEC)), turn.line);
     assert.match(turn.line, /最新一条是45 秒前的/u);
-    assert.doesNotMatch(turn.line, /本轮附了画面/u);
+    assert.doesNotMatch(turn.line, /本轮附了摄像头画面/u);
     assert.deepEqual(turn.row, { screen: 'text' });
   }
   assert.equal(r.captures.screen, 0, 'nothing captured for an ordinary message');
@@ -234,7 +234,7 @@ test('「发图片」: asking, a question about looks, the button and a yes to h
   for (const [words, button, why] of cases) {
     const turn = await r.send(words, button);
     assert.deepEqual(turn.images, [CLEAR], words);
-    assert.match(turn.line, /本轮附了画面/u);
+    assert.match(turn.line, /本轮附了摄像头画面/u);
     assert.doesNotMatch(turn.line, /【你自己看了一眼】/u, 'a clear picture replaces her older line');
     assert.deepEqual(turn.row, { camera: 'frame', why }, words);
   }
@@ -361,7 +361,7 @@ test('a text-only perception turn keeps the warm process (reuse: warm, image: fa
   const script = path.join(root, 'fake-claude.cjs');
   await writeFile(script, fakeClaude);
   const infos: ClaudeTimingInfo[] = [];
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, timing: { dispatched: (_id, info) => infos.push(info), firstDelta: () => {} } });
   const r = rig({ screen: true, listen: true, camera: true, sight: { at: 10_000_000 - 40 * SEC, clear: true } });
   // The frames the host took become the turn's pictures (a real frame is a PNG here: the fake Claude only needs a valid image).

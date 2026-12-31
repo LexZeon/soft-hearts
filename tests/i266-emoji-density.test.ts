@@ -19,10 +19,12 @@ import { MoodReplyProtocol } from '../electron/mood/mood-chat';
 import { SingleEmojiCues, type SingleEmojiCue } from '../electron/stage/single-emoji-cues';
 import { EmojiSettingsStore } from '../electron/stage/single-emoji-settings';
 import type { VoiceTextLeg, VoiceTextSettlement } from '../electron/voice/voice-text-continuation';
+import { steadyClock } from './helpers/steady-clock';
+import { until as waitUntil } from './helpers/until';
 
 const provider: ProviderConfig = { kind: 'claude', baseUrl: 'https://first.example/v1', model: 'a' };
 const HEART: EmojiChoice = { id: 'heart', label: '爱心' }, SMILE: EmojiChoice = { id: 'smile', label: '微笑' };
-const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise(resolve => setImmediate(resolve)); };
+const until = (done: () => unknown) => waitUntil(done);
 
 // ---- the settings ----
 test('a file from before keeps what was chosen; what it did not have is the default', async () => {
@@ -134,14 +136,14 @@ test('it goes to the reactions\' warm haiku with its own words when that is free
 const fields = (extra: Record<string, unknown> = {}) => JSON.stringify({ context: 'support', delta: { O: 2 }, reason: '被逗', confidence: 0.9, gesture: 'none', ...extra });
 interface World { service: CompanionService; sent: string[]; asked: string[]; books: string[]; journal: JournalInput[]; answer: { next: string | Error | Promise<string> }; manner: { now: EmojiManner } }
 async function withService(run: (w: World) => Promise<void>, playful = true) {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-i266-tail-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'soft-i266-tail-')), restore = steadyClock();
   const w = { sent: [], asked: [], books: [], journal: [], answer: { next: 'yes' }, manner: { now: { density: 'sometimes', playfulOnly: true } } } as unknown as World;
   w.service = new CompanionService(directory, () => {}, { journal: { record: input => { w.journal.push(input); } } });
   w.service.setSpeakOnly({ ask: async prompt => { w.books.push(prompt); return fields({ emoji: 'heart' }); },
     ...(playful ? { playful: async prompt => { w.asked.push(prompt); const next = await w.answer.next; if (next instanceof Error) throw next; return next; } } : {}),
     emoji: { offered: () => [HEART, SMILE], manner: () => w.manner.now, chosen: (id, emoji) => { w.sent.push(`${id} ${emoji}`); } } });
   try { await w.service.load(); await w.service.context('gene', provider, 'Gene'); await run(w); }
-  finally { await w.service.flush().catch(() => {}); await rm(directory, { recursive: true, force: true }); }
+  finally { restore(); await w.service.flush().catch(() => {}); await rm(directory, { recursive: true, force: true }); }
 }
 const withTail = (persona: string, text: string, tail: string) => { const marker = /<sh-state-[a-f0-9]+>/u.exec(persona)?.[0]; assert.ok(marker, 'the turn asked for her tail'); return `${text}\n${marker}${tail}${marker.replace('<', '</')}`; };
 async function say(w: World, id: string, tail: string, status: 'complete' | 'stopped' = 'complete', options: Parameters<CompanionService['begin']>[4] = { textMemorial: true }) {
@@ -210,6 +212,7 @@ test('a turn whose book the haiku keeps is not asked twice: its one question say
 test('what is counted: this character\'s last eight lines, and the ones that really came (a no from haiku did not)', async () => {
   await withService(async w => {
     const told = (persona: string) => /（你最近(\d+)句里发了(\d+)个）/u.exec(persona)?.slice(1).map(Number) ?? null;
+    await w.service.relationship.setNickname('gene', '小明'); // the one-time nickname turn offers no emoji and writes no line here
     const facts: (number[] | null)[] = [];
     for (let i = 0; i < 11; i++) {
       w.answer.next = i % 2 ? 'no' : 'yes';
@@ -238,7 +241,9 @@ test('a call: the same question about what was said; the next spoken line drops 
     const first = await group.beginLeg(leg(1, '你好笨哦'), () => {});
     first.push(withTail(first.persona, '你才笨。', fields({ emoji: 'heart' }))); await first.finish('complete');
     await group.settle(settled(1, '你好笨哦', 'reply-1'));
-    await until(() => w.sent.length > 0); assert.deepEqual(w.sent, want);
+    await until(() => w.asked.length > 0 && w.sent.length === want.length);
+    for (let i = 0; i < 200; i++) await new Promise(resolve => setImmediate(resolve)); // on 'no' nothing is to come: turns for one that wrongly does
+    assert.deepEqual(w.sent, want);
     assert.deepEqual(w.asked, [playfulPrompt({ user: '你好笨哦', reply: '你才笨。' })]);
     for (const id of ['a', 'b']) await say(w, id, fields());
     assert.ok((await say(w, 'c', fields())).persona.includes(`（你最近3句里发了${want.length}个）`), 'a spoken line counts like a typed one');

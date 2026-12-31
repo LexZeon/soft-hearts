@@ -14,6 +14,7 @@
  * All motion here is goals for her gait (she walks, at her walking speed at most); nothing sets a bone or a position (R29: no teleporting).
  */
 import { Vector3 } from 'three';
+import { noteBeside } from './beside';
 import type { UnboundCompanyApi } from '../../../electron/unbound/company/preload-api';
 import { asideGoal, keepApart, obstaclesFor, parseStageView, type StageBody, type StageView } from '../../../shared/unbound/company/bodies';
 import { CompanyGuard } from '../../../shared/unbound/company/guard';
@@ -49,10 +50,14 @@ export interface StagePageEnv {
   pulled(): boolean;
   /** Something of hers or yours moves her now (her own walk, an act, her words' steps, the walk back to her face station, a pull, a close moment). */
   occupied(): boolean;
+  /** Half her outline across round this x (world units), as she is now; 0 or absent: not measured (BodyHit.halfAcross). */
+  outline?(rootX: number): number;
   /** World units per metre (UNITS_PER_M). */
   unitsPerM: number;
   /** 三人同框别卡: what she is doing now that keeps her at full rate (she speaks, is touched, walks, plays a close moment, dances). Absent: she always draws at full rate. */
   involvement?(): OwnInvolvement;
+  /** 2026-12-15: a stage view came while she is someone else on stage and not leaving (she is shown): her page tells her arm report again until taken (her/arm-tell.ts). */
+  shownOnStage?(): void;
 }
 
 export const STAGE_PAGE_KNOBS = Object.freeze({
@@ -68,6 +73,10 @@ export const STAGE_PAGE_KNOBS = Object.freeze({
   depths: Object.freeze([1.5, 20] as const),
   /** A sent-back walk gives up after this (ms); the host closes her window anyway a little later. */
   leaveMs: 7_000,
+  /** Her outline is measured while she rests: a narrower one counts at once, a wider one this much of the way each time (an arm out for a moment is not her width). */
+  outlineRise: 0.15,
+  /** A step aside, or a walk to where she is seen, that never gets there ends after this (ms): where she stands is her place then. */
+  asideMs: 12_000,
   /** The IPC on top of a view's age (s), for the prediction. */
   ipcS: 0.03,
 });
@@ -78,7 +87,12 @@ export class StagePage {
   private readonly guard = new CompanyGuard();
   private guardPresent = 1;
   private aside: { x: number; z: number } | null = null;
-  private leaving: { x: number; z: number; since: number; told: boolean } | null = null;
+  private asideSince = 0;
+  /** The last ask to stand elsewhere she has taken (StageView.stand), and half her outline at rest (m; 0: not measured yet). */
+  private stood = 0; private halfM = 0; private measured: unknown = null;
+  private leaving: { x: number; z: number; since: number; told: boolean; from: { x: number; z: number } } | null = null;
+  /** Asked out again: the spot she walks back to, until her body is free to start for it. */
+  private back: { x: number; z: number } | null = null;
   private lastReport = -1e9;
   private lastKey = '';
   private lastAsideLook = -1e9;
@@ -101,6 +115,7 @@ export class StagePage {
     const view = parseStageView(value);
     if (!view) return;
     this.view = view; this.receivedAt = now;
+    if (view.self !== '__main' && !view.leave) try { this.env.shownOnStage?.(); } catch { /* a courtesy: the view is taken anyway */ } // '__main': electron/unbound/company/stage.ts MAIN_KEY
     if (view.present !== this.guardPresent) { this.guardPresent = view.present; this.guard.changed(now, view.present); }
     if (view.present < 2) { this.aside = null; }
   }
@@ -142,30 +157,39 @@ export class StagePage {
     if (minute) void this.env.api?.stageFrames({ ...minute, tier, withYou: this.focused }).catch(() => {});
   }
 
+  /** I-297: her floor's metres mean another screen now: a step aside belonged to the room she left; a walk out starts again from here. */
+  changeFloor(): void { this.aside = null; this.wanted = null; this.back = null; if (this.leaving && !this.leaving.told) this.leaving = null; }
+
   /** Every frame, after everything that sets her goal and before her body's frame. */
   frame(now: number): void {
     const figure = this.env.figure(), view = this.view, scene = this.env.scene();
-    if (!figure || !view || view.present < 2 || !scene) { this.aside = null; return; }
+    if (!figure || !view || view.present < 2 || !scene) { this.aside = null; noteBeside(null, 0); return; }
+    noteBeside(view, figure.rootM.x); // I-312
     const lead = (now - this.receivedAt) / 1000 + STAGE_PAGE_KNOBS.ipcS;
     // Her width is measured while she stands (a walking arm swing is not her width; her reach while she stands, a kiss or a hug, is).
-    if (now - this.radiusAt >= STAGE_PAGE_KNOBS.radiusEveryMs && !figure.walking) { this.radius = this.measureRadius(figure); this.radiusAt = now; }
+    if (now - this.radiusAt >= STAGE_PAGE_KNOBS.radiusEveryMs && !figure.walking) { this.radius = this.measureRadius(figure); this.radiusAt = now; if (this.resting()) this.measureOutline(figure); }
     const root = figure.rootM, depth = -root.z, world = scene.world;
     const bounds = { minX: placementAcross(world, STAGE_PAGE_KNOBS.across[0], depth).xM, maxX: placementAcross(world, STAGE_PAGE_KNOBS.across[1], depth).xM,
       minDepthM: STAGE_PAGE_KNOBS.depths[0], maxDepthM: STAGE_PAGE_KNOBS.depths[1] };
     const occupied = this.env.occupied();
     // She is sent back: she walks out on her nearer side (the others still kept clear of), then says so once.
     if (view.leave) {
-      if (!this.leaving) { const right = root.x >= 0; this.leaving = { x: placementAcross(world, STAGE_PAGE_KNOBS.outAcross[right ? 1 : 0], depth).xM, z: root.z, since: now, told: false }; }
+      if (!this.leaving) { const right = root.x >= 0; this.leaving = { x: placementAcross(world, STAGE_PAGE_KNOBS.outAcross[right ? 1 : 0], depth).xM, z: root.z, since: now, told: false,
+        // Sent back again on her way back: the spot she was walking to, not where she is now (that may be off the screen).
+        from: this.back ?? (figure.walking ? { x: figure.goalM.x, z: figure.goalM.z } : { x: root.x, z: root.z }) }; this.back = null; }
       if (!occupied) figure.followTo({ x: this.leaving.x, z: this.leaving.z });
       const out = Math.abs(root.x - this.leaving.x) < 0.15 || now - this.leaving.since > STAGE_PAGE_KNOBS.leaveMs;
       if (out && !this.leaving.told) { this.leaving.told = true; void this.env.api?.stageLeft().catch(() => {}); }
-    } else this.leaving = null;
+    } else if (this.leaving) { this.back = this.leaving.from; this.leaving = null; } // asked out again: back to where she stood
+    if (this.back && !occupied && !this.leaving) { figure.followTo(this.back); this.back = null; } // a pull or her moment first; else she stays outside
     // Someone coming at her while she is free: a step aside (looked at every asideEveryMs; a pull, her own walk or her moment takes over).
-    if (occupied) this.aside = null;
+    if (occupied) { this.aside = null; if (view.stand) this.stood = Math.max(this.stood, view.stand.n); } // moved by you or herself: an ask still waiting was for where she stood
     else if (!this.leaving && now - this.lastAsideLook >= STAGE_PAGE_KNOBS.asideEveryMs) {
       this.lastAsideLook = now;
       const goal = this.aside ? null : asideGoal(this.body(figure, true), view.others, bounds, lead);
-      if (goal) { this.aside = goal; figure.followTo(goal); }
+      if (goal) { this.aside = goal; this.asideSince = now; figure.followTo(goal); }
+      // She hides somebody, or is hidden: the coordinator says where she is seen (company/tidy.ts). Whatever she is doing ends first.
+      else if (!this.aside && view.stand && view.stand.n > this.stood && this.resting()) { this.stood = view.stand.n; this.aside = { x: view.stand.xM, z: -view.stand.depthM }; this.asideSince = now; figure.followTo(this.aside); }
     }
     // Whatever set her goal, never into anyone.
     const goal = figure.goalM, kept = keepApart(root, goal, obstaclesFor(this.radius, view.others, lead));
@@ -173,13 +197,21 @@ export class StagePage {
     if (kept !== goal) { figure.followTo(kept); this.held++; }
     // Her step aside ended: that is her place now (the host keeps it, so nothing walks her back).
     let arrived = false;
-    if (this.aside && !figure.walking && Math.hypot(root.x - this.aside.x, root.z - this.aside.z) < 0.04) { this.aside = null; arrived = true; }
+    if (this.aside && !figure.walking && (Math.hypot(root.x - this.aside.x, root.z - this.aside.z) < 0.04 || now - this.asideSince > STAGE_PAGE_KNOBS.asideMs)) { this.aside = null; arrived = true; }
     this.report(now, figure, arrived);
+  }
+
+  /** Nothing of hers goes on (she speaks, is touched, dances, sits or reads): she just stands. */
+  private resting(): boolean { const own = this.env.involvement?.(); return !this.env.occupied() && (!own || !Object.values(own).some(Boolean)); }
+  private measureOutline(figure: StageFigure): void {
+    if (this.measured !== figure.mesh) { this.measured = figure.mesh; this.halfM = 0; } // another model stands on her screen
+    const k = this.env.unitsPerM, half = (this.env.outline?.(figure.rootM.x * k) ?? 0) / k;
+    if (half > 0) this.halfM = !this.halfM || half < this.halfM ? half : this.halfM + (half - this.halfM) * STAGE_PAGE_KNOBS.outlineRise;
   }
 
   private body(figure: StageFigure, free: boolean): StageBody {
     const root = figure.rootM, v = figure.velocityM, height = figure.heightM;
-    return { xM: root.x, depthM: -root.z, radiusM: this.radius, heightM: height > 0 ? height : 1.6, faceM: Math.max(0, this.env.faceM() ?? height * 0.92),
+    return { xM: root.x, depthM: -root.z, radiusM: this.radius, ...(this.halfM ? { halfM: this.halfM } : {}), heightM: height > 0 ? height : 1.6, faceM: Math.max(0, this.env.faceM() ?? height * 0.92),
       dipM: Math.min(1, Math.max(0, this.env.dipM() || 0)), vxM: Math.max(-20, Math.min(20, v.x || 0)), vdM: Math.max(-20, Math.min(20, -(v.z || 0))),
       pulled: this.env.pulled(), closing: this.env.closing(), free, ...this.goalOf(figure) };
   }
@@ -201,7 +233,7 @@ export class StagePage {
   }
 
   /** Half her width round her root now: the farthest of her bones across the floor (hair and hands included), plus skin and sleeves. */
-  private measureRadius(figure: StageFigure): number {
+  measureRadius(figure: Pick<StageFigure, 'rootM' | 'heightM' | 'mesh'>): number {
     const root = figure.rootM, k = this.env.unitsPerM, height = figure.heightM > 0 ? figure.heightM : 1.6;
     let far = 0;
     for (const bone of figure.mesh.skeleton.bones) {

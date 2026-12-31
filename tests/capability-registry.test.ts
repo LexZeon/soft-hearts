@@ -9,8 +9,9 @@ import type { AppSettings } from '../shared/foundation/settings';
 import type { CharacterCardState } from '../shared/foundation/character-card';
 import { AGENT_SETTINGS, AGENT_TOOLS, agentSetting } from '../shared/safety/agent-channel';
 import {
-  CAPABILITIES, CAPABILITY_CATEGORIES, capabilityChannel, capabilityGap, capabilityHow, capabilityPatterns, capabilitySetting, capabilityValues,
+  CAPABILITIES, CAPABILITY_CATEGORIES, capabilityChannel, capabilityGap, capabilityHow, capabilityPatterns, capabilitySetting,
 } from '../shared/settings/capabilities';
+import { capabilityValues } from '../shared/settings/capability-values';
 import {
   controlMatches, describeControl, parseControlPattern, unregisteredControls, unusedPatterns, type ControlDescriptor,
 } from '../shared/settings/capability-controls';
@@ -117,6 +118,20 @@ async function handbook(args: unknown, interconnect = true): Promise<{ ok: boole
   return registry.call('read_handbook', args);
 }
 
+test('things switched one by one are named once each, and every value the setting takes can be read from the line', () => {
+  const entry = CAPABILITIES.find(item => item.id === 'early_feature')!, line = capabilityValues(entry), spec = agentSetting('early_feature')!;
+  assert.ok(spec.kind === 'enum' && spec.choices.length > 40);
+  const [either = '', only = ''] = line.split('只能 :off 的：');
+  for (const { value, label } of spec.choices) {
+    const [id, way] = String(value).split(':') as [string, string], name = label.replace(/^(?:打开|关掉)/u, ''), said = `${id}${name}`;
+    assert.equal(line.split(said).length - 1, 1, `${said} once`);
+    const both = spec.choices.some(item => item.value === `${id}:${way === 'on' ? 'off' : 'on'}`);
+    assert.ok((both ? either : only).includes(said), `${value} is told as it can be set`);
+  }
+  assert.match(line, /"编号:on"（打开）或 "编号:off"（关掉）/u);
+  assert.equal(capabilityValues(CAPABILITIES.find(item => item.id === 'read_aloud')!), 'true（朗读） / false（不朗读）'); // an ordinary switch reads as before
+});
+
 test('read_handbook without a category: the rules, the levels and every category with its counts', async () => {
   const result = await handbook({});
   assert.ok(result.ok);
@@ -151,6 +166,7 @@ test('read_handbook by category: current values, how to read and change, user wo
     assert.ok(answer.ok, category);
     const text = JSON.stringify(answer.result);
     assert.ok(Buffer.byteLength(text) < 40 * 1024, `${category} fits in one tool result`);
+    for (const entry of (answer.result as ReturnType<typeof handbookCategory>).items) assert.ok((answer.result as ReturnType<typeof handbookCategory>).levels[entry.level], `${entry.id}: what its level means is said in the same answer`);
     assert.doesNotMatch(text, /私密人设正文|C:\\\\m\\\\gene/u, 'no persona text, no model path');
   }
 });

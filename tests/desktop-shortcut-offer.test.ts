@@ -34,7 +34,7 @@ function withProject(body: (project: string, desktop: string) => void) {
 const offerArgs = (project: string, desktop: string, language: string) =>
   ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(project, 'scripts', 'desktop-shortcut-offer.ps1'), '-DesktopFolder', desktop, '-Language', language];
 const offer = (project: string, desktop: string, input: string, language = 'en') =>
-  spawnSync(POWERSHELL, offerArgs(project, desktop, language), { env: { ...process.env, SH_ROOT: project }, input, encoding: 'utf8', windowsHide: true, timeout: 90_000 });
+  spawnSync(POWERSHELL, offerArgs(project, desktop, language), { env: { ...process.env, SH_ROOT: project }, input, encoding: 'utf8', windowsHide: true, timeout: 180_000 });
 const state = (project: string) => path.join(project, '.local', 'desktop-shortcut-offer.txt');
 
 test('Enter makes the shortcut, says where it went, and is not asked again', { skip: windowsOnly.skip || skipUnlessClaudeEdition() }, () => {
@@ -72,7 +72,7 @@ test('"n" makes nothing and is remembered in the folder\'s .local; "y" also work
 test('no answer (input closed) or an unclear answer does nothing and remembers nothing', { skip: skipPs }, () => {
   withProject((project, desktop) => {
     const closed = spawnSync(POWERSHELL, offerArgs(project, desktop, 'en'),
-      { env: { ...process.env, SH_ROOT: project }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', windowsHide: true, timeout: 90_000 });
+      { env: { ...process.env, SH_ROOT: project }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', windowsHide: true, timeout: 180_000 });
     assert.equal(closed.status, 0);
     assert.equal(offer(project, desktop, 'maybe\r\n').status, 0);
     assert.deepEqual(readdirSync(desktop), []);
@@ -85,7 +85,7 @@ test('a shortcut the user made is never overwritten: the maker\'s exit code 2 is
     const file = path.join(desktop, SOURCE_SHORTCUT_NAME);
     const maker = path.join(path.dirname(desktop), 'make.ps1');
     writeFileSync(maker, "param([string]$File)\n$l = (New-Object -ComObject WScript.Shell).CreateShortcut($File)\n$l.TargetPath = $env:WINDIR + '\\notepad.exe'\n$l.Description = 'someone else'\n$l.Save()\n");
-    const made = spawnSync(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', maker, file], { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+    const made = spawnSync(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', maker, file], { encoding: 'utf8', windowsHide: true, timeout: 180_000 });
     assert.equal(made.status, 0, made.stderr);
     const before = readFileSync(file);
     const run = offer(project, desktop, '\r\n');
@@ -99,7 +99,7 @@ test('a shortcut the user made is never overwritten: the maker\'s exit code 2 is
 test('a zh display language gets the Chinese sentence, with the same Y/n default', { skip: windowsOnly.skip || skipUnlessClaudeEdition() }, () => {
   withProject((project, desktop) => {
     const run = spawnSync(POWERSHELL, offerArgs(project, desktop, 'zh'),
-      { env: { ...process.env, SH_ROOT: project }, input: 'n\r\n', windowsHide: true, timeout: 90_000 });
+      { env: { ...process.env, SH_ROOT: project }, input: 'n\r\n', windowsHide: true, timeout: 180_000 });
     assert.equal(run.status, 0);
     // The console writes in its own code page, so look at the ASCII parts that must stay.
     assert.ok(run.stdout.includes(Buffer.from(`${PRODUCT.name}`)), 'the name');

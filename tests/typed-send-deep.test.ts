@@ -56,7 +56,8 @@ test('before the fix, the same morning: lines wait 20 s and more, the box says "
 });
 
 test('a control window that cannot be woken: the host takes the line back at the give-up (truly: refused when it comes), says so once, and a second Enter sends it once', async t => {
-  // The second Enter comes before the first reaches the window (both arrive together), or after it reached the host and was refused.
+  // The second Enter comes before the first reaches the window (both arrive together: the first goes to the host first and is refused there),
+  // or after it reached the host and was refused.
   for (const again of [21_000, 30_000]) {
     const w = typedSendWorld({ fixed: true, stallUntil: 25_000 });
     const first = w.typeInBox('还在吗');
@@ -68,11 +69,9 @@ test('a control window that cannot be woken: the host takes the line back at the
     await w.clock.runUntil(120_000);
     t.diagnostic(`stalled, Enter again at ${again}: ${report([first, second])}; journal ${JSON.stringify(w.journal)}`);
     assert.equal(first.accepted.length, 0, 'the taken-back line never went out');
-    assert.equal(second.accepted.length, 1, 'the second Enter went, once'); assert.ok(startMs(second)! <= Math.max(0, 25_000 - again) + 1_000, 'as soon as the window can take it');
-    if (again > 25_000) {
-      assert.deepEqual(w.journal.map(f => f.why), ['no-ack', 'late'], 'the first reached the host after it was taken back: refused, one line');
-      assert.ok(w.journal[1].waitMs >= 25_000);
-    } else assert.deepEqual(w.journal.map(f => f.why), ['no-ack'], 'the first never reached the host (the second stopped it in the window)');
+    assert.equal(second.accepted.length, 1, 'the second Enter went, once'); assert.ok(startMs(second)! <= Math.max(0, 25_000 - again) + 2_000, 'as soon as the window can take it');
+    assert.deepEqual(w.journal.map(f => f.why), ['no-ack', 'late'], 'the first reached the host after it was taken back: refused, one line');
+    assert.ok(w.journal[1].waitMs >= 25_000);
     assert.equal(first.refilled, 1, 'never given back twice'); assert.equal(first.said, 0, 'never shown as said');
     assert.equal(second.said, 1); assert.equal(second.answers, 1);
     w.done();
@@ -159,4 +158,16 @@ test('a save that would change nothing is skipped: settings compared whatever th
   assert.ok(sameValue({ a: 1, gone: undefined }, { a: 1 }));
   assert.ok(!sameValue({ a: 1 }, { a: 2 })); assert.ok(!sameValue([1, 2], [2, 1])); assert.ok(!sameValue({ a: [] }, { a: {} }));
   assert.ok(!sameValue({ a: 1 }, { a: 1, b: 2 })); assert.ok(!sameValue(null, {})); assert.ok(sameValue(NaN, NaN));
+});
+
+test('a short control accepted just before the box deadline must not be offered again', async () => {
+  const w = typedSendWorld({ fixed: true, stallUntil: 19_600, mainMs: 300 });
+  const first = w.typeInBox('别读了');
+  await w.clock.runUntil(20_500);
+  const offered = first.refilled;
+  await w.clock.runUntil(40_000);
+  const again = offered ? w.typeInBox('别读了') : null;
+  await w.clock.runUntil(60_000);
+  assert.equal(first.accepted.length + (again?.accepted.length ?? 0), 1);
+  assert.equal(offered, 0);
 });

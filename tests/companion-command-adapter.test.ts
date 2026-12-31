@@ -20,7 +20,7 @@ const js = ts.transpileModule([WIRING_PRELUDE, ...functions].join('\n'),
 function adapter(nativeFails = false, persistFails = false) {
   let writes = 0, nativeValue = false;
   const before = { provider: { model: 'new-manual-value' }, pet: { alwaysOnTop: false, visible: true, scale: 0.91 }, voice: { enabled: false } };
-  const store = { current: structuredClone(before), persist: async (next: typeof before) => {
+  const store = { current: structuredClone(before), update: async (change: (value: typeof before) => typeof before) => store.persist(change(store.current)), persist: async (next: typeof before) => {
     if (persistFails) throw Error('unacknowledged write'); writes++; store.current = next;
   } };
   const sandbox = { store, structuredClone, applyPetTopmost, publicSettings: (v: unknown) => v,

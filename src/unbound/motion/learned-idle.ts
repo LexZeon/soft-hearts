@@ -123,15 +123,22 @@ const addRot = (a: Rot, b: Rot, w: number): Rot => ({ pitch: a.pitch + b.pitch *
 const addArm = (a: ArmRot | undefined, b: ArmRot, w: number): ArmRot => ({ upper: addRot(a?.upper ?? ZERO_ROT, b.upper, w), elbow: addRot(a?.elbow ?? ZERO_ROT, b.elbow, w) });
 
 /**
+ * How much of the idle layerIdle lays on: `w` for the torso, hips, arms and hip shift, `wh` for the neck and head (I-170: while you talk
+ * only the idle's own head and neck are calmed, shared/behaviors/talk-calm; her torso and hips sway as before).
+ */
+export function idleWeights(weight: number, headScale = 1): { w: number; wh: number } {
+  const w = Math.max(0, Math.min(1, Number.isFinite(weight) ? weight : 0));
+  return { w, wh: w * Math.max(0, Math.min(1, Number.isFinite(headScale) ? headScale : 1)) };
+}
+
+/**
  * Lays an idle on top of other targets (a held look, a lean, a pose of the showcase): torso, neck, head, hips, arms and hip shift
  * add (scaled by `weight` 0..1, which the caller eases so the idle fades in and out); everything else (place, facing, eyes, face,
  * blink, tiptoe, tempo) stays the base's.
  */
 export function layerIdle(base: PoseTargets, idle: PoseTargets, weight: number, headScale = 1): PoseTargets {
-  const w = Math.max(0, Math.min(1, Number.isFinite(weight) ? weight : 0));
+  const { w, wh } = idleWeights(weight, headScale);
   if (w === 0) return base;
-  // I-170: while you talk only the idle's own head and neck are calmed (shared/behaviors/talk-calm); her torso and hips sway as before.
-  const wh = w * Math.max(0, Math.min(1, Number.isFinite(headScale) ? headScale : 1));
   const out: PoseTargets = {
     ...base,
     torso: addRot(base.torso, idle.torso, w), neck: addRot(base.neck, idle.neck, wh), head: addRot(base.head, idle.head, wh),

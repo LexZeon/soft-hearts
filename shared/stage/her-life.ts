@@ -278,6 +278,8 @@ export interface HerLifeStepInput {
   busy?: HerLifeBusy;
   /** I-006 step 3: the user is watching a video or playing on the shared screen (`fresh`: it just began); absent = not. */
   watch?: HerLifeWatch;
+  /** I-309: she sits beside the user: she always has something of her own to be at (never only "陪着你"). */
+  beside?: boolean;
 }
 export type HerLifeStepReason = 'frozen' | 'busy' | 'unchanged' | 'fatigue' | 'awake' | 'elapsed' | 'away' | 'watch' | 'watch-over';
 
@@ -300,7 +302,8 @@ export function stepHerLife(record: HerLifeRecord, input: HerLifeStepInput, rand
   if (herLifeDrowsy(input.fatigue)) {
     return record.activity === 'drowsy' ? { record, reason: 'unchanged' } : { record: begin('drowsy', 'fatigue'), reason: 'fatigue' };
   }
-  const choose = () => pickHerLifeActivity({ current: record.activity, localMinute: input.localMinute, mood: input.mood, weights: input.parameters.weights, busy: input.busy, ...(input.watch ? { watch: input.watch } : {}) }, random);
+  const choose = () => { const pick = pickAny(); return input.beside && pick === 'company' ? pickHerLifeActivity({ current: record.activity, localMinute: input.localMinute, mood: input.mood, weights: input.parameters.weights, busy: input.busy, ownOnly: true }, random) : pick; };
+  const pickAny = () => pickHerLifeActivity({ current: record.activity, localMinute: input.localMinute, mood: input.mood, weights: input.parameters.weights, busy: input.busy, ...(input.watch ? { watch: input.watch } : {}) }, random);
   if (record.activity === 'drowsy') return { record: begin(choose(), 'rule'), reason: 'awake' };
   // I-006 step 3: what she follows ended (sharing off, the video over) → her own things again; it just began → she may turn to it now.
   if (record.activity === 'watching' && !input.watch) return { record: begin(choose(), 'rule'), reason: 'watch-over' };

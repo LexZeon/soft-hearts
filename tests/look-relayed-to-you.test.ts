@@ -13,6 +13,7 @@ import { LookAttachments } from '../electron/senses/look-attachments';
 import { validateChatRequest } from '../electron/settings/validation';
 import { lookHint, turnAttachments } from '../src/senses/look-send';
 import { perceptionTurnLine, perceptionTurnState, SCREEN_LOOK_LINE, SHARING_LINE } from '../shared/brain/perception-rule';
+import { finishes } from './helpers/no-clock';
 
 const T205_ROUND5 = '同事跟你说，你看看这个报错。';
 /** 同类：别人跟你说／对你说／和你说，别人让我跟你说。 */
@@ -57,26 +58,16 @@ test('withheldLook：别人跟你说、别人让我跟你说的认作转述；�
 });
 
 // Found on the way: before this round "不需要需要…需要" (26 times, 53 characters) took 1.3 s, four times as long with each two more
-// (a filler that is two others put together, 需要 = 需 + 要, could be split every way), the app frozen. Full-length messages now stay fast.
+// (a filler that is two others put together, 需要 = 需 + 要, could be split every way), the app frozen. Full-length messages now come back.
 test('a long run of the words a no may carry never freezes the decision (up to the 4,000-character limit)', () => {
   const worst = [
     '不' + '需要'.repeat(1999), '不要' + '帮我'.repeat(1999), '别' + '偷偷'.repeat(1999), '不' + '老是'.repeat(1999), '没' + '准许'.repeat(1999),
     '不' + '帮忙着'.repeat(1333), '不' + '着急着'.repeat(1333), '不帮忙着'.repeat(1000), '我' + '早就'.repeat(1990) + '跟你说，你看看这个报错',
     '同事' + '跟你'.repeat(1990) + '说，你看看这个报错', '你' + '老是'.repeat(1999) + '看',
   ];
-  // What "never freezes" means is no runaway work: the old bug took 1.3 s at 53 characters and four times longer with each two more, so at 4,000
-  // characters it never came back. A wall-clock bar of 200 ms measured the machine's load as much as the code (229 ms under the full suite, 31 ms alone),
-  // so: the best of three runs (one scheduling stall cannot fail it) against a ceiling a freeze overshoots by orders of magnitude, and growth checked
-  // by shape (about 4x the input must not cost anywhere near the 16x of a quadratic, let alone the exponential).
-  const best = (text: string) => { let min = Infinity; for (let i = 0; i < 3; i++) { const started = performance.now(); scanLookRequest(text); min = Math.min(min, performance.now() - started); } return min; };
-  for (const line of worst) {
-    const ms = best(line);
-    assert.ok(ms < 3000, `${line.slice(0, 12)}… took ${ms.toFixed(1)} ms`);
-  }
-  for (const [head, unit] of [['不', '需要'], ['别', '偷偷'], ['你', '老是']] as const) {
-    const small = best(head + unit.repeat(500)), large = best(head + unit.repeat(1999));
-    assert.ok(large < Math.max(small * 12, 250), `${head}${unit}: 500 repeats ${small.toFixed(1)} ms, 1999 repeats ${large.toFixed(1)} ms (not linear-ish)`);
-  }
+  // The old fault took 1.3 s at 53 characters and four times longer with each two more: at 4,000 characters it never came back. That is
+  // what is judged here (finishes), with no clock; how long a message takes is measured by scripts/dev/speed.ts.
+  for (const line of worst) finishes(() => scanLookRequest(line), `${line.slice(0, 12)}…`);
 });
 
 /** The real send path (window half, host attachments, chat entry check, perception line); the capture port and Claude are fakes. */

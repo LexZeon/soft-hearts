@@ -19,6 +19,9 @@ import { JOURNAL_DAY_LIMIT_BYTES, buildJournalEntry, type JournalInput, type Jou
 import { DEFAULT_MOOD_PARAMETERS } from '../shared/foundation/mood';
 import type { MoodView } from '../shared/mood/mood-runtime';
 import type { ProviderConfig } from '../shared/foundation/settings';
+import { steadyClock } from './helpers/steady-clock';
+
+const clockNow = steadyClock(); // the steps of a test here belong to one moment, however busy the computer is
 
 async function temp(t: TestContext, prefix: string): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), prefix));
@@ -144,23 +147,22 @@ test('the real CompanionService: a pat while off moves her mood as usual and is 
     mutate: run => run(), persist: async value => { state.on = value; } });
   const service = new CompanionService(profile, () => {}, { journal });
   await service.load(); await service.context('gene', provider, 'Gene');
-  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-  const stroke = async (session: string) => {
+  const stroke = (session: string) => {
     const token = service.mood.get().token;
     service.mood.interaction({ token, sessionId: session, type: 'phase', phase: 'rua' });
-    await wait(300);
+    clockNow.pass(300);
     service.mood.interaction({ token, sessionId: session, type: 'rua', id: `${session}-stroke`, activeMs: 250 });
     service.mood.interaction({ token, sessionId: session, type: 'phase', phase: 'idle' });
   };
   const before = structuredClone(service.mood.get().snapshot.values);
-  await stroke('pat-off');
+  stroke('pat-off');
   assert.notDeepEqual(service.mood.get().snapshot.values, before, 'the pat still moves her mood while the journal is off');
   await handlers.get('setExperienceJournal')!(true);
   await service.flush(); await journal.flush();     // the quit path closes any open run of pats
   const read = async () => (await readFile(path.join(profile, 'journal', (await readdir(path.join(profile, 'journal')))[0]), 'utf8'))
     .split('\n').filter(Boolean).map(line => JSON.parse(line));
   assert.deepEqual((await read()).map(entry => entry.type + ':' + (entry.source ?? entry.event)), ['journal:on']);
-  await stroke('pat-on');
+  stroke('pat-on');
   await service.flush(); await journal.flush();
   assert.deepEqual((await read()).map(entry => entry.type + ':' + (entry.source ?? entry.event)), ['journal:on', 'mood-snapshot:undefined', 'blush:pat', 'mood-event:touch']); // I-179: the first view after it is turned on writes one mood snapshot (no pat, nothing from while it was off); the pat made a blush moment (2026-11-06 batch 1); the pat while off made none
 });

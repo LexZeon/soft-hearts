@@ -67,7 +67,7 @@ export class IncrementalReplySegments {
   private drain(final: boolean): ReplySegment[] {
     if (!this.pending) return [];
     let parts: ReplySegment[];
-    try { parts = splitReplySegments(this.pending); } catch { return this.overflow(); }
+    try { parts = splitReplySegments(this.pending, { complete: final }); } catch { return this.overflow(); }
     let count = final ? parts.length : Math.max(0, parts.length - 1);
     // Existing parser deliberately waits for following content. For an actual
     // complete CJK sentence at the current edge, a non-emitted lookahead lets

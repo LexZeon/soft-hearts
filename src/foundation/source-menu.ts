@@ -5,9 +5,10 @@
  * Enter/Space pick; Esc and Tab close a popup. A pick only reports the item id: what it means is the caller's (never a switch).
  */
 import { uiText } from './ui-language';
+import { focusBack } from './focus-back';
 
 export interface SourceListItem { id: string; label: string; checked: boolean; own?: boolean; number?: number }
-export interface SourceListModel { kind: string; title: string; items: SourceListItem[]; note?: string }
+export interface SourceListModel { kind: string; title: string; items: SourceListItem[]; notes?: readonly string[] }
 
 /** Draws the list into a fresh element (`role=group` with a title, a `role=menu` of `menuitemradio` buttons and the note). */
 export function renderSourceList(doc: Document, model: SourceListModel, pick: (id: string) => void): HTMLElement {
@@ -39,10 +40,10 @@ export function renderSourceList(doc: Document, model: SourceListModel, pick: (i
   }
   menu.addEventListener('keydown', event => moveFocus(menu, event));
   root.append(title, menu);
-  if (model.note) {
+  if (model.notes?.length) {
     const note = doc.createElement('p');
     note.className = 'source-list-note';
-    note.textContent = uiText(model.note);
+    note.textContent = model.notes.map(line => uiText(line)).join(' '); // each sentence is looked up by itself: joined first, neither is found
     root.append(note);
   }
   return root;
@@ -93,11 +94,11 @@ export class SourcePopup {
   private trigger: HTMLElement | null = null;
   private readonly outside = (event: PointerEvent) => {
     const target = event.target as Node | null;
-    if (this.root && target && !this.root.contains(target) && !this.trigger?.contains(target)) this.close(false);
+    if (this.root && target && !this.root.contains(target) && !this.trigger?.contains(target)) this.close();
   };
   private readonly keys = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.close(true); }
-    else if (event.key === 'Tab') this.close(false);
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.close(); }
+    else if (event.key === 'Tab') this.close();
   };
   constructor(private readonly doc: Document, private readonly changed: (open: boolean) => void = () => {}) {}
 
@@ -105,11 +106,11 @@ export class SourcePopup {
   get openFor(): HTMLElement | null { return this.trigger; }
 
   open(trigger: HTMLElement, model: SourceListModel, pick: (id: string) => void): void {
-    this.close(false);
+    this.close();
     const root = this.doc.createElement('div');
     root.className = 'source-popup';
     root.dataset.moodUi = 'true';
-    root.append(renderSourceList(this.doc, model, id => { this.close(true); pick(id); }));
+    root.append(renderSourceList(this.doc, model, id => { this.close(); pick(id); }));
     root.addEventListener('keydown', this.keys);
     this.doc.body.append(root);
     this.root = root; this.trigger = trigger;
@@ -125,20 +126,20 @@ export class SourcePopup {
     const root = this.root;
     if (!root) return;
     const hadFocus = root.contains(this.doc.activeElement);
-    root.replaceChildren(renderSourceList(this.doc, model, id => { this.close(true); pick(id); }));
+    root.replaceChildren(renderSourceList(this.doc, model, id => { this.close(); pick(id); }));
     this.place();
     if (hadFocus) focusChecked(root);
   }
 
-  close(returnFocus: boolean): void {
+  close(): void {
     const root = this.root, trigger = this.trigger;
     if (!root) return;
-    const hadFocus = root.contains(this.doc.activeElement);
+    const back = focusBack(root, trigger);
     this.root = null; this.trigger = null;
     this.doc.removeEventListener('pointerdown', this.outside, true);
     root.remove();
     trigger?.setAttribute('aria-expanded', 'false');
-    if (trigger && (returnFocus || hadFocus)) trigger.focus({ preventScroll: true });
+    back(); // the button, or 「更多」 when the button is folded away in it
     this.changed(false);
   }
 

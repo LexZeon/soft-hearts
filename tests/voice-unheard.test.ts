@@ -13,7 +13,7 @@ import type { JournalInput } from '../shared/memory/journal';
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 const room = (rms: number, length = 4096) => new Float32Array(length).fill(rms);
 
-async function withMedia(run: (value: { media: MediaInput; signals: string[]; submitted: number[]; statuses: string[]; unheard: string[]; errors: string[] }) => Promise<void>) {
+async function withMedia(run: (value: { media: MediaInput; signals: string[]; submitted: number[]; statuses: string[]; unheard: string[]; errors: string[] }) => Promise<void>, /** Her window said it in her words. */ said = false) {
   const saved = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const signals: string[] = [], submitted: number[] = [], statuses: string[] = [], unheard: string[] = [], errors: string[] = [];
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { desktop: {
@@ -22,7 +22,7 @@ async function withMedia(run: (value: { media: MediaInput; signals: string[]; su
     submitVoicePcm: async (value: { captureSeq: number }) => { submitted.push(value.captureSeq); return { state: 'queued', groupId: 'g', segmentId: 's', captureSeq: value.captureSeq }; },
   } } });
   const media = new MediaInput({ windowKind: 'controls', onTranscript() {}, onError: message => errors.push(message),
-    onVoiceStatus: text => statuses.push(text), onUnheard: failure => unheard.push(failure) });
+    onVoiceStatus: text => statuses.push(text), onUnheard: failure => { unheard.push(failure); return said; } });
   try {
     await media.applyRuntime({ voiceInput: true, voiceOwner: 'controls', screenSharing: false, cameraSharing: false, cameraOwner: null });
     media.microphoneReady(true);
@@ -126,4 +126,19 @@ test('she words each note in more than one way, never the same way twice in a ro
   said.forEach((line, index) => { if (index) assert.notEqual(line, said[index - 1]); });
   assert.equal(voiceUnheardLine('empty', now - 24_000, () => 0.9), null, 'the same note within 20 s is not said again');
   assert.ok(voiceUnheardLine('no-sound', now - 24_000, () => 0.9), 'a different note still is');
+});
+
+test('said once: where her window says it in her words, the status line does not say the same underneath', async () => {
+  for (const failure of ['no-sound', 'empty'] as const) for (const said of [true, false]) await withMedia(async ({ media, statuses, unheard }) => {
+    const before = statuses.length;
+    media.noteUnheard(failure); assert.deepEqual(unheard, [failure]);
+    assert.equal(statuses.slice(before).some(line => /没有|没听|再说/.test(line)), !said, `${failure}, said by her: ${said}: ${statuses.slice(before)}`);
+  }, said);
+});
+
+test('whether she said it is told, so that the line below knows', async () => {
+  const { sayUnheard, voiceUnheardLine } = await import('../src/settings/notice-policy');
+  voiceUnheardLine('empty', Date.now() - 60_000); const said: string[] = [];
+  assert.equal(sayUnheard('no-sound', line => said.push(line)), true); assert.equal(said.length, 1);
+  assert.equal(sayUnheard('no-sound', line => said.push(line)), false); assert.equal(said.length, 1);
 });

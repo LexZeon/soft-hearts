@@ -177,7 +177,7 @@ function world(initial: Partial<BundleFacts> = {}) {
   const bundle = new PermissionBundle({
     read: () => ({ ...facts }), face: () => ({ supported: true, installed: true, enrolled: 3 }),
     set: async (item: BundleItem, on: boolean) => { calls.push(`${item}:${on ? 'on' : 'off'}`); facts[item] = on; },
-    save: async () => {}, replyRunning: () => false, every: () => () => {}, wait: async () => {},
+    save: async () => {}, every: () => () => {},
   });
   entry = new UnboundEntry({
     state: () => host.state as UnboundState, enter: () => host.enter(), exit: () => host.exit(), ask: async () => ({ confirmed: true, remember: false }),

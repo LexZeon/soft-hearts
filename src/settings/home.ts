@@ -3,7 +3,7 @@
 import { editionHas } from '../../shared/foundation/edition.mjs';
 import { uiText, uiTemplate } from '../foundation/ui-language';
 import { cardsFor, type HomeCardView, type HomeContext } from './home-cards';
-import { searchPanel } from './panel-search';
+import { searchPanel, onPage } from './panel-search';
 import { PANEL_PAGES, pageById, type PanelPageId } from './panel-registry';
 
 
@@ -17,6 +17,9 @@ export interface HomeDeps {
   /** Hands the typed text to the existing Claude assistant panel (it sends it the way its own box does). */
   ask(text: string): void;
   herName(): string;
+  herVoice?(): string | null;
+  /** HomeContext.senses. */
+  readonly senses: HomeContext['senses'];
 }
 
 export class HomeView {
@@ -62,7 +65,7 @@ export class HomeView {
     const common = make('section', 'home-common'); common.setAttribute('aria-labelledby', 'home-common-title');
     const commonTitle = make('h2', 'home-section-title', uiText('常用')); commonTitle.id = 'home-common-title';
     const list = make('div', 'home-cards');
-    const context: HomeContext = { doc, open: (id, target) => deps.open(id, target), herName: () => deps.herName() };
+    const context: HomeContext = { doc, open: (id, target) => deps.open(id, target), herName: () => deps.herName(), herVoice: () => deps.herVoice?.() ?? null, senses: deps.senses };
     for (const card of cardsFor(doc)) { const built = card.build(context); this.cards.push(built); list.append(built.element); }
     common.append(commonTitle, list);
 
@@ -125,12 +128,19 @@ export class HomeView {
     this.deps.ask(text);
   }
 
+  /** The panel of a section that hides itself (hideWhenEmpty) is not hidden now: the same test as the strip's (panel-view.ts shownInStrip). */
+  private panelShown(section: { hideWhenEmpty?: boolean; show: readonly string[] }): boolean {
+    if (!section.hideWhenEmpty) return true;
+    const nodes = section.show.map(id => this.deps.doc.getElementById(id)).filter((node): node is HTMLElement => !!node);
+    return nodes.length === 0 || nodes.some(node => !node.hidden && !node.classList.contains('hidden'));
+  }
+
   private runSearch(): void {
     const query = this.search.value.trim();
     this.results.replaceChildren();
     this.pagesBox.hidden = !!query;
     if (!query) { this.count.textContent = ''; return; }
-    const hits = searchPanel(query, uiText);
+    const hits = onPage(searchPanel(query, uiText), id => !!this.deps.doc.getElementById(id)).filter(hit => this.panelShown(hit.section)); // a page its own panel keeps hidden (her day, while it is not for this build) is not found either
     this.count.textContent = hits.length ? uiTemplate`找到 ${hits.length} 项` : uiText('没有找到。换个词试试，或者直接问上面的 Claude 助手。');
     for (const hit of hits.slice(0, 12)) {
       const item = this.deps.doc.createElement('li');

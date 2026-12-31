@@ -12,6 +12,7 @@ import { INNER_LOOP_MODEL, quickLineWithClaude, type InnerLoopStream } from '../
 import { buildTestEntries } from '../electron/safety/test-commands/entries';
 import { fakeTestDeps } from './helpers/test-command-fixtures';
 import { SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+import { until } from './helpers/until';
 const AGENT = SLOT_AGENTS.chat.name;
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -89,11 +90,16 @@ test('"测试：帮助" and "测试：有哪些" list every entry (id, name, sum
   h.host.accept(7, '测试：有哪些');
   h.host.accept(7, '测试：');
   await settle();
-  assert.equal(h.notes.length, 3);
+  // The list is longer than one note may be (TEST_NOTE_MAX): each ask's notes (one row, one id) are split between lines, none cut.
+  const asks = new Map<string, string[]>();
+  for (const { note } of h.notes) asks.set(note.id, [...(asks.get(note.id) ?? []), note.text]);
+  assert.equal(asks.size, 3);
   const ids = buildTestEntries(fakeTestDeps().deps).entries.map(entry => entry.id);
-  for (const note of h.texts()) {
-    assert.match(note, /^（测试：下面是所有的测试入口/u);
-    for (const id of ids) assert.ok(note.includes(id), id);
+  for (const notes of asks.values()) {
+    assert.match(notes[0], /^（测试：下面是所有的测试入口/u);
+    for (const text of notes) assert.ok([...text].length <= TEST_NOTE_MAX, `a help note of ${[...text].length} characters`);
+    const lines = notes.join('\n').split('\n').slice(1);
+    assert.deepEqual(lines.map(line => line.split(' · ')[0]), ids, 'every entry, whole, once, in order');
   }
   assert.deepEqual(h.fake.calls, []);
   assert.deepEqual(h.written.map(item => JSON.parse(item.line).via), ['help', 'help', 'help']);
@@ -142,8 +148,7 @@ test('a sentence with two hits is still decided locally (the longest alias wins)
 test('a slow model is cut off after its time; a newer command makes an older answer late and it is dropped', async () => {
   const hung = harness({ pickTimeoutMs: 20, pick: (_entries, _body, signal) => new Promise<string | null>((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))) });
   hung.host.accept(7, '测试：随便来点什么');
-  await new Promise(resolve => setTimeout(resolve, 80));
-  assert.match(hung.texts().at(-1)!, /没能帮忙找入口/u);
+  await until(() => /没能帮忙找入口/u.test(hung.texts().at(-1) ?? ''), 'it says it could not find the entry');
 
   let release: (id: string | null) => void = () => {};
   const slow = harness({ pick: () => new Promise<string | null>(resolve => { release = resolve; }) });

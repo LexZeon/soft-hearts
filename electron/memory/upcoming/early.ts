@@ -12,6 +12,7 @@
 //  - A per-day cap is the safety net against a loop, not a pacing rule.
 // Nothing here is logged but counts; the journal gets the existing `upcoming` event with via: 'early'.
 
+import type { SaidAt } from './said-at';
 import { hasTimeWord } from '../../../shared/behaviors/upcoming/due';
 import type { UpcomingBook } from '../../../shared/behaviors/upcoming/interface';
 import { UPCOMING_KNOBS, type UpcomingKnobs } from '../../../shared/behaviors/upcoming/knobs';
@@ -35,6 +36,7 @@ export interface EarlyUpcomingDeps {
   modelBusy(): boolean;
   lastActivityAt(): number | null;
   reject?(text: string): boolean;
+  saidAt?: SaidAt;
   changed?(): void;
   journal?(event: UpcomingJournalEvent, count: number, via?: UpcomingJournalVia): void;
   now?(): number;
@@ -108,7 +110,7 @@ export class EarlyUpcoming {
       let pending: Promise<string>;
       try { pending = this.deps.write(memoryNotePrompt(slice), EARLY_UPCOMING_SYSTEM_PROMPT, run.controller.signal); }
       catch (error) { pending = Promise.reject(error); }
-      pending.then(raw => this.land(run, segment.scope, segment.createdAt, slice, raw), () => { if (this.running === run) this.running = null; });
+      pending.then(raw => this.land(run, segment.scope, segment.createdAt, this.deps.saidAt?.(segment.id, segment.scope, slice) ?? slice, raw), () => { if (this.running === run) this.running = null; });
       return true;
     }
     return false;
@@ -144,12 +146,11 @@ export class EarlyUpcoming {
   forget(ids: readonly string[]): void { for (const id of ids) this.seen.delete(id); }
   keepOnly(ids: ReadonlySet<string>): void { for (const id of [...this.seen.keys()]) if (!ids.has(id)) this.seen.delete(id); }
 
-  /** The user turned the recording switch off by hand: a call in flight is abandoned and writes nothing. */
+  /** The user turned the recording switch off by hand: a call in flight is abandoned and writes nothing. What was examined stays examined (its marks stay too). */
   recordingOff(): void {
     this.epoch++;
     this.running?.controller.abort();
     this.running = null;
-    this.seen.clear();
   }
 
   dispose(): void {

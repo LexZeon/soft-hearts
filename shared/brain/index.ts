@@ -13,9 +13,11 @@
 // (unanswered, i139-texts), shared/senses/feed-recognition.ts and sense-router.ts (i139-texts), shared/voice/her-voice.ts
 // (prompt-switches, i139-texts). Untangling waits for the stage and core parts and the wiring rewrite.
 
-// Behaviour folders of this part (shared/behaviors/busy-chat, long-chat, opening-choice, pause-talk, reply-linger, text-first).
-export { speechIntervalAfterUnanswered, unansweredSentence } from '../behaviors/busy-chat/unanswered';
+// Behaviour folders of this part (shared/behaviors/busy-chat, long-chat, opening-choice, pause-talk, reads-you, reply-linger, she-hears, text-first).
+export { readsYouEnabled } from '../behaviors/reads-you/knobs';
+export { shareAfterUnanswered, speechIntervalAfterUnanswered, unansweredSentence } from '../behaviors/busy-chat/unanswered';
 export type { OpeningChoiceHost, OpeningNow, OpeningWhy } from '../behaviors/opening-choice/interface';
+export * from '../behaviors/knows-others'; // I-312: whom else the user talked with, one fact
 export { validPauseTalkCut } from '../behaviors/pause-talk/choose';
 export type { PauseTalkCue, PauseTalkCut, PauseTalkPlan, PauseTalkSkip, PauseTalkStatus, PauseTalkView } from '../behaviors/pause-talk/interface';
 export type { PetReplyLingerAnswer, ReplyLingerBubble, ReplyLingerHost, ReplyLingerMood, ReplyLingerWhy } from '../behaviors/reply-linger/interface';
@@ -44,6 +46,7 @@ export { CHAT_MODEL_CHOICES, CHAT_MODEL_FALLBACK_NOTICE, CHAT_MODEL_FOLLOW_CLAUD
 export { approximateActions, fingerReasonWords, fingerWords, missingActionGroups, modelAdaptation, partWords } from './model-adaptation';
 export type { ModelAdaptation } from './model-adaptation';
 // Prompt modules (I-023), proactive speech, she chooses, text first, turn awareness.
+export { NICKNAME_USER_ROUTE } from './module-router/nickname';
 export type { ModuleRouterWhy, RoutedModule, RouterAnswerStatus, RouterDecider, RouterDecision, RouterSkip, RouterVerdict } from './module-router/interface';
 export { PROACTIVE_RECENT_OPPORTUNITIES, PROACTIVE_REQUEST_LIMIT_MS } from './proactive-speech';
 export type { ProactiveOrigin, ProactiveSpeechLease, ProactiveSpeechOpportunity, ProactiveSpeechSource } from './proactive-speech';
@@ -53,8 +56,9 @@ export { curiousCloserLook, LOOK_TURN_CARRIES, LOOK_TURN_CARRY_WORDS, LOOK_TURN_
 export type { LookTurnCarry, LookTurnWhy, WatchSight } from './text-first';
 export type { UnreadReason } from './turn-awareness';
 // Her reply: anchor, checks, rhythm, the waiting look.
-export { INTERNAL_WORD_RULES, REPLY_MARKER_STATES } from './reply-check';
-export type { InternalWordRule, ReplyMarkerState } from './reply-check';
+export { INTERNAL_WORD_RULES, REPLY_AGAIN_OUTCOMES, REPLY_MARKER_STATES } from './reply-check';
+export type { InternalWordRule, ReplyAgainOutcome, ReplyMarkerState } from './reply-check';
+export { APP_AGAIN_MARKER, APP_CONTINUES_MARKER, APP_OPENING_MARKER, sinceAgain, FIXED_OPENING_MARKER, afterNamedMarker, markerPlace, markerUndecided, openingMarks, opensStream, replyStart, streamsAfter, type MarkerPlace, type OpeningMark } from './opening-marker';
 export { formatRhythmMultiplier, REPLY_RHYTHM_MAX, REPLY_RHYTHM_MIN, RHYTHM_MOODS, rhythmSourceLabels, USER_PACES } from './reply-rhythm';
 export type { ReplyRhythmPacing, ReplyRhythmView, RhythmMood, RhythmTendency, UserPace } from './reply-rhythm';
 // 体验记录 (the experience journal): this part's entry types, their closed words, builder, reason and panel line (shared/memory/journal.ts joins the slices).
@@ -68,7 +72,8 @@ export { SpeechSpan } from '../behaviors/speech-beats/span';
 export { LineHolds, beatHold, type BeatHold } from '../behaviors/speech-beats/how-long'; // I-175 "做多久"
 export { SPEECH_BEAT_TIMING } from '../behaviors/speech-beats/knobs';
 export { isCloseOrFrameWord, offeredBeatWords, windowCloseMomentsOn, windowGestureRefusal } from '../behaviors/speech-beats/window-close'; // 2026-11-24: the small window has no kiss / hug (knob)
-export { SPEECH_BEAT_GO_WORDS } from '../behaviors/speech-beats/interface'; // I-193: her "go where" words (full-screen only)
+export { SPEECH_BEAT_BODY_WORDS, SPEECH_BEAT_GO_WORDS, type SpeechBeatBodyWord } from '../behaviors/speech-beats/interface'; // I-193: her "go where" words; I-128: her body words (both full-screen only)
+export { isBodyBeatWord } from '../behaviors/speech-beats/choose';
 export type { SpeechBeat, SpeechBeatChannel, SpeechBeatCloseWord, SpeechBeatGoWord, SpeechBeatHow, SpeechBeatRelease, SpeechBeatShowcaseWord, SpeechBeatsEvent, SpeechBeatWord } from '../behaviors/speech-beats/interface';
 export { SPEECH_BEAT_ARM_WORDS, speechBeatAvailabilityLine, speechBeatSituationOf, unavailableBeatWords, type SituationCard, type SituationView, type SpeechBeatSituation, type SpeechBeatSurface } from '../behaviors/speech-beats/availability'; // I-185: this turn's words
 // I-178 (docs/claude/2026-11-22-i178-proactive-context.md): what every prompt that makes her speak on her own shares: the recent-chat block and the spoken-words-only sentence.

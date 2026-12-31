@@ -15,8 +15,13 @@ export function outgoingChatMessages(history: readonly ChatMessage[], user: Chat
   return trimReplyHistory([...history, user]);
 }
 
-/** Local continuity only. Host archive/appraisal/gesture/TTS still finalize once. */
-export function appendReplyHistory(history: readonly ChatMessage[], user: ChatMessage | null, body: string): ChatMessage[] {
+/**
+ * Local continuity only. Host archive/appraisal/gesture/TTS still finalize once. `stopped`: her reply was stopped and the host has the user's
+ * line: with not a word of hers the line stays alone, as in the host's own window (electron/memory/recent-turns.ts). Otherwise a turn without
+ * words leaves nothing (a failed one gave the words back to the box).
+ */
+export function appendReplyHistory(history: readonly ChatMessage[], user: ChatMessage | null, body: string, stopped = false): ChatMessage[] {
+  if (user && stopped && !body.trim()) return trimReplyHistory([...history, user]);
   if (!user || !body.trim()) return [...history];
   return trimReplyHistory([...history, user, { role: 'assistant' as const, content: body }]);
 }

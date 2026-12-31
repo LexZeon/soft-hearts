@@ -26,6 +26,7 @@ import { FACE_KNOBS } from '../electron/senses/face/knobs';
 import { cosine, l2normalize } from '../electron/senses/face/score';
 import { parseWorkerMessage } from '../electron/senses/pose/protocol';
 import { PoseSupervisor } from '../electron/senses/pose/supervisor';
+import { until as waitUntil } from './helpers/until';
 
 /** A seeded random unit vector (mulberry32 + Box-Muller): different seeds are nearly orthogonal, like two different people. */
 const unit = (seed: number) => { let a = seed * 2654435761 >>> 0; const r = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -135,6 +136,14 @@ function setup(options: { enabled?: boolean; faces?: EnrolledFace[]; camera?: bo
 }
 
 const enrolled = (): EnrolledFace[] => [0, 1, 2].map(i => ({ vector: mix(ME, unit(200 + i), 0.05), source: 'enrol' as const, at: 0 }));
+
+test('privacy, 2026-12-25: the switch counts at once, whether or not its save ever ends (Unbound\'s way back relies on it)', async () => {
+  const t = setup({ faces: enrolled(), camera: true });
+  await t.host.init();
+  t.host['deps'].data.save = () => new Promise<void>(() => {});
+  void t.host.setEnabled(true); assert.equal(t.host.view().enabled, true);
+  void t.host.setEnabled(false); assert.equal(t.host.view().enabled, false);
+});
 
 test('switch off or camera off: nothing is forked, grabbed or checked, and the verdict is "you"', async () => {
   for (const options of [{ enabled: false, camera: true }, { enabled: true, camera: false }, { enabled: true, camera: true, faces: [] as EnrolledFace[] }]) {
@@ -384,7 +393,7 @@ test('worker: refuses changed model files, answers with numbers only, releases a
         recognizer: path.join(dir, 'r.onnx'), recognizerSize: recognizer.length, recognizerSha256: sha(recognizer), threads: 1, ...initPatch } });
       listener({ data: { type: 'analyze', id: 'f1', width: 320, height: 240, data: new Uint8Array(320 * 240 * 4).fill(128).buffer } });
       // "stop" drops anything not yet answered, so it goes once both answers are in (or after a short wait).
-      void (async () => { for (let i = 0; i < 300 && messages.length < 2; i++) await new Promise(r => setTimeout(r, 10)); listener({ data: { type: 'stop' } }); })();
+      void (async () => { await waitUntil(() => messages.length >= (initPatch.detector === 'd.onnx' ? 1 : 2)); listener({ data: { type: 'stop' } }); })();
     });
     const good = await run({});
     assert.deepEqual(good.messages.map(m => (m as { type: string }).type), ['ready', 'result']);

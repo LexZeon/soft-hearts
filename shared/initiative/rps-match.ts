@@ -157,6 +157,9 @@ export class RpsMatch {
     this.holdUntil = until === null || !Number.isFinite(until) ? null : until;
   }
 
+  /** The computer's clock was set: the step under way has as long left as it had. The seal keeps the time it was made with. */
+  clockMoved(by: number): void { this.phaseAt += by; if (this.holdUntil !== null) this.holdUntil += by; }
+
   /** Moves past every deadline up to `now`; returns whether anything changed. */
   advance(now: number): boolean {
     let changed = false;
@@ -172,7 +175,8 @@ export class RpsMatch {
   /** The user left (×), or the host ends it (hidden, character switch, a chat message). */
   stop(now: number, why: 'quit' | 'abandoned'): void {
     if (this.phase === 'over') return;
-    this.ended = why;
+    // Already decided (the last reveal or her goodbye is still on screen): it keeps how it ended, so who won is not lost.
+    this.ended ??= this.phase === 'reveal' && (this.result() || this.round.number >= this.maxRounds) ? 'finished' : why;
     if (why === 'quit') { this.enter('end', now); this.cueValue = { kind: 'bye', face: 'happy', tease: null }; }
     else this.enter('over', now);
   }

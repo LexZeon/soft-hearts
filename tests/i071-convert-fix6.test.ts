@@ -23,8 +23,10 @@ import { ALL_KEPT, filesOf, makeFixture, makeTranslator, FIXTURE_TERMS, withDire
 
 // ---- A. calls that stream ---------------------------------------------------------------------------------------------------------
 
-/** A fake `claude`: "#steady" writes a delta every 150 ms for 1.5 s then finishes; "#stall" writes one delta and goes quiet; "#forever" never stops writing. */
+/** A fake `claude`: "#steady" writes a delta every 20 ms for 0.2 s then finishes; "#stall" writes one delta and goes quiet; "#forever" never stops writing. */
 const fakeSource = String.raw`
+// FIX6_START_LAG_MS (proof only): a busy wait before anything is written, as a starved machine would take to start node.
+for (const end = Date.now() + Number(process.env.FIX6_START_LAG_MS || 0); Date.now() < end;);
 const out = value => process.stdout.write(JSON.stringify(value) + "\n");
 const delta = text => out({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } });
 let buffer = "";
@@ -43,7 +45,7 @@ function handle(message) {
   const timer = setInterval(() => {
     delta("b");
     if (!text.includes("#forever") && ++n >= 10) { clearInterval(timer); out({ type: "result", subtype: "success", is_error: false, result: "ab" }); process.exit(0); }
-  }, 150);
+  }, 20);
 }
 `;
 async function fakeClaude(t: test.TestContext): Promise<string> {
@@ -57,33 +59,45 @@ const task = (prompt: string) => ({ kind: 'chat' as const, model: 'haiku', worki
 /** Runs a call whose idle and overall limits are on `clock` (the fake child itself is real); `onEmit` sees every piece of output as it arrives. */
 const run = (script: string, prompt: string, limits: { idleTimeoutMs?: number; overallTimeoutMs?: number }, clock: ManualClock, onEmit: () => void = () => {}) =>
   streamClaude(task(prompt), new AbortController().signal, () => onEmit(), process.execPath, [script], { ...limits, timers: clock.timers }).then(() => null, error => error as Error);
+/** Each arrival of output moves the clock once, after it was taken in: on a busy computer several pieces arrive as one. */
+const perArrival = (clock: ManualClock, ms: number) => { let due = false; return () => { if (due) return; due = true; setImmediate(() => { due = false; clock.advance(ms); }); }; };
 const until = async (ok: () => boolean) => { while (!ok()) await new Promise(resolve => setTimeout(resolve, 5)); };
 
 // The idle and overall limits run on a manual clock: under load the old 700 ms real window could run out before node had even started
-// the fake child, so a call that was alive got cut. Now only advance() moves those limits.
-test('a call that keeps writing outlives the idle time; one that goes quiet is stopped at it; the overall cap still ends a call that never stops', { timeout: 30_000 }, async t => {
+// the fake child, so a call that was alive got cut. Now only advance() moves those limits. What is still real is starting the fake
+// child process (a starved machine can need many seconds for it), so each of the three cases is its own test with its own time budget
+// and starts one child; the fake child's pieces are 20 ms apart, not 150.
+test('a call that keeps writing outlives the idle time', { timeout: 60_000 }, async t => {
   const script = await fakeClaude(t);
   // steady output: every piece moves the clock 600 ms (idle window 700). Alive the whole time, so it finishes: ~6 s passed, far over 700.
   const steadyClock = manualClock();
-  assert.equal(await run(script, '#steady', { idleTimeoutMs: 700, overallTimeoutMs: 20_000 }, steadyClock, () => steadyClock.advance(600)), null);
+  assert.equal(await run(script, '#steady', { idleTimeoutMs: 700, overallTimeoutMs: 20_000 }, steadyClock, perArrival(steadyClock, 600)), null);
+});
+
+test('a call that goes quiet is stopped exactly when the idle time is reached on the clock, not by real time', { timeout: 60_000 }, async t => {
+  const script = await fakeClaude(t);
   // one delta, then silence: real time passing does nothing (the clock is ours); the idle window stops it exactly when the clock reaches it
   const quietClock = manualClock();
   let pieces = 0, settled = false;
   const quietCall = run(script, '#stall', { idleTimeoutMs: 700, overallTimeoutMs: 20_000 }, quietClock, () => { pieces++; }).then(error => { settled = true; return error; });
   await until(() => pieces > 0);
   assert.equal(quietClock.pending, 2, 'the idle window and the overall cap are both on the clock (a call that ignores it would leave 0)');
-  await new Promise(resolve => setTimeout(resolve, 1_000)); // "never happened" check: more real time than the idle window, still alive
+  await new Promise(resolve => setTimeout(resolve, 800)); // "never happened" check: more real time than the idle window, still alive
   assert.equal(settled, false, 'the idle window runs on the clock, not on real time');
   quietClock.advance(699);
-  await new Promise(resolve => setTimeout(resolve, 100));
+  await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(settled, false, 'just under the window: still alive');
   quietClock.advance(1);
   const quiet = await quietCall;
   assert.ok(quiet instanceof ClaudeFailureError, String(quiet));
   assert.match(quiet.message, /超时/);
+});
+
+test('the overall cap still ends a call that never stops writing', { timeout: 60_000 }, async t => {
+  const script = await fakeClaude(t);
   // writing forever: each piece feeds the idle window (600 ms steps), so only the overall cap can end it
   const foreverClock = manualClock();
-  const forever = await run(script, '#forever', { idleTimeoutMs: 700, overallTimeoutMs: 1_200 }, foreverClock, () => foreverClock.advance(600));
+  const forever = await run(script, '#forever', { idleTimeoutMs: 700, overallTimeoutMs: 1_200 }, foreverClock, perArrival(foreverClock, 600));
   assert.ok(forever instanceof ClaudeFailureError && /超时/.test(forever.message), String(forever));
 });
 

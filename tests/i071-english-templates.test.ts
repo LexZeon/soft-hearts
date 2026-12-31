@@ -25,14 +25,14 @@ test('todayLine in English: weekday, day, month and part of day from the same cl
   assert.match(todayLine(when(15)), /^【今天】11 月 10 日，星期二，下午。/);
 });
 
-test('special-day hint: English wording for both kinds, no "record" or "reminder" talk, Chinese unchanged', () => {
+test('special-day hint: English wording for both kinds, the same facts as the Chinese line', () => {
   for (const kind of ['birthday', 'anniversary'] as const) {
     const line = specialDayHintLine(kind, 'en');
     assert.ok(!/[一-鿿]/.test(line), `${kind} has no Chinese`);
-    assert.match(line, /bad mood/);
-    assert.match(line, /Do not mention "records" or "reminders"/);
+    assert.match(line, /they told (you themselves|you about it)\.$/);
+    assert.doesNotMatch(line, /Do not|wish|keep them company/);
     assert.equal(specialDayHintLine(kind), specialDayHintLine(kind, 'zh-CN'));
-    assert.match(specialDayHintLine(kind), /这一轮用你自己的方式提到它/);
+    assert.match(specialDayHintLine(kind), /告诉过你。$/);
   }
   assert.match(specialDayHintLine('birthday', 'en'), /birthday/);
   assert.match(specialDayHintLine('anniversary', 'en'), /anniversary/);

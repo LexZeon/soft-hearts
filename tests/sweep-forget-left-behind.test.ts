@@ -1,14 +1,14 @@
 // 2026-11-26 sweep (docs/claude/2026-11-26-sweep-data-loss.md, item 4): when Claude deletes her 「画像和日记」 and one of what rides with it
 // (her plans, look-backs, her note, the moving memory) cannot be removed from its place after its copy is in the bin, the outcome must say so:
 // it is still there and still used. It used to be swallowed (the caller heard "deleted"). Real stores of tests/helpers/i144-world.ts in a
-// temporary folder; the failure is the real port's remove failing the way a locked or full disk fails.
+// temporary folder; the failure is the real port's taking out failing the way a locked or full disk fails.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { recycleRegistry } from '../electron/memory/recycle-wiring';
+import { recycleRegistry, profileExtraPorts } from '../electron/memory/recycle-wiring';
 import { forgetRecoverably, restoreRecoverably, PROFILE_EXTRA_ROWS, type RecoverableForgetPorts } from '../electron/memory/recoverable-forget';
-import type { RecyclePort, RecycleRegistry } from '../electron/memory/recycle/ports';
+import type { RecycleRegistry } from '../electron/memory/recycle/ports';
 import { userProfileScopeId } from '../electron/memory/user-profile';
 import { leftInPlaceMessage } from '../electron/safety/agent-channel/tools/memory';
 import { withDirectory, world, type World } from './helpers/i144-world';
@@ -24,11 +24,11 @@ const noteFile = (w: World) => path.join(w.directory, 'user-profiles', `her-note
 
 function ports(w: World, registry: RecycleRegistry): RecoverableForgetPorts {
   return { providerScopes: () => [w.scope(w.kept).providerScope], chat: w.stores.memory as never, profiles: w.stores.profiles!, bin: w.stores.bin,
-    profileExtras: Object.fromEntries(PROFILE_EXTRA_ROWS.map(row => [row, registry[row]])) as RecoverableForgetPorts['profileExtras'] };
+    profileExtras: profileExtraPorts(registry, w.stores) as RecoverableForgetPorts['profileExtras'] };
 }
 function removeFails(w: World, id: 'her-note'): RecycleRegistry {
   const registry = recycleRegistry(w.stores), port = registry[id]!;
-  return { ...registry, [id]: { ...port, remove: async () => { throw Object.assign(new Error('locked (made up)'), { code: 'EBUSY' }); } } as RecyclePort } as RecycleRegistry;
+  return { ...registry, [id]: { ...port, exchange: async () => { throw Object.assign(new Error('locked (made up)'), { code: 'EBUSY' }); } } };
 }
 
 test('her note that cannot be removed after its copy is in the bin is said, not reported as deleted', async () => withDirectory(async directory => {

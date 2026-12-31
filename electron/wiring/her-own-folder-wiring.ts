@@ -42,6 +42,7 @@ export function herOwnFolderPorts(needs: () => InitiativeNeeds, electron: HerOwn
       return view.effectiveDays;
     },
     userState: id => needs().companion?.userState.current(id)?.state ?? null,
+    upset: id => !!needs().companion?.mood.liveOf(id)?.snapshot?.hurt, // I-307: hurt feelings (I-263) come first
     unbound: () => !!unbound && unbound.state !== 'normal',
     dayKey: now => momentDayKey(now, localMinute(now)),
     night: now => herOwnFolderLateNight(localMinute(now)), // 23:00 to 06:00: the evening is not night here

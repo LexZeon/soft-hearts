@@ -6,17 +6,19 @@
 // is on (the diary ticket is the consent). First note from all of the chat; afterwards a rewrite from her last page and the messages
 // after its cutoff, skipped for the day when there are fewer than `minNewMessages`. A failed or unusable answer is tried again after
 // `retryDelayMs`; MAX_CALLS_PER_DAY is a hard stop on spend (it is only a fallback: a day with two bad answers waits for tomorrow).
-// What goes in: her ordinary chat with leaked drafts left out and time markers added (electron/brain/long-chat/history.ts), her persona only
+// What goes in: her ordinary chat without what was said while 「允许记录」 was off (../recording-gaps.ts), with leaked drafts left out and time markers added (electron/brain/long-chat/history.ts), her persona only
 // as a voice reference. What comes out is checked (not empty, at most 3000 characters, not itself a leaked draft); otherwise the old
 // version stays. `report` carries closed outcomes only, never text.
 import { userProfileScopeId, type DiaryTicket, type UserProfileScope, type UserProfileStore } from '../user-profile';
 import { localDateKey } from '../diary/diary-dates';
+import { saidWhileOn, type RecordedOnly } from '../recording-gaps';
 import { isLeakedDraft, markTimes } from '../../brain/long-chat/history';
 import type { Timed } from '../../brain';
 import { buildFirstNotePrompt, buildRewritePrompt, firstNoteInstruction, rewriteNoteInstruction } from './prompt';
 import { HER_NOTE_MAX_CHARS, type HerNoteForm, type HerNoteStore, type HerNoteVersion } from './store';
 import { HER_NOTE_RAW_EVERY } from '../../../shared/brain';
 import { herVoiceRelaxed } from '../../../shared/voice';
+import { readsYouEnabled } from '../../../shared/brain';
 
 export type HerNoteEvent =
   | { type: 'call' | 'written' | 'invalid' | 'failed'; mode: 'first' | 'rewrite' | 'raw' }
@@ -28,14 +30,14 @@ export interface HerNoteWriterOptions {
   /** The long-chat knob (shared/behaviors/long-chat/knobs.ts), wired by the host. */
   enabled(): boolean;
   /** The user profile store: its "允许记录" switch is the consent (the diary's ticket). */
-  profiles: Pick<UserProfileStore, 'diaryTicket' | 'diaryTicketValid'>;
+  profiles: Pick<UserProfileStore, 'diaryTicket' | 'diaryTicketValid'> & RecordedOnly;
   store: Pick<HerNoteStore, 'current' | 'add'> & Partial<Pick<HerNoteStore, 'versions'>>;
   /** The current chat scope (character + chat-model partition), or null while switching. */
   scope(): UserProfileScope | null;
   /** That scope's ordinary chat originals with createdAt in [start, end), oldest first. */
   messages(scope: UserProfileScope, start: number, end: number): readonly Timed[];
   /** The scope's own character, compiled (a voice reference only); null when the active card is another one. */
-  character(scope: UserProfileScope): { persona: string; english?: boolean } | null;
+  character(scope: UserProfileScope): { persona: string; english: boolean } | null;
   /** The chat model as saved, or null when chat is not Claude. */
   model(): string | null;
   /** One tool-free model call; resolves to the raw text. */
@@ -50,6 +52,8 @@ export interface HerNoteWriterOptions {
   report?(event: HerNoteEvent): void;
   /** I-139: the "我注意到……" form is in use. Default: the prompt switch (shared/voice/her-voice.ts herVoiceRelaxed). */
   relaxed?(): boolean;
+  /** I-132 / I-295: the page also asks where the user is unsure and what settles them. Default: shared/behaviors/reads-you/knobs.ts (off). */
+  readsYou?(): boolean;
   /** I-139: every N versions the page is written again from the whole raw chat (default HER_NOTE_RAW_EVERY = 5, kept within 2..5: the store keeps five versions). */
   rawEvery?: number;
 }
@@ -130,21 +134,23 @@ export class HerNoteWriter {
     const character = this.options.character(scope), model = this.options.model();
     if (!character || model === null) { st.retryAt = now + this.retryDelay; return; }
     const previous = store.current(scope);
-    const all = this.options.messages(scope, 0, now + 1);
+    const all = saidWhileOn(profiles, this.options.messages(scope, 0, now + 1)); // what was said while the switch was off is not written afterwards
     // Leaked drafts are left out first, then markers are decided on what is left, so a message reads the same wherever the window starts.
-    const language = character.english === true ? 'en' : null; // I-071: an English character's English replies are her words, not leaked drafts (2026-11-21)
-    const clean = markTimes(all.filter(message => !isLeakedDraft(message, { language })));
+    const clean = markTimes(all.filter(message => !isLeakedDraft(message)));
     const fresh = previous ? clean.filter(message => message.createdAt > previous.cutoffAt) : clean;
     if (fresh.length < (this.options.minNewMessages ?? 10)) { st.doneDay = day; this.report({ type: 'skipped', why: 'few-messages' }); return; }
     const cutoffAt = all.reduce((latest, message) => Math.max(latest, message.createdAt), 0);
     const relaxed = this.safe(() => (this.options.relaxed ?? herVoiceRelaxed)(), false), english = character.english === true;
     // I-139: a raw rewrite (the whole chat, the first-note instruction) on the first write after the switch is turned on and every N versions.
-    const raw = relaxed && previous !== null && rawRewriteDue(this.safe(() => this.options.store.versions?.(scope) ?? [previous], [previous]), this.options.rawEvery);
+    const readsYou = this.safe(() => (this.options.readsYou ?? (() => readsYouEnabled(process.env)))(), false) as boolean;
+    // What the user wrote stays the base: a page that grew out of their edit is never written again from the raw chat alone.
+    const userBase = previous?.by === 'user' || previous?.userBase === true;
+    const raw = relaxed && previous !== null && !userBase && rawRewriteDue(this.safe(() => this.options.store.versions?.(scope) ?? [previous], [previous]), this.options.rawEvery);
     const mode = !previous ? 'first' as const : raw ? 'raw' as const : 'rewrite' as const;
     const form: HerNoteForm | undefined = !relaxed ? undefined : mode === 'rewrite' ? 'relaxed' : 'raw';
     const input: HerNoteAskInput = mode === 'rewrite'
-      ? { system: rewriteNoteInstruction(relaxed, english), prompt: buildRewritePrompt(previous!.text, fresh, character.persona), model }
-      : { system: firstNoteInstruction(relaxed, english), prompt: buildFirstNotePrompt(mode === 'raw' ? clean : fresh, character.persona), model };
+      ? { system: rewriteNoteInstruction(relaxed, english, readsYou), prompt: buildRewritePrompt(previous!.text, fresh, character.persona, previous!.by === 'user'), model }
+      : { system: firstNoteInstruction(relaxed, english, readsYou), prompt: buildFirstNotePrompt(mode === 'raw' ? clean : fresh, character.persona), model };
     st.calls++;
     this.report({ type: 'call', mode });
     let output: string;
@@ -156,10 +162,10 @@ export class HerNoteWriter {
     if (signal.aborted || this.disposed || !profiles.diaryTicketValid(run.ticket) || !this.safe(() => this.options.enabled())) return;
     const text = output.trim();
     // Her note is written about this person in third person on purpose, so the I-139 listener-word rule ("这个人……回复") is not applied to it; the old draft checks are.
-    if (!text || text.length > HER_NOTE_MAX_CHARS || isLeakedDraft({ role: 'assistant', content: text }, { listenerWords: false, language })) {
+    if (!text || text.length > HER_NOTE_MAX_CHARS || isLeakedDraft({ role: 'assistant', content: text }, { listenerWords: false })) {
       this.report({ type: 'invalid', mode }); st.retryAt = this.now() + this.retryDelay; return; // The old version stays.
     }
-    if (await store.add(scope, { text, writtenAt: this.now(), cutoffAt, ...(form ? { form } : {}) })) { st.doneDay = day; this.report({ type: 'written', mode }); }
+    if (await store.add(scope, { text, writtenAt: this.now(), cutoffAt, ...(form ? { form } : {}), ...(userBase ? { userBase: true as const } : {}) }, previous)) { st.doneDay = day; this.report({ type: 'written', mode }); }
     else st.retryAt = this.now() + this.retryDelay;
   }
 }

@@ -115,3 +115,25 @@ test('English sharing controls: the label and the new hint are translated', t =>
   assert.doesNotMatch(ui.field('lookHint').textContent, /[\u4e00-\u9fff]/u);
   assert.deepEqual(ui.changes, []);
 });
+
+test("the small window's panel: a title and 「关闭面板」 over the same words, closed by the button or a press outside; only the user's own press opens it (2026-12-30)", t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "document"), listeners = new Map<string, (event: { target: unknown }) => void>();
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => new ElementMock(),
+    addEventListener: (type: string, callback: never) => listeners.set(type, callback), removeEventListener: (type: string) => listeners.delete(type) } });
+  t.after(() => { if (original) Object.defineProperty(globalThis, "document", original); else Reflect.deleteProperty(globalThis, "document"); });
+  const parent = new ElementMock(), changes: unknown[] = [], controls = new ScreenSharingOptions(parent as unknown as HTMLElement, value => { changes.push(value); }, true), root = parent.children[0];
+  const all = (node: ElementMock): ElementMock[] => [node, ...node.children.flatMap(all)];
+  const inside = all(root).find(node => node.dataset.screenOption === "lookHint")!, close = all(root).find(node => node.textContent === "关闭面板")!;
+  (root as unknown as { contains(node: unknown): boolean }).contains = node => all(root).includes(node as ElementMock);
+  const share = (screenSharing: boolean) => controls.update({ ...DEFAULT_SCREEN_SHARING_OPTIONS, screenSharing });
+  assert.ok(all(root).some(node => node.textContent === "画面共享选项")); assert.equal(inside.textContent, SCREEN_LOOK_HINT, "not a word of the text is gone");
+  share(true); assert.equal(controls.isOpen, false, "sharing came back by itself (out of full screen): nothing pops up");
+  share(false); controls.expect(true); share(true); assert.equal(controls.isOpen, true, "the user pressed the button");
+  listeners.get("pointerdown")!({ target: inside }); assert.equal(controls.isOpen, true, "a press inside keeps it");
+  listeners.get("pointerdown")!({ target: new ElementMock() }); assert.equal(controls.isOpen, false, "a press outside closes it");
+  share(true); assert.equal(controls.isOpen, false, "and it stays closed");
+  share(false); share(true); assert.equal(controls.isOpen, false, "one press opens it once");
+  share(false); controls.expect(true); share(true); (close as unknown as { onclick(): void }).onclick(); assert.equal(controls.isOpen, false);
+  share(false); controls.expect(true); controls.expect(false); share(true); assert.equal(controls.isOpen, false, "a press that started nothing is forgotten");
+  assert.deepEqual(changes, [], "opening and closing change no option"); controls.dispose(); assert.equal(listeners.size, 0);
+});

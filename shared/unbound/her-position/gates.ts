@@ -1,34 +1,48 @@
 /**
  * I-193: when a "go where" word of hers may start a walk, and what takes the walk away once it is on.
  *
+ * I-279: what holds her body (asleep, a pull, a game, an offer, her hand reach, a peek or a kiss / hug) is no longer a
+ * gate here: her body's one table answers it (shared/behaviors/body-hold, column walk.reply; goStayWhyOfBody turns its reason into this journal's
+ * word). Left here: the two facts that are not her body: she is on screen, and you are typing to her.
+ *
  * A word that cannot start now is simply not performed (she said it; the body stays). Pure.
  */
 import { endsAction } from '../action-ends';
-export type GoBlock = 'not-shown' | 'asleep' | 'pulled' | 'playing' | 'typing' | 'busy';
+import type { BodyWhy } from '../../actions';
+import type { GoStayWhy } from './journal';
+export type GoBlock = 'not-shown' | 'typing';
 
 export interface GoGates {
   /** She is out and on screen (not stepped back for a full-screen program). */
   shown: boolean;
-  asleep: boolean;
-  /** You are pulling her. */
-  pulled: boolean;
-  /** A game, an offer or her reach for your hand. */
-  playing: boolean;
   /** Her small "对她说" box is open (you are typing to her). */
   typing: boolean;
-  /** A peek or a close moment (kiss, hug, shy back) is on. */
-  busy: boolean;
 }
 
-/** The first reason she cannot start walking now, or null. A call is not a reason. */
+/** The first reason she cannot start walking now, or null. A call is not a reason; her body is asked separately (goStayWhyOfBody). */
 export function goBlock(g: GoGates): GoBlock | null {
   if (!g.shown) return 'not-shown';
-  if (g.asleep) return 'asleep';
-  if (g.pulled) return 'pulled';
-  if (g.playing) return 'playing';
   if (g.typing) return 'typing';
-  if (g.busy) return 'busy';
   return null;
+}
+
+/**
+ * Her body's reason (the table's row) as the go-beat journal's word, which is also what her next turn's position line says: the closed words
+ * of before (a game is 'playing'; a peek or a kiss / hug is 'close-moment'), and since 2026-12-05 a reach for your hand or a held hand 'hands', something
+ * she holds out 'giving', your touch 'touched' (it was all 'playing', "you two were playing a game", which was wrong for a hand).
+ */
+export function goStayWhyOfBody(why: BodyWhy | null): GoStayWhy {
+  switch (why) {
+    case 'asleep': return 'asleep';
+    case 'pulled': return 'pulled';
+    case 'peek': case 'close': return 'close-moment';
+    case 'game': return 'playing';
+    case 'hands': return 'hands';
+    case 'give': return 'giving';
+    case 'touched': return 'touched';
+    case 'walking': return 'queued';
+    default: return 'dropped';
+  }
 }
 
 /**
@@ -37,5 +51,5 @@ export function goBlock(g: GoGates): GoBlock | null {
  */
 export const interruptsGoWalk = (interaction: string | null | undefined): boolean => endsAction('walk', interaction);
 
-/** How long a walk that waits for a small move to ease out may wait before it is dropped (ms). */
+/** How long a walk that waits for a small move (or her hand going back) to ease out may wait before it is dropped (ms). */
 export const GO_WAIT_MS = 8_000;

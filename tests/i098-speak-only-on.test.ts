@@ -212,11 +212,11 @@ test('wiring: one message = the reaction call early, then the book as a second s
   const judge = new SpeakOnlyJudge({ ask: speakOnlyRoute({ oneShot: async () => { oneShot++; return JUDGE_TIRED; }, warm: () => w.app.speakOnlyWarm() }) });
   const p = w.processes[0];
   w.app.userTurn('m1', '今天加班到十点，好累');
-  judge.begin('m1');
+  judge.heard('heroine', 'm1');
   await w.clock.advance(REACTION_KNOBS.startDelayMs);
   assert.equal(p.lines.length, 1, 'the reaction call goes early, beside her reply');
   // Her reply completes while the reaction call still runs: the book waits for it.
-  const judged = judge.judge('m1', { userText: '今天加班到十点，好累', reply: '辛苦了，快歇歇。', moodNow: '', persona: '' });
+  const judged = judge.judge('m1', { characterId: 'heroine', userText: '今天加班到十点，好累', reply: '辛苦了，快歇歇。', moodNow: '', persona: '' });
   await flush();
   assert.equal(p.lines.length, 1, 'the book never takes the process from the reaction call');
   p.answer(REACTION_LIFT);
@@ -240,8 +240,8 @@ test('wiring: a reply that completes before the reaction call started: the react
   const judge = new SpeakOnlyJudge({ ask: speakOnlyRoute({ oneShot: async () => JUDGE_TIRED, warm: () => w.app.speakOnlyWarm() }) });
   const p = w.processes[0];
   w.app.userTurn('m2', '你好');
-  judge.begin('m2');
-  const judged = judge.judge('m2', { userText: '你好', reply: '嗯', moodNow: '', persona: '' });
+  judge.heard('heroine', 'm2');
+  const judged = judge.judge('m2', { characterId: 'heroine', userText: '你好', reply: '嗯', moodNow: '', persona: '' });
   await flush();
   assert.equal(p.lines.length, 0, 'the book waits while the reaction call is still to come');
   await w.clock.advance(REACTION_KNOBS.startDelayMs);
@@ -259,8 +259,8 @@ test('wiring: the reaction judge off: the book is the one-off call; speak-only d
   w.app.setEnabled(false);
   let oneShot = 0;
   const judge = new SpeakOnlyJudge({ ask: speakOnlyRoute({ oneShot: async () => { oneShot++; return JUDGE_TIRED; }, warm: () => w.app.speakOnlyWarm() }) });
-  judge.begin('m3');
-  const outcome = await judge.judge('m3', { userText: '你好', reply: '嗯', moodNow: '', persona: '' });
+  judge.heard('heroine', 'm3');
+  const outcome = await judge.judge('m3', { characterId: 'heroine', userText: '你好', reply: '嗯', moodNow: '', persona: '' });
   assert.equal(outcome.kind === 'judged' && outcome.via, 'one-shot');
   assert.equal(oneShot, 1);
   const limits = (app: unknown) => (app as { warm: { limits: { maxTurns: number } } }).warm.limits.maxTurns;
@@ -274,15 +274,15 @@ test('wiring: a newer message aborts the book still waiting; its reaction call a
   let oneShot = 0;
   const judge = new SpeakOnlyJudge({ ask: speakOnlyRoute({ oneShot: async () => { oneShot++; return JUDGE_TIRED; }, warm: () => w.app.speakOnlyWarm() }) });
   const p = w.processes[0];
-  w.app.userTurn('a', '第一句'); judge.begin('a');
+  w.app.userTurn('a', '第一句'); judge.heard('heroine', 'a');
   await w.clock.advance(REACTION_KNOBS.startDelayMs);
-  const first = judge.judge('a', { userText: '第一句', reply: '嗯', moodNow: '', persona: '' });
+  const first = judge.judge('a', { characterId: 'heroine', userText: '第一句', reply: '嗯', moodNow: '', persona: '' });
   await flush();
-  w.app.userTurn('b', '第二句'); judge.begin('b'); // the reaction host supersedes 'a' (its call aborted); the judge aborts a's wait
+  w.app.userTurn('b', '第二句'); judge.heard('heroine', 'b'); // the reaction host supersedes 'a' (its call aborted); the judge aborts a's wait
   assert.equal((await first).kind, 'superseded');
   await w.clock.advance(REACTION_KNOBS.startDelayMs);
   assert.equal(p.lines.length, 2, 'b\'s reaction call');
-  const second = judge.judge('b', { userText: '第二句', reply: '嗯嗯', moodNow: '', persona: '' });
+  const second = judge.judge('b', { characterId: 'heroine', userText: '第二句', reply: '嗯嗯', moodNow: '', persona: '' });
   p.answer(REACTION_NONE);
   await flush();
   assert.equal(p.lines.length, 3);
@@ -296,10 +296,10 @@ test('wiring: a spoken message while the book still runs: its reaction call wait
   const w = await warmApp(t);
   const judge = new SpeakOnlyJudge({ ask: speakOnlyRoute({ oneShot: async () => JUDGE_TIRED, warm: () => w.app.speakOnlyWarm() }) });
   const p = w.processes[0];
-  w.app.userTurn('t1', '打字的一句'); judge.begin('t1');
+  w.app.userTurn('t1', '打字的一句'); judge.heard('heroine', 't1');
   await w.clock.advance(REACTION_KNOBS.startDelayMs);
   p.answer(REACTION_NONE);
-  const book = judge.judge('t1', { userText: '打字的一句', reply: '嗯', moodNow: '', persona: '' });
+  const book = judge.judge('t1', { characterId: 'heroine', userText: '打字的一句', reply: '嗯', moodNow: '', persona: '' });
   await flush();
   assert.equal(p.lines.length, 2, 'the book runs');
   w.app.userTurn('v1', '说出来的一句'); // a voice turn: the companion's judge is not told

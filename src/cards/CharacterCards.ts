@@ -1,4 +1,5 @@
 import { uiText, uiTemplate, currentUiLanguage } from '../foundation/ui-language';
+import { hostSentence } from '../foundation/remote-error';
 import { cardDisplayNames } from '../../shared/cards/card-language-tag';
 import { attachUnsavedSign, type UnsavedSign } from '../foundation/unsaved-sign';
 import {
@@ -7,7 +8,6 @@ import {
   SLEEP_HABIT_MIDDLE,
   defaultCharacterMoodTemplate,
   effectiveCharacterMood,
-  validateCharacterDraft,
   validateCharacterMoodTemplate,
   type CharacterMoodTemplate,
   type CharacterTextField,
@@ -16,13 +16,15 @@ import {
   type CharacterCard,
 } from "../../shared/cards/character-cards";
 import { MOOD_CHANNELS, type MoodParameters } from '../../shared/foundation/mood';
-import { slowWarmUpOf } from '../../shared/foundation/character-card';
+import { cardLanguageOf, slowWarmUpOf } from '../../shared/foundation/character-card';
 import { CARD_STANCE_HINT } from '../../shared/foundation/stance-notice';
 import { realerStatus } from '../../shared/mood';
 import { MUSIC_TASTE_AXES, MUSIC_TASTE_ENDS, type MusicTaste, type MusicTasteAxis } from '../../shared/senses';
 import { moodExtendedDifferences } from '../mood';
+import { editorCopyDraft, editorSaveDraft } from './card-editor-draft';
 import { CharacterResponseControls } from './CharacterResponseControls';
 import { CharacterVoiceControls, type CharacterVoicePorts } from './CharacterVoiceControls';
+import { cardVoiceText } from '../../shared/voice'; // I-288 batch 3: her automatic pitch is read from the card's words
 import { PersonalizeLanguageControls } from './PersonalizeLanguageControls';
 import { PersonalizeVisualControls } from '../stage';
 import { PersonalizeBodyControls } from '../stage';
@@ -86,8 +88,7 @@ export class CharacterCards {
   private sleepHabit!: HTMLInputElement; // I-078 第 3 步 睡相 (0 calm … 50 middle … 100 restless)
   private sleepHabitValue!: HTMLOutputElement;
   private slips!: HTMLSelectElement; // 小毛病: how often her small slips happen (default / off / less / more)
-  /** The card being edited had a 睡相 of its own (then the draft always carries it, so moving back to the middle is saved). */
-  private sleepHabitLoaded = false;
+  private loaded: Partial<CharacterDraft> = {}; // what the form was filled from (src/cards/card-editor-draft.ts)
   private taste = {} as Record<MusicTasteAxis, HTMLInputElement>; // I-077 step 2: her music taste (50 = no preference)
   private realer!: HTMLInputElement;
   private realerStatusLine!: HTMLElement; // I-112 B: "到 11 月 20 日 21:00 自动关闭" / "已到期关闭"
@@ -128,6 +129,9 @@ export class CharacterCards {
     } catch (error) { this.error(error); }
   }
 
+  /** T-1907: the voice section's bound-voice note reads again. */
+  refreshBoundVoiceNote(): void { this.voiceControls?.refreshBoundNote(); }
+
   /** Root may apply host broadcasts here; it never recursively calls onState. */
   applyState(state: CharacterCardState): void {
     if (this.disposed) return;
@@ -153,7 +157,7 @@ export class CharacterCards {
   /** C2 角色页 "编辑人设" / "心情和反应": open this card in the editor (unsaved edits of another card are asked about first). */
   edit(id: string, part: 'persona' | 'tune' = 'persona'): void {
     if (this.disposed || this.busy || !this.state.cards.some(card => card.id === id)) return;
-    if ((this.dirty || this.creating) && this.selectedId !== id && !window.confirm(uiText('编辑中的修改还没保存，要放弃这些修改吗？'))) return;
+    if ((this.dirty || this.creating) && this.selectedId !== id && !this.mayDiscard()) return;
     if (this.selectedId !== id || this.creating) {
       this.selectedId = id; this.creating = this.dirty = false;
       this.renderOptions(); this.fillSelected(); this.refresh();
@@ -165,7 +169,7 @@ export class CharacterCards {
   }
   /** C2 新增角色 · 空白新建. */
   newBlank(): void {
-    if ((this.dirty || this.creating) && !window.confirm(uiText('编辑中的修改还没保存，要放弃这些修改吗？'))) return;
+    if ((this.dirty || this.creating) && !this.mayDiscard()) return;
     this.dirty = false;
     this.beginDraft(emptyDraft());
     this.fields.name.closest('section')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
@@ -179,6 +183,7 @@ export class CharacterCards {
     this.personalizeControls?.dispose(); this.personalizeControls = null;
     this.visualControls?.dispose(); this.visualControls = null;
     this.bodyControls?.dispose(); this.bodyControls = null;
+    this.expressionPreview?.dispose(); this.expressionPreview = null;
     this.responseCopyRetries.clear();
     this.container.replaceChildren();
     this.buttons.clear();
@@ -207,7 +212,7 @@ export class CharacterCards {
       this.button("duplicate", uiText("复制"), () => {
         try {
           const sourceId = this.creating ? this.responseCopySourceId : this.selectedId;
-          const draft = this.readDraft();
+          const draft = editorCopyDraft(this.state.cards.find(card => card.id === sourceId) ?? this.loaded, this.readDraft());
           draft.name = uiTemplate`${draft.name.trim() || uiText("新角色")} 副本`.slice(0, CHARACTER_TEXT_LIMITS.name);
           this.beginDraft(draft, this.moodBaseline);
           this.responseCopySourceId = sourceId;
@@ -481,18 +486,17 @@ export class CharacterCards {
   }
   private readDraft(): CharacterDraft {
     if (this.moodControlError) throw new Error(uiText('请先修正快捷数值控件，或在完整 JSON 中恢复有效模板；尚未保存本次数值修改。'));
-    const habit = Number(this.sleepHabit.value);
-    const taste = this.readTaste(), draft = validateCharacterDraft({ ...Object.fromEntries(draftFields.map(key => [key, this.fields[key].value])), mood: JSON.parse(this.moodEditor.value), slowWarmUp: this.warmUp.checked,
-      ...(this.language.value === 'en' ? { language: 'en' } : {}), // Chinese stays out of the file (the default), as for every older card
-      ...(this.sleepHabitLoaded || habit !== SLEEP_HABIT_MIDDLE ? { sleepHabit: habit } : {}), musicTaste: taste }); // 睡相: an untouched middle stays out of the file too
-    // 小毛病 is always named too ('default' = none: the host clears the card's), so moving back to the default is saved.
-    return { ...draft, musicTaste: taste, slips: this.slips.value as CharacterDraft['slips'] }; // musicTaste: always named (all 50 included): the host clears the card's taste on it; a draft without the key keeps hers
+    const draft = editorSaveDraft({
+      text: Object.fromEntries(draftFields.map(key => [key, this.fields[key].value])) as Record<CharacterTextField, string>, mood: JSON.parse(this.moodEditor.value),
+      slowWarmUp: this.warmUp.checked, language: this.language.value, sleepHabit: Number(this.sleepHabit.value), musicTaste: this.readTaste(), slips: this.slips.value,
+    }, this.loaded);
+    return this.creating ? editorCopyDraft(this.loaded, draft) : draft; // a copy keeps what the form cannot show (her voice, notes, milestone, object)
   }
   private fillDraft(draft: CharacterDraft, baseline = effectiveCharacterMood(draft)): void {
     for (const key of draftFields) this.fields[key].value = draft[key];
     this.warmUp.checked = slowWarmUpOf(draft); // on unless the card saved an explicit off
-    this.language.value = draft.language === 'en' ? 'en' : 'zh-CN';
-    this.sleepHabitLoaded = typeof draft.sleepHabit === 'number';
+    this.language.value = cardLanguageOf(draft);
+    this.loaded = draft;
     this.sleepHabit.value = String(draft.sleepHabit ?? SLEEP_HABIT_MIDDLE); this.showSleepHabit();
     this.slips.value = draft.slips ?? "default";
     for (const axis of MUSIC_TASTE_AXES) this.taste[axis].value = String(draft.musicTaste?.[axis] ?? 50);
@@ -552,7 +556,7 @@ export class CharacterCards {
     let parameters = this.moodBaseline;
     try { parameters = validateCharacterMoodTemplate(JSON.parse(this.moodEditor.value)).parameters; } catch { /* Keep the last valid common values while JSON is incomplete. */ }
     this.responseControls?.select(this.creating ? null : this.selectedId, parameters, this.busy);
-    this.voiceControls?.select(!this.creating && selected ? { id: selected.id, name: selected.name, voice: selected.voice } : null, this.busy);
+    this.voiceControls?.select(!this.creating && selected ? { id: selected.id, name: selected.name, voice: selected.voice, cardText: cardVoiceText(selected) } : null, this.busy);
     this.personalizeControls?.select(!this.creating && selected ? { id: selected.id, name: selected.name } : null, this.busy);
     this.visualControls?.select(!this.creating&&selected?{id:selected.id,name:selected.name}:null,this.busy);
     this.bodyControls?.select(!this.creating&&selected?{id:selected.id,name:selected.name}:null,this.busy);
@@ -571,7 +575,7 @@ export class CharacterCards {
   private error(error: unknown): void {
     if (this.disposed) return;
     const message = error instanceof Error ? error.message : String(error);
-    this.setStatus(message, true); this.options.onError(message);
+    this.setStatus(hostSentence(error), true); this.options.onError(message);
   }
   private accept(state: CharacterCardState): void {
     if (this.disposed) return;
@@ -583,8 +587,11 @@ export class CharacterCards {
     try { await action(); } catch (error) { this.error(error); }
     finally { if (!this.disposed) { this.busy = false; this.refresh(); } }
   }
+  private mayDiscard(): boolean { return window.confirm(uiText('编辑中的修改还没保存，要放弃这些修改吗？')); }
+
   private async activate(id: string): Promise<void> {
     await this.operation(async () => {
+      if ((this.dirty || this.creating) && !this.mayDiscard()) return;
       const target = this.state.cards.find(card => card.id === id);
       if (!target) throw new Error(uiText('角色卡不存在。'));
       const parameters = effectiveCharacterMood(target);
@@ -595,7 +602,7 @@ export class CharacterCards {
       if (this.disposed) return;
       this.importedRangeReview.delete(id);
       this.selectedId = id; this.creating = this.dirty = false; this.accept(next);
-      this.setStatus(uiText("角色已启用，开始新的对话"));
+      this.setStatus(next?.alreadyHere ? uiTemplate`现在已经是「${target.name}」` : uiText("角色已启用，开始新的对话"));
     });
     if (!this.disposed) this.renderOptions();
   }

@@ -26,6 +26,7 @@ import { ProactiveSpeechGate } from '../electron/initiative/proactive-speech-gat
 import { DEFAULT_MOOD_PARAMETERS } from '../shared/foundation/mood';
 import { encodeWav } from '../src/senses/MediaInput';
 import { setUiLanguage } from '../shared/foundation/ui-language';
+import { until } from './helpers/until';
 
 setUiLanguage('zh-CN');
 const PET = 2, CONTROLS = 1, OWNER = 77;
@@ -319,8 +320,8 @@ async function callHarness(interconnected?: () => boolean) {
     host.pipeline.submit(OWNER, { captureSessionId: binding.captureSessionId, captureSeq: ++seq, wav: encodeWav(new Float32Array(4096).fill(0.1)) });
     host.pipeline.finishSpeaking(OWNER, binding.captureSessionId);
     const before = personas.length;
-    for (let i = 0; i < 400 && personas.length === before; i++) await new Promise(resolve => setTimeout(resolve, 5));
-    for (let i = 0; i < 400 && pending.size; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    await until(() => personas.length !== before);
+    await until(() => !pending.size);
     await host.drain();
   };
   const dispose = async () => { host.dispose(); await host.drain(); await service.flush(); await rm(directory, { recursive: true, force: true }); };

@@ -4,16 +4,19 @@
  * tests), no number. It rides on the per-turn perception line beside what she noticed of you while out (electron/unbound/history-host.ts).
  */
 import { AFTER_BEAT_WORDS, type AfterBeat } from './after-beat';
-import type { CloseVia } from './chooser';
+import type { CloseDone, CloseVia } from './chooser';
 import type { ChatCloseBlock } from './chat';
 
 /**
  * One that happened. `arms: 'still'` (I-192 follow-up, Codex T-261): a hug on a model whose arms the engine cannot move: her face came close
  * (the hug the user asked for in full-screen), her arms did not; the line below never says her arms moved anyway.
  */
-export interface CloseHappened { kind: 'kiss' | 'hug'; via: CloseVia; after: AfterBeat | null; at: number; arms?: 'still' }
+export interface CloseHappened { kind: CloseDone; via: CloseVia; after: AfterBeat | null; at: number; arms?: 'still' }
 
-const ACT_WORDS: Readonly<Record<'kiss' | 'hug', string>> = Object.freeze({ kiss: '亲了用户一下', hug: '隔着屏幕抱了抱用户' });
+const ACT_WORDS: Readonly<Record<CloseDone, string>> = Object.freeze({ kiss: '亲了用户一下', hug: '隔着屏幕抱了抱用户', forehead: '闭上眼，和用户额头抵着额头待了一会儿' });
+
+/** I-309 B18: you held your pointer on her forehead and she did not come (her next turn hears it once; UnboundHistory.bodyFact). */
+export const FOREHEAD_NOT_COME_FACT = '用户刚才把指针停在你额头上等你，你没过去。';
 
 /** 2026-11-23: a kiss or a hug her reply wrote that did not walk up (at: ms), for her next turn (she then said nothing moved). */
 export interface CloseMissed { kind: 'kiss' | 'hug'; block: ChatCloseBlock; at: number }
@@ -38,7 +41,7 @@ export function closeMissedLine(items: readonly CloseMissed[]): string {
 export function closeMomentLine(items: readonly CloseHappened[]): string {
   const last = items[items.length - 1];
   if (!last) return '';
-  const lead = last.via === 'own' ? '你刚才自己凑过去' : last.via === 'chat' ? '你刚才边说边走到用户跟前' : '用户刚才把你拉到跟前，你'; // I-185: from her reply's marker
+  const lead = last.via === 'own' ? '你刚才自己凑过去' : last.via === 'chat' ? '你刚才边说边走到用户跟前' : last.via === 'waited' ? '用户刚才把手贴在你额头前面等你，你凑过去' : '用户刚才把你拉到跟前，你'; // I-185: from her reply's marker
   const after = last.after ? `，然后${AFTER_BEAT_WORDS[last.after]}` : '';
   return `${lead}${ACT_WORDS[last.kind]}${after}。`;
 }

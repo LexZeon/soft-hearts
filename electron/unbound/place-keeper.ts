@@ -20,15 +20,17 @@
  * (DEFAULT_PLACE_RANGES in the record file; the near limit of this screen is checked in `keepHere`). The last place and pulls keep the old range.
  * `keepHere` always answers with a word (kept, or why not); the panel and the journal say it.
  */
-import { DEFAULT_PLACE_RANGES, legacyToLook, savedPlaceOf, withinSavedSizes, type PlaceKeepRefusal, type SavedPlace } from '../../shared/unbound/life/place-record';
+import type { HeldFile } from '../foundation/held-file';
+import { DEFAULT_PLACE_RANGES, SAVED_PLACE_RANGES, legacyToLook, savedPlaceOf, withinSavedSizes, type PlaceKeepRefusal, type SavedDisplay, type SavedPlace } from '../../shared/unbound/life/place-record';
 import { farthestWalkSize, nearestWalkSize } from '../../shared/unbound/her-position';
 import { emptyPlaceBook, parsePlaceBook, placeBookFile, type PlaceBook } from '../../shared/unbound/company/place-book';
-import { lookOfPlacement, placementOfLook, type LookSpot, type ScreenFrame } from '../../shared/unbound/screen-terms';
-import { clampPlacement, placementAcross, type Placement } from '../../shared/unbound/world';
+import { lookOfPlacement, placementOfLook, sameShape, type LookSpot, type ScreenFrame } from '../../shared/unbound/screen-terms';
+import { clampPlacement, placementAcross, type Placement, type Rect } from '../../shared/unbound/world';
+import type { UnboundStart } from '../../shared/unbound/scene';
 import { withTimeout } from './host-ports';
 
 /** A place file: what it holds (JSON), a write (one record before I-209, a book after), and its removal. */
-export interface PlaceFilePort { load(): Promise<unknown>; save(value: SavedPlace | ReturnType<typeof placeBookFile>): void | Promise<void>; clear?(): void | Promise<void> }
+export interface PlaceFilePort { load(): Promise<unknown>; save(value: SavedPlace | ReturnType<typeof placeBookFile>): void | Promise<void>; clear?(): void | Promise<void>; recyclable?: HeldFile }
 export interface PlaceKeeperPorts {
   /** The last places (`unbound-place.json`); absent: none kept. */
   last?: PlaceFilePort;
@@ -37,8 +39,11 @@ export interface PlaceKeeperPorts {
 }
 /** Where she stands now while she is out: the screen, her placement and her height (null until the page reported it). */
 export interface PlaceHere { frame: ScreenFrame; at: Placement; heightM: number | null }
-/** An entry's start: by screen terms (`look`, placed with her real height once the page knows it), or in metres (where she already is, an old record). */
-export type PlaceStart = { look: LookSpot; placement?: undefined } | { look?: undefined; placement: Placement };
+/**
+ * An entry's start: by screen terms (`look`, placed with her real height once the page knows it; I-297 `whole`: all of her inside the screen),
+ * or in metres (where she already is, an old record).
+ */
+export type PlaceStart = { look: UnboundStart; placement?: undefined } | { look?: undefined; placement: Placement };
 type Kind = 'last' | 'fixed';
 /** What the user's "set as default" click came to: kept, or the one reason it kept nothing (closed words; the journal row uses the same). */
 export type PlaceKeepOutcome = 'kept' | PlaceKeepRefusal;
@@ -50,10 +55,13 @@ export class PlaceKeeper {
   private readonly books: Record<Kind, PlaceBook> = { last: emptyPlaceBook(), fixed: emptyPlaceBook() };
   /**
    * `here`: where she stands now on this screen while she is out; null when she is not (nothing can be kept then). `character`: the card
-   * of the one you talk with (null: unknown, one record per file as before I-209).
+   * of the one you talk with (null: unknown, one record per file as before I-209). `display` (I-297 step 2): the display she stands on now
+   * (null: not known, a record keeps none), written with her last place so she comes back on it. `primary`: the primary display (null: not known),
+   * where a default place without a display was set (from before there were two).
    */
   constructor(private readonly ports: () => PlaceKeeperPorts, private readonly here: () => PlaceHere | null = () => null,
-    private readonly character: () => string | null = () => null) {}
+    private readonly character: () => string | null = () => null, private readonly display: () => SavedDisplay | null = () => null,
+    private readonly primary: () => Rect | null = () => null) {}
 
   private loading: Promise<void> | null = null;
   /** Reads what is kept, once (missing, unreadable or out of range: nothing); the host starts it at once so a panel or the channel can read `look()` before her first entry. */
@@ -93,6 +101,16 @@ export class PlaceKeeper {
     this.track(() => (book.places.size || book.legacy ? port?.save(placeBookFile(book.places)) : port?.clear?.()));
   }
 
+  /** Deleting a character (foundation/held-file.ts): her record leaves this keeper's book and the shared one; null: that file has no store here. */
+  recyclable(kind: Kind): HeldFile | null {
+    const file = this.ports()[kind]?.recyclable;
+    return file ? { hold: run => file.hold(run), held: (id, value) => {
+      file.held(id, value);
+      const record = value === undefined ? null : parsePlaceBook({ version: 2, places: { [id]: value } }).places.get(id) ?? null;
+      if (record) this.books[kind].places.set(id, record); else this.books[kind].places.delete(id);
+    } } : null;
+  }
+
   /** Whether a default place is set (the character you talk with). */
   get hasDefault(): boolean { return !!this.own('fixed'); }
   /** The default place's look (null: none set, or an old record whose screen and height are not known yet). */
@@ -101,12 +119,20 @@ export class PlaceKeeper {
   /**
    * An entry's start: the default place when one is set, else where she already is, else the last place, else `first()` (the first
    * appearance). A record in screen terms starts as a look (the host places it with her real height); an old one in metres as it was.
+   * `current`: her metres when they are this screen's; as you saw her there when they are another one's (I-297).
+   *
+   * I-297: she comes out whole. Only two places are taken exactly, cut or not: where she stands on this screen, and the default place on a
+   * screen shaped like the one the user set it on (they saw it and kept it).
    */
-  startAt(frame: ScreenFrame, current: Placement | null, first: () => LookSpot): PlaceStart {
+  startAt(frame: ScreenFrame, current: Placement | LookSpot | null, first: () => LookSpot): PlaceStart {
     const fixed = this.own('fixed'), last = this.own('last');
-    if (fixed) { this.write('last', this.character(), withinSavedSizes(fixed)); return startOf(frame, fixed); } // she stands there now: that is also where she last stood
-    if (current) return { placement: clampPlacement(current) };
-    return last ? startOf(frame, last) : { look: first() };
+    if (fixed) { this.write('last', this.character(), this.onDisplay(withinSavedSizes(fixed))); return startOf(frame, fixed, !this.setOnThisShape(frame, fixed)); } // she stands there now: that is also where she last stood
+    if (current) return 'size' in current ? { look: { ...current, whole: true } } : { placement: clampPlacement(current) };
+    return last ? startOf(frame, last, true) : { look: { ...first(), whole: true } };
+  }
+  private setOnThisShape(frame: ScreenFrame, fixed: SavedPlace): boolean {
+    const on = (fixed.version === 2 ? fixed.display?.bounds : undefined) ?? this.primary();
+    return !on || sameShape(on, frame.display);
   }
 
   /** Her height is known (the page's ready report): her old records (metres) convert once with this screen and her height, and are written anew. */
@@ -131,8 +157,24 @@ export class PlaceKeeper {
   /** I-209: a walk of `id` ended here (null: the one you talk with, or the single record before I-209). */
   walkedFor(id: string | null, frame: ScreenFrame, at: Placement, heightM: number | null): void {
     const look = lookOfPlacement(frame, heightM, at), record = look ? savedPlaceOf(look) : null;
-    if (record) this.write('last', id, record);
+    if (record) this.write('last', id, this.onDisplay(record));
   }
+  /** A place with the display she stands on now (I-297 step 2; none known: as before). */
+  private onDisplay(record: SavedPlace): SavedPlace { const display = record.version === 2 ? this.display() : null; return display && record.version === 2 ? { ...record, display } : record; }
+  /**
+   * I-297 step 2: she was carried to another display (a push past the edge, or hers went away), already kept by `walked` when where she
+   * stands may be kept. When it may not (nearer than a last place may be), her display is still remembered: her last record with the new
+   * display, or, with none yet, this spot brought inside the kept range. Only a move between displays comes here (one display never does).
+   */
+  carried(frame: ScreenFrame, at: Placement, heightM: number | null): void {
+    const display = this.display(), look = lookOfPlacement(frame, heightM, at);
+    if (!display || (look && savedPlaceOf(look))) return;
+    const own = this.own('last');
+    const base = own?.version === 2 ? own : look ? savedPlaceOf({ across: clamp(look.across, SAVED_PLACE_RANGES.across), size: clamp(look.size, SAVED_PLACE_RANGES.size) }) : null;
+    if (base) this.write('last', this.character(), { ...base, display });
+  }
+  /** I-297 step 2: the display her last place was on (the one you talk with's, or this keeper's character); null: none kept. */
+  rememberedDisplay(): SavedDisplay | null { const last = this.own('last'); return last?.version === 2 ? last.display ?? null : null; }
 
   /** What a panel shows: whether a default place is set, and whether she can be kept where she stands (she is out). */
   look(): { set: boolean; here: boolean } { return { set: this.hasDefault, here: this.here() !== null && !!this.ports().fixed }; }
@@ -157,7 +199,7 @@ export class PlaceKeeper {
     if (look.size > nearest * (1 + NEAR_SLACK) || look.size < far) return 'out-of-reach';
     const record = savedPlaceOf({ across: clamp(look.across, DEFAULT_PLACE_RANGES.across), size: look.size }, DEFAULT_PLACE_RANGES.size);
     if (!record) return 'out-of-reach';
-    this.write('fixed', this.character(), record);
+    this.write('fixed', this.character(), this.onDisplay(record));
     return 'kept';
   }
 
@@ -165,6 +207,6 @@ export class PlaceKeeper {
   clear(): void { this.own('fixed'); this.write('fixed', this.character(), null); }
 }
 
-function startOf(frame: ScreenFrame, record: SavedPlace): PlaceStart {
-  return record.version === 2 ? { look: { across: record.across, size: record.size } } : { placement: clampPlacement(placementAcross(frame, record.across, record.depthM)) };
+function startOf(frame: ScreenFrame, record: SavedPlace, whole: boolean): PlaceStart {
+  return record.version === 2 ? { look: { across: record.across, size: record.size, ...(whole ? { whole: true } : {}) } } : { placement: clampPlacement(placementAcross(frame, record.across, record.depthM)) };
 }

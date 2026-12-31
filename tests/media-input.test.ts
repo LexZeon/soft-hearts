@@ -212,10 +212,10 @@ function environment(t: TestContext, options: { media?: Promise<MediaStream>; pl
       await (options.publications?.shift() ?? options.publish);
     },
     // I-036 「发图片」: the small frame kept ready at the host (through the real MediaRuntime, which checks owner and size).
-    publishCameraFrame: async (frame: string) => { glances.push(frame); hostRuntime.publishCamera('pet', frame); },
+    publishCameraFrame: async (frame: string | null) => { glances.push(frame); hostRuntime.publishCamera('pet', frame); },
   } satisfies Pick<DesktopAPI, 'transcribeAudio' | 'openVoiceCapture' | 'submitVoicePcm' | 'signalVoiceCapture'
     | 'onVoiceConversation' | 'onAudioCaptureState' | 'ackAudioCapture' | 'onCameraSample' | 'publishCameraSample' | 'publishCameraFrame'>;
-  const glances: string[] = [];
+  const glances: (string | null)[] = [];
   const voiceListeners = new Set<(event: VoiceConversationEvent) => void>();
   const timeouts = new Map<number, () => void>();
   const globals: Record<string, unknown> = {
@@ -271,6 +271,7 @@ function environment(t: TestContext, options: { media?: Promise<MediaStream>; pl
       // An off transition never waits for an unresolved permission request.
     },
     setSpeaking: (value: boolean) => media.setSpeaking(value),
+    switchCamera: () => media.switchCamera(),
     receiveVoiceFault: (event: Extract<VoiceConversationEvent, { type: 'fault' }>) => media.receiveVoiceFault(event),
     dispose() { media.dispose(); hostRuntime.reset(); captureHost.clear(); void microphone.dispose().catch(error => { errors.push(`voiceInput:${String(error)}`); }); },
   };
@@ -381,6 +382,17 @@ test("camera (「发图片」) keeps one small frame ready, takes a clear JPEG o
   assert.equal(env.canvases[0].width, 1);
   await env.sample("camera-after-off");
   await env.tick(2000); assert.equal(env.frames.length, 2);
+});
+
+// docs/claude/2026-12-28-call-when-locked.md: the user locks the screen: the device itself is closed, no switch moves (the mock has one track for both: one source each).
+for (const [name, on] of [["microphone", voice], ["camera", camera]] as const) test(`the user locks the screen: the ${name} is released; unlocked: it opens again; turned off meanwhile: it does not`, async t => {
+  const env = environment(t), sees = () => [env.counts().acquisitions, env.counts().stops];
+  const tell = async (locked: boolean) => { env.hostRuntime.holdForLock(locked); env.captureHost.rest(locked); await env.media.applyRuntime({ ...env.hostRuntime.state }); await flush(); };
+  await env.media.applyRuntime(on); await flush(); assert.deepEqual(sees(), [1, 0]);
+  await tell(true); assert.deepEqual(sees(), [1, 1]);
+  assert.deepEqual([env.hostRuntime.state.voiceInput, env.hostRuntime.state.cameraSharing, env.errors], [on.voiceInput, on.cameraSharing, []]);
+  await tell(false); assert.deepEqual(sees(), [2, 1]);
+  await tell(true); env.hostRuntime.update({ voiceInput: false, cameraSharing: false }, 'pet'); await tell(false); assert.deepEqual(sees(), [2, 2]); // no-pet-ok: the companion window's media owner id
 });
 
 test("local pose sensing (I-001): the owner window never opens the camera or answers a frame request", async t => {
@@ -518,6 +530,16 @@ test("ended camera tracks stop publication, clear the video and remove listeners
   await env.tick(2000); assert.equal(env.frames.length, 0);
 });
 
+test("another camera chosen (I-190): the host is told the old one's frames are gone, before a frame of the new one (c643)", async t => {
+  const env = environment(t);
+  await env.media.applyRuntime({ ...off, cameraSharing: true, cameraOwner: "pet" }); // no-pet-ok: the owner window's existing name
+  await flush();
+  env.media.switchCamera();
+  await flush();
+  assert.equal(env.counts().acquisitions, 2);
+  assert.equal(env.glances.filter(frame => frame === null).length, 1);
+});
+
 test("invalid host IDs and callbacks from an earlier camera generation cannot capture", async t => {
   const env = environment(t);
   await env.media.applyRuntime(camera);
@@ -638,4 +660,14 @@ test('ambient microphone and chat share one physical stream until the final real
   await ambient.release();
   assert.equal(env.counts().stops, 1); assert.equal(env.counts().closes, 1);
   assert.equal(env.processors[0].onaudioprocess, null); assert.equal(env.captureHost.getState().slots.microphone, null);
+});
+
+test("another camera chosen while the first is still opening: the one opening is dropped and the chosen one opened (c643)", async t => {
+  const env = environment(t);
+  const applying = env.media.applyRuntime({ ...off, cameraSharing: true, cameraOwner: "pet" }); // no-pet-ok: the owner window's existing name
+  env.media.switchCamera();
+  await applying;
+  await flush();
+  assert.equal(env.counts().acquisitions, 2);
+  assert.equal(env.counts().stops, 1);
 });

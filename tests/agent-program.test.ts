@@ -7,7 +7,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { discoverClaude } from '../scripts/claude-discovery.mjs';
-import { agentEnvironment, agentPrograms, agentRunGate, discoverAgentProgram, findAgentProgram, placePaths, type AgentProgramEntry } from '../electron/brain/agent-program';
+import { agentEnvironment, agentPrograms, agentRunGate, discoverAgentProgram, findAgentProgram, placePaths, programWordForTerminal, type AgentProgramEntry } from '../electron/brain/agent-program';
 import { claudeEnvironment } from '../electron/brain/claude-env';
 import { agentRunner, commandShellLine, needsCommandShell } from '../electron/safety/agent-channel/agent-runner';
 import { commandShellLine as sharedCommandShellLine, needsCommandShell as sharedNeedsCommandShell } from '../electron/brain/agent-program/command-shell';
@@ -50,6 +50,44 @@ test('a block\'s places: only known roots, no climbing out, per platform', () =>
     { under: 'appData', path: ['a:b', 'mumi.exe'] },
     { under: 'home', path: ['mac-only'], platforms: ['darwin'] },
   ], { platform: 'win32', env: ENV, home: HOME }), [`${HOME}\\.mumi\\bin\\mumi.exe`, `${ENV.LOCALAPPDATA}\\Mumi\\mumi.exe`]);
+  // I-272 step 1b: a desktop app on a Mac that ships its agent's command line inside itself. /Applications is a root on macOS only.
+  const inApp = [
+    { under: 'applications' as const, path: ['Mumi.app', 'Contents', 'Resources', 'cli', 'mumi'] },
+    { under: 'home' as const, path: ['Applications', 'Mumi.app', 'Contents', 'Resources', 'cli', 'mumi'], platforms: ['darwin' as const] },
+    { under: 'applications' as const, path: ['..', 'usr', 'bin', 'mumi'] },
+  ];
+  assert.deepEqual(placePaths(inApp, { platform: 'darwin', env: { PATH: '/usr/bin' }, home: '/Users/one' }),
+    ['/Applications/Mumi.app/Contents/Resources/cli/mumi', '/Users/one/Applications/Mumi.app/Contents/Resources/cli/mumi']);
+  assert.deepEqual(placePaths(inApp, { platform: 'win32', env: ENV, home: HOME }), [], 'no such root on Windows');
+  assert.deepEqual(placePaths(inApp, { platform: 'linux', env: { PATH: '/usr/bin' }, home: '/home/one' }), [], 'nor on Linux');
+});
+
+test('a Mac app\'s own copy is found after PATH and before the usual folders, also from a Dock start', async () => {
+  const places = [{ under: 'applications' as const, path: ['Mumi.app', 'Contents', 'Resources', 'cli', 'mumi'], platforms: ['darwin' as const] }];
+  const inApp = '/Applications/Mumi.app/Contents/Resources/cli/mumi';
+  const mac = (files: string[], PATH = '/usr/bin:/bin:/usr/sbin:/sbin') => ({ platform: 'darwin' as const, env: { PATH }, home: '/Users/one', io: fakeIo(files) });
+  assert.deepEqual(await discoverAgentProgram('mumi', { places }, mac([inApp])), { status: 'found', path: inApp });
+  assert.deepEqual(await discoverAgentProgram('mumi', { places }, mac([inApp, '/opt/homebrew/bin/mumi'])), { status: 'found', path: inApp });
+  assert.deepEqual(await discoverAgentProgram('mumi', { places }, mac([inApp, '/tools/mumi'], '/tools:/usr/bin')), { status: 'found', path: '/tools/mumi' }, 'the user\'s own PATH wins');
+  assert.deepEqual(await discoverAgentProgram('mumi', { places }, { platform: 'win32', env: ENV, home: HOME, io: fakeIo([inApp]) }), { status: 'missing', path: null });
+});
+
+test('the word a terminal needs: the bare command while PATH leads to the found file, else its full path; Windows always the bare command', () => {
+  const inApp = '/Applications/Aria.app/Contents/Resources/bin/aria';
+  const dock = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' };
+  // A Mac whose only copy sits inside a desktop app: `aria` alone is "command not found" in a terminal.
+  assert.equal(programWordForTerminal('aria', inApp, { platform: 'darwin', env: dock }), inApp);
+  assert.equal(programWordForTerminal('aria', '/home/me/tools/aria', { platform: 'linux', env: dock }), '/home/me/tools/aria');
+  // PATH leads to it: the line stays as it always was (a trailing slash or an empty item changes nothing).
+  assert.equal(programWordForTerminal('aria', '/opt/homebrew/bin/aria', { platform: 'darwin', env: { PATH: '/usr/bin::/opt/homebrew/bin/' } }), 'aria');
+  assert.equal(programWordForTerminal('aria', '/usr/bin/aria', { platform: 'darwin', env: dock }), 'aria');
+  // Another file of the same name on PATH is not the one found.
+  assert.equal(programWordForTerminal('aria', inApp, { platform: 'darwin', env: { PATH: '/opt/homebrew/bin' } }), inApp);
+  // Not found, or not a full path: the bare command.
+  for (const found of [null, undefined, '', 'bin/aria']) assert.equal(programWordForTerminal('aria', found, { platform: 'darwin', env: dock }), 'aria');
+  // Windows: never changed, wherever it was found.
+  assert.equal(programWordForTerminal('aria', 'C:\\Tools\\aria.exe', { platform: 'win32', env: { PATH: 'C:\\Windows' } }), 'aria');
+  assert.equal(programWordForTerminal('aria', '/c/tools/aria', { platform: 'win32', env: {} }), 'aria');
 });
 
 test('the Claude Code entry is the old discovery, environment and start gate, unchanged', { skip: skipUnlessClaudeCode('chat') }, async () => {

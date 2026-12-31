@@ -20,6 +20,7 @@ export interface SongMemoryPort {
 
 interface ReactView {
   characterId?: string;
+  token?: string;
   expressions?: boolean;
   snapshot?: { values?: Partial<Record<'D' | 'O' | 'E' | 'N' | 'C', number>> } | null;
   parameters?: { baseline?: Partial<Record<'D' | 'O' | 'E' | 'N' | 'C', number>> } & Partial<DispositionCard>;
@@ -54,6 +55,8 @@ export class MusicReactStage extends MusicReact {
   private tinted = false;
   /** The character whose song is being measured (a finished song is learned only for her, never for one switched to meanwhile). */
   private songCharacter: string | null = null;
+  /** Who this frame belongs to (character and session). It is looked at every frame, so a change of owner is never missed between asks. */
+  private scope: { character: string | null; token?: string } | null = null;
 
   private read(view: ReactView | null | undefined): void {
     if (view === this.view) return;
@@ -66,6 +69,13 @@ export class MusicReactStage extends MusicReact {
 
   step(delta: number, ports: MusicReactPorts): void {
     const view = ports.view as ReactView | null | undefined;
+    const character = typeof view?.characterId === 'string' ? view.characterId : null;
+    const owner = this.scope;
+    if (!owner || owner.character !== character || owner.token !== view?.token) {
+      // Whatever was waiting for its beat, and any match not yet used, was for the one who has just gone.
+      if (owner) this.dropScope();
+      this.scope = { character, token: view?.token };
+    }
     this.read(view);
     const features = ports.likeness?.features;
     const out = this.frame(delta, { on: ports.choosing && view?.expressions === true, music: ports.music, moving: ports.tier !== 'none' && ports.shown,
@@ -85,12 +95,14 @@ export class MusicReactStage extends MusicReact {
     this.tinted = tint;
     out.moments.forEach((intent, index) => { try { ports.told(intent, out.scales[index] ?? 1); } catch { /* a report never changes her */ } });
     const memory = ports.memory;
-    const character = typeof view?.characterId === 'string' ? view.characterId : null;
-    if (memory && out.ask) {
+    if (character && memory && out.ask) {
       this.songCharacter = character;
       // The look-up is asked once per song and answered later; an answer for a song that is over is dropped (the token).
       const token = out.askToken;
-      memory.match(out.ask).then(found => { if (found && typeof found.id === 'string') this.recognized(token, found.id); }, () => {});
+      const request = this.scope;
+      memory.match(out.ask).then(found => {
+        if (request === this.scope && found && typeof found.id === 'string') this.recognized(token, found.id);
+      }, () => {});
     }
     if (out.learn) {
       const own = this.songCharacter !== null && this.songCharacter === character;

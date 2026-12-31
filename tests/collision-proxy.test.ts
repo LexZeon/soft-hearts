@@ -229,7 +229,7 @@ test('Gene: a full proxy that leaves hair, earrings, cloak and hem out and follo
 
 test('the profile carries the proxy through the cache; a tampered or stale proxy means a recompute', () => {
   const data = body({ hair: 'bones' }), profile = profileOf(data);
-  const model = { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: [] as string[] };
+  const model = { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: [] as string[], parents: data.bones.map(bone => bone.parent) };
   assert.equal(profile.version, MODEL_PROFILE_VERSION);
   const stored = validateStoredModelProfile(JSON.parse(JSON.stringify(profile)));
   assert.deepEqual(acceptCachedProfile(stored, model), profile);

@@ -11,9 +11,10 @@ import { ProactiveVision } from '../electron/senses/proactive-vision';
 import { ProactiveSpeechGate } from '../electron/initiative/proactive-speech-gate';
 import { captureProactiveFrames, cameraFrameAllowed } from '../electron/senses/proactive-capture';
 import { lookHint } from '../src/senses/look-send';
+import { jpegOf } from './helpers/jpeg-of';
 
-const camera = 'data:image/jpeg;base64,/9j/cameraAAAA';
-const screen = 'data:image/jpeg;base64,/9j/screenAAAA';
+const camera = jpegOf(320, 240, 'camera');
+const screen = jpegOf(320, 200, 'screen');
 
 function rig(options: { screenOn?: boolean; guardWindowToo?: boolean } = {}) {
   let now = 1_000_000, generation = 0, cue = 0;
@@ -35,8 +36,8 @@ function rig(options: { screenOn?: boolean; guardWindowToo?: boolean } = {}) {
   const generated: Attachment[][] = [];
   const vision = new ProactiveVision({ gate, clock: () => now, current: () => true,
     // The camera window of main.ts: asked, it hands over a picture (the host-side check lives in captureProactiveFrames).
-    capture: signal => captureProactiveFrames({ screenOn: () => options.screenOn === true, screen: async () => ({ source: 'screen', dataUrl: screen }), media,
-      camera: async () => { windowAsked.push(now); return { source: 'camera', dataUrl: camera }; } }, signal),
+    capture: signal => captureProactiveFrames({ screenOn: () => options.screenOn === true, smallScreen: async () => screen, media,
+      smallCamera: async () => { windowAsked.push(now); return { source: 'camera', dataUrl: camera }; } }, signal),
     generate: async attachments => { generated.push(attachments); return '你那边看起来挺安静的。'; },
     offer: () => true, present: async () => true, presentationCurrent: () => true, archive: async () => {} });
   /** One proactive look opportunity, as the mood speech cue starts it. */

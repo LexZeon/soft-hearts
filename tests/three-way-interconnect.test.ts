@@ -3,7 +3,7 @@
 // user's Claude Code is connected once. docs/claude/2026-11-03-three-way-interconnect.md.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ import { AgentChannelHost, type AgentChannelHostOptions } from '../electron/safe
 import { INTERCONNECT_FILE, InterconnectStore } from '../electron/safety/agent-channel/interconnect';
 import { AGENT_CREDENTIALS_FILE } from '../electron/safety/agent-channel/credentials';
 import { autoLinkAllowed, linkClaudeCode, listedInClaudeCode, spawnClaudeRunner } from '../electron/safety/agent-channel/claude-code-link';
-import { registrationArguments, setupSnippets } from '../electron/safety/agent-channel/setup-text';
+import { ownRegistrationArguments, registrationArguments, setupSnippets } from '../electron/safety/agent-channel/setup-text';
 import { createHostBridge, recordAgentOperations, AGENT_PET_OPERATIONS, type IpcHandler } from '../electron/safety/agent-channel/bridge';
 import { createMemoryBridge } from '../electron/safety/agent-channel/memory-bridge';
 import { chatSettingApplier } from '../electron/brain/chat-settings';
@@ -31,6 +31,7 @@ import { UserProfileStore } from '../electron/memory/user-profile';
 import { localDateKey } from '../electron/memory/diary/diary-dates';
 
 import { EDITION, SLOT_AGENTS } from '../shared/foundation/edition.mjs';
+import { until as waitUntil } from './helpers/until';
 const AGENT = SLOT_AGENTS.channel.name;
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
 const PRODUCT = EDITION.product;
@@ -206,7 +207,7 @@ function bridgeFixture(options: { mutual?: boolean; tts?: Partial<NonNullable<Ap
     saveSettings: async next => { calls.push(['save', next.tts?.provider ?? 'system', next.pet.fps]); settings = structuredClone(next); },
     commitPetBoolean: commit, commitReadoutVolume: commit, commitBreath: commit,
     importCharacterCard: async () => { calls.push(['import']); return structuredClone(cards); },
-    loadModel: async file => { calls.push(['load', file]); settings.model = { path: file, url: 'local://x', name: path.win32.basename(file) }; return { name: path.win32.basename(file) }; },
+    loadModel: async file => { calls.push(['load', file]); settings.model = { path: file, url: 'local://x', name: path.win32.basename(file) }; return { name: path.win32.basename(file), outcome: { state: 'shown', name: path.win32.basename(file) } }; },
     rendererAction: action => { calls.push(['renderer', action]); return true; },
     diagnostics: () => ({ replyLatency: [], petWindow: { enabled: false, entries: 0 } }),
     interconnected: () => mutual,
@@ -303,9 +304,9 @@ test('interconnect-only settings: absent while off; the paid voice needs the use
   assert.equal(switched.ok, true);
   assert.equal(keyed.settings().tts?.provider, 'bailian');
   assert.ok(!JSON.stringify(switched).includes('__saved__'), 'the key marker never comes back');
-  assert.match(r2.undo()!.label, /系统声音/);
+  assert.match(r2.undo()!.label, /她自己的乐器声/); // I-288 batch 2: the default it goes back to
   await r2.undo()!.run(() => {});
-  assert.equal(keyed.settings().tts?.provider, 'system');
+  assert.equal(keyed.settings().tts?.provider, 'instrument');
 });
 
 test('set_perception: only with 三方互通 on, only with the pet showing, the user\'s own host path, and 撤回 turns it back', async () => {
@@ -335,7 +336,7 @@ test('set_perception: only with 三方互通 on, only with the pet showing, the 
   assert.equal(f.perception.faceCheck, undefined);
   const asked = r.asked.length;
   const face = await r.reg.call('set_perception', { kind: 'face_check', state: 'on', userWords: '打开认出是不是你' });
-  assert.deepEqual(face, { ok: true, result: { kind: 'face_check', label: '认出是不是你（Beta）', on: true } });
+  assert.deepEqual(face, { ok: true, result: { kind: 'face_check', label: '认出是不是你', on: true } });
   assert.deepEqual(f.calls.at(-1), ['perception', 'face_check', true]);
   assert.equal(r.asked.length, asked + 1, 'a privacy switch: the dialog as well, after the words');
   assert.match(r.asked.at(-1)!.detail ?? '', /一串数字不是照片.*加密.*一键删除/);
@@ -371,7 +372,7 @@ test('undo: load_model goes back to the model it replaced; a value changed again
   await r.reg.call('set_setting', { id: 'fps', value: 30 });
   const fpsUndo = r.undo()!;
   assert.match(fpsUndo.label, /帧率/);
-  await f.bridge.saveSettings({ ...f.settings(), pet: { ...f.settings().pet, fps: 24 } }, () => {}); // the user changed it again
+  await f.bridge.saveSettings({ ...f.settings(), pet: { ...f.settings().pet, fps: 24 } }, () => {}, f.settings()); // the user changed it again
   await assert.rejects(Promise.resolve().then(() => fpsUndo.run(() => {})), /之后又改过了/);
   assert.equal(f.settings().pet.fps, 24);
 });
@@ -432,7 +433,9 @@ test('recycle bin: per character, data before the index, restorable until it exp
   now += 7 * DAY; // 13 days in
   assert.equal(await reloaded.purge(), 0, 'a longer period keeps them');
   await reloaded.setRetentionDays(3);
-  assert.equal(reloaded.summaries().length, 0, 'a shorter period purges what is past it');
+  assert.equal(reloaded.summaries().length, 2, 'a shorter period deletes nothing: what is in the bin keeps its date');
+  now += 2 * DAY; // past the 14 they were promised
+  assert.equal(await reloaded.purge(), 2);
   await assert.rejects(stat(path.join(dir, 'recycle-bin', CARD_A, `${a.id}.data.json`)));
   await assert.rejects(reloaded.read(a.id), /没有这一项/);
   assert.equal((await new MemoryRecycleBin(dir, () => now).load().then(() => 3)), 3);
@@ -454,7 +457,8 @@ test('delete_memories → recycle bin → restore: chat memory and profile with 
   const ticket = profiles.beginObservation(profiles.acceptUserMessage(receipt(body, 'fact-1')));
   await profiles.completeObservation(ticket!, 'fact-1', [{ kind: 'fact', quoteStart: 0, quoteEnd: body.length }]);
   assert.equal(await profiles.saveDiary(profiles.diaryTicket()!, localDateKey(Date.now() - DAY), '今天他说起书店。'), true);
-  const profileFile = (await import('node:fs/promises')).readdir(path.join(dir, 'user-profiles'));
+  await profiles.settled();
+  const profileFile = await readdir(path.join(dir, 'user-profiles'));
   const bin = new MemoryRecycleBin(dir); await bin.load();
   const ports = { providerScopes: () => [providerScope, 'unused-scope'], chat: memory, profiles, bin };
   const countOf = (where: typeof scope) => memory.list(where, {}, Date.now()).total;
@@ -465,8 +469,8 @@ test('delete_memories → recycle bin → restore: chat memory and profile with 
   assert.equal(countOf(scope), 0, 'her chat memory left the archive');
   assert.equal(countOf(other), 1, 'another character is untouched');
   assert.ok(!(await readFile(path.join(dir, 'memories.jsonl'), 'utf8')).includes('下雨天去书店'), 'compacted out of the journal like a delete');
-  assert.deepEqual((await (await import('node:fs/promises')).readdir(path.join(dir, 'user-profiles'))).filter(n => n !== 'recording.json'), [], 'the profile file left (only the on-off switch, no content, stays)');
-  assert.ok((await profileFile).filter(n => n !== 'recording.json').length === 1);
+  assert.deepEqual((await readdir(path.join(dir, 'user-profiles'))).filter(n => n !== 'recording.json'), [], 'the profile file left (only the on-off switch, no content, stays)');
+  assert.ok(profileFile.filter(n => n !== 'recording.json').length === 1);
   assert.equal(memory.hasDeletedTurn(scope, 't1'), true, 'forgotten turns are tombstoned, like a delete');
   // She chats again after the deletion; then the old chats come back alongside.
   await turn(scope, 't3', '新的话题', 9_000);
@@ -564,7 +568,9 @@ test('Claude Code: already registered is left alone; missing is registered once 
   const registered = await linkClaudeCode({ name: `${PRODUCT.channelServers.stable}`, launch, runner: missing.runner, allowed: true, registeredBefore: false });
   assert.equal(registered.state, 'registered');
   const state = await missing.read();
-  assert.deepEqual(state.calls[1], registrationArguments(launch, `${PRODUCT.channelServers.stable}`));
+  // The panel's command line plus the app's own mark (tests/channel-link-own-mark.test.ts: what it is for, and that the copied text has none).
+  assert.deepEqual(state.calls[1].filter(arg => arg !== '--env=SOFT_HEARTS_REGISTERED_BY=app'), registrationArguments(launch, `${PRODUCT.channelServers.stable}`));
+  assert.deepEqual(state.calls[1], ownRegistrationArguments(launch, `${PRODUCT.channelServers.stable}`));
   assert.deepEqual(state.calls[1].slice(0, 6), ['mcp', 'add', '--transport', 'stdio', '--scope', 'user']);
   assert.ok(state.servers.includes(`${PRODUCT.channelServers.stable}`) && state.servers.includes(`${PRODUCT.channelServers.development}`), 'the dev name is a different server');
   // The copyable text and the automatic registration are the same command line.
@@ -612,7 +618,7 @@ test('the host links once, a little after startup, only with 三方互通 on, an
   const f = hostFixture(dir, async (force, autoRegistered) => { calls.push([force, [...autoRegistered]]); return { state: 'registered', name: `${PRODUCT.channelServers.stable}`, message: '已接上' }; });
   own(t, f.host);
   await f.host.init();
-  const until = async (check: () => boolean) => { for (let i = 0; i < 200 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5)); };
+  const until = (check: () => unknown) => waitUntil(check);
   await until(() => f.host.view().interconnect?.claudeCode.state === 'registered');
   assert.equal(f.host.view().interconnect?.claudeCode.message, '已接上');
   assert.deepEqual(calls, [[false, []]]);

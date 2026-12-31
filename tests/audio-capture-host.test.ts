@@ -4,6 +4,8 @@ import { AudioCaptureHost } from '../electron/senses/audio-capture-host';
 import type { AudioCaptureAck, AudioCaptureDescriptor, AudioCaptureState, ReadingCaptureToken } from '../shared/senses/audio-capture';
 import type { AudioReadingSource } from '../shared/voice/audio-reading-toggles';
 
+const COMPANION = 'pet' as const; // no-pet-ok: the companion window's id in every capture message
+
 type Owner = 'pet' | 'controls';
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 
@@ -67,7 +69,7 @@ test('all sources start off; chat controls and ambient share one microphone iden
   assert.equal(remaining.chat, true);
   assert.equal(remaining.ambient, null);
   assert.equal(new Set(f.published.flatMap(state => state.slots.microphone?.id ?? [])).size, 1);
-  assert.equal(f.host.setChat('pet'), 'controls', 'an existing microphone owner is reused');
+  assert.equal(f.host.setChat(COMPANION), 'controls', 'an existing microphone owner is reused');
 });
 
 test('dance and ambient share pet system audio; either consumer can leave without closing the other', async () => {
@@ -100,6 +102,12 @@ test('dance and ambient share pet system audio; either consumer can leave withou
   await release;
 });
 
+/** Asked for while a release is pending: no capture yet. Withdrawn again so the steps after it stay as they were. */
+function waits(f: ReturnType<typeof fixture>, ask: () => unknown): void {
+  ask(); assert.equal(f.host.getState().slots.microphone, null, 'no new capture before the old one is certainly gone');
+  f.host.setChat(null);
+}
+
 test('last release waits for the exact released ack and blocks a new physical capture', async () => {
   const f = fixture();
   const acquiring = f.acquire('microphone');
@@ -113,8 +121,10 @@ test('last release waits for the exact released ack and blocks a new physical ca
   const revision = retired.revision;
   assert.equal(f.host.getState().slots.microphone, null);
   assert.notEqual(f.host.getState().revision, revision);
-  assert.throws(() => f.host.setChat('controls'));
-  await assert.rejects(f.acquire('microphone', 2));
+  waits(f, () => f.host.setChat('controls'));
+  const giveUp = new AbortController(), early = assert.rejects(f.acquire('microphone', 2, giveUp.signal));
+  assert.equal(f.host.getState().slots.microphone, null, 'no new capture before the old one is certainly gone');
+  giveUp.abort(); await early;
   assert.equal(f.host.ack('controls', { id: original.id, source: 'microphone', revision, phase: 'released' }), false);
   assert.equal(f.host.ack('pet', { id: original.id, source: 'microphone', revision: revision - 1, phase: 'released' }), false);
   assert.equal(f.host.ack('pet', { id: original.id, source: 'microphone', revision: f.host.getState().revision, phase: 'released' }), false);
@@ -144,7 +154,7 @@ test('aborting an awaiting acquire retires it; a late ready cannot revive its ep
   await rejection;
   assert.equal(f.host.getState().slots.microphone, null);
   assert.equal(f.ack(pending), false);
-  assert.throws(() => f.host.setChat('pet'));
+  waits(f, () => f.host.setChat(COMPANION));
   assert.equal(f.ack(f.lastDescriptor('microphone'), 'released'), true);
   const next = f.acquire('microphone', 2);
   const fresh = f.slot('microphone');
@@ -152,7 +162,7 @@ test('aborting an awaiting acquire retires it; a late ready cannot revive its ep
   assert.equal(fresh.ambient?.epoch, 2);
   assert.equal(f.ack(fresh), true);
   await next;
-  f.available.delete('pet');
+  f.available.delete(COMPANION);
   f.host.dropOwner('pet');
   assert.equal(f.host.getState().slots.microphone, null);
 });
@@ -220,10 +230,85 @@ test('clear withdraws both consumers and awaiting ambient without assuming rende
   assert.deepEqual(f.host.getState().slots, { 'system-audio': null, microphone: null });
   assert.equal(f.ack(mic), false);
   assert.equal(f.ack(system), false);
-  assert.throws(() => f.host.setChat('pet'));
-  assert.throws(() => f.host.setDance(true));
+  waits(f, () => f.host.setChat(COMPANION));
+  f.host.setDance(true); assert.equal(f.host.getState().slots['system-audio'], null); f.host.setDance(false);
   assert.equal(f.ack(f.lastDescriptor('microphone'), 'released'), true);
   assert.equal(f.ack(f.lastDescriptor('system-audio'), 'released'), true);
-  assert.equal(f.host.setChat('pet'), 'pet');
+  assert.equal(f.host.setChat(COMPANION), 'pet');
   assert.notEqual(f.slot('microphone').id, mic.id);
+});
+
+test('asked for while the last release is pending: it opens by itself once the release is certain, and only then (2026-12-22)', async () => {
+  const f = fixture();
+  // The full-screen way back and in again while the source is still opening: rhythm, words and the microphone all asked for again.
+  f.host.setDance(true); f.host.setChat(COMPANION);
+  const system = f.slot('system-audio'), mic = f.slot('microphone');
+  f.host.setDance(false); f.host.setChat(null);
+  assert.equal(f.host.getState().slots['system-audio'], null);
+  f.host.setDance(true); f.host.setChat(COMPANION);
+  let lease: { captureId: string } | null = null;
+  const acquiring = f.acquire('system-audio', 2).then(value => { lease = value; });
+  await flush();
+  assert.deepEqual(f.host.getState().slots, { 'system-audio': null, microphone: null }, 'never over an old capture that may still run');
+  assert.equal(f.host.dancing('system-audio'), true, 'the switch reads on while it opens');
+  assert.equal(f.ack(f.lastDescriptor('system-audio'), 'released'), true);
+  assert.equal(f.ack(f.lastDescriptor('microphone'), 'released'), true);
+  await flush();
+  const fresh = f.slot('system-audio');
+  assert.notEqual(fresh.id, system.id);
+  assert.equal(fresh.dance, true);
+  assert.equal(fresh.ambient?.epoch, 2);
+  assert.equal(f.slot('microphone').chat, true);
+  assert.equal(f.ack(fresh), true);
+  await acquiring;
+  assert.equal(lease!.captureId, fresh.id);
+});
+
+test('what waits for a release is forgotten when it is switched off again, the window leaves, or all is cleared', () => {
+  for (const [name, withdraw] of [['off', (f: ReturnType<typeof fixture>) => { f.host.setDance(false); f.host.setChat(null); }],
+    ['clear', (f: ReturnType<typeof fixture>) => f.host.clear()], ['left', (f: ReturnType<typeof fixture>) => f.host.revokeOwner(COMPANION)]] as const) {
+    const f = fixture();
+    f.host.setDance(true); f.host.setChat(COMPANION);
+    const system = f.slot('system-audio'), mic = f.slot('microphone');
+    f.host.setDance(false); f.host.setChat(null);
+    f.host.setDance(true); f.host.setChat(COMPANION);
+    withdraw(f);
+    const was = [f.lastDescriptor('system-audio'), f.lastDescriptor('microphone')];
+    for (const value of was) assert.equal(f.ack(value, 'released'), true);
+    assert.deepEqual(f.host.getState().slots, { 'system-audio': null, microphone: null }, name);
+    assert.equal(f.host.dancing('system-audio'), false, name);
+  }
+});
+
+test('what waits for a release and then finds its window gone is reported lost, not left switched on', () => {
+  const f = fixture();
+  f.host.setChat(COMPANION);
+  const mic = f.slot('microphone');
+  f.host.setChat(null); f.host.setChat(COMPANION);
+  f.available.delete('pet');
+  assert.equal(f.ack(f.lastDescriptor('microphone'), 'released'), true);
+  assert.equal(f.host.getState().slots.microphone, null);
+  assert.deepEqual(f.lost, [{ source: 'microphone', owner: COMPANION, ambient: null }]);
+});
+
+test('a source counts as still opening from the moment it is asked for until its window says the device is ready (2026-12-22)', () => {
+  const f = fixture();
+  assert.equal(f.host.opening('microphone'), false);
+  f.host.setChat(COMPANION);
+  assert.equal(f.host.opening('microphone'), true, 'asked for, the device not open yet');
+  assert.equal(f.ack(f.slot('microphone')), true);
+  assert.equal(f.host.opening('microphone'), false);
+  f.host.setChat(null); f.host.setChat(COMPANION);
+  assert.equal(f.host.opening('microphone'), true, 'waiting for the old capture to be released is still opening');
+});
+
+test('an opening that waited and then could not be made is a lost device, not a window leaving (2026-12-22)', () => {
+  const published: AudioCaptureState[] = [], lost: unknown[][] = [];
+  let available = true;
+  const host = new AudioCaptureHost({ available: () => available, publish: state => { published.push(structuredClone(state)); }, lost: (...args) => { lost.push(args); } });
+  host.setChat(COMPANION); host.setChat(null); host.setDance(true, 'microphone'); // the rhythm waits for the old capture to end
+  const last = [...published].reverse().find(state => state.slots.microphone)!.slots.microphone!;
+  available = false;
+  assert.equal(host.ack(last.owner, { id: last.id, source: 'microphone', revision: last.revision, phase: 'released' }), true);
+  assert.deepEqual(lost, [['microphone', COMPANION, null, true]], 'the call ends for the microphone and the row says it could not be used');
 });

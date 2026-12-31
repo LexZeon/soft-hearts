@@ -98,10 +98,10 @@ test('the microphone window does not stay deaf: "speaking" without a refresh exp
     media.setSpeaking(true);
     const chunk = new Float32Array(4096).fill(0.001);
     media.pushVoicePcm(chunk, 16000);
-    assert.match(statuses.at(-1) ?? '', /朗读期间|paused during/);
+    assert.match(statuses.at(-1) ?? '', /她在念|reading aloud/);
     offset += SPEAKING_MAX_MS + 1000;
     media.pushVoicePcm(chunk, 16000);
-    assert.doesNotMatch(statuses.at(-1) ?? '', /朗读期间|paused during/, 'listening again');
+    assert.doesNotMatch(statuses.at(-1) ?? '', /她在念|reading aloud/, 'listening again');
     assert.ok(signals.includes('pause-stuck'), 'and the host is told, for the journal');
   } finally {
     performance.now = realNow; media.dispose();

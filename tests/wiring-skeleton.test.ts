@@ -162,6 +162,7 @@ test('electron/wiring/*: no module-level side effects (only imports, exports, de
 /** The window modules that own their own channels (reply bubbles, single emoji, pose sensor, Unbound) and the guard. */
 const IPC_MAIN_ALLOWED = ['electron/wiring/ipc-wiring.ts', 'electron/brain/reply-window.ts', 'electron/stage/single-emoji-window.ts',
   'electron/senses/pose/sensor-window.ts', 'electron/unbound/electron-host.ts', 'electron/unbound/input-window.ts', 'electron/unbound/card-window.ts',
+  'electron/unbound/help-card-window.ts', // I-117: the help card over the full screen, answered only for its own main frame
   'electron/stage/physics-lab-window.ts']; // R01 物理调参台: its own physics-lab: channels, answered only for its own main frame
 
 function ipcMainImporters(): string[] {

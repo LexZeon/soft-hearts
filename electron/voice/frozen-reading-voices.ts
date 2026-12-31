@@ -15,5 +15,8 @@ export class FrozenReadingVoices<T> {
     return voice;
   }
 
+  /** The voice this reply was started in; undefined: none of it has been asked for yet, so it will take the one of that moment. */
+  startedIn(replyId: string | undefined): T | undefined { return replyId === undefined ? undefined : this.voices.get(replyId); }
+
   clear(): void { this.voices.clear(); }
 }

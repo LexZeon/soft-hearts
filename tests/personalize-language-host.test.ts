@@ -1,3 +1,5 @@
+import * as preloadActivity from '../electron/safety/preload-activity';
+import * as preloadSubscribe from '../electron/safety/preload-subscribe';
 import test from 'node:test';import assert from 'node:assert/strict';import ts from 'typescript';
 import { stageTurn } from '../electron/brain/turn-owner/stage-turn';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import { randomUUID } from 'node:crypto';
@@ -15,10 +17,11 @@ import type { VoiceConversationEvent } from '../shared/voice/voice-conversation'
 import { MutationQueue } from '../electron/foundation/mutation-queue';
 import { TurnFrames } from '../electron/senses/look-attachments';
 import { ipcGuardSource } from './helpers/wiring-source';
-import { wiringSource } from './helpers/wiring-source';
+import { wiringFunction, wiringSource } from './helpers/wiring-source';
 import { SpeechBeatTurn } from '../electron/brain/speech-beats/turn';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
+import { until as waitUntil } from './helpers/until';
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
 const PRODUCT = EDITION.product;
 const source=wiringSource() /* wiring rewrite step 4: electron/main.ts and electron/wiring/*.ts (the card handlers are in cards-wiring.ts) */,tree=ts.createSourceFile('main.ts',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
@@ -32,9 +35,9 @@ const profile=(tone:string)=>({enabled:true,rules:{...emptyLanguageRules(),tone}
 
 test('actual controls-only host handlers validate card/revision, save and undo through the real optional store',async()=>fixture(async f=>{
  const handlers=new Map<string,(event:any,...args:unknown[])=>unknown>(),events:{channel:string;state:LanguageState}[]=[];
- const controls={webContents:{id:1,send:(channel:string,state:LanguageState)=>events.push({channel,state:structuredClone(state)})}},pet={webContents:{id:2}};
+ const controls={isDestroyed:()=>false,webContents:{id:1,send:(channel:string,state:LanguageState)=>events.push({channel,state:structuredClone(state)})}},pet={webContents:{id:2}};
  const calls=['getPersonalizeLanguage','savePersonalizeLanguage','undoPersonalizeLanguage'].map(name=>{
-  const rows=find((n):n is ts.CallExpression=>ts.isCallExpression(n)&&n.expression.getText(tree)==='host'&&ts.isStringLiteral(n.arguments[0])&&n.arguments[0].text===name);assert.equal(rows.length,1,name);return rows[0].getText(tree)+';';
+  const rows=find((n):n is ts.CallExpression=>ts.isCallExpression(n)&&n.expression.getText(tree)==='host'&&!!n.arguments[0]&&ts.isStringLiteral(n.arguments[0])&&n.arguments[0].text===name);assert.equal(rows.length,1,name);return rows[0].getText(tree)+';';
  }).join('\n');
  evaluate(`${ipcGuardSource() /* wiring rewrite step 3: electron/wiring/ipc-wiring.ts */}\n${variable('mutations')}\n${variable('mutate')}\n${variable('publishLanguage')}\n${calls}`,{
   MutationQueue,controls,windows:()=>[controls,pet],ipcMain:{handle:(key:string,handler:(event:any,...args:unknown[])=>unknown)=>handlers.set(key,handler)},personalizeLanguage:f.store,languageAuthoring:undefined,
@@ -61,20 +64,22 @@ test('actual controls-only host handlers validate card/revision, save and undo t
 test('actual preload exposes only fixed language IPC routes and the exact unsubscribable host event',async()=>{
  const text=await readFile(new URL('../electron/safety/preload.ts',import.meta.url),'utf8'),ast=ts.createSourceFile('preload.ts',text,ts.ScriptTarget.Latest,true);
  const vars=(name:string)=>{const rows=ast.statements.filter((n):n is ts.VariableStatement=>ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(ast)===name));assert.equal(rows.length,1);return rows[0].getText(ast);};
- const sub=ast.statements.find((n):n is ts.FunctionDeclaration=>ts.isFunctionDeclaration(n)&&n.name?.text==='subscribe');assert.ok(sub);
+ const sub=vars('subscribe');
  const invocations:unknown[][]=[],listeners=new Map<string,(event:unknown,state:LanguageState)=>void>();
- const api=evaluate<any>(`${vars('invoke')}\n${sub.getText(ast)}\n${vars('api')}\nreturn api;`,{ipcRenderer:{invoke:(...args:unknown[])=>{invocations.push(args);return Promise.resolve(null);},on:(key:string,fn:(event:unknown,state:LanguageState)=>void)=>listeners.set(key,fn),removeListener:(key:string,fn:unknown)=>{assert.equal(listeners.get(key),fn);listeners.delete(key);}}});
+ const api=evaluate<any>(`${vars('invoke')}\n${sub}\n${vars('api')}\nreturn api;`,{createSubscriber:preloadSubscribe.createSubscriber, activityApi: preloadActivity.activityApi, profileApi: preloadActivity.profileApi,ipcRenderer:{invoke:(...args:unknown[])=>{invocations.push(args);return Promise.resolve(null);},on:(key:string,fn:(event:unknown,state:LanguageState)=>void)=>listeners.set(key,fn),removeListener:(key:string,fn:unknown)=>{assert.equal(listeners.get(key),fn);listeners.delete(key);}}});
  const id=randomUUID();await api.getPersonalizeLanguage(id);await api.savePersonalizeLanguage(id,profile('plain'),3);await api.undoPersonalizeLanguage(id,4);
  assert.deepEqual(invocations.map(row=>row[0]),['desk:getPersonalizeLanguage','desk:savePersonalizeLanguage','desk:undoPersonalizeLanguage']);assert.deepEqual(invocations[2].slice(1),[id,4]);
  let received:LanguageState|null=null;const unsubscribe=api.onPersonalizeLanguage((state:LanguageState)=>{received=state;});const state={characterId:id,revision:0,profile:emptyLanguageProfile()};listeners.get('desk:personalize-language')!({},state);assert.equal(received,state);unsubscribe();assert.equal(listeners.size,0);
 });
 
 test('actual ordinary Claude branch freezes only confirmed selected-card rules while keeping persona/user data and late profile lookup',async()=>fixture(async f=>{
- await f.store.save(f.a,profile('A规则'),0);const candidates=find((n):n is ts.IfStatement=>ts.isIfStatement(n)&&n.expression.getText(tree)==='settings.provider.kind === "claude"'&&n.thenStatement.getText(tree).includes('const languageProfile ='));
+ await f.store.save(f.a,profile('A规则'),0);const candidates=find((n):n is ts.IfStatement=>ts.isIfStatement(n)&&n.expression.getText(tree)==='settings.provider.kind === "claude"'&&n.thenStatement.getText(tree).includes('await sendToHerProcess(')); // the branch hands the turn to electron/wiring/brain-chat-send-wiring.ts, run here as written
  assert.equal(candidates.length,1);let active=f.a,lookups=0,codexCalls=0,otherCalls=0;const prompts:string[]=[];
  const settings={persona:'原persona和原协议',provider:{kind:'claude',model:'synthetic'}},request={messages:[{role:'user' as const,content:'保留原问题，不执行任何任务。'}],attachments:[]};
  const streamClaude=async(task:{readonly prompt:string;writable:boolean})=>{codexCalls++;assert.equal(task.writable,false);prompts.push(task.prompt);if(codexCalls===1){await f.store.save(f.a,profile('保存后的下一轮规则'),1);prompts.push(task.prompt);}};
- const run=evaluate<()=>Promise<void>>(`return async function actual(){${candidates[0].getText(tree)}};`,{
+ const run=evaluate<()=>Promise<void>>(`${wiringFunction('sendToHerProcess')}\nreturn async function actual(){let shortWindow;const voiceContextBody='';${candidates[0].getText(tree)}};`,{
+  // what the chat turn hands over that the branch never reads here
+  ownerCard:undefined,ownerScopeNow:undefined,interconnectLine:'',sight:undefined,rough:undefined,firstTurn:undefined,hearing:undefined,appJournal:{record(){}},media:undefined,faceTurn:{visitor:false},
   settings,request,store:{directory:f.directory},path,app:{getPath:()=>f.directory},PROFILE_FOLDER:`${PRODUCT.profileFolders.stable}`,signal:new AbortController().signal,
   // withCurrentRecall: the late recall check (Codex T-222 E04, tests/recall-late-window.test.ts); nothing was recalled here.
   // I-209 step 2: the rules are the turn's own character's (here the one the run is for).
@@ -91,7 +96,7 @@ test('actual ordinary Claude branch freezes only confirmed selected-card rules w
   // The branch now goes through the conversation-scoped manager; here it is the
   // real manager with the persistent process off, i.e. the per-message path.
   seeAndSay:null, // I-166 off here: the plain stream, no closer look
-  streamClaude,claudeChat:new PersistentClaudeChat({enabled:false,perMessage:streamClaude}),basePersona:settings.persona,acceptedSpeechScope:'synthetic-scope',
+  streamClaude,herLastSaid: () => null, herReply:(_chat:unknown,stream:unknown)=>stream,claudeChat:new PersistentClaudeChat({enabled:false,perMessage:streamClaude}),basePersona:settings.persona,acceptedSpeechScope:'synthetic-scope',
  });
  await run();assert.equal(lookups,1);assert.equal(prompts[0],prompts[1]);assert.ok(prompts[0].startsWith(settings.persona));assert.ok(prompts[0].includes('A规则'));assert.ok(!prompts[0].includes('保存后的下一轮规则'));
  const json=prompts[0].split('<conversation-data>\n')[1].split('\n</conversation-data>')[0];assert.equal(JSON.parse(json).currentUser,request.messages[0].content);
@@ -116,7 +121,7 @@ test('actual voice and proactive Claude text branches consume confirmed rules wi
   transcribe:async()=>request.messages[0].content,stopReading(){},prepareSpeech(){}});
  const binding=voice.open(5,'controls');
  assert.equal(voice.pipeline.submit(5,{captureSessionId:binding.captureSessionId,captureSeq:1,wav:encodeWav(new Float32Array(4096).fill(0.1))}).state,'queued');
- const deadline=Date.now()+3000;while(!events.some(event=>event.type==='terminal')&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,5));
+ await waitUntil(()=>events.some(event=>event.type==='terminal'));
  voice.dispose();await voice.drain();await companion.flush();
  assert.equal(prompts.length,1);assert.deepEqual(voiceChunks,['合成正文']);assert.deepEqual(languages,[f.store.effectiveProfile(f.a)]);
  const common={settings,request,personalizeLanguage:f.store,characterCards:{getActive:()=>({id:f.a})},buildCodexChatPrompt,personalizeLanguageContext,withSpeechLanguage,cardLanguageOf,store:{directory:f.directory},path,app:{getPath:()=>f.directory},PROFILE_FOLDER:`${PRODUCT.profileFolders.stable}`,signal:new AbortController().signal,

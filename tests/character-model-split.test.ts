@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { CharacterCardStore, PRESET_GENE_MODEL_ERROR } from '../electron/cards/character-cards';
+import * as links from '../electron/cards/character-model-link';
 import { MODEL_SPLIT_BACKUP, planCardForModel, readModelIdentity, splitCardFromModelAtStartup } from '../electron/cards/character-model-link';
 import { BUNDLED_CHARACTER_MODEL, defaultCharacterMoodTemplate, type CharacterDraft } from '../shared/cards/character-cards';
 import {
@@ -100,6 +101,74 @@ test('a model names itself: PMX local name (UTF-16 and UTF-8), then English name
   assert.equal(minimal.description, 'Alice，住在用户桌面上的伙伴。');
   assert.deepEqual([minimal.personality, minimal.scenario, minimal.greeting, minimal.examples, minimal.systemPrompt], ['', '', '', '', '']);
   assert.deepEqual(minimal.mood, defaultCharacterMoodTemplate());
+});
+
+test('a move needs the only byte match, an absent old path, and a second check at commit', async () => {
+  await withDirectory(async directory => {
+    const cards = await freshStore(directory), gene = cards.getActive();
+    const file = await modelFile(directory, 'first', 'old.pmx', 'Alice');
+    const alice = await cards.adoptModel({ kind: 'create', name: 'Alice' }, { modelPath: file, modelName: 'old.pmx' });
+    await cards.activate(gene.id);
+    const next = await modelFile(directory, 'second', 'new.pmx', 'Alice');
+    const identity = await readModelIdentity(next, { bundled: false });
+    const restarted = new CharacterCardStore(directory, 'legacy persona');
+    await restarted.load({ preinstalledGene: true });
+    assert.equal((await planCardForModel(restarted, identity))?.kind, 'create');
+    await rm(file);
+    const different = await modelFile(directory, 'third', 'new.pmx', 'Alice', 'New Alice');
+    assert.equal((await planCardForModel(restarted, await readModelIdentity(different, { bundled: false })))?.kind, 'create');
+    const move = await planCardForModel(restarted, identity);
+    assert.deepEqual(move, { kind: 'bind', id: alice.id, movedFrom: file });
+    const owners = restarted.modelCards(true), digest = owners.find(owner => owner.id === alice.id)?.modelDigest;
+    assert.equal(await links.movedCard([...owners, { id: 'legacy', name: 'Old', modelPath: file }], digest), null);
+    const link = { modelPath: next, modelName: 'new.pmx' };
+    await writeFile(file, 'old path returned');
+    await assert.rejects(restarted.adoptModel(move!, link));
+    assert.equal(restarted.getActive().id, gene.id);
+    await rm(file);
+    await restarted.adoptModel(move!, link);
+    assert.equal(restarted.getActive().id, alice.id);
+    assert.equal(restarted.getActive().modelPath, next);
+    assert.equal(restarted.publicState().cards.length, 2);
+    assert.ok(!JSON.stringify(restarted.publicState()).includes('modelDigest'));
+    assert.equal(await planCardForModel(restarted, identity), null);
+    assert.equal((await planCardForModel(restarted, await bundledIdentity()))?.kind, 'switch');
+  });
+});
+
+test('after an older version gave the card another model, the bytes it had before do not bring it back', async () => {
+  await withDirectory(async directory => {
+    const cards = await freshStore(directory), gene = cards.getActive();
+    const file = await modelFile(directory, 'first', 'old.pmx', 'Alice'), other = await modelFile(directory, 'other', 'other.pmx', 'Bea');
+    const alice = await cards.adoptModel({ kind: 'create', name: 'Alice' }, { modelPath: file, modelName: 'old.pmx' });
+    await cards.activate(gene.id);
+    // The older version writes the new path and gives back the fields it does not know as they were.
+    const saved = path.join(directory, 'characters.json'), record = JSON.parse(await readFile(saved, 'utf8'));
+    const card = record.cards.find((one: { id: string }) => one.id === alice.id);
+    assert.ok(card.modelDigest);
+    card.modelPath = other; card.modelName = 'other.pmx';
+    await writeFile(saved, JSON.stringify(record));
+    const next = new CharacterCardStore(directory, 'legacy persona');
+    await next.load({ preinstalledGene: true });
+    await rm(other); await rm(file);
+    const moved = await modelFile(directory, 'second', 'new.pmx', 'Alice');
+    assert.equal((await planCardForModel(next, await readModelIdentity(moved, { bundled: false })))?.kind, 'create');
+  });
+});
+
+test('two missing copies or an unreadable old location do not authorize a move', async () => {
+  await withDirectory(async directory => {
+    const cards = await freshStore(directory);
+    for (const name of ['A', 'B']) {
+      const file = await modelFile(directory, name, 'old.pmx', 'Alice');
+      await cards.adoptModel({ kind: 'create', name }, { modelPath: file, modelName: 'old.pmx' });
+      await rm(file);
+    }
+    const file = await modelFile(directory, 'C', 'new.pmx', 'Alice');
+    assert.equal((await planCardForModel(cards, await readModelIdentity(file, { bundled: false })))?.kind, 'create');
+    assert.equal(await links.absentModel(file, async () => { throw Object.assign(new Error('fixture'), { code: 'EACCES' }); }), false);
+    assert.equal(await links.movedCard(cards.modelCards(), undefined), null);
+  });
 });
 
 test('rule 3, then rule 1 both ways: a new model gets its own card; loading Gene again switches back to the Gene card', async () => {

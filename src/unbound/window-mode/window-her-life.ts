@@ -28,6 +28,8 @@ export interface WindowHerLifeExtras {
   reactionHoldsBody: boolean;
   /** The game, an offer or her reach holds her arms (window-games.ts armsHeld; a pull is already the user here). */
   armsHeld: boolean;
+  /** She is jealous or curious (I-312): her hands and her back say that, no hand goes to her chin (shared/behaviors/wants-you wantsHoldsBody). */
+  wish?: boolean;
 }
 
 /**
@@ -38,7 +40,7 @@ export function windowHerLifeGates(base: HerLifeStageGates, extra: WindowHerLife
   return {
     expressive: base.expressive,
     engaged: base.engaged,
-    bodyOwned: base.bodyOwned || extra.reactionHoldsBody || extra.armsHeld,
+    bodyOwned: base.bodyOwned || extra.reactionHoldsBody || extra.armsHeld || extra.wish === true,
     asleep: base.asleep,
     posture: base.posture,
   };
@@ -64,7 +66,8 @@ export function windowHerLifeLoader(source: {
       const resource = await source.resolve(id, token);
       if (!current() || resource?.motionId !== id || typeof resource.url !== 'string' || source.unfit(resource.sha256)) return null;
       const clip = await source.load(resource.url, mesh);
-      return current() ? clip : null;
+      // The first parse may have just scored this motion for her skeleton.
+      return current() && !source.unfit(resource.sha256) ? clip : null;
     } catch { return null; }
   };
 }

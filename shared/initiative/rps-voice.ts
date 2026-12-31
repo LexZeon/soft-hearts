@@ -163,7 +163,7 @@ export function rpsMomentWords(moment: RpsMoment): string {
     if (round.outcome === 'draw' && moment.earlier.at(-1)?.outcome === 'draw') lines.push('已经连着平了两次。');
     if (round.reaction === 'habit' && moment.habit) lines.push(`你早就看出用户爱出${RPS_HAND_WORDS[moment.habit]}，这次被你猜中了。`);
     if (round.reaction === 'tease' && round.tease)
-      lines.push(`你输了这一局，但想逗逗用户：先一本正经地说自己其实出的是${RPS_HAND_WORDS[round.tease]}，紧接着笑着承认是骗人的、用户赢了，两句连成一句话说。`);
+      lines.push(`你输了这一局，心里想逗逗用户。你出的是${RPS_HAND_WORDS[round.her]}。你开口的时候，屏幕上你的手会先比成${RPS_HAND_WORDS[round.tease]}，过一会儿变回${RPS_HAND_WORDS[round.her]}；这些用户都看得见。${RPS_HAND_WORDS[round.tease]}赢得了用户的${RPS_HAND_WORDS[round.user]}，所以那一小会儿看上去像是你赢了。`);
   }
   if (moment.kind === 'final')
     lines.push(moment.result === 'her' ? `这一场你赢了（${moment.score.her} 比 ${moment.score.user}）。` : moment.result === 'user'
@@ -196,8 +196,8 @@ export function rpsVoicePrompt(input: RpsVoicePromptInput): string {
     (input.language ?? '').trim(),
     `【这一刻】这不是用户在打字和你说话：${playing}，你此刻的心情：${feeling}${tired}。\n${rpsMomentWords(input.moment)}`,
     proactiveSpokenOnly(input.speechLanguage), // I-178: no chat block here (this line answers the round just played), but the same sentence as every line she volunteers
-    `你会对用户说什么？像平时和用户说话那样，用你自己的口吻，一句很短的话（${RPS_VOICE_MAX} 字以内），称呼用户用"你"；`
-      + '可以得意、嘴硬、不服气或逗用户，忠于你的性格。也可以什么都不说。\n'
+    // Only what the program needs of the answer (parseRpsVoice throws away a longer line, "用户", brackets): how she sounds is hers.
+    `你会对用户说什么？也可以什么都不说。要说就是一行话，${RPS_VOICE_MAX} 字以内，称呼用户用"你"。\n`
       + '只输出一个 JSON 对象：{"text":"你要说的话"}；不想说就输出 {"text":""}。text 只有一行，不用括号、动作描写或表情符号说明。',
   ].filter(Boolean).join('\n\n');
 }

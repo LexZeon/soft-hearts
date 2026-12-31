@@ -36,8 +36,8 @@ const SEGMENTS: readonly { slot: StandardBone; to: StandardBone | 'thighs' }[] =
 ];
 export const BODY_COLLIDER_BONES: readonly StandardBone[] = SEGMENTS.map(segment => segment.slot);
 
-/** The capsule of one of her leg bones (or null when the model has no such bone), in that bone's space, file metres. */
-export function measureBodyCollider(slot: StandardBone, model: { bone(slot: StandardBone): Bone | undefined; meshes: readonly SkinnedMesh[] }, swinging: ReadonlySet<Object3D>): RigCollider | null {
+/** The capsule of one of her leg bones (or null when the model has no such bone), its ends in that bone's space (`unit` of it: a metre), its radius in metres. */
+export function measureBodyCollider(slot: StandardBone, model: { bone(slot: StandardBone): Bone | undefined; meshes: readonly SkinnedMesh[] }, swinging: ReadonlySet<Object3D>, unit = 1): RigCollider | null {
   const segment = SEGMENTS.find(entry => entry.slot === slot), bone = model.bone(slot);
   if (!segment || !bone) return null;
   bone.updateWorldMatrix(true, false);
@@ -47,16 +47,16 @@ export function measureBodyCollider(slot: StandardBone, model: { bone(slot: Stan
     const left = local(model.bone('legLeft')), right = local(model.bone('legRight'));
     if (left && right) { a = left; b = right; } else b = left ?? right;
   } else b = local(model.bone(segment.to));
-  if (!b) b = new Vector3(0, -0.3, 0);
+  if (!b) b = new Vector3(0, -0.3 * unit, 0);
   // Her leg is the innermost layer round the bone: each primitive's own radius, the smallest of those with enough vertices (a coat
   // skinned partly to her thigh is a layer outside her skin and legwear).
   const layers = ownDistances(bone, model.meshes, swinging, a, b), total = layers.reduce((sum, layer) => sum + layer.length, 0);
   const radii = layers.filter(layer => layer.length >= Math.max(MIN_VERTICES, total * LAYER_SHARE)).map(layer => quantile(layer, RADIUS_COVER));
-  const radius = radii.length ? Math.min(...radii) : Math.max(0.02, a.distanceTo(b) * FALLBACK_SHARE);
+  const radius = radii.length ? Math.min(...radii) / unit : Math.max(0.02, a.distanceTo(b) / unit * FALLBACK_SHARE);
   return { bone, offset: a, tail: b, radiusM: Math.max(0.01, radius), added: true };
 }
 
-/** Per primitive: distances (bone space: file metres) from the segment ab to each vertex her bone weighs most on; clothes that swing left out. */
+/** Per primitive: distances (bone space) from the segment ab to each vertex her bone weighs most on; clothes that swing left out. */
 function ownDistances(bone: Bone, meshes: readonly SkinnedMesh[], swinging: ReadonlySet<Object3D>, a: Vector3, b: Vector3): number[][] {
   const out: number[][] = [], v = new Vector3(), near = new Vector3(), toBone = new Matrix4();
   for (const mesh of meshes) {

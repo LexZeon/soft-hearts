@@ -140,6 +140,21 @@ function entry(region: CrisisRegion, language: CardLanguage): CrisisCardEntry {
     emergency: language === 'zh' ? `有立即的危险：${line.emergency}` : `Immediate danger: ${line.emergency}` };
 }
 
+/**
+ * What she is told of the numbers on that card, so that what she says and what the card shows can never be two things: the same region, the same entry, the same
+ * words. Facts only, nothing about how to speak (I-309). The region is a setting of this computer; its user may be travelling. A region that could not be read,
+ * or that has no verified line: said so, and no number (docs/claude/2026-12-28-right-number.md).
+ */
+export function helpHereLine(region: CrisisRegion, language: CardLanguage = 'zh'): string {
+  const { regionName, name, number, emergency } = entry(region, language);
+  if (number === null) return language === 'zh'
+    ? `【求助信息卡上的电话】这台电脑设置的地区：没读到，或者不在号码表里。那里的号码软件不知道，卡上写的是「${emergency}」。`
+    : `[Phone numbers on the help card] Region set on this computer: could not be read, or not in the list. The app does not know the numbers there; the card says "${emergency}".`;
+  return language === 'zh'
+    ? `【求助信息卡上的电话】这台电脑设置的地区：${regionName}。${emergency}。${name}：${number}。地区是电脑上的设置，人不一定正在那里。`
+    : `[Phone numbers on the help card] Region set on this computer: ${regionName}. ${emergency}. ${name}: ${number}. The region is a setting of the computer; the person may be somewhere else.`;
+}
+
 /** What the card shows for this region: its line first, then the others (mainland China's only for 'CN'). */
 export function crisisCardModel(region: CrisisRegion, language: CardLanguage = 'zh'): CrisisCardModel {
   const others = CRISIS_LINES.filter(line => line.region !== region && (line.region !== 'CN' || region === 'CN')).map(line => entry(line.region, language));

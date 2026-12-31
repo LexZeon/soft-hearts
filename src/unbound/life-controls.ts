@@ -7,6 +7,7 @@
 import type { UnboundControlPatch, UnboundControlView } from '../../shared/unbound/scene';
 import { LIFE_KNOB_RANGES, LIFE_KNOB_WORDS, type LifeKnobs } from '../../shared/unbound/life/mood-read';
 import type { LifeView } from '../../shared/unbound/life/view';
+import { uiText } from '../foundation/ui-language';
 
 const GAZE_WORDS: Record<LifeView['gaze'], string> = { peek: '凑过来的那一段', user: '你（你在和她互动）', facing: '你（你看着她，她看回来）', action: '她手上的小事', free: '没人管（走路、平常）' };
 
@@ -32,12 +33,12 @@ export class LifeControls {
 
   constructor(private readonly doc: Document, private readonly send: (patch: UnboundControlPatch) => Promise<void>) {
     this.root = doc.createElement('fieldset'); this.root.className = 'unbound-life';
-    const legend = doc.createElement('legend'); legend.textContent = '她自己的生活（第 4 步）';
+    const legend = doc.createElement('legend'); legend.textContent = uiText('她自己的生活（第 4 步）');
     const hint = doc.createElement('p');
     hint.textContent = '她自己换位置、换重心、回头看你、待机里停一下；凑过来也归这里排队。多久一次由她的心情和你在做什么定（下面是起点数字，只在这次运行有效）。“快进”把她的一天压成 6 分钟：你在忙、你停下来、她困了、平常，各一段。有了这里，凑过来的“每小时最多”改由心情给。';
     this.line = doc.createElement('output'); this.line.style.display = 'block';
     this.actions = doc.createElement('div');
-    this.fast = doc.createElement('button'); this.fast.type = 'button'; this.fast.textContent = '快进她的一天';
+    this.fast = doc.createElement('button'); this.fast.type = 'button'; this.fast.textContent = uiText('快进她的一天');
     this.fast.addEventListener('click', () => void this.send({ lifeFast: this.fast.dataset.on !== '1' }));
     const knobBox = doc.createElement('div');
     for (const key of Object.keys(LIFE_KNOB_RANGES) as (keyof LifeKnobs)[]) {
@@ -69,7 +70,7 @@ export class LifeControls {
       button.disabled = view.state !== 'unbound' || !!life.running;
     }
     this.fast.dataset.on = life.fastForward ? '1' : '0';
-    this.fast.textContent = life.fastForward ? '停止快进' : '快进她的一天';
+    this.fast.textContent = uiText(life.fastForward ? '停止快进' : '快进她的一天');
     this.fast.disabled = view.state !== 'unbound';
     for (const [key, input] of this.knobs) if (input.ownerDocument.activeElement !== input) input.value = String(life.knobs[key]);
   }

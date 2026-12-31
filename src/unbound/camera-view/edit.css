@@ -1,0 +1,19 @@
+/* I-271: 「调镜头」 in full screen: four corners round her and a small card beside her. */
+.unbound-camera-frame { position: absolute; left: 0; top: 0; box-sizing: border-box; pointer-events: none; }
+.unbound-camera-frame[hidden], .unbound-camera-card[hidden] { display: none; }
+.unbound-camera-frame i { position: absolute; width: 22px; height: 22px; border: 0 solid var(--sh-accent); opacity: .75; filter: drop-shadow(0 0 1.5px var(--sh-shade)); transition: opacity .15s; }
+.unbound-camera-frame.held i { opacity: 1; }
+.unbound-camera-frame .tl { left: 0; top: 0; border-width: 2.5px 0 0 2.5px; border-top-left-radius: 9px; }
+.unbound-camera-frame .tr { right: 0; top: 0; border-width: 2.5px 2.5px 0 0; border-top-right-radius: 9px; }
+.unbound-camera-frame .bl { left: 0; bottom: 0; border-width: 0 0 2.5px 2.5px; border-bottom-left-radius: 9px; }
+.unbound-camera-frame .br { right: 0; bottom: 0; border-width: 0 2.5px 2.5px 0; border-bottom-right-radius: 9px; }
+.unbound-camera-card { position: absolute; left: 0; top: 0; box-sizing: border-box; width: 188px; min-height: 232px; padding: 12px; display: flex; flex-direction: column; gap: 8px; z-index: 5;
+  border-radius: var(--sh-radius-l); border: 1px solid var(--sh-line); background: var(--sh-surface); box-shadow: var(--sh-shadow-s); color: var(--sh-text); font: 12.5px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; user-select: none; }
+.unbound-camera-card b { font-size: 13.5px; font-weight: 600; }
+.unbound-camera-card ul { margin: 0; padding: 0; list-style: none; color: var(--sh-muted); font-size: 11.5px; line-height: 1.65; }
+.unbound-camera-card .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: auto; }
+.unbound-camera-card button { border: 0; border-radius: 10px; padding: 5px 4px; font: inherit; color: var(--sh-text); background: var(--sh-raise); cursor: pointer; }
+.unbound-camera-card button:hover { background: var(--sh-hover-solid); }
+.unbound-camera-card button.done { background: var(--sh-accent); color: var(--sh-on-accent); }
+.unbound-camera-later { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); padding: 7px 14px; border-radius: 14px; font-size: 13px; color: var(--sh-text); border: 1px solid var(--sh-line); background: var(--sh-surface); box-shadow: var(--sh-shadow-s); pointer-events: none; }
+.unbound-camera-later[hidden] { display: none; }

@@ -1,3 +1,4 @@
+import { previewFeedback, PreviewReplies } from './preview-feedback';
 import { uiTemplate, uiText } from '../foundation/ui-language';
 import { EXPRESSION_RECIPES, EXPRESSION_RECIPE_NAMES, type ExpressionPreviewResult, type ExpressionRecipe, type ExpressionSupport } from '../../shared/stage/expression-preview';
 
@@ -31,7 +32,12 @@ export class ExpressionPreviewButtons {
   private readonly buttons = new Map<ExpressionRecipe, HTMLButtonElement>();
   private readonly status: HTMLOutputElement;
   private readonly play: ((recipe: ExpressionRecipe) => Promise<ExpressionPreviewResult>) | null;
+  private readonly replies = new PreviewReplies();
+  private readonly unwatch: () => void;
   private busy = false;
+  private refreshTimer: ReturnType<typeof setInterval> | undefined;
+  private readonly onRefresh = () => this.refresh();
+  private disposed = false;
   /** The status line shows a "why it cannot" reason (cleared once it no longer holds). */
   private reasonShown = false;
 
@@ -51,17 +57,32 @@ export class ExpressionPreviewButtons {
     this.status = document.createElement('output'); this.status.className = 'expression-preview-status'; this.status.setAttribute('role', 'status');
     root.append(this.status);
     this.play = hooks.play ?? defaultPlay();
+    this.unwatch = previewFeedback.watch(() => {
+      this.busy = false; this.reasonShown = false; this.setStatus(''); this.refresh();
+    });
     // The model can change at any time: look again whenever the user comes near the buttons.
     if (typeof root.addEventListener === 'function') {
-      root.addEventListener('pointerenter', () => this.refresh());
-      root.addEventListener('focusin', () => this.refresh());
+      root.addEventListener('pointerenter', this.onRefresh);
+      root.addEventListener('focusin', this.onRefresh);
     }
     // ...and every 1.5 s while shown (a model that finishes loading after the panel was built must not leave the buttons grey).
     if (typeof setInterval === 'function') {
-      const timer = setInterval(() => { if (root.isConnected !== false) this.refresh(); }, 1_500);
-      (timer as { unref?: () => void }).unref?.();
+      this.refreshTimer = setInterval(() => { if (root.isConnected !== false) this.refresh(); }, 1_500);
+      (this.refreshTimer as { unref?: () => void }).unref?.();
     }
     this.refresh();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true; this.unwatch();
+    if (this.refreshTimer !== undefined) {
+      clearInterval(this.refreshTimer);
+      this.refreshTimer = undefined;
+    }
+    this.root.removeEventListener?.('pointerenter', this.onRefresh);
+    this.root.removeEventListener?.('focusin', this.onRefresh);
+    for (const button of this.buttons.values()) button.onclick = null;
   }
 
   private support(recipe: ExpressionRecipe): ExpressionSupport | null {
@@ -70,6 +91,7 @@ export class ExpressionPreviewButtons {
 
   /** Greys out a recipe this model has nothing for (with the reason as its tooltip). */
   refresh(): void {
+    if (this.disposed) return;
     const reasons: string[] = [];
     for (const [recipe, button] of this.buttons) {
       const support = this.support(recipe);
@@ -88,16 +110,18 @@ export class ExpressionPreviewButtons {
     if (!this.play || this.busy) return;
     const support = this.support(recipe);
     if (support && !support.usable) { this.refresh(); return; }
+    const current = this.replies.issue();
     this.busy = true; this.refresh();
     try {
       const result = await this.play(recipe);
+      if (!current()) return;
       const line = support ? supportText(support) : uiTemplate`${uiText(EXPRESSION_RECIPE_NAMES[recipe])}：已发给桌面上的她。`;
       this.setStatus(result.petVisible ? line : `${line} · ${uiText('桌宠现在没显示，显示后再试。')}`);
-    } catch { this.setStatus(uiText('预览没发出去，请再试一次。')); }
-    finally { this.reasonShown = false; this.busy = false; this.refresh(); }
+    } catch { if (current()) this.setStatus(uiText('预览没发出去，请再试一次。')); }
+    finally { if (current()) { this.reasonShown = false; this.busy = false; this.refresh(); } }
   }
 
-  private setStatus(text: string): void { if (this.status.textContent !== text) this.status.textContent = text; }
+  private setStatus(text: string): void { if (!this.disposed && this.status.textContent !== text) this.status.textContent = text; }
 }
 
 export interface PreviewCardDeps {
@@ -112,13 +136,16 @@ export interface PreviewCardDeps {
  * on every window (the companion first of all), instead of the old Gene-only host lease. Its footnote names what shows.
  */
 export function bindPreviewCardButtons(deps: PreviewCardDeps): void {
+  const replies = new PreviewReplies();
   const play = async (recipe: ExpressionRecipe) => {
+    const current = replies.issue();
     try {
       const support = deps.support(recipe);
       if (!support.usable) { deps.status(supportText(support)); return; }
       const result = await deps.play(recipe);
+      if (!current()) return;
       deps.status(result.petVisible ? supportText(support) : `${supportText(support)} · ${uiText('桌宠现在没显示，显示后再试。')}`);
-    } catch (error) { deps.error(String(error)); }
+    } catch (error) { if (current()) deps.error(String(error)); }
   };
   const surprise = deps.button('surprise-preview'), shy = deps.button('shy-preview');
   if (surprise) surprise.onclick = () => void play('surprise');

@@ -98,6 +98,11 @@ export function programActivity(exe: unknown): ScreenActivity | 'look' | null {
   return 'look';
 }
 
+/** Programs made for calls and meetings (a verdict of "meeting" holds on while one stays in front: presence.ts). Not WeChat or QQ: chat all day.
+ * Teams, Feishu, DingTalk and WeCom are chatted in all day too; there it is presence.ts's meetingHoldMinutes that lets go. */
+const CALL_PROGRAMS: ReadonlySet<string> = new Set(['zoom', 'wemeetapp', 'voovmeetingapp', 'teams', 'ms-teams', 'ciscocollabhost', 'webexhost', 'skype', 'feishu', 'lark', 'dingtalk', 'wxwork']);
+export function isCallProgram(key: string): boolean { return CALL_PROGRAMS.has(key); }
+
 /** The table, for the record and tests (name → activity). */
 export function programTable(): Readonly<Record<string, ScreenActivity | 'look'>> { return TABLE; }
 

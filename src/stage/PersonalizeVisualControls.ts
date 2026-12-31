@@ -123,7 +123,7 @@ export class PersonalizeVisualControls {
         result=await this.options.api.saveVisualBehavior({sessionId:state.id,revision:state.revision,savedRevision:state.savedRevision,previewId:preview.id,previewToken:preview.token});
       }
       if(action==='disable'||action==='undo'){
-        if(!this.confirm(`${action==='disable'?uiText('停用已保存行为'):uiText('恢复上次确认版本')}：${card.name} (${card.id})？`)){this.notice=uiText('未更改。');return;}
+        if(!this.confirm(uiText('{0}：{1} ({2})？', action==='disable'?uiText('停用已保存行为'):uiText('恢复上次确认版本'), card.name, card.id))){this.notice=uiText('未更改。');return;}
         result=await this.options.api.changeVisualBehavior({sessionId:state.id,revision:state.revision,kind:action});
       }
       if(action==='remove'){this.close();this.notice=uiText('临时图片和制作上下文已移除；已保存行为保留。');this.render();return;}
@@ -169,7 +169,7 @@ export class PersonalizeVisualControls {
   private render(fields=false):void{
     if(this.disposed)return;const state=this.state,draft=this.draft(),locked=!this.card||this.locked,study=state?.study;
     this.target.textContent=this.card?uiTemplate`目标卡：${this.card.name} · ${this.card.id}`:uiText('请先保存并启用一张角色卡。');
-    this.purpose.textContent=state?`${state.connectionLabel} · ${state.imageSupported?uiText('图片能力已确认'):uiText('图片能力尚未确认，不能研究')} · ${state.targetSupported?uiText('当前模型已审眉眼可用'):uiText('当前模型待适配，不启用假映射')}。`:uiText('选图不会外发；只有每次明确研究才提交当前素材。');
+    this.purpose.textContent=state?uiText('{0} · {1} · {2}。', state.connectionLabel, state.imageSupported?uiText('图片能力已确认'):uiText('图片能力尚未确认，不能研究'), state.targetSupported?uiText('当前模型已审眉眼可用'):uiText('当前模型待适配，不启用假映射')):uiText('选图不会外发；只有每次明确研究才提交当前素材。');
     const preview=state?.material?.previewDataUrl;this.image.hidden=!preview;
     this.image.src=preview&&preview.length<=220_000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(preview)?preview:'';
     if(fields){this.label.value=draft?.label??'';this.strength.value=String(draft?.strength??0.34);
@@ -186,8 +186,8 @@ export class PersonalizeVisualControls {
     this.buttons.get('undo')!.disabled=blocked||!state?.saved.previous;
     this.buttons.get('remove')!.disabled=locked||this.busy||!state?.material;
     const visible:Record<string,string>={visible:uiText('可见'),occluded:uiText('遮挡'),outside_frame:uiText('画外'),ambiguous:uiText('不确定')};
-    this.report.textContent=study?[uiText('模型观察候选（不是人工真值）'),...study.observations.map(row=>`${row.region==='eye'?uiText('眼睛'):uiText('眉毛')} · ${uiText(visible[row.visibility])}：${row.description}`),
-      uiText('候选解释（不自动选择表情）'),...study.inferences.map(row=>`${row.label}：${row.rationale}${row.unknown?uiTemplate`；未知：${row.unknown}`:''}`),uiText('需要你解释的问题'),...study.questions,
+    this.report.textContent=study?[uiText('模型观察候选（不是人工真值）'),...study.observations.map(row=>uiText('{0} · {1}：{2}', row.region==='eye'?uiText('眼睛'):uiText('眉毛'), uiText(visible[row.visibility]), row.description)),
+      uiText('候选解释（不自动选择表情）'),...study.inferences.map(row=>uiText('{0}：{1}{2}', row.label, row.rationale, row.unknown?uiTemplate`；未知：${row.unknown}`:'')),uiText('需要你解释的问题'),...study.questions,
       study.insufficient?uiTemplate`证据不足：${study.insufficient}`:''].filter(Boolean).join('\n'):'';
     this.status.textContent=state?.saved.storageError||this.notice;
     const expression=state?.expression,recipe=expression?.recipe,textBlocked=locked||this.busy||!expression?.available;

@@ -21,7 +21,7 @@ export interface ElectronPoseOptions {
   directory: string;
   developerMode(): boolean;
   publish(view: PoseSensingView): void;
-  disableCamera(): void;
+  disableCamera(gaveUp?: 'device' | 'failed'): void;
   promptRaised(owner: 'controls' | 'pet'): void;
   trayChanged(sensing: boolean): void;
   onSignal?(signal: PoseSignal): void;

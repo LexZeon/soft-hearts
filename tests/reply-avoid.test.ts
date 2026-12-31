@@ -230,3 +230,18 @@ test('the real reply window: she walks across the display mid-reply: one side, a
   f.reply.update({ text: '又来一条。', state: 'streaming', anchor: here });
   assert.equal(f.child().sent.at(-1)!.layout.side, 'right', 'the one after, back at the left edge, takes the right');
 });
+
+test('the real reply window: the side it stepped to for the control window is not what the next reply takes', async t => {
+  const f = hostFixture(t);
+  // A control window over everything right of her mouth: no place on today's side clears it, only the other side does (LOCK_PENALTY).
+  let control: ReplyBounds | null = { x: f.owner.bounds.x + anchor.x, y: 0, width: area.width, height: area.height };
+  f.reply.setAvoidSource(() => control);
+  f.reply.update({ text: '这一条为了让开控制窗口换到另一边。', state: 'complete', anchor: { ...anchor } });
+  await tick();
+  assert.equal(f.child().sent.at(-1)!.layout.side, 'left', 'stepped aside');
+  // That reply goes and the control window is closed: the next one is back on today's side.
+  f.reply.update({ state: 'hidden' });
+  control = null;
+  f.reply.update({ text: '下一条。', state: 'complete', anchor: { ...anchor } });
+  assert.equal(f.child().sent.at(-1)!.layout.side, 'right');
+});

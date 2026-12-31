@@ -43,8 +43,10 @@ export const ENGLISH_JOURNAL_SENSES_UI_COPY: Readonly<Record<string, string>> = 
   '你们对视了一会儿，她心里暖了一点': 'You looked at each other for a moment; she felt a little warmer', '和你对上眼，她害羞地躲开了一下': 'Your eyes met and she looked away shyly for a moment',
   '你转过来朝着她': 'you turned toward her', '你离开了': 'you left', '你转开了': 'you turned away', '姿势识别关了': 'posture sensing was turned off',
   '和你对视了一会儿，觉得亲近了些': 'Looked at each other for a moment and felt a little closer',
+  '你把话收了回去，后来还是开口了，觉得亲近了些': 'You had put your words away and spoke after all; felt a little closer',
   // I-087 hold hands, pinky promise, high five (shared/behaviors/hands/)
   '和你牵了手，心里安稳了些': 'Held hands with you and felt calmer', '和你击了掌，挺开心的': 'Gave you a high five and felt happy',
+  '分开前你碰了碰她的手，她心里踏实': 'You met her hand before you parted, and she felt settled', '你一回来就接上了她的手，她很开心': 'You met her hand as soon as you were back, and she was glad',
   '你们第一次牵了手': 'You held hands for the first time',
   // I-189 what the local pose signals were used for (shared/behaviors/pose-uses/journal.ts)
   '本机姿势：你转开或走开时她的朗读': 'Local pose: her reading while you turned or walked away', '本机姿势：通话里你侧过脸说话': 'Local pose: you spoke with your face turned in a call',
@@ -53,4 +55,14 @@ export const ENGLISH_JOURNAL_SENSES_UI_COPY: Readonly<Record<string, string>> = 
   '停在一句说完的地方': 'paused where a sentence ended', '你转回来，接着念': 'you turned back; she went on', '你一直没回来，后面的只留在气泡里': 'you did not come back; the rest stayed in her bubble',
   '不算插她的话': 'not taken as talking over her', '点头，作为回答发了过去': 'a nod, sent as your answer', '摇头，作为回答发了过去': 'a shake, sent as your answer',
   '告诉了她（只是资料）': 'told to her (information only)', '认出来了，但这会儿没发': 'recognised, but not sent right then', '{0}，约 {1} 秒': '{0}, about {1} s',
+  // I-313 (shared/foundation/mood-moments.ts): worried for you, and then not so much
+  '她心里沉沉的，放不下': 'Her heart was heavy and would not let go', '心里沉沉的，放不下': 'her heart was heavy and would not let go', '她的心一直提着，放不下来': 'Her heart was in her mouth', '心一直提着，放不下来': 'her heart was in her mouth',
+  '她心里松下来了': 'Her heart was lighter', '心里松下来了': 'her heart was lighter', '她心里有点沉': 'Her heart was a little heavy', '心里有点沉': 'her heart was a little heavy',
+  // I-306 (shared/foundation/mood-moments.ts): a watch together, her own things, her window flung about
+  '和你一起看了好一会儿，心里很满足': 'Watched with you for a good while and felt content', '和你一起看了好一会儿': 'watched with you for a good while',
+  '自己哼了会儿歌，舒服了些': 'Hummed to herself for a bit and felt nicer', '自己哼了会儿歌': 'hummed to herself for a bit',
+  '发了会儿呆，松快了些': 'Daydreamed for a bit and felt lighter', '自己发了会儿呆': 'daydreamed for a bit',
+  '看到了新的东西，觉得有点意思': 'Something new caught her eye', '看到了新的东西': 'saw something new', // I-107
+  '想了会儿事情，心里挺充实': 'Thought things over for a bit and felt full', '自己想了会儿事情': 'thought things over for a bit',
+  '被猛地甩了几下，吓了一跳': 'Was flung about and got a fright', '被猛地甩了几下': 'was flung about',
 };

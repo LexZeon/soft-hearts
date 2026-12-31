@@ -174,12 +174,11 @@ test('deleting a note removes its keywords: nothing finds it any more, and the f
   assert.equal(index.size, 0);
 });
 
-test('matching is fast: a thousand notes in a few milliseconds', () => {
+test('matching works among a thousand notes', () => {
   const index = new KeywordIndex();
   for (let i = 0; i < 1000; i++) index.set(`n${i}`, 'chat', T0 - i * DAY / 10, [kw(`词语${i}号`, 'topic', 0.5), kw(`人物${i}`, 'person', 0.9), kw(`地方${i}处`, 'place', 0.6)]);
-  const started = performance.now();
-  for (let i = 0; i < 20; i++) index.match(['还记得人物77和地方88处吗', '昨天', '好的'], T0);
-  assert.ok((performance.now() - started) / 20 < 25, 'under 25 ms per message even on a slow machine');
+  const found = index.match(['还记得人物77和地方88处吗', '昨天', '好的'], T0).map(item => item.noteId);
+  assert.ok(found.includes('n77') && found.includes('n88'), found.join());
 });
 
 test('the index file round-trips, and a damaged or foreign file is just an empty index', () => {
@@ -270,11 +269,11 @@ test('forgetting removes the notes, their keywords and the screenshots, and leav
     await screenshots.put('other', 'o1', FRAME, T0);
     await notes.forget('char-a');
     assert.deepEqual(await notes.list('char-a'), []);
-    assert.equal(await screenshots.get('char-a', 'f1'), null);
+    assert.equal((await screenshots.stats()).files, 1);
     const index = await keywords.load('char-a');
     assert.deepEqual([index.size, index.has('chat:1')], [1, true]);
     assert.equal((await notes.list('other')).length, 1);
-    assert.equal(await screenshots.get('other', 'o1'), FRAME);
+    assert.ok((await tree(dir)).includes(path.join('watch-screens', characterKey('other'), `${T0}_o1.frame`)));
     const files = (await tree(dir)).filter(file => file.includes(characterKey('char-a')));
     assert.deepEqual(files, [path.join('memory-keywords', `${characterKey('char-a')}.json`)]);
   });
@@ -286,10 +285,11 @@ test('screenshots live for the configured time and not a minute longer', async (
     const { screenshots } = stores(dir, clock);
     assert.equal(await screenshots.put('c', 's1', FRAME, T0), true);
     clock.now = T0 + 29 * MIN;
-    assert.equal(await screenshots.get('c', 's1'), FRAME);
+    assert.equal(screenshots.betweenSweeps(), 0);
+    assert.equal((await screenshots.stats()).files, 1);
     clock.now = T0 + 30 * MIN;
-    assert.equal(await screenshots.get('c', 's1'), null);
-    assert.deepEqual(await tree(dir), [], 'an expired frame is deleted when it is asked for');
+    assert.equal(screenshots.betweenSweeps(), 1);
+    assert.deepEqual(await tree(dir), [], 'the first tick at expiry removes the file');
   });
 });
 
@@ -303,7 +303,7 @@ test('sweeping deletes expired frames in every character\'s folder and keeps the
     await screenshots.put('a', 'young', FRAME, clock.now);
     clock.now = T0 + 40 * MIN;
     assert.equal(await screenshots.sweep(), 2);
-    assert.equal(await screenshots.get('a', 'young'), FRAME);
+    assert.ok((await tree(dir)).includes(path.join('watch-screens', characterKey('a'), `${T0 + 20 * MIN}_young.frame`)));
     assert.equal((await tree(dir)).length, 1, 'the empty folder of the other character is gone too');
   });
 });

@@ -2,46 +2,44 @@
 // Moved out of src/main.ts as it was (overhaul step 5: docs/claude/2026-11-16-src-main-split.md); src/main.ts calls the steps in order.
 // Nothing here runs on import (tests/renderer-golden.test.mjs).
 import { uiText, uiTemplate } from '../foundation/ui-language';
+import { uiOriginLabels } from '../foundation/host-line';
 import { outageDisplayText, type SendOutcome } from '../../shared/brain';
-import { type CompanionCommandChoices } from '../settings/CompanionCommandChoices';
 import type { VoiceConversationEvent } from '../../shared/voice';
 import type { AppSettings, Attachment, ChatMessage, ChatStarted, StreamEvent, WindowVisibilityState } from "../../shared/contracts";
-import { draftAfterClear, lookHint, turnAttachments } from '../senses';
-import { type VisionInitiative } from '../../shared/senses';
+import { draftAfterClear, lookHint, tellActivity, turnAttachments, type ActivityEvent } from '../senses';
 import { TextMemorialOfferController, TextMemorialDeliveredHistory } from '../memory';
-import type { AmbientComment } from '../../shared/senses';
 import { mountCodexTaskOffer } from '../safety';
 import { claudeTasksOffered } from '../safety';
 import { renderReplyWaiting } from '../../shared/brain/reply-waiting-presentation';
-import { pauseCutForSend, statusNotice, windowSendGuard } from '../brain';
-import { formatReplySegments } from '../brain';
-import { appendReplyHistory, appendVoiceReply, ambientCommentHistoryText, outgoingChatMessages, trimReplyHistory } from '../brain';
-import { cleanChatRows, restoredChatHistory, restoredChatRows } from '../brain';
+import { boxHoldsDraft, chatRefill, formatReplySegments, pauseCutForSend, statusNotice, windowSendGuard } from '../brain';
+import { appendReplyHistory, appendVoiceReply, outgoingChatMessages, trimReplyHistory,
+  cleanChatRows, restoredChatHistory, restoredChatRows } from '../brain';
 import { isTransientSwitch, TRANSIENT_SWITCH_DELAY_MS, TRANSIENT_SWITCH_RETRIES } from '../foundation/transient-switch';
 import { scanBreathRequest } from '../../shared/actions';
 import { scanFramingRequest } from '../../shared/stage';
 import { scanStopReadoutRequest } from '../../shared/voice';
 import { asksTestCommand } from '../../shared/safety';
 import { replyMayRun } from '../../shared/foundation/step-away';
+import { PICTURE_ONLY_MESSAGE } from '../../shared/foundation/app-written-lines';
+import { tellPageHidden } from '../stage';
 import { $, displayFailure, immersiveNotice, isPet, notify, text, windowKind } from './shell-wiring';
 import { captureController, controlNavigation, projectPetVisibility, saveBeforeSend, settings, windowVisibility } from './settings-wiring';
 import { stage, stopMotionPreview, syncBodyInputGate } from './stage-wiring';
 import { immersiveDeveloperMode, moodCompanion } from './mood-wiring';
 import { replySpeechQueue, speech, voicePlaybackActive } from './voice-wiring';
-import { ambientAudioController, callControls, receiveVoiceConversation, voiceContinuationStatus, voiceDraftInput, voiceDraftRecords, voiceReplyIds, voiceUiGroups } from './voice-chat-wiring';
-import { addMessage, chatChannel, type ChatWire, drawChatRows, endReplySpeech, prepareReplySpeechPresentation, renderAttachments, renderReadout, replyPresentation, replySpeechContext, reportReplySpeechError, setChatBusy } from './chat-view-wiring';
-import { ambientDisplayedComments } from './senses-wiring';
+import { dropHeld, ambientAudioController, callControls, receiveVoiceConversation, voiceContinuationStatus, clearVoiceDrafts, voiceReplyIds, voiceUiGroups } from './voice-chat-wiring';
+import { addMessage, chatChannel, type ChatWire, drawChatRows, drawEarlierTalk, endReplySpeech, hideWaitingPresentation, markFailure, prepareReplySpeechPresentation, renderAttachments, replyPresentation, replySpeechContext, reportReplySpeechError, revealHere, renderReadout, setChatBusy } from './chat-view-wiring';
 import { testNotes } from './initiative-wiring';
 import { userProfilePanel } from './memory-wiring';
-import { characterName, characterState, chatContext } from './cards-wiring';
-import { greetingHold, openingGreetingFor, presentGreeting } from './greeting-wiring'; // 2026-11-25
+import { characterName, characterState, chatContext, chatWho } from './cards-wiring';
+import { activeGreeting, greetingHold, openingGreetingFor, presentGreeting } from './greeting-wiring'; // 2026-11-25
 import { petUI } from './pet-window-wiring';
+import { clearCommandMessageRows, commandMessageRows, readoutControlTurns } from './command-rows-wiring';
 import { codexTasks } from './control-window-wiring';
 import { refilledRowsFor, rememberRefilledRows, shownReplyText, speechBeats } from './speech-beats-wiring'; // 边说边演
 import { bubbleFollow } from './bubble-follow-wiring'; // I-165
+import { followChat, replyStatusLine, settleReadoutStatus } from './reply-reveal-wiring';
 export let activeChat: string | null = null;
-export const commandMessageRows = new Map<string, { root: HTMLElement; choices: CompanionCommandChoices | null }>();
-export const readoutControlTurns = new Map<string, { user: ChatMessage; text: string; output: HTMLElement; finished: boolean }>();
 export const sendGuard = windowSendGuard(() => windowKind, notify); // no silent drop
 export function receiveReadoutControl(event: StreamEvent): boolean {
   const turn = readoutControlTurns.get(event.id);
@@ -50,20 +48,11 @@ export function receiveReadoutControl(event: StreamEvent): boolean {
   if (event.type === 'delta') { turn.text += event.text; turn.output.textContent = turn.text; }
   if (event.type === 'done' || event.type === 'error') {
     turn.finished = true;
-    if (event.type === 'error') turn.output.textContent = displayFailure(event.text);
+    if (event.type === 'error') { if (!event.stopped) turn.output.textContent = displayFailure(event.text); }
     else history = appendReplyHistory(history, turn.user, turn.text);
     sendGuard.release(event.id);
   }
   return true;
-}
-export function clearCommandMessageRows(cancel = true): void {
-  for (const [id, row] of commandMessageRows) {
-    row.choices?.dispose();
-    if (isPet) row.root.remove();
-    if (cancel) void window.desktop.cancel(id).catch(() => {});
-  }
-  commandMessageRows.clear();
-  readoutControlTurns.clear(); sendGuard.release();
 }
 export let voiceSpeechReady: { replyId: string; epoch: string; presentationReady: boolean;
   pendingSpeech?: Extract<VoiceConversationEvent, { type: 'speech' }> } | null = null;
@@ -75,15 +64,17 @@ export let history: ChatMessage[] = [];
 export let awaitingChatState = true;
 export let attachments: Attachment[] = [];
 export let hostVisible = false;
+export function setAttachments(value: Attachment[]): void { attachments = value; }
 /** I-171, I-174: a minimize or a cover does not stop the reply; only a hide to the tray does (shared/foundation/step-away.ts herHere). */
 export function shown(): boolean { return replyMayRun(hostVisible, document.hidden, windowVisibility.minimized); }
 export let textMemorialOffer: TextMemorialOfferController | null = null;
 export let textMemorialDeliveredUnsubscribe: (() => void) | null = null;
 export let provisionalMemorialId: string | null = null;
 export let activeMemorialSpeechId: string | null = null;
-export const shownInitiatives = new Set<string>();
+export { rememberAmbientComment, rememberInitiative, shownInitiatives } from './own-lines-wiring';
 export let provisionalInitiative: { id: string; body: HTMLElement } | null = null;
 export let initiativeGeneration = 0;
+let boxChat: string | null = null; // the newest line of her full-screen box that went out through this window
 export let activeVisionSpeechId: string | null = null;
 export let petTaskOfferCleanup: (() => void) | null = null;
 export let releaseReplySpeech: (() => void) | null = null;
@@ -133,12 +124,10 @@ export function startStreamingReplySpeech(id: string): void {
   ordinaryVoiceConfig = { ...settings.voice }; speechPlaybackErrorShown = false; bubbleFollow().engage(id); // I-165: her bubble waits for her voice
   if (chatOwner === windowKind && (!isPet || shown() || (call && !!callControls?.readsOut))) kickCompletedReply(accepted); // Unbound v1 step 3: her companion window hidden while she is out
 }
-  export let lastProactiveInput = -Infinity;
   /** A press, a key, typing (I-174 item 3): her own line goes on (a message, the stop button, a clear sentence end it); the host hears of it. */
-  export const noteProactiveInput = () => {
+  export const noteProactiveInput = (event?: ActivityEvent) => {
     textMemorialOffer?.invalidate();
-    const now = performance.now(); if (now - lastProactiveInput < 500) return; lastProactiveInput = now;
-    void window.desktop.noteVisionUserActivity().catch(() => {});
+    tellActivity(event);
   };
 /** The window's visibility as the host last said, onto the stage. */
 export function showHostVisibility(): void {
@@ -149,14 +138,14 @@ export function showHostVisibility(): void {
 export function wireTextMemorial(): void {
   if (isPet) textMemorialOffer = new TextMemorialOfferController(window.desktop, {
     current: () => !!petUI && hostVisible && !activeChat && !replyPresentation.readoutPending
-      && !ordinaryReplyPresentation && !voicePlaybackActive && !$<HTMLTextAreaElement>('chat-input').value.trim(),
+      && !ordinaryReplyPresentation && !voicePlaybackActive && !boxHoldsDraft($<HTMLTextAreaElement>('chat-input')),
     publish: async offer => {
-      speech.stop(); provisionalMemorialId = offer.id;
+      speech.stop('new-reply'); provisionalMemorialId = offer.id;
       petUI?.showAnswer(offer.invite, true, offer.id);
       await window.desktop.updatePetReply({ text: offer.invite, state: 'streaming' });
     },
     retract: id => { if (provisionalMemorialId === id) { provisionalMemorialId = null; petUI?.hideAnswerFor(id); } },
-    cancelled: id => { if (activeMemorialSpeechId === id) { activeMemorialSpeechId = null; speech.stop(); } petUI?.hideAnswerFor(id); },
+    cancelled: id => { if (activeMemorialSpeechId === id) { activeMemorialSpeechId = null; speech.stop('superseded'); } petUI?.hideAnswerFor(id); },
     commit: result => {
       if (provisionalMemorialId !== result.offer.id) return;
       provisionalMemorialId = null;
@@ -174,7 +163,7 @@ export function wireTextMemorial(): void {
       const body = addMessage('assistant', event.offer.invite);
       body.textContent = event.offer.invite;
       const label = body.parentElement?.querySelector('.message-label');
-      if (label) label.textContent = uiTemplate`${characterName} · 主动 · ${event.origin.labels.join('、')}`;
+      if (label) label.textContent = uiTemplate`${characterName} · 主动 · ${uiOriginLabels(event.origin.labels)}`;
       history.push({ role: 'assistant', content: event.offer.invite, origin: event.origin }); history = trimReplyHistory(history);
     });
     textMemorialDeliveredUnsubscribe = window.desktop.onTextMemorialEvent(event => delivered.event(event));
@@ -182,6 +171,7 @@ export function wireTextMemorial(): void {
 }
 /** The page hidden: the waiting reply, previews and the draft's snapshots go. */
 export function wireDocumentVisibility(): void {
+  if (isPet) tellPageHidden(document, hidden => window.desktop.notePageHidden(hidden)); // no-pet-ok: the existing window flag
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       if (isPet) void ambientAudioController?.documentHidden(hostVisible).catch(() => {}); // 再续: only when the host says she is off the screen
@@ -201,45 +191,28 @@ export function showCharacterGreeting(remember: boolean, deferArchive = false): 
   const greeting = presentGreeting(deferArchive);
   if (greeting && remember) history = [{ role: 'assistant', content: greeting }];
 }
-export function rememberInitiative(message: VisionInitiative): void {
-  if (shownInitiatives.has(message.id)) return;
-  shownInitiatives.add(message.id);
-  if (shownInitiatives.size > 128) shownInitiatives.delete(shownInitiatives.values().next().value!);
-  history.push({ role: 'assistant', content: `[角色主动观察：${message.origin.labels.join('、')}] ${message.text}`, origin: message.origin });
-  history = trimReplyHistory(history);
-}
 export function retractInitiative(id: string): void {
   if (provisionalInitiative?.id !== id) return;
   initiativeGeneration++;
   if (isPet) petUI?.hideAnswer(); else provisionalInitiative.body.parentElement?.remove();
   provisionalInitiative = null;
 }
-export function rememberAmbientComment(comment: AmbientComment): void {
-  if (ambientDisplayedComments.has(comment.id)) return;
-  ambientDisplayedComments.add(comment.id);
-  if (ambientDisplayedComments.size > 128) ambientDisplayedComments.delete(ambientDisplayedComments.values().next().value!);
-  history.push({ role: 'assistant', content: ambientCommentHistoryText(comment.text) }); history = trimReplyHistory(history);
-  if (!isPet) {
-    const body = addMessage('assistant', comment.text);
-    const label = body.parentElement?.querySelector('.message-label');
-    if (label) label.textContent = uiTemplate`${characterName} · 一起听到的声音`;
-  }
-}
 export async function sendChat(bypassSuggestion = false, look: boolean | 'me' = false, unboundAt?: number): Promise<SendOutcome> {
   const sentAt = unboundAt ?? Date.now(); // Developer latency timing only (electron/brain/reply-latency.ts).
   const input = $<HTMLTextAreaElement>("chat-input");
   const content = input.value.trim();
   if (!content && !attachments.length) return;
-  const { busy, drop, local, timed, aside, stamp } = sendGuard.begin(activeChat, content, input, sentAt, unboundAt !== undefined); if (busy) return drop(busy);
-  // A local control: the host reclassifies the literal text (no action, target ID or authorization leaves this window).
+  const { busy, drop, local, timed, aside, stamp, carry, address, marks, keep } = sendGuard.begin(activeChat, content, input, sentAt, unboundAt !== undefined); if (busy) return drop(busy);
+  // A local control: the host reclassifies the literal text (no action or authorization leaves this window).
   if (!attachments.length && (scanStopReadoutRequest(content) !== 'none' || scanFramingRequest(content) !== 'none' || scanBreathRequest(content).kind !== 'none'))
-    return (await local(crypto.randomUUID(), id => window.desktop.chat({ id, messages: outgoingChatMessages(history, { role: 'user', content }), attachments: [] }).then(() => true)))!;
+    return (await local(keep(crypto.randomUUID()), id => window.desktop.chat({ id, messages: outgoingChatMessages(history, { role: 'user', content }), attachments: [], ...(stamp().line === undefined ? marks : stamp()) }).then(() => true)))!;
   // D2 developer test command ("测试：…"): asked only in developer mode, and the host decides whether it was one. A "no" (mode off,
   // not a command) falls through as ordinary chat, unchanged. A command is not chat: no history, no archive, no reply, no readout.
   const command = asksTestCommand(immersiveDeveloperMode, attachments.length > 0, content) ? await local(crypto.randomUUID(),
     () => window.desktop.runTestCommand(content).then(outcome => { if (outcome.handled) testNotes?.begin(outcome.id, content); return outcome.handled; }), true) : null;
   if (command) return command;
-  aside(window.desktop.noteUserInput());
+  const id = keep(crypto.randomUUID()), reserved = unboundAt === undefined && stamp().line === undefined;
+  aside(reserved ? window.desktop.noteUserInput(id, address(id)) : window.desktop.noteUserInput());
   // R20: an explicit file/code/command request is offered as a task; only the user's click starts one.
   if (claudeTasksOffered() && !bypassSuggestion && content) {
     const context = chatContext();
@@ -273,13 +246,12 @@ export async function sendChat(bypassSuggestion = false, look: boolean | 'me' = 
     }
   }
   if (!history.length) {
-    const greeting = characterState?.cards.find(card => card.id === characterState!.activeId)?.greeting.trim();
+    const greeting = activeGreeting();
     if (greeting) history = [{ role: 'assistant', content: greeting }];
   }
   // The earlier reply stops where it is; if part was never shown, how far it got goes with this message (F7 on: her unsaid words; off: a plain "not seen" line).
   const pauseCut = pauseCutForSend(replyPresentation);
-  const id = crypto.randomUUID();
-  activeChat = id;
+  activeChat = id; if (unboundAt !== undefined) boxChat = id;
   syncBodyInputGate();
   reply = "";
   setChatBusy(true);
@@ -287,10 +259,11 @@ export async function sendChat(bypassSuggestion = false, look: boolean | 'me' = 
   speech.prewarm?.(); // R02: start the cloud audio device while the reply is generated.
   const user: ChatMessage = {
     role: "user",
-    content: content || "请描述这张图片。",
+    content: content || PICTURE_ONLY_MESSAGE,
   };
   activeUser = user;
   let shots = attachments;
+  if (shots.length) carry(shots, back => { attachments = [...back, ...attachments]; renderAttachments(); }); // a drop gives the pictures back too
   attachments = [];
   renderAttachments();
   input.value = "";
@@ -309,7 +282,7 @@ export async function sendChat(bypassSuggestion = false, look: boolean | 'me' = 
     greetingHold.flush(history.length > 1); // I-252
     const profile = userProfilePanel?.messageExpectation();
     await window.desktop.chat({
-      id,
+      id, ...(reserved ? { reserved } : {}),
       messages: outgoingChatMessages(history, user),
       attachments: shots,
       ...(profile ? { profile } : {}),
@@ -327,10 +300,11 @@ export async function stopChat(broadcast = true): Promise<void> {
   const id = activeChat; speechBeats().cancel();
   replyPresentation.cancelReadout();
   const mayPresent = shown() && replyPresentation.canPresent(id);
+  const taken = replyPresentation.has(id); // the host has the line: it stays in the chat, answered or not
   replyPresentation.close(id);
   if (id) history = voiceReplyIds.has(id)
     ? appendVoiceReply(history, reply)
-    : appendReplyHistory(history, activeUser, reply);
+    : appendReplyHistory(history, activeUser, reply, taken);
   activeChat = null;
   syncBodyInputGate();
   activeUser = null;
@@ -338,12 +312,14 @@ export async function stopChat(broadcast = true): Promise<void> {
   if ($('send-chat')) {
     setChatBusy(false);
     if (assistantNode) renderReplyWaiting(assistantNode, false);
-    if (id && assistantNode) {
-      assistantNode.textContent = reply.trim() ? uiTemplate`${formatReplySegments(reply)}\n\n[已停止]` : uiText("已停止");
-      if (mayPresent) petUI?.finishAnswer(reply.trim() ? uiTemplate`${reply}\n\n[已停止]` : uiText('已停止'), id, false, false, true);
-    }
+    // The user's own stop is no failure: her words stay as they are; with none yet, the row goes (2026-12-27).
+    if (id && assistantNode && reply.trim()) {
+      assistantNode.textContent = formatReplySegments(reply);
+      if (mayPresent) petUI?.finishAnswer(reply, id, false, false, true);
+    } else if (id && assistantNode) { assistantNode.closest('.message')?.remove(); assistantNode = null; petUI?.hideAnswer(); }
+    text('chat-state', uiText('Enter 发送 · Shift + Enter 换行'));
   }
-  if (id && broadcast) chatChannel.postMessage({ type: 'stop', id, context: chatContext() });
+  if (id && broadcast) chatChannel.postMessage({ type: 'stop', id, context: chatWho() });
   if (id)
     await window.desktop
       .cancel(id)
@@ -356,10 +332,18 @@ export let chatRefillGeneration = 0;
  * reply, no other clear) and she is still the active character; her greeting only when she has no conversation.
  */
 export function refillChat(greeting: boolean): void {
-  const generation = ++chatRefillGeneration, requestedFor = characterState?.activeId ?? null;
+  const generation = ++chatRefillGeneration, requestedFor = characterState?.activeId ?? null, filled = chatRefill.begin();
   const settle = (messages: ChatMessage[], rows: ReturnType<typeof restoredChatRows> = null, recent?: Parameters<typeof openingGreetingFor>[0]) => {
-    if (generation !== chatRefillGeneration || history.length || activeChat || (characterState?.activeId ?? null) !== requestedFor) return;
-    if (!messages.length && !rows) { if (greeting && openingGreetingFor(recent, requestedFor)) showCharacterGreeting(true); return; }
+    queueMicrotask(filled);
+    if (generation !== chatRefillGeneration || (characterState?.activeId ?? null) !== requestedFor) return;
+    if (recent) drawEarlierTalk(recent, requestedFor); // display only; above her own lines too
+    if (history.length || activeChat) return;
+    if (!messages.length && !rows) { // her greeting comes with her: not over the one still on screen while her model is prepared
+      const greet = () => { if (generation === chatRefillGeneration && !history.length && !activeChat && openingGreetingFor(recent, requestedFor)) showCharacterGreeting(true); };
+      const wait = greeting ? stage?.whenSwapped?.() : undefined;
+      if (typeof wait?.then === 'function') void wait.then(greet); else if (greeting) greet();
+      return;
+    }
     history = messages; rememberRefilledRows(history, rows); // 边说边演: the grey lines of performance-only replies are drawn again (display only; `history` stays clean)
     $('messages').replaceChildren();
     if (isPet) petUI?.refreshAnswerReader(shownReplyText([...history].reverse().find(item => item.role === 'assistant')?.content ?? ''), false);
@@ -377,13 +361,12 @@ export function refillChat(greeting: boolean): void {
   attempt(TRANSIENT_SWITCH_RETRIES);
 }
 export function clearChat(broadcast = true, greeting = false, keepDraft = false): void {
+  sendGuard.forgetPictures();
   chatRefillGeneration++; speechBeats().cancel();
   textMemorialOffer?.invalidate(); activeMemorialSpeechId = null;
   clearCommandMessageRows();
   ordinaryReplyPresentation = null;
-  for (const record of voiceDraftRecords.values()) record.root.remove();
-  voiceDraftRecords.clear();
-  voiceDraftInput.clear($<HTMLTextAreaElement>('chat-input'));
+  clearVoiceDrafts();
   voiceUiGroups.clear(); voiceReplyIds.clear(); voiceSpeechReady = null;
   voiceContinuationStatus?.clear();
   initiativeGeneration++; provisionalInitiative = null; activeVisionSpeechId = null;
@@ -403,11 +386,11 @@ export function clearChat(broadcast = true, greeting = false, keepDraft = false)
   $("messages").replaceChildren();
   text("chat-state", uiText("新对话已开始"));
   if (greeting) showCharacterGreeting(true, true); // I-252: archived at the first send
-  if (broadcast) chatChannel.postMessage({ type: 'clear', greeting, cancelledId, context: chatContext(), ...(keepDraft ? { keepDraft: true as const } : {}) });
+  if (broadcast) chatChannel.postMessage({ type: 'clear', greeting, cancelledId, context: chatWho(), ...(keepDraft ? { keepDraft: true as const } : {}) });
 }
 export function beginChat(chat: ChatStarted, voice = false): void {
   textMemorialOffer?.invalidate();
-  if (activeMemorialSpeechId) { activeMemorialSpeechId = null; speech.stop(); }
+  if (activeMemorialSpeechId) { activeMemorialSpeechId = null; speech.stop('new-reply'); }
   clearCommandMessageRows(false);
   ordinaryReplyPresentation = null;
   voiceSpeechReady = null;
@@ -437,21 +420,11 @@ export function beginChat(chat: ChatStarted, voice = false): void {
     commandMessageRows.set(chat.id, { root, choices: null });
   }
   assistantNode = isPet ? petUI!.showWaiting(chat.id) : addMessage('assistant', '');
+  if (!isPet) assistantNode.closest<HTMLElement>('.message')?.setAttribute('data-reply', chat.id); // I-317; no-pet-ok: the companion window flag
   renderReplyWaiting(assistantNode, true);
-  replyPresentation.startReadout(chat.id, (prefix, full, ends) => renderReadout(chat.id, prefix, full, ends));
+  replyPresentation.startReadout(chat.id, (...shown) => renderReadout(chat.id, ...shown));
   if (!shown()) hideWaitingPresentation();
   setChatBusy(true);
-}
-export function hideWaitingPresentation(): void {
-  if (isPet) replyPresentation.cancelReadout();
-  voiceSpeechReady = null;
-  const waiting = replyPresentation.isWaiting(activeChat);
-  replyPresentation.suppressWaiting();
-  if (waiting && assistantNode) renderReplyWaiting(assistantNode, false);
-  petUI?.hideAnswer();
-  // A companion-owned stream hidden before completion must not start late speech.
-  // Hiding the controls window alone still permits its visible companion companion.
-  if (isPet) { speech.stop('hidden'); releaseReplySpeech?.(); }
 }
 export function receiveChat(message: ChatWire): void {
   if (!message || typeof message !== 'object') return;
@@ -463,9 +436,12 @@ export function receiveChat(message: ChatWire): void {
     if (typeof message.id === 'string' && message.id.length <= 128) finishReplySpeechPresentation(message.id, message.replyContext);
     return;
   }
-  if (message.context !== chatContext()) return;
+  // Her talk is taken over only for the same character. The rest says which reply it is about, or is a click on 「新对话」, which is about this
+  // window too, whatever writing of the cards it has (docs/claude/2026-12-23-review-c626-gate.md).
+  const same = message.context === chatWho();
+  if (!same && (message.type === 'request-state' || message.type === 'state')) return;
   if (message.type === 'request-state') {
-    chatChannel.postMessage({ type: 'state', context: chatContext(), history, shown: refilledRowsFor(history), activeChat, activeUser, reply, chatOwner });
+    chatChannel.postMessage({ type: 'state', context: chatWho(), history, shown: refilledRowsFor(history), activeChat, activeUser, reply, chatOwner });
   } else if (message.type === 'state') {
     if (!awaitingChatState || history.length || activeChat) return;
     awaitingChatState = false;
@@ -486,8 +462,9 @@ export function receiveChat(message: ChatWire): void {
       addMessage('user', activeUser.content);
       petUI?.beginAnswer(message.activeChat);
       assistantNode = isPet ? petUI!.showWaiting(message.activeChat) : addMessage('assistant', '');
+      if (!isPet) assistantNode.closest<HTMLElement>('.message')?.setAttribute('data-reply', message.activeChat!); // I-317; no-pet-ok: the companion window flag
       renderReplyWaiting(assistantNode, replyPresentation.isWaiting(message.activeChat));
-      replyPresentation.startReadout(hydratedId, (prefix, full, ends) => renderReadout(hydratedId, prefix, full, ends));
+      replyPresentation.startReadout(hydratedId, (...shown) => renderReadout(hydratedId, ...shown));
       if (!shown()) hideWaitingPresentation();
       if (reply.trim()) {
         replyPresentation.readoutContent(message.activeChat, reply);
@@ -498,11 +475,11 @@ export function receiveChat(message: ChatWire): void {
   } else if (message.type === 'stop') {
     if (message.id === activeChat) void stopChat(false);
     else replyPresentation.close(message.id);
-  }
+  } else if (message.type === 'reveal') revealHere(message.id);
   else if (message.type === 'clear') {
     if (typeof message.cancelledId === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(message.cancelledId))
       replyPresentation.close(message.cancelledId);
-    clearChat(false, message.greeting, message.keepDraft === true);
+    clearChat(false, message.greeting && same, message.keepDraft === true); // nobody greets in the wrong name
   }
 }
 export function onStream(event: StreamEvent): void {
@@ -516,7 +493,7 @@ export function onStream(event: StreamEvent): void {
       if (assistantNode && reply.trim()) replyPresentation.readoutContent(event.id, reply);
       if (isPet && shown() && replyPresentation.canPresent(event.id)) petUI?.refreshAnswerReader(reply, true);
       text('chat-state', uiText('正在生成回复…'));
-      $("messages").scrollTop = $("messages").scrollHeight;
+      followChat($("messages"), replyPresentation.revealed(event.id));
     }
     if (event.type === "status") {
       const notice = statusNotice(event.text); if (notice) immersiveNotice?.publishAction(notice); // I-222: fixed lines only
@@ -524,12 +501,13 @@ export function onStream(event: StreamEvent): void {
     }
     if (event.type === "done" || event.type === "error") {
       if (event.type === 'error') { replyPresentation.cancelReadout(); bubbleFollow().over(event.id, 'error'); }
-      // Claude unavailable (login, allowance, offline...): her own words, once; developer mode keeps the raw error.
-      const outage=event.type==='error'&&!immersiveDeveloperMode ? outageDisplayText(event.outage) : null;
-      const failure=event.type==='error' ? (outage ?? displayFailure(event.text)) : '';
-      if(event.type==='error'&&outage===null)notify(event.text,true);
+      // Claude unavailable (login, allowance, offline...): her own words, once; developer mode keeps the raw error. A stop is no failure.
+      const failed=event.type==='error'&&!event.stopped;
+      const outage=failed&&!immersiveDeveloperMode ? outageDisplayText(event.outage) : null;
+      const failure=failed ? (outage ?? displayFailure(event.text)) : '';
+      if(failed&&outage===null)notify(event.text,true,undefined,'chat');
       const hasBody = !!reply.trim();
-      const quietRepeat=event.type==='error'&&outage===''&&!hasBody; // already said once: nothing new on screen, the draft comes back
+      const noRow=event.type==='error'&&!hasBody&&(!failed||outage===''); // stopped before a word, or already said once: nothing on screen
       const callStreamed = ordinaryReplyPresentation?.id === event.id && ordinaryReplyPresentation.call === true; // I-091 step 4: read while it streamed
       // no-pet-ok: isPet is the existing flag for the companion window
       const expectsSpeech = event.type === 'done' && hasBody && (!!activeUser || callStreamed) && settings.voice.enabled; // I-174 item 9: read through a minimize too
@@ -537,7 +515,7 @@ export function onStream(event: StreamEvent): void {
       const earlyCompletedSpeech=segmentedSpeech&&settings.provider.kind==='claude';
       let completedPresentation:NonNullable<typeof ordinaryReplyPresentation>|null=null;
       const streamed=ordinaryReplyPresentation?.id===event.id&&ordinaryReplyPresentation.streaming?ordinaryReplyPresentation:null;
-      if (streamed && !segmentedSpeech) { if (replySpeechQueue.replyId === event.id) speech.stop('superseded'); ordinaryReplyPresentation = null; }
+      if (streamed && !segmentedSpeech) { if (replySpeechQueue.replyId === event.id && !replySpeechQueue.wasCut(event.id)) speech.stop('superseded'); ordinaryReplyPresentation = null; }
       if (streamed && segmentedSpeech) { streamed.text = reply; streamed.streaming = false; completedPresentation = streamed; } // R02: already speaking
       else if (segmentedSpeech) {
         ordinaryReplyPresentation = { id: event.id, text: reply, context: replySpeechContext(), index: -1,
@@ -548,28 +526,24 @@ export function onStream(event: StreamEvent): void {
       }
       const mayPresent = shown() && replyPresentation.canPresent(event.id);
       if (mayPresent) petUI?.refreshAnswerReader(reply, false);
-      if (event.type === 'error' && (!replyPresentation.has(event.id) || quietRepeat)) {
-        // Save/attachment/host-validation failures happened before acceptance.
-        // Show the actual local failure without inventing a host reply identity.
-        const input = $<HTMLTextAreaElement>('chat-input');
-        if (!input.value && activeUser) input.value = activeUser.content;
-      }
-      if (event.type === 'error') speechBeats().cancel(event.id); else speechBeats().done(event.id, reply.length);
+      if (event.type === 'error' && activeUser) sendGuard.unanswered(event.id, activeUser.content, () => $<HTMLTextAreaElement>('chat-input'),
+        { accepted: replyPresentation.has(event.id), spoke: hasBody, ours: chatOwner === windowKind, unbound: event.id === boxChat });
+      speechBeats().end(event, reply.length); // T-1069: an interrupted end drops her beats not started, as an error does
       history = voiceReplyIds.has(event.id)
         ? appendVoiceReply(history, reply)
         : appendReplyHistory(history, activeUser, speechBeats().historyText(event.id, reply));
       replyPresentation.close(event.id);
       if (assistantNode) renderReplyWaiting(assistantNode, false);
-      if (quietRepeat) {
+      if (noRow) {
         assistantNode?.closest('.message')?.remove();
         assistantNode = null;
       } else if (event.type === "error") {
         assistantNode ??= addMessage('assistant', '');
         if (assistantNode) {
           assistantNode.textContent = hasBody
-            ? `${isPet ? reply : formatReplySegments(reply)}\n\n${failure}`
+            ? `${isPet ? reply : formatReplySegments(reply)}${failed ? `\n\n${failure}` : ''}`
             : failure;
-          assistantNode.classList.add("message-error");
+          if (failed) markFailure(assistantNode, !hasBody && outage === null);
         }
       }
       const completedReply = reply, ownsSpeech = (!!activeUser || callStreamed) && chatOwner === windowKind && (!isPet || mayPresent);
@@ -581,13 +555,14 @@ export function onStream(event: StreamEvent): void {
         assistantNode = null;
         reply = '';
         petUI?.hideAnswer();
-      } else if (quietRepeat) petUI?.hideAnswer();
-      else if (event.type === 'error' && mayPresent) petUI?.finishAnswer(hasBody ? `${reply}\n\n${failure}` : failure, event.id, false, false, true);
+      } else if (noRow) petUI?.hideAnswer();
+      else if (event.type === 'error' && mayPresent) petUI?.finishAnswer(!hasBody ? failure : failed ? `${reply}\n\n${failure}` : reply, event.id, false, false, true);
       if(earlyCompletedSpeech&&completedPresentation&&isPet){
         petUI?.expectAnswerSpeech(event.id);
         void prepareReplySpeechPresentation(completedPresentation);
       }
       if (event.type === 'done' && hasBody) replyPresentation.finishReadout(event.id, () => {
+        settleReadoutStatus();
         if ((isPet && (!shown())) || activeChat) return;
         if(earlyCompletedSpeech&&completedPresentation&&ordinaryReplyPresentation!==completedPresentation)return;
         if (isPet) {
@@ -629,7 +604,7 @@ export function onStream(event: StreamEvent): void {
       setChatBusy(false);
       text(
         "chat-state",
-        event.type === "error" ? uiText("本次请求未完成") : hasBody || speechBeats().performed(event.id) ? uiText("回复完成") : uiText("本次未返回回复正文"),
+        replyStatusLine(failed || event.type !== 'error' ? event.type : 'stopped', replyPresentation.unshown === event.id, hasBody || !!speechBeats().performed(event.id)),
       );
       if(earlyCompletedSpeech&&ownsSpeech&&completedPresentation)kickCompletedReply(completedPresentation);
     }
@@ -644,7 +619,7 @@ export function acceptWindowVisibility(value: WindowVisibilityState): void {
   stage?.setVisible(hostVisible);
   if (!hostVisible) {
     textMemorialOffer?.invalidate();
-    if (activeMemorialSpeechId && !windowVisibility.minimized) { activeMemorialSpeechId = null; speech.stop(); } // I-174: covered, she finishes it
+    if (activeMemorialSpeechId && !windowVisibility.minimized) { activeMemorialSpeechId = null; speech.stop('hidden'); } // I-174: covered, she finishes it
     userProfilePanel?.close();
     if (isPet) void ambientAudioController?.stop().catch(() => {});
     if (!windowVisibility.minimized) hideWaitingPresentation(); /* I-171 */ stopMotionPreview(); captureController?.abort(); attachments = [];

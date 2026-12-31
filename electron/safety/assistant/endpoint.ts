@@ -40,6 +40,7 @@ export const USER_WORDS_REWRITES: Readonly<Record<string, readonly [RegExp, stri
   clear_song_memory: [/，再带上 userWords（用户的原话），没有就不执行。/u, '；' + SAME],
   delete_character: [/，再带上 userWords（用户的原话），没有就不执行。/u, '；' + SAME], // I-173
   set_character_voice: [/带上 userWords（用户的原话），没有就不执行；带了 soft hearts 也会弹窗/u, 'soft hearts 会弹窗'], // 2026-11-24
+  set_voice_style: [/带上 userWords（用户的原话），没有就不执行；带了 soft hearts 也会弹窗/u, 'soft hearts 会弹窗'], // 2026-12-25: a change that starts paid reading
   use_bundled_model: [/；三方互通打开时要带上 userWords（用户的原话）。/u, '。' + SAME],
   convert_character_language: [/；三方互通打开时（默认）还要先带上 userWords（用户的原话），没有就不执行。/u, '。'],
 });
@@ -93,7 +94,8 @@ export function assistantToolList(names: readonly string[]): McpToolDescriptor[]
 
 export interface AssistantEndpointHandlers {
   list(): McpToolDescriptor[];
-  call(tool: unknown, args: unknown): Promise<AgentCallResult>;
+  /** `useId`: the model's tool_use id when the shim passed one on (unchecked here; call-order.ts reads it). */
+  call(tool: unknown, args: unknown, useId?: unknown): Promise<AgentCallResult>;
 }
 export interface AssistantEndpoint { readonly endpoint: string; readonly mcpConfigFile: string; close(): Promise<void> }
 
@@ -108,7 +110,7 @@ export async function openAssistantEndpoint(options: { launch: ShimLaunch; handl
   const server = new AgentChannelServer(endpoint, {
     token: () => open ? token : null,
     list: () => ({ tools: open ? options.handlers.list() : [] }),
-    call: (tool, args): Promise<AgentCallResult> => open ? options.handlers.call(tool, args)
+    call: (tool, args, useId): Promise<AgentCallResult> => open ? options.handlers.call(tool, args, useId)
       : Promise.resolve({ ok: false, error: { code: 'channel_off', message: '这一轮已经结束，没有执行。' } }),
   }, { maxConnections: 2, ratePerMinute: 120, idleTimeoutMs: 30 * 60_000 }, platform);
   const mcpConfigFile = path.join(directory, 'mcp.json');

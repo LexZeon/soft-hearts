@@ -20,14 +20,23 @@
  */
 import type { MoodChannel, MoodLabel, MoodValues } from '../../foundation/mood';
 import type { SenseId } from '../../senses';
-import type { DangerLevel } from '../../safety';
+import type { JudgedDanger } from '../../safety';
 import type { Dispositions } from './dispositions';
 import type { ReactionEventId } from './events';
 import type { ReactionLevel, ReactionRow } from './knobs';
 import type { TouchPart } from '../../mood/touch';
 
 /** haiku 的那一次调用（electron/initiative/inner-loop/model.ts quickLineWithClaude 的 text）。 */
-export type ReactionAsk = (prompt: string, systemPrompt: string, signal: AbortSignal) => Promise<string>;
+export type ReactionAsk = (prompt: string, systemPrompt: string, signal: AbortSignal, place?: ReactionCallPlace) => Promise<string>;
+/** A call and the row it may have to wait in (electron/mood/reactions/warm-queue.ts). The time it is given counts from when it is really asked. */
+export interface ReactionCallPlace {
+  /** When its message came: the newest goes first. */
+  readonly order: number;
+  /** It has to wait: its clocks stop. */
+  wait(): void;
+  /** Its turn: they start, from nothing. */
+  start(): void;
+}
 
 /** 打分那一刻的她：都是数和标签，没有任何原文。 */
 export interface ReactionNow {
@@ -96,7 +105,7 @@ export interface ReactionAnswer {
   /** I-040: the senses this message needs (shared/senses/sense-router.ts), only when the prompt asked; null: not asked or unreadable. */
   readonly senses?: readonly SenseId[] | null;
   /** I-117: the closed danger reading (shared/safety/judge-field.ts), only when the prompt asked; null: asked but unreadable. */
-  readonly danger?: DangerLevel | null;
+  readonly danger?: JudgedDanger | null;
 }
 
 /** 这件事的反应是谁定的。 */
@@ -152,4 +161,6 @@ export interface MoodReactionPort {
   appraisal(characterId: string, responseTo: string, delta: Partial<MoodValues>, context: string | undefined): Partial<MoodValues>;
   /** 一件被接受的事（摸头、捏脸、喂食、聊天、尾注）。在心情模型更新以后同步调用；反应主机自己排到下一拍再做。 */
   observe(note: MoodReactionNote): void;
+  /** 换了一位到前面（心情已经是她的了）。 */
+  front?(): void;
 }

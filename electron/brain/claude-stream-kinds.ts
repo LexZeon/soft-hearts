@@ -6,6 +6,7 @@
 // RUN_CAP rows per kind in one app run, so a kind every call carries cannot fill the journal.
 import { streamKindName } from '../../shared/brain/stream-kind';
 import { noteRateLimitEvent } from './subscription-window';
+import { tellsOfRefusal } from './claude-refused-leg';
 
 /** What the reader handles, plus kinds Claude Code sends in every stream that carry no text for her bubble. */
 const KNOWN_KINDS: ReadonlySet<string> = new Set([
@@ -22,6 +23,7 @@ export type ClaudeStreamKindObserver = (kind: ClaudeStreamKind) => void;
 /** The kind of one parsed stream-json event when the reader does not know it; null for a known one. */
 export function unknownStreamKind(event: unknown): ClaudeStreamKind | null {
   if (!event || typeof event !== 'object') return null;
+  if (tellsOfRefusal(event)) return null; // a stopped reply has its own journal line (claude-refused-leg.ts)
   const record = event as Record<string, unknown>;
   const type = streamKindName(record.type);
   const kind: ClaudeStreamKind = type === 'system' ? { event: type, subtype: streamKindName(record.subtype) } : { event: type };

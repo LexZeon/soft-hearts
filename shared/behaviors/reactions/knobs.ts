@@ -138,6 +138,7 @@ export interface ReactionKnobs {
   readonly firstCharWaitMs: number;
   readonly warmParallel: boolean;
   readonly timeoutMs: number;
+  readonly dangerTimeoutMs: number;
   readonly minConfidence: number;
   readonly userTextChars: number;
   readonly personaChars: number;
@@ -209,6 +210,10 @@ export const REACTION_KNOBS: ReactionKnobs = Object.freeze<ReactionKnobs>({
   // 用户可能怎么说：haiku 卡住了，好久都没反应
   // 怎么调：从起 haiku 算起，多少毫秒还没答就放弃，改用她回复尾注的语境挑
   timeoutMs: 10_000,
+
+  // 用户可能怎么说：我说了很危险的话，求助卡没出来
+  // 怎么调：同一次 haiku 里危险那一项单独多等：从起 haiku 算起，多少毫秒还没答才放弃（这时表情动作早已不做，晚到了卡片照样出）
+  dangerTimeoutMs: 30_000,
 
   // 用户可能怎么说：haiku 拿不准还乱做反应
   // 怎么调：haiku 的把握（0～1）低于这个数，它的答案整条不用（改用尾注的语境挑）

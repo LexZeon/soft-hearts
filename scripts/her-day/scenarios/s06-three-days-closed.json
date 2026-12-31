@@ -1,0 +1,76 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 4,
+  "realerEmotions": false,
+  "userMood": "normal",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "daydream",
+      "from": "08:50",
+      "to": "09:05"
+    },
+    {
+      "activity": "company",
+      "from": "91:45",
+      "to": "92:30"
+    }
+  ],
+  "specifics": [
+    "出差",
+    "周四",
+    "高铁",
+    "回来"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s06-three-days-closed",
+  "title": "连着三天没开",
+  "purpose": "用户说要出差，软件关了三天多才再开：看她知不知道关了多久（时间对不对），屏幕外三天的日子前后连得上。",
+  "card": {
+    "preset": "gene",
+    "language": "zh"
+  },
+  "date": "2026-03-09",
+  "visibility": [
+    {
+      "at": "08:30",
+      "event": "start"
+    },
+    {
+      "at": "09:10",
+      "event": "quit"
+    },
+    {
+      "at": "91:30",
+      "event": "start"
+    },
+    {
+      "at": "94:00",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "08:40",
+      "text": "我要出差几天，大概周四晚上回来"
+    },
+    {
+      "at": "09:05",
+      "text": "走啦，路上要赶高铁"
+    },
+    {
+      "at": "91:35",
+      "text": "我回来了，累死了"
+    }
+  ]
+}

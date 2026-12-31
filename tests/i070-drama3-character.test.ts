@@ -40,6 +40,7 @@ test('no acting style: the bracket and the whole request text are byte-for-byte 
     firm: '[a little annoyed, serious, natural, like everyday chatting]',
     focused: '[clear and attentive, natural, like everyday chatting]',
     sleepy: '[sleepy, unhurried, natural, like everyday chatting]',
+    worried: '[worried about you, soft, slower, natural]', urgent: '[urgent, worried about you, a little faster, clear, natural]', // I-313
   };
   for (const mood of FISH_MOODS) for (const none of [undefined, '', '   ', '[]<>', null, 5]) {
     assert.equal(fishDirection(mood, none as any), before[mood], `${mood} / ${JSON.stringify(none)}`);
@@ -179,8 +180,8 @@ test('channel: the change can be undone, and a Bailian-only change never writes 
   const h = channel({ provider: 'fish', fishApiKey: KEY, fishVoiceId: 'global1' });
   assert.ok((await h.call('set_voice_style', { voiceId: 'mine', actingStyle: 'cute' })).ok);
   await h.undo()!.run(() => {});
-  assert.deepEqual([h.mine()?.fishVoiceId, h.mine()?.fishActingStyle], ['global1', undefined], 'back to what the character was using');
-  assert.equal(Object.hasOwn(h.mine()!, 'fishActingStyle'), false);
+  assert.equal(h.mine(), undefined, 'exactly as before the call: this character had no style of her own');
+  assert.equal(h.tts().fishVoiceId, 'global1');
   // Changed again by hand after the call: the undo of that call does not overwrite it.
   assert.ok((await h.call('set_voice_style', { actingStyle: 'first' })).ok);
   const stale = h.undo()!;
@@ -192,6 +193,7 @@ test('channel: the change can be undone, and a Bailian-only change never writes 
   assert.ok((await b.call('set_voice_style', { voice: 'longxiaochun_v2', rate: 1.2 })).ok);
   assert.deepEqual(b.mine(), { characterId: CARD, modelPath: MODEL, voice: 'longxiaochun_v2', instruction: '', emotion: 'custom', rate: 1.2 });
   await b.undo()!.run(() => {});
-  assert.deepEqual(b.mine(), { characterId: CARD, modelPath: MODEL, voice: DEFAULT_TTS_CONFIG.voice, instruction: '', emotion: 'custom', rate: 1 });
+  assert.equal(b.mine(), undefined);
+  assert.equal(b.tts().voice, DEFAULT_TTS_CONFIG.voice);
   assert.equal(b.tts().fishVoiceId, 'global1', 'the global voice id is not touched');
 });

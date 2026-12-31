@@ -30,8 +30,18 @@ interface Reply {
 export class SpeechBeatSchedule {
   private reply: Reply | null = null;
   private droppedCount = 0;
+  /** I-302 (shared/behaviors/motion-style/): her how-often for the spacing of her beats (1: the knobs' own). */
+  private often = 1;
 
   constructor(private readonly knobs: SpeechBeatTimingKnobs = SPEECH_BEAT_TIMING) {}
+
+  /**
+   * I-302 round 1: her way of moving's how-often (styleOwn(style).often, 0.8–1.2; 1 while its switch is off). It spaces her beats, never
+   * drops one she wrote (11-23: a beat she wrote has no cap): the gap between beats of a performance-only reply and the burst window divided
+   * by it (the gap stays within 600–1200 ms). Takes effect for the beats still to be timed.
+   */
+  setDensity(often: number): void { this.often = Number.isFinite(often) && often > 0 ? Math.min(1.3, Math.max(0.75, often)) : 1; }
+  private spaced(ms: number): number { return this.often === 1 ? ms : ms / this.often; }
 
   get replyId(): string | null { return this.reply?.id ?? null; }
   /** 作废的拍子数（新回复顶掉的、停止的、太晚的、一阵子里堆不下的）。 */
@@ -106,7 +116,7 @@ export class SpeechBeatSchedule {
     const reply = this.current(replyId);
     if (!reply || reply.performanceOnly) return;
     reply.performanceOnly = true;
-    const gap = Math.min(1200, Math.max(600, this.knobs.performanceGapMs));
+    const gap = Math.min(1200, Math.max(600, this.spaced(this.knobs.performanceGapMs)));
     reply.beats.forEach((beat, index) => { beat.dueAt = now + index * gap; beat.burstable = false; });
   }
 
@@ -130,7 +140,7 @@ export class SpeechBeatSchedule {
     const out: SpeechBeatPlay[] = [];
     for (const beat of ready) {
       reply.beats.splice(reply.beats.indexOf(beat), 1);
-      if (beat.burstable && !this.admitBurst(reply, beat, now)) { beat.dueAt = reply.burst!.start + this.knobs.burstWindowMs + 1; reply.beats.push(beat); continue; } // later, never dropped
+      if (beat.burstable && !this.admitBurst(reply, beat, now)) { beat.dueAt = reply.burst!.start + this.spaced(this.knobs.burstWindowMs) + 1; reply.beats.push(beat); continue; } // later, never dropped
       out.push({ replyId: reply.id, word: beat.word, at: beat.at, ...(beat.how ? { how: beat.how } : {}), ...(beat.goTo ? { goTo: beat.goTo } : {}) });
     }
     return out;
@@ -160,7 +170,7 @@ export class SpeechBeatSchedule {
   }
 
   private admitBurst(reply: Reply, beat: Pending, now: number): boolean {
-    if (!reply.burst || now - reply.burst.start > this.knobs.burstWindowMs) reply.burst = { start: now, positions: new Set() };
+    if (!reply.burst || now - reply.burst.start > this.spaced(this.knobs.burstWindowMs)) reply.burst = { start: now, positions: new Set() };
     if (reply.burst.positions.has(beat.at)) return true;
     if (reply.burst.positions.size >= Math.max(1, this.knobs.burstKeep)) return false;
     reply.burst.positions.add(beat.at);

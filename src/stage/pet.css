@@ -1,5 +1,5 @@
 .camera-section h3 { flex-wrap: wrap; }
-.camera-section .camera-edit-button { margin-left:auto; padding:6px 9px; font-size:10px; }
+.camera-section .camera-edit-button { margin-left:auto; padding:6px 9px; font-size:12px; }
 .camera-edit-button[aria-pressed="true"] { background:var(--sh-accent); color:var(--sh-on-accent); }
 .preview-card.camera-editing { border-color:var(--sh-accent); box-shadow:0 0 0 1px var(--sh-accent-line); }
 .preview-camera-help { position:absolute; top:55px; left:20px; right:20px; z-index:4; padding:10px 13px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-s); color:var(--sh-text); background:var(--sh-overlay); font-size:10px; line-height:1.9; pointer-events:none; backdrop-filter:blur(8px); }
@@ -69,6 +69,11 @@
 .pet-chat .voice-action-slot .voice-call-button:focus-visible, .pet-chat .voice-action-slot .voice-call-devices button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; } /* no-pet-ok: the existing class names */
 .pet-chat .voice-action-slot .voice-call-devices { box-sizing:border-box; max-width:100%; padding:6px 8px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-m); background:var(--sh-overlay); box-shadow:var(--sh-shadow); color:var(--sh-text); } /* no-pet-ok: the existing class names */
 .pet-chat .voice-action-slot .voice-call-devices p { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; min-width:0; overflow-wrap:anywhere; color:var(--sh-text); } /* no-pet-ok: the existing class names */
+/* 2026-12-26: the other buttons her cards bring into the small window, squeezed by the 30x30 rule of the bar the same way. */
+.pet-chat .companion-command-choices button, .pet-chat .r20-proactive-offer button, .pet-chat .her-own-folder-card__actions button.subtle { width:auto; height:auto; max-width:100%; white-space:normal; padding:5px 10px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-s); background:var(--sh-raise); color:var(--sh-text); font-size:11px; line-height:1.5; } /* no-pet-ok: the existing class names */
+/* A card takes the whole row of the bar's grid: in the first column it widened the call button's column and pushed the talk box aside. */
+.pet-chat.ub-bar>:is(.take-me-there, .chat-setting-card, .look-offer-card, .test-command-note, .codex-task-inline-offer, section, #r20-proactive-offer, #pet-task-offer) { grid-column:1 / -1; min-width:0; } /* no-pet-ok: the existing class names */
+.pet-chat>section:has(>.message-body) { margin-top:8px; padding:10px 12px; border:1px solid var(--sh-line); border-radius:var(--sh-radius-m); background:var(--sh-surface); box-shadow:var(--sh-shadow); font-size:12px; line-height:1.6; } /* no-pet-ok: the existing class names; a settings question under the talk box stands on the same ground as the other cards */
 .pet-chat #stop-chat { color:var(--sh-danger); background:var(--sh-danger-soft); }
 .pet-chat #chat-state { display:block; max-width:100%; margin:3px 8px 0; padding:0 6px; border-radius:var(--sh-radius-s); background:var(--sh-overlay); font-size:8px; color:var(--sh-text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .pet-mode .pet-caption { bottom:2px; font-size:8px; }

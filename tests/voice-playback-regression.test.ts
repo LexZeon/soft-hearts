@@ -6,6 +6,9 @@ import { SpeechRuntime } from '../electron/voice/speech-runtime';
 import { ReplySpeechStyles } from '../electron/mood/speech-emotion';
 import { DEFAULT_TTS_CONFIG } from '../shared/voice/tts';
 
+// I-288 batch 2: the default is her instrument voice now; this is about the system voice, so it is named.
+const SYSTEM_CONFIG = { ...DEFAULT_TTS_CONFIG, provider: 'system' as const };
+
 const flush = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
 const voice = { enabled: true, voiceURI: 'synthetic-zh', rate: 1, volume: 0.6 };
 function deferred() { let resolve!: () => void, reject!: (error: Error) => void; const promise = new Promise<void>((r, j) => { resolve = r; reject = j; }); return { promise, resolve, reject }; }
@@ -28,7 +31,7 @@ function systemHarness() {
     speak(u: SyntheticUtterance) { utterances.push(u); if (throwNext) { throwNext = false; throw Error('synthetic backend failure'); } const action = nextAction; nextAction = undefined; action?.(u); },
     cancel() { /* Explicit stop invalidates the real SpeechOutput owner before engine callbacks. */ },
   } });
-  const output = new VoiceOutput({ getTtsConfig: () => ({ ...DEFAULT_TTS_CONFIG }), getVoiceConfig: () => voice,
+  const output = new VoiceOutput({ getTtsConfig: () => SYSTEM_CONFIG, getVoiceConfig: () => voice,
     api: { synthesizeSpeech: async () => { throw Error('cloud must not be used'); }, cancelSpeech: async () => {}, onSpeechEvent: () => () => {} },
     onSpeaking: active => speaking.push(active), onError: message => errors.push(message), createId: (() => { let i = 0; return () => `system-${++i}`; })(),
   });
@@ -237,7 +240,7 @@ test('runtime rejects malformed segment contexts without disturbing active routi
 test('promise system adapter false waits for terminal result, and an old rejection cannot affect a replacement', async () => {
   let callback!: (active: boolean) => void; const results = [deferred(), deferred(), deferred()];
   const errors: string[] = []; let nextResult = 0;
-  const output = new VoiceOutput({ getTtsConfig: () => ({ ...DEFAULT_TTS_CONFIG }), getVoiceConfig: () => voice,
+  const output = new VoiceOutput({ getTtsConfig: () => SYSTEM_CONFIG, getVoiceConfig: () => voice,
     api: { synthesizeSpeech: async () => {}, cancelSpeech: async () => {}, onSpeechEvent: () => () => {} },
     createSystem: cb => { callback = cb; return { voices: () => [], stop: () => cb(false), speak: () => results[nextResult++].promise }; },
     onSpeaking: () => {}, onError: error => errors.push(error), createId: () => 'system-adapter',
@@ -261,7 +264,7 @@ test('promise system adapter false waits for terminal result, and an old rejecti
 test('void-only adapters preserve synchronous and asynchronous start/end compatibility over three turns', async () => {
   for (const synchronous of [true, false]) {
     let callback!: (active: boolean) => void;
-    const output = new VoiceOutput({ getTtsConfig: () => ({ ...DEFAULT_TTS_CONFIG }), getVoiceConfig: () => voice,
+    const output = new VoiceOutput({ getTtsConfig: () => SYSTEM_CONFIG, getVoiceConfig: () => voice,
       api: { synthesizeSpeech: async () => {}, cancelSpeech: async () => {}, onSpeechEvent: () => () => {} },
       createSystem: cb => { callback = cb; return { voices: () => [], stop: () => cb(false), speak() { cb(false); if (synchronous) { cb(true); cb(false); } } }; },
       onSpeaking: () => {}, onError: error => assert.fail(error), createId: () => 'void-adapter',

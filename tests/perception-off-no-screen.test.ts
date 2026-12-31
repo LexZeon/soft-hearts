@@ -129,6 +129,7 @@ const HEARING_ALLOWED: readonly RegExp[] = [
   /以这一轮私有上下文里的【此刻的感知】为准/u, // PERCEPTION_RULE
   /只有某一轮明确附上了画面或声音资料，才算你看到、听到了/u, // PERCEPTION_RULE: a condition, not a claim
   /没写到的声音就是听不到/u, // PERCEPTION_INNER_LOOP_RULE
+  /用户在倒苦水时（包括抱怨一类人），你先听着/u, // I-303 companion rule 3: listening to the user's words in chat, not a sound she hears
 ];
 function hearingSuggestions(text: string): string[] {
   return text.split(/[。！？\n]/u).map(sentence => sentence.trim()).filter(sentence => HEARING.test(sentence) && !HEARING_ALLOWED.some(pattern => pattern.test(sentence)));

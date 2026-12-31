@@ -40,7 +40,12 @@ export interface HerOwnFolderCardPorts {
   container(): HTMLElement | null;
   error?(message: string): void;
   prepend?: boolean;
+  /** Later on the page's clock (a test holds it). */
+  later?(run: () => void, ms: number): void;
 }
+
+/** An answered card has nothing left to ask: it goes by itself, the one with 「打开她的文件夹」 on it after a longer while. */
+export const ANSWERED_CARD_MS = { declined: 6_000, created: 120_000 } as const;
 
 export class HerOwnFolderCards {
   private shown: { root: HTMLElement; view: HerOwnFolderCardView; busy: boolean } | null = null;
@@ -51,7 +56,7 @@ export class HerOwnFolderCards {
     const view = readHerOwnFolderCard(raw);
     if (!view) return;
     if (view.state === 'gone') { if (this.shown?.view.cardId === view.cardId) this.clear(); return; }
-    if (this.shown?.view.cardId === view.cardId) { this.render(view, false); return; }
+    if (this.shown?.view.cardId === view.cardId) { this.render(view, false); this.goLater(view); return; }
     if (view.state !== 'open') return; // an update for a card this window never showed
     this.clear();
     const container = this.ports.container();
@@ -63,6 +68,12 @@ export class HerOwnFolderCards {
   }
 
   clear(): void { this.shown?.root.remove(); this.shown = null; }
+
+  private goLater(view: HerOwnFolderCardView): void {
+    if (view.state !== 'declined' && view.state !== 'created') return;
+    const later = this.ports.later ?? ((run: () => void, ms: number) => { setTimeout(run, ms); });
+    later(() => { if (this.shown?.view.cardId === view.cardId && this.shown.view.state === view.state) this.clear(); }, ANSWERED_CARD_MS[view.state]);
+  }
 
   private render(view: HerOwnFolderCardView, busy: boolean): void {
     const shown = this.shown;

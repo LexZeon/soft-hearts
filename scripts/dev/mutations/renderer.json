@@ -111,12 +111,12 @@
  {
   "id": "B2-privacy-indicator-says-screen",
   "part": "renderer",
-  "file": "src/wiring/senses-wiring.ts",
-  "find": "next.screenSharing ? uiText('屏幕共享') : ''",
-  "replace": "uiText('屏幕共享')",
+  "file": "shared/senses/what-is-on.ts",
+  "find": "runtime.screenSharing === true ? 'screen' : null",
+  "replace": "'screen'",
   "what": "the privacy line says screen sharing is on when it is off",
   "tests": [
-   "tests/renderer-golden.test.mjs",
+   "tests/what-is-on.test.ts",
    "tests/renderer-gates.test.ts"
   ]
  },
@@ -160,8 +160,8 @@
   "id": "B6-vision-line-while-hidden",
   "part": "renderer",
   "file": "src/wiring/senses-wiring.ts",
-  "find": "if (!petUI || !hostVisible || activeChat || $<HTMLTextAreaElement>('chat-input').value.trim() || shownInitiatives.has(message.id)) {",
-  "replace": "if (!petUI || activeChat || $<HTMLTextAreaElement>('chat-input').value.trim() || shownInitiatives.has(message.id)) {",
+  "find": "if (!petUI || !hostVisible || activeChat || boxHoldsDraft($<HTMLTextAreaElement>('chat-input')) || shownInitiatives.has(message.id)) {",
+  "replace": "if (!petUI || activeChat || boxHoldsDraft($<HTMLTextAreaElement>('chat-input')) || shownInitiatives.has(message.id)) {",
   "what": "her look-line is shown while the window is hidden",
   "tests": [
    "tests/renderer-golden.test.mjs",
@@ -314,14 +314,48 @@
   ]
  },
  {
-  "id": "D5-chat-wire-old-context",
+  "id": "D5-chat-wire-other-character",
   "part": "renderer",
   "file": "src/wiring/chat-wiring.ts",
-  "find": "  if (message.context !== chatContext()) return;\n",
+  "find": "  if (!same && (message.type === 'request-state' || message.type === 'state')) return;\n",
   "replace": "",
-  "what": "a chat message from another card context is taken",
+  "what": "a window with another character is given her talk",
   "tests": [
    "tests/renderer-golden.test.mjs",
+   "tests/renderer-gates.test.ts"
+  ]
+ },
+ {
+  "id": "D5-new-chat-by-writing",
+  "part": "renderer",
+  "file": "src/wiring/cards-wiring.ts",
+  "find": "export function chatWho(): string { return characterState?.activeId ?? ''; }",
+  "replace": "export function chatWho(): string { return `${characterState?.revision ?? 0}:${characterState?.activeId ?? ''}`; }",
+  "what": "「新对话」以后，另一个窗口的角色卡版本旧一点，开场白就不显示",
+  "tests": [
+   "tests/greeting-voice-orders.test.ts"
+  ]
+ },
+ {
+  "id": "D5-new-chat-dropped",
+  "part": "renderer",
+  "file": "src/wiring/chat-wiring.ts",
+  "find": "  if (!same && (message.type === 'request-state' || message.type === 'state')) return;\n",
+  "replace": "  if (!same) return;\n",
+  "what": "「新对话」以后，另一个窗口留着旧聊天和看过的图片",
+  "tests": [
+   "tests/greeting-voice-orders.test.ts",
+   "tests/renderer-gates.test.ts"
+  ]
+ },
+ {
+  "id": "D5-greets-as-another",
+  "part": "renderer",
+  "file": "src/wiring/chat-wiring.ts",
+  "find": "clearChat(false, message.greeting && same,",
+  "replace": "clearChat(false, message.greeting,",
+  "what": "还没换过来的窗口用上一个角色的开场白打招呼",
+  "tests": [
    "tests/renderer-gates.test.ts"
   ]
  },
@@ -366,8 +400,8 @@
   "id": "D9-vision-line-twice",
   "part": "renderer",
   "file": "src/wiring/senses-wiring.ts",
-  "find": "$<HTMLTextAreaElement>('chat-input').value.trim() || shownInitiatives.has(message.id)) {",
-  "replace": "$<HTMLTextAreaElement>('chat-input').value.trim()) {",
+  "find": "boxHoldsDraft($<HTMLTextAreaElement>('chat-input')) || shownInitiatives.has(message.id)) {",
+  "replace": "boxHoldsDraft($<HTMLTextAreaElement>('chat-input'))) {",
   "what": "her look-line already shown is shown again",
   "tests": [
    "tests/renderer-golden.test.mjs",
@@ -390,8 +424,8 @@
   "id": "E2-voice-conversation-twice",
   "part": "renderer",
   "file": "src/wiring/voice-chat-wiring.ts",
-  "find": "  window.desktop.onVoiceConversation(receiveVoiceConversation);\n",
-  "replace": "  window.desktop.onVoiceConversation(receiveVoiceConversation);\n  window.desktop.onVoiceConversation(receiveVoiceConversation);\n",
+  "find": "  window.desktop.onVoiceConversation(event => {",
+  "replace": "  window.desktop.onVoiceConversation(receiveVoiceConversation);\n  window.desktop.onVoiceConversation(event => {",
   "what": "voice conversation events are subscribed twice",
   "tests": [
    "tests/renderer-golden.test.mjs",
@@ -465,8 +499,8 @@
   "id": "O3-chat-state-request-first",
   "part": "renderer",
   "file": "src/wiring/chat-view-wiring.ts",
-  "find": "  chatChannel.onmessage = event => receiveChat(event.data);\n  chatChannel.postMessage({ type: 'request-state', context: chatContext() });",
-  "replace": "  chatChannel.postMessage({ type: 'request-state', context: chatContext() });\n  chatChannel.onmessage = event => receiveChat(event.data);",
+  "find": "  chatChannel.onmessage = event => receiveChat(event.data);\n  chatChannel.postMessage({ type: 'request-state', context: chatWho() });",
+  "replace": "  chatChannel.postMessage({ type: 'request-state', context: chatWho() });\n  chatChannel.onmessage = event => receiveChat(event.data);",
   "what": "the window asks the other window for the chat before it listens for the answer",
   "tests": [
    "tests/renderer-golden.test.mjs",
@@ -575,5 +609,225 @@
   "tests": [
    "tests/edition-lacks.test.ts"
   ]
- }
+ },
+  {
+    "id": "CE-ordinary-line",
+    "part": "renderer",
+    "file": "src/stage/ImmersiveNotice.ts",
+    "find": "    this.publishAction(trustedSummary);\n    if (guidance",
+    "replace": "    this.publish(trustedSummary);\n    if (guidance",
+    "what": "普通模式下挂断原因被静音",
+    "tests": [
+      "tests/call-end-reason.test.ts"
+    ]
+  },
+ {
+  "id": "AC1-said-line-swallowed",
+  "part": "renderer",
+  "file": "src/wiring/shell-wiring.ts",
+  "find": "else immersiveNotice.publishSaid(value);",
+  "replace": "else immersiveNotice.publish(value);",
+  "what": "普通模式下写给用户的话（一键恢复做了什么、没发出去）又不显示",
+  "tests": [
+   "tests/after-a-crash.test.ts"
+  ]
+ },
+  {
+    "id": "WW-toast-over-hint",
+    "part": "renderer",
+    "file": "src/stage/window-controls/window-panels.css",
+    "find": "calc(90px + var(--ub-hint-h, 0px))",
+    "replace": "90px",
+    "what": "提示又盖住通话条上面的问题",
+    "tests": [
+      "tests/wrong-words.test.ts"
+    ]
+  },
+ {
+  "id": "PG648-asr-before-mic-off",
+  "part": "renderer",
+  "file": "src/wiring/sense-controls-wiring.ts",
+  "find": "if (!runtime.voiceInput) return change();",
+  "replace": "return change();",
+  "what": "麦克风还开着就换了识别地址（声音送到新地方）",
+  "tests": [
+   "tests/audit-c648-pages.test.ts"
+  ]
+ },
+ {
+  "id": "PG648-refused-switch-shown",
+  "part": "renderer",
+  "file": "src/wiring/sense-controls-wiring.ts",
+  "find": "checked = runtime[feature] === true; notify(",
+  "replace": "checked; notify(",
+  "what": "关麦克风被拒绝，勾却显示已经关了",
+  "tests": [
+   "tests/audit-c648-pages.test.ts"
+  ]
+ },
+ {
+  "id": "PG648-old-answer-wins",
+  "part": "renderer",
+  "file": "src/wiring/senses-wiring.ts",
+  "find": "if (!told) applyRuntime(first);",
+  "replace": "applyRuntime(first);",
+  "what": "开窗时读到的旧开关状态盖掉刚变的（麦克风开着却显示关着）",
+  "tests": [
+   "tests/audit-c648-pages.test.ts"
+  ]
+ },
+ {
+  "id": "PG648-last-change-dropped",
+  "part": "renderer",
+  "file": "src/wiring/shell-wiring.ts",
+  "find": "flushSave(); // a slider",
+  "replace": "// a slider",
+  "what": "拖完滑杆马上关掉，那一下丢了",
+  "tests": [
+   "tests/audit-c648-pages.test.ts"
+  ]
+ },
+ {
+  "id": "PG648-asr-quiet-change-lost",
+  "part": "renderer",
+  "file": "src/wiring/sense-controls-wiring.ts",
+  "find": "if (!runtime.voiceInput) return change();",
+  "replace": "if (!runtime.voiceInput) return;",
+  "what": "麦克风关着时改的识别设置没有存下来",
+  "tests": [
+   "tests/audit-c648-pages.test.ts"
+  ]
+ },
+ {
+  "id": "SF1-path-title-whole",
+  "part": "renderer",
+  "file": "src/foundation/path-words.ts",
+  "find": "node.title = maskHome(full);",
+  "replace": "node.title = full;",
+  "what": "悬停提示里露出用户的个人目录名",
+  "tests": [
+   "tests/settings-small-faults.test.ts"
+  ]
+ },
+ {
+  "id": "SF2-short-path-home",
+  "part": "renderer",
+  "file": "src/foundation/path-words.ts",
+  "find": ".filter(Boolean);\n  return",
+  "replace": ".filter(Boolean); if (parts.length <= 3) return full;\n  return",
+  "what": "短路径原样带出用户的个人目录名",
+  "tests": [
+   "tests/settings-small-faults.test.ts"
+  ]
+ },
+ {
+  "id": "her-line-free-handed-back",
+  "part": "renderer",
+  "file": "src/wiring/initiative-wiring.ts",
+  "find": "return hostVisible && !document.hidden && !activeChat && !composing && !boxHoldsDraft($<HTMLTextAreaElement>('chat-input'));",
+  "replace": "return hostVisible && !document.hidden && !activeChat && !composing && !$<HTMLTextAreaElement>('chat-input').value.trim();",
+  "what": "words put back after a failed send keep her small lines away for good",
+  "tests": [
+   "tests/renderer-gates.test.ts"
+  ]
+ },
+ {
+  "id": "her-line-free-while-writing",
+  "part": "renderer",
+  "file": "src/wiring/initiative-wiring.ts",
+  "find": "return hostVisible && !document.hidden && !activeChat && !composing && !boxHoldsDraft($<HTMLTextAreaElement>('chat-input'));",
+  "replace": "return hostVisible && !document.hidden && !activeChat && !composing;",
+  "what": "a small line of hers comes over the words the user is writing",
+  "tests": [
+   "tests/renderer-gates.test.ts"
+  ]
+ },
+ {
+  "id": "SPOKEN-leaves-pictures",
+  "part": "renderer",
+  "file": "src/brain/pause-talk-send.ts",
+  "find": "  pictures.set([]);\n",
+  "replace": "",
+  "what": "说给第二位的语音句把控制窗口里还没发的图片带走",
+  "tests": [
+   "tests/spoken-line-edges.test.ts"
+  ]
+ },
+  {
+    "id": "C2749-now-first",
+    "part": "renderer",
+    "file": "src/stage/window-controls/window-panels.css",
+    "find": ".chat-setting-card__change { order:-1; }",
+    "replace": ".chat-setting-card__change { }",
+    "what": "最小的小窗里，设置卡上「现在 → 建议」要滚才看得到",
+    "tests": [
+      "tests/small-window-setting-card.test.ts"
+    ]
+  },
+  {
+    "id": "C2749-card-over-strip",
+    "part": "renderer",
+    "file": "src/stage/window-controls/window-panels.css",
+    "find": ":has(.chat-setting-card) { z-index:31; }",
+    "replace": ":has(.chat-setting-card) { }",
+    "what": "最小的小窗里，按钮条压住设置卡的「现在 → 建议」",
+    "tests": [
+      "tests/small-window-setting-card.test.ts"
+    ]
+  },
+  {
+    "id": "C2749-now-keeps-room",
+    "part": "renderer",
+    "file": "src/stage/window-controls/window-panels.css",
+    "find": ".chat-setting-card__body::after { grid-area:2 / 1; content:attr(data-change); }",
+    "replace": "chat-setting-card__body::after { content:none; }",
+    "what": "小窗里四个选项的设置卡，按钮把「现在 → 建议」挤得只剩半行",
+    "tests": [
+      "tests/small-window-setting-card.test.ts"
+    ]
+  },
+  {
+    "id": "C2749-low-card-inside",
+    "part": "renderer",
+    "file": "src/stage/window-controls/window-panels.css",
+    "find": "max-height:calc(100vh - 80px)",
+    "replace": "max-height:calc(100vh - 60px)",
+    "what": "矮窗口里设置卡的顶边被切在窗口外面",
+    "tests": [
+      "tests/small-window-setting-card.test.ts"
+    ]
+  },
+  {
+    "id": "C2749-twelve-px",
+    "part": "renderer",
+    "file": "src/stage/window-controls/window-panels.css",
+    "find": " button) { font-size:12px; }",
+    "replace": " button) { }",
+    "what": "设置卡上收音、收费那几句又小于 12 像素",
+    "tests": [
+      "tests/small-window-setting-card.test.ts"
+    ]
+  },
+  {
+    "id": "old-line-notice-stays",
+    "part": "renderer",
+    "file": "src/wiring/chat-view-wiring.ts",
+    "find": "immersiveNotice?.settle('chat'); ",
+    "replace": "",
+    "what": "下一句已经送到她那里，底下还挂着「这句还没发出去」",
+    "tests": [
+      "tests/renderer-gates.test.ts"
+    ]
+  },
+  {
+    "id": "old-line-notice-unsigned",
+    "part": "renderer",
+    "file": "src/wiring/chat-wiring.ts",
+    "find": "notify(event.text,true,undefined,'chat')",
+    "replace": "notify(event.text,true)",
+    "what": "聊天失败的提示不说是聊天的，下一句送到以后收不掉",
+    "tests": [
+      "tests/conversation-flow.test.ts"
+    ]
+  }
 ]

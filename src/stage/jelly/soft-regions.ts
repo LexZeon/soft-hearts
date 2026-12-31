@@ -7,12 +7,16 @@
  * Centres and sizes come from the skeleton's proportions (scale-free) and, for the front or back surface, from the vertices.
  * Three's MMD coordinates: +y up, she faces +z, her left is +x (shared/foundation/universal-skeleton.ts).
  *
+ * What is read is a body (soft-body.ts): an MMD mesh as it is, or every mesh of a VRM in one space.
+ *
  * Per vertex at most SLOTS regions (the strongest by mask × closeness within the largest allowed radius), as two vec3 attributes:
- * region indices and mask weights. The vertex shader applies the falloff from the centre with the live radius and exponent.
+ * region indices and mask weights (a model of many meshes: both packed in one, and the distance from the centre in the other, since its
+ * meshes need not share a space). The vertex shader applies the falloff from the centre with the live radius and exponent.
  */
-import { Matrix4, Vector3, type BufferAttribute, type InterleavedBufferAttribute, type SkinnedMesh } from 'three';
-import { standardBoneOfName, type StandardBone } from '../../../shared/foundation/universal-skeleton';
+import { Vector3, type SkinnedMesh } from 'three';
+import type { StandardBone } from '../../../shared/foundation/universal-skeleton';
 import { JELLY_BOUNDS, type SoftRegion } from '../../../shared/stage/jelly-tuning';
+import { softBodyOf, type SoftBody } from './soft-body';
 
 export const MAX_SOFT_REGIONS = 12;
 export const SLOTS = 3;
@@ -28,76 +32,53 @@ export interface SoftRegionInfo {
   /** Bind-pose centre (mesh space) and size (model units). */
   center: [number, number, number];
   radius: number;
+  /** Per skin of the body, how much of each vertex is this region (a cheek found on her face); absent: its bones say. */
+  own?: readonly (Float32Array | null)[];
 }
 
+/** One skin's slots. */
 export interface SoftRegionMap {
   regions: SoftRegionInfo[];
   /** Per vertex, SLOTS region indices (as floats, for the shader) and SLOTS mask weights (0..1). */
   slotRegion: Float32Array;
   slotWeight: Float32Array;
+  /** How far the vertex is from each slot's centre, at rest (the body's space). */
+  slotFar: Float32Array;
   /** Vertices with any weight, per region (for tests and the lab's numbers). */
   counts: number[];
-}
-
-type Attribute = BufferAttribute | InterleavedBufferAttribute;
-const D_BONE = /^(左|右)足D$/u, TWIST = /^(左|右)腕捩\d?$/u;
-
-/** Bind-pose position of every bone in mesh space (bindMatrixInverse · inverse(boneInverse) · origin). */
-export function bindBonePositions(mesh: SkinnedMesh): Vector3[] {
-  const toMesh = new Matrix4().copy(mesh.bindMatrixInverse), m = new Matrix4();
-  return mesh.skeleton.bones.map((_, index) => {
-    const inverse = mesh.skeleton.boneInverses[index];
-    if (!inverse) return new Vector3(Number.NaN, Number.NaN, Number.NaN);
-    m.copy(inverse).invert().premultiply(toMesh);
-    return new Vector3().setFromMatrixPosition(m);
-  });
-}
-
-function roles(mesh: SkinnedMesh): Map<StandardBone, number> {
-  const out = new Map<StandardBone, number>();
-  mesh.skeleton.bones.forEach((bone, index) => { const role = standardBoneOfName(bone.name); if (role && !out.has(role)) out.set(role, index); });
-  return out;
-}
-
-/** Extra mask bones by name: MMD's D bones (足D carry the thigh skin on many models) and arm twist bones. */
-function namedBones(mesh: SkinnedMesh, pattern: RegExp, side: '左' | '右'): number[] {
-  const out: number[] = [];
-  mesh.skeleton.bones.forEach((bone, index) => { const name = bone.name.normalize('NFKC'); if (pattern.test(name) && name.startsWith(side)) out.push(index); });
-  return out;
 }
 
 /**
  * The model's soft regions. `hasChestBones`: the model's own physics already moves the chest (then no chest region here).
  * A region whose bones or landmarks are missing is simply left out.
  */
-export function findSoftRegions(mesh: SkinnedMesh, hasChestBones: boolean): SoftRegionInfo[] {
-  const role = roles(mesh), at = bindBonePositions(mesh);
-  const pos = (key: StandardBone) => { const index = role.get(key); return index === undefined || !Number.isFinite(at[index].x) ? null : at[index]; };
-  const upper = pos('upperBody'), upper2 = pos('upperBody2') ?? upper, neck = pos('neck'), lower = pos('lowerBody') ?? upper;
+export function findSoftRegions(mesh: SkinnedMesh, hasChestBones: boolean, body: SoftBody = softBodyOf(mesh)): SoftRegionInfo[] {
+  const index = (key: StandardBone) => body.role(key);
+  const pos = (key: StandardBone) => { const bone = index(key); return bone === undefined ? null : body.at(bone); };
+  const upper = pos('upperBody'), upper2 = pos('upperBody2') ?? upper, neck = pos('neck') ?? pos('head'), lower = pos('lowerBody') ?? upper;
   const armL = pos('armLeft'), armR = pos('armRight');
   if (!upper || !upper2 || !neck || !lower || !armL || !armR) return [];
   const width = Math.abs(armL.x - armR.x), torso = Math.max(1e-6, neck.y - lower.y);
   if (!(width > 0)) return [];
-  const geometry = mesh.geometry, position = geometry.getAttribute('position') as Attribute | undefined;
-  const skinIndex = geometry.getAttribute('skinIndex') as Attribute | undefined, skinWeight = geometry.getAttribute('skinWeight') as Attribute | undefined;
-  if (!position || !skinIndex || !skinWeight) return [];
-  const index = (key: StandardBone) => role.get(key);
+  if (!body.skins.length) return [];
   const out: SoftRegionInfo[] = [];
-  const add = (kind: SoftRegion, side: -1 | 0 | 1, bones: (number | undefined)[], driver: number | undefined, center: Vector3 | null, radius: number) => {
-    const list = [...new Set(bones.filter((value): value is number => value !== undefined))];
+  const add = (kind: SoftRegion, side: -1 | 0 | 1, bones: number[], driver: number | undefined, center: Vector3 | null, radius: number, own?: SoftRegionInfo['own']) => {
+    const list = [...new Set(bones)];
     if (!list.length || driver === undefined || !center || !(radius > 0) || out.length >= MAX_SOFT_REGIONS) return;
-    out.push({ kind, side, bones: list, driver, center: [center.x, center.y, center.z], radius });
+    out.push({ kind, side, bones: list, driver, center: [center.x, center.y, center.z], radius, ...own ? { own } : {} });
   };
   /** The front (+1) or back (-1) surface z of the vertices that belong to `bones`, near (x, y). */
-  const surface = (bones: (number | undefined)[], x: number, y: number, dir: 1 | -1, band: number): number | null => {
-    const set = new Set(bones.filter((value): value is number => value !== undefined));
+  const p = new Vector3();
+  const surface = (bones: number[], x: number, y: number, dir: 1 | -1, band: number): number | null => {
+    const set = new Set(bones);
     let best: number | null = null;
-    for (let v = 0; v < position.count; v++) {
-      if (Math.abs(position.getY(v) - y) > band || Math.abs(position.getX(v) - x) > band) continue;
+    for (const skin of body.skins) for (let v = 0; v < skin.count; v++) {
+      skin.rest(v, p);
+      if (Math.abs(p.y - y) > band || Math.abs(p.x - x) > band) continue;
       let w = 0;
-      for (let k = 0; k < 4; k++) if (set.has(skinIndex.getComponent(v, k))) w += skinWeight.getComponent(v, k);
+      for (let k = 0; k < 4; k++) if (set.has(skin.bone(v, k))) w += skin.weight(v, k);
       if (w < 0.3) continue;
-      const z = position.getZ(v) * dir;
+      const z = p.z * dir;
       if (best === null || z > best) best = z;
     }
     return best === null ? null : best * dir;
@@ -105,22 +86,23 @@ export function findSoftRegions(mesh: SkinnedMesh, hasChestBones: boolean): Soft
   const inside = (x: number, y: number, z: number | null, dir: 1 | -1, depth: number) => z === null ? null : new Vector3(x, y, z - dir * depth);
 
   // Belly: the front of the trunk around the lower spine bone.
-  { const r = 0.32 * width, y = upper.y + 0.05 * torso, bones = [index('upperBody'), index('lowerBody'), index('waist')];
+  { const r = 0.32 * width, y = upper.y + 0.05 * torso, bones = body.mask(['upperBody', 'lowerBody', 'waist']);
     add('belly', 0, bones, index('upperBody'), inside(0, y, surface(bones, 0, y, 1, 0.12 * torso), 1, 0.25 * r), r); }
   // Hips: the back below the lower body bone.
-  { const r = 0.3 * width, y = lower.y - 0.12 * torso, bones = [index('lowerBody'), index('legLeft'), index('legRight'), ...namedBones(mesh, D_BONE, '左'), ...namedBones(mesh, D_BONE, '右')];
+  { const r = 0.3 * width, y = lower.y - 0.12 * torso, bones = body.mask(['lowerBody', 'legLeft', 'legRight']);
     add('hips', 0, bones, index('lowerBody'), inside(0, y, surface(bones, 0, y, -1, 0.12 * torso), -1, 0.2 * r), r); }
-  for (const [side, mark] of [[1, '左'], [-1, '右']] as const) {
+  for (const side of [1, -1] as const) {
     const leg = pos(side > 0 ? 'legLeft' : 'legRight'), knee = pos(side > 0 ? 'kneeLeft' : 'kneeRight');
-    if (leg && knee) add('thighs', side, [index(side > 0 ? 'legLeft' : 'legRight'), ...namedBones(mesh, D_BONE, mark)], index(side > 0 ? 'legLeft' : 'legRight'),
+    if (leg && knee) add('thighs', side, body.mask([side > 0 ? 'legLeft' : 'legRight']), index(side > 0 ? 'legLeft' : 'legRight'),
       leg.clone().lerp(knee, 0.4), 0.45 * leg.distanceTo(knee));
     const arm = side > 0 ? armL : armR, elbow = pos(side > 0 ? 'elbowLeft' : 'elbowRight');
-    if (elbow) add('upperArms', side, [index(side > 0 ? 'armLeft' : 'armRight'), ...namedBones(mesh, TWIST, mark)], index(side > 0 ? 'armLeft' : 'armRight'),
+    if (elbow) add('upperArms', side, body.mask([side > 0 ? 'armLeft' : 'armRight']), index(side > 0 ? 'armLeft' : 'armRight'),
       arm.clone().lerp(elbow, 0.55), 0.42 * arm.distanceTo(elbow));
   }
   // Cheeks: below and a little outside each eye, at the face's front surface.
   const eyeL = pos('eyeLeft'), eyeR = pos('eyeRight'), head = index('head');
-  if (eyeL && eyeR && head !== undefined) {
+  if (body.cheeks) for (const cheek of body.cheeks) add('cheeks', cheek.side, head === undefined ? [] : [head], head, cheek.center, cheek.radius, cheek.weights);
+  else if (eyeL && eyeR && head !== undefined) {
     const d = eyeL.distanceTo(eyeR);
     for (const [side, eye] of [[1, eyeL], [-1, eyeR]] as const) {
       const r = 0.5 * d, x = eye.x + side * 0.15 * d, y = eye.y - 0.55 * d;
@@ -130,10 +112,11 @@ export function findSoftRegions(mesh: SkinnedMesh, hasChestBones: boolean): Soft
   }
   // Chest, only when the model's own physics does not move it.
   if (!hasChestBones) {
-    const bones = [index('upperBody2') ?? index('upperBody')], y = upper2.y + 0.35 * (neck.y - upper2.y), r = 0.26 * width;
+    const bones = body.mask([index('upperBody2') === undefined ? 'upperBody' : 'upperBody2']), y = upper2.y + 0.35 * (neck.y - upper2.y), r = 0.26 * width;
     for (const side of [1, -1] as const) {
       const x = side * 0.25 * width;
-      add('chest', side, bones, bones[0], inside(x, y, surface(bones, x, y, 1, 0.15 * torso), 1, 0.3 * r), r);
+      const center = inside(x, y, surface(bones, x, y, 1, 0.15 * torso), 1, 0.3 * r);
+      if (!center || !body.swings(center, r)) add('chest', side, bones, index('upperBody2') ?? index('upperBody'), center, r);
     }
   }
   return out;
@@ -146,35 +129,35 @@ export function softFalloff(distance: number, radius: number, falloff: number): 
   return u <= 0 ? 0 : Math.pow(u, falloff);
 }
 
-/** Per-vertex slots: the regions a vertex belongs to by its skinning weights, strongest first, within the largest allowed radius. */
-export function softRegionMap(mesh: SkinnedMesh, regions: readonly SoftRegionInfo[]): SoftRegionMap {
-  const geometry = mesh.geometry, position = geometry.getAttribute('position') as Attribute;
-  const skinIndex = geometry.getAttribute('skinIndex') as Attribute, skinWeight = geometry.getAttribute('skinWeight') as Attribute;
-  const count = position.count, slotRegion = new Float32Array(count * SLOTS), slotWeight = new Float32Array(count * SLOTS);
-  const counts = regions.map(() => 0);
+/** Per-vertex slots, a map per skin: the regions a vertex belongs to by its skinning weights (or the region's own), strongest first, within the largest allowed radius. */
+export function softRegionMaps(body: SoftBody, regions: readonly SoftRegionInfo[]): SoftRegionMap[] {
   const byBone = new Map<number, number[]>();
-  regions.forEach((region, r) => { for (const bone of region.bones) { const list = byBone.get(bone) ?? []; list.push(r); byBone.set(bone, list); } });
-  const reach = JELLY_BOUNDS.radius[1];
-  const mask = new Float64Array(regions.length), picked: { r: number; w: number; rank: number }[] = [];
-  for (let v = 0; v < count; v++) {
-    mask.fill(0);
-    for (let k = 0; k < 4; k++) {
-      const weight = skinWeight.getComponent(v, k);
-      if (weight <= 0) continue;
-      for (const r of byBone.get(skinIndex.getComponent(v, k)) ?? []) mask[r] += weight;
+  regions.forEach((region, r) => { if (!region.own) for (const bone of region.bones) { const list = byBone.get(bone) ?? []; list.push(r); byBone.set(bone, list); } });
+  const reach = JELLY_BOUNDS.radius[1], p = new Vector3();
+  return body.skins.map((skin, at) => {
+    const { count } = skin, slotRegion = new Float32Array(count * SLOTS), slotWeight = new Float32Array(count * SLOTS), slotFar = new Float32Array(count * SLOTS);
+    const counts = regions.map(() => 0), mask = new Float64Array(regions.length), picked: { r: number; w: number; rank: number; far: number }[] = [];
+    for (let v = 0; v < count; v++) {
+      mask.fill(0);
+      for (let k = 0; k < 4; k++) {
+        const weight = skin.weight(v, k);
+        if (weight <= 0) continue;
+        for (const r of byBone.get(skin.bone(v, k)) ?? []) mask[r] += weight;
+      }
+      regions.forEach((region, r) => { if (region.own) mask[r] = region.own[at]?.[v] ?? 0; });
+      picked.length = 0;
+      skin.rest(v, p);
+      for (let r = 0; r < regions.length; r++) {
+        if (mask[r] <= 1e-4) continue;
+        const c = regions[r].center, distance = Math.hypot(p.x - c[0], p.y - c[1], p.z - c[2]);
+        const closeness = 1 - distance / (regions[r].radius * reach);
+        if (closeness > 0) picked.push({ r, w: Math.min(1, mask[r]), rank: Math.min(1, mask[r]) * closeness, far: distance });
+      }
+      picked.sort((a, b) => b.rank - a.rank);
+      for (let s = 0; s < Math.min(SLOTS, picked.length); s++) {
+        slotRegion[v * SLOTS + s] = picked[s].r; slotWeight[v * SLOTS + s] = picked[s].w; slotFar[v * SLOTS + s] = picked[s].far; counts[picked[s].r]++;
+      }
     }
-    picked.length = 0;
-    const x = position.getX(v), y = position.getY(v), z = position.getZ(v);
-    for (let r = 0; r < regions.length; r++) {
-      if (mask[r] <= 1e-4) continue;
-      const c = regions[r].center, distance = Math.hypot(x - c[0], y - c[1], z - c[2]);
-      const closeness = 1 - distance / (regions[r].radius * reach);
-      if (closeness > 0) picked.push({ r, w: Math.min(1, mask[r]), rank: Math.min(1, mask[r]) * closeness });
-    }
-    picked.sort((a, b) => b.rank - a.rank);
-    for (let s = 0; s < Math.min(SLOTS, picked.length); s++) {
-      slotRegion[v * SLOTS + s] = picked[s].r; slotWeight[v * SLOTS + s] = picked[s].w; counts[picked[s].r]++;
-    }
-  }
-  return { regions: [...regions], slotRegion, slotWeight, counts };
+    return { regions: [...regions], slotRegion, slotWeight, slotFar, counts };
+  });
 }

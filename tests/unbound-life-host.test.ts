@@ -10,6 +10,7 @@ import { NEUTRAL_MOOD, type MoodReading, type PeekCommand } from '../shared/unbo
 import type { LifeCommand } from '../shared/unbound/life/types';
 import type { LifeSpot } from '../shared/unbound/life/action';
 import { CURIOUS } from './helpers/unbound-peek';
+import { bodyOf } from './helpers/body-hold';
 
 function world(options: { readings?: Partial<LifeReadings>; mood?: MoodReading | null; random?: number } = {}) {
   const state = {
@@ -22,7 +23,9 @@ function world(options: { readings?: Partial<LifeReadings>; mood?: MoodReading |
     clock: () => state.now, random: () => options.random ?? 0.5, readings: () => state.readings,
     asleep: () => state.asleep, inCall: () => state.inCall, waiting: () => state.waiting, typing: () => state.typing, readingAloud: () => state.reading,
     mood: () => state.mood, lastInteractionAt: () => state.lastInteractionAt, answered: () => { state.answered++; return true; },
-    noticed: cue => state.noticed.push(cue.kind), every: () => () => {}, playing: () => state.playing,
+    noticed: cue => state.noticed.push(cue.kind), every: () => () => {},
+    // I-279: her body's ledger, as the app's: asleep, a peek and a game read where they live (the old `playing` port is the game probe); her pull below.
+    body: bodyOf({ sleep: () => state.asleep, peek: () => state.peekActive, game: () => state.playing }),
   };
   const link: LifeLink = {
     shown: () => state.shown, fullscreen: () => state.fullscreen, out: () => true, send: command => state.sent.push(command),
@@ -32,6 +35,7 @@ function world(options: { readings?: Partial<LifeReadings>; mood?: MoodReading |
     interrupted: (action, by) => state.told.push(`${action}:${by}`),
   };
   const host = new LifeHost(ports, link);
+  (ports.body as ReturnType<typeof bodyOf>).probe('pull', () => host.pulledNow);
   const starts = () => state.sent.filter((c): c is Extract<LifeCommand, { type: 'start' }> => c.type === 'start');
   const run = (seconds: number) => { for (let i = 0; i < seconds; i++) { state.now += 1_000; host.tick(); } };
   /** The page: reports the last start done at once (a walk: where it ended). */
@@ -247,4 +251,27 @@ test('step 5 (拉她): a start with no end is not forever (the lease)', () => {
   assert.deepEqual(w.state.sent.filter(c => c.type === 'attend').at(-1), { type: 'attend', on: true, why: 'user' });
   w.run(LIFE_TIMING.pullLeaseMs / 1000 + 1);
   assert.deepEqual(w.state.sent.filter(c => c.type === 'attend').at(-1), { type: 'attend', on: false });
+});
+
+test('the clock set back: she goes on living out there, and a click from before is not held for the jump', () => {
+  const w = world();
+  w.run(600);
+  w.finish();
+  w.host.touched();
+  w.state.now -= 3_600_000;
+  const before = w.starts().length;
+  for (let i = 0; i < 600; i++) { w.run(1); if (w.starts().length > before) break; }
+  assert.ok(w.starts().length > before, 'something of her own starts within ten minutes of the new time');
+});
+
+test('the clock set back after her own action and after you: the gap and the after-you wait do not last for the jump', () => {
+  const w = world();
+  w.state.here = { across: 0.86, size: 4.275 / (9.6 + 0.55) };
+  const beat = (seconds: number) => { for (let s = 0; s < seconds; s++) { w.run(1); if (w.host.active && s % 4 === 3) w.finish(); } };
+  beat(900);
+  w.state.typing = false; w.host.touched(); w.state.waiting = true; beat(3); w.state.waiting = false; beat(3); // you were with her
+  w.state.now -= 3_600_000;
+  const before = w.starts().filter(c => c.plan.level !== 'idle').length;
+  beat(900);
+  assert.ok(w.starts().filter(c => c.plan.level !== 'idle').length > before, 'she moves again within a quarter of an hour');
 });

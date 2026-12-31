@@ -43,3 +43,11 @@ export async function quickLineWithClaude(prompt: string, systemPrompt: string, 
   });
   return { text: overflow ? '' : text, usage: innerLoopUsage(usage) };
 }
+
+/**
+ * A chat note (I-021): the same small call at low effort. Left to itself the small model often thought for several seconds first
+ * (median 6.4 s and about 1100 output tokens against 2.9 s and 300), and the made-up exam's notes were no better for it.
+ */
+export async function noteLineWithClaude(prompt: string, systemPrompt: string, signal: AbortSignal, stream: InnerLoopStream = smallCall): Promise<string> {
+  return (await quickLineWithClaude(prompt, systemPrompt, signal, (task, ...rest) => stream({ ...task, effort: 'low' }, ...rest))).text;
+}

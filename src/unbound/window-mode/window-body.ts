@@ -15,8 +15,10 @@ import type { MorphSlot } from '../../../shared/actions';
 import type { UnboundFigure } from '../figure';
 import { figureBone } from '../model/figure-bones';
 import { UnboundMouth } from '../mouth';
+import type { StageModelProfile } from '../../stage';
 import { UnboundIdleLayer, idleWanted } from '../motion/unbound-idle';
 import type { LearnedIdle } from '../motion/learned-idle';
+import type { IdleStyle } from '../motion/idle-character';
 import { STYLE_GROUP_BONES, type StyleGroup } from '../style-filter';
 import { WindowLife, type WindowLifeInput } from './window-life';
 import type { StandardBody } from '../model/standard-body';
@@ -24,6 +26,9 @@ import type { WindowFaceFrame } from './window-face';
 import { layFace } from '../her/face-goals';
 import { composeFeedMouth } from '../../../shared/behaviors/part-mix/mouth'; // I-175: the companion's feeding rule, kept in part-mix (the old stage goes, I-176)
 import { withLifeOverlay, type WindowLifeOverlay } from './window-arbiter';
+import { withStance, type StanceFrame } from './window-stance';
+
+const NO_TURN = Object.freeze({ pitch: 0, yaw: 0, roll: 0 });
 
 export type WindowBodyInput = Omit<WindowLifeInput, 'dt' | 'face'> & {
   face?: WindowFaceFrame | null;
@@ -36,6 +41,12 @@ export type WindowBodyInput = Omit<WindowLifeInput, 'dt' | 'face'> & {
   talking?: boolean;
   /** I-174 item 1: her own small things from full-screen's arbiter and player (window-arbiter.ts): offsets over these goals, the idle's clock. */
   life?: WindowLifeOverlay | null;
+  /** 表演层 (I-290 step 1, window-performance.ts): her mood's tuning of her body's springs (PoseTargets.tune); absent: the table's own. */
+  tune?: { hz: number; zeta: number };
+  /** I-302 (motion/idle-character.ts): her character's size and pace of the idle; absent or null: the idle as it is. */
+  idleStyle?: IdleStyle | null;
+  /** I-292 (window-stance.ts): how she stands, laid over these goals; absent or off: nothing. */
+  stance?: StanceFrame | null;
 };
 
 const STYLE_GROUPS = Object.keys(STYLE_GROUP_BONES) as StyleGroup[];
@@ -53,11 +64,11 @@ export class WindowBody {
    * ends by putting that pose and face onto the model (present). null for an MMD model (the figure drives its own bones).
    */
   constructor(readonly figure: UnboundFigure, makeIdle: (heightM: number) => Promise<LearnedIdle | null>, random: () => number = Math.random,
-    readonly standard: StandardBody | null = null) {
+    readonly standard: StandardBody | null = null, profile?: StageModelProfile['profile']) {
     this.life = new WindowLife(random);
     this.idle = new UnboundIdleLayer(makeIdle);
     this.idle.attach(figure, figure.heightM);
-    this.mouth = UnboundMouth.forMesh(figure.mesh);
+    this.mouth = UnboundMouth.forMesh(figure.mesh, profile);
     // ui-zh-ok: MMD bone names inside the model file, not interface text
     this.paceBones = [['センター', 'center'], ['上半身2', '上半身', 'spine'], ['頭', 'head'], ['左腕', 'LeftArm'], ['右腕', 'RightArm']].map(names => figureBone(figure.mesh, names));
   }
@@ -69,8 +80,20 @@ export class WindowBody {
   setStyle(value: number): void {
     const next = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
     this.styleValue = next;
-    for (const group of STYLE_GROUPS) this.figure.styleFilter.setWeight(group, next);
+    for (const group of STYLE_GROUPS) this.figure.styleFilter.setWeight(group, Math.max(next, this.styleFloor?.[group] ?? 0));
   }
+  /**
+   * 表演层 (window-performance.ts): a per-group floor under the user's strength while one of her own clips plays (her chest and neck a
+   * little behind the clip's arms); null: none. Only a change is applied; the filter eases every group there.
+   */
+  setStyleFloor(floor: Partial<Record<StyleGroup, number>> | null): void {
+    const key = floor ? JSON.stringify(floor) : '';
+    if (key === this.styleFloorKey) return;
+    this.styleFloorKey = key; this.styleFloor = floor;
+    this.setStyle(this.styleValue);
+  }
+  private styleFloor: Partial<Record<StyleGroup, number>> | null = null;
+  private styleFloorKey = '';
   get style(): number { return this.styleValue; }
 
   /** Batch 2: her expression slots bound to this model's own morphs (window-face-rig.ts slotBindings; -1 = none, never a guess). */
@@ -80,10 +103,14 @@ export class WindowBody {
     const figure = this.figure, face = input.face ?? null;
     // Her face's goals over the window's own life (head, upper body, neck and hips added; slots, named shapes, a beat's hands): the shared
     // rule both modes use (../her/face-goals.ts; full-screen lays them over whoever drives her there).
-    const targets = { ...withLifeOverlay(layFace(this.life.frame({ ...input, dt: delta, face }), face), input.life), talking: input.talking === true };
+    const laid = withLifeOverlay(layFace(this.life.frame({ ...input, dt: delta, face }), face), input.life);
+    const targets = { ...withStance(face?.eyesAgainst ? { ...laid, eyesAgainst: { torso: NO_TURN, neck: NO_TURN, head: face.eyesAgainst } } : laid, input.stance), // the window's look took a beat's nod back out (eyes-against.ts)
+      talking: input.talking === true, ...(input.tune ? { tune: input.tune } : {}) };
     this.idle.wrap(figure).setPoseTargets(targets);
-    this.idle.frame(delta, idleWanted({ performing: this.life.patted || face?.performing === true, walking: figure.walking, moving: figure.moving,
-      stance: figure.report?.stance ?? 'both' }), input.life?.rate ?? 1);
+    this.idle.setCharacter(input.idleStyle ?? null);
+    this.idle.frame(delta, idleWanted({ performing: this.life.patted || face?.performing === true, walking: figure.walking,
+      moving: figure.moving && !((input.stance?.on ?? 0) > 0 && !figure.walking), // I-292: moving one foot to stand differently is still standing
+      stance: figure.report?.stance ?? 'both' }), (input.life?.rate ?? 1) * (face?.idleRate ?? 1));
     this.mouth?.restore();
     figure.setOverlay(input.overlay ?? null);
     figure.setPuff(face?.puff ?? null); // the soft layer's puff reads her face (a pout, a chew, speech's ease), read only

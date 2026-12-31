@@ -14,10 +14,10 @@
  *  - no picture of her is taken here (送你一张图 is the companion window's; captureGivePicture answers null, so no card comes).
  * Pure of the DOM (out-play.ts mounts the companion window's overlays on the page and drives this as their stage).
  */
-import { Vector3, type Bone, type Camera, type Object3D, type SkinnedMesh } from 'three';
+import type { Camera, Object3D, SkinnedMesh } from 'three';
 import type { CollisionProxy } from '../../../shared/actions';
 import type { HandsStageCommand } from '../../../shared/initiative';
-import type { GiveStageCue, GiveStageOutcome, HandReachCue, HandReachState } from '../../initiative';
+import { raisedHandOnScreen, type GiveStageCue, type GiveStageOutcome, type HandReachCue, type HandReachState, type RpsHandShown } from '../../initiative';
 import type { RpsView } from '../../../shared/initiative';
 import { WindowGames, type WindowGamesFrame } from '../window-mode/window-games';
 import type { WindowFaceFrame } from '../window-mode/window-face';
@@ -39,7 +39,8 @@ export interface GamesView { camera: Camera; width: number; height: number }
 /** What the companion window's overlays call on their stage (src/initiative/RpsOverlay.ts, GiveOverlay.ts, HandsOverlay.ts). */
 export interface GamesStage {
   setRps(view: RpsView | null): void;
-  startGive(cue: GiveStageCue, onOutcome?: (id: string, outcome: GiveStageOutcome) => void): void;
+  rpsHand(): RpsHandShown;
+  startGive(cue: GiveStageCue, onOutcome?: (id: string, outcome: GiveStageOutcome) => void): boolean;
   takeGive(): boolean;
   withdrawGive(outcome?: 'not-taken' | 'interrupted'): void;
   giveAnchor(): { x: number; y: number; r: number } | null;
@@ -52,8 +53,6 @@ export interface GamesStage {
   readonly handInput: WindowGames['hands']['input'];
 }
 
-const v = new Vector3();
-
 export class HerOutGames {
   readonly games: WindowGames;
   private mesh: SkinnedMesh | null = null;
@@ -64,8 +63,8 @@ export class HerOutGames {
   /** The overlays' stage: the window's members, with the world camera and this window's size. */
   readonly stage: GamesStage;
 
-  constructor(scene: Object3D | null, private readonly view: () => GamesView) {
-    this.games = new WindowGames(scene);
+  constructor(scene: Object3D | null, private readonly view: () => GamesView, figure?: ConstructorParameters<typeof WindowGames>[1]) {
+    this.games = new WindowGames(scene, figure);
     this.stage = this.makeStage();
   }
 
@@ -80,7 +79,8 @@ export class HerOutGames {
     const games = this.games;
     return {
       setRps: view => { const was = games.rpsActive; games.setRps(view ?? null); if (view && !was && view.phase !== 'invite' && view.phase !== 'aside') this.began(); },
-      startGive: (cue, onOutcome) => { games.startGive(cue, onOutcome); this.began(); },
+      rpsHand: () => games.rpsHand(),
+      startGive: (cue, onOutcome) => { const started = games.startGive(cue, onOutcome); if (started) this.began(); return started; },
       takeGive: () => games.takeGive(),
       withdrawGive: outcome => games.withdrawGive(outcome ?? 'interrupted'),
       giveAnchor: () => { const view = this.view(); return games.giveAnchor(view.camera, view.width, view.height); },
@@ -107,26 +107,18 @@ export class HerOutGames {
   /** After her frame: the offer's prop in her hand, the click target on her hand. */
   after(): void { this.games.after(this.view().camera); }
 
-  /** Her raised hand (wrist) and elbow on this window while she plays 猜拳 (the buttons sit below it), or undefined. */
+  /**
+   * Her raised hand (wrist) and elbow on this window while she plays 猜拳 (the buttons sit below it), or undefined. Read from the game's own
+   * rig (2026-12-14, DeepSeek C-560 一.3): the hand it actually raised, the left one on a body whose right hand cannot, whatever its bones
+   * are named; it used to search the right wrist by two exact names, a second lookup that could disagree with the game's.
+   */
   raisedHand(): { x: number; y: number; elbowX: number; elbowY: number } | undefined {
-    const mesh = this.mesh;
-    if (!mesh || !this.games.rpsActive) return undefined;
-    // ui-zh-ok: the model's bone names (MMD; a VRM's standard skeleton uses them too)
-    const wrist = bone(mesh, ['右手首', 'RightHand']), elbow = bone(mesh, ['右ひじ', 'RightLowerArm']), chest = bone(mesh, ['上半身2', '上半身', 'Chest', 'Spine']);
-    if (!wrist || !elbow || !chest) return undefined;
-    if (wrist.getWorldPosition(v).y < chest.getWorldPosition(new Vector3()).y) return undefined; // the arm is not up yet
-    const w = this.screen(wrist), e = this.screen(elbow);
-    return w && e ? { x: w.x, y: w.y, elbowX: e.x, elbowY: e.y } : undefined;
+    if (!this.mesh) return undefined;
+    const view = this.view();
+    return raisedHandOnScreen(this.games.rpsRaisedArm(), view.camera, view.width, view.height);
   }
 
   dispose(): void { this.games.dispose(); this.mesh = null; }
 
   private began(): void { this.started++; try { this.onStart?.(); } catch { /* the page's own */ } }
-  private screen(target: Bone): { x: number; y: number } | null {
-    const view = this.view();
-    target.getWorldPosition(v).project(view.camera);
-    if (![v.x, v.y].every(Number.isFinite) || v.z > 1) return null;
-    return { x: (v.x + 1) / 2 * view.width, y: (1 - v.y) / 2 * view.height };
-  }
 }
-const bone = (mesh: SkinnedMesh, names: readonly string[]) => mesh.skeleton.bones.find(b => names.includes(b.name)) ?? null;

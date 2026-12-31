@@ -79,6 +79,6 @@ test('an older registration that the list cannot show is re-pointed after mcp ge
 test('the runner keeps a multi-byte character together when a pipe read cuts it in two', async () => {
   const text = '✔ Connected 文档 桌宠';
   const script = `const b = Buffer.from(${JSON.stringify(text)}); process.stdout.write(b.subarray(0, 1)); setTimeout(() => { process.stdout.write(b.subarray(1, 8)); setTimeout(() => process.stdout.write(b.subarray(8)), 60); }, 60);`;
-  const result = await spawnClaudeRunner(process.execPath, process.env, ['-e', script])([], 10_000);
+  const result = await spawnClaudeRunner(process.execPath, process.env, ['-e', script])([], 180_000);
   assert.equal(result.stdout, text);
 });

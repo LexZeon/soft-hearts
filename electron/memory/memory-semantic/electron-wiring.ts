@@ -33,6 +33,7 @@ export interface ElectronSemanticOptions {
   archive: SemanticArchive & { noteScope(scope: MemoryScope): string };
   currentScope(): MemoryScope | null;
   userBusy(): boolean;
+  herNames?(): readonly string[];
   /** Tests / smoke: a component root other than %LOCALAPPDATA%\soft-hearts-claude\components. */
   componentRoot?: string | null;
 }
@@ -77,7 +78,7 @@ export function createSemantic(options: ElectronSemanticOptions): SemanticParts 
     progress: () => recall?.progress() ?? { indexed: 0, total: 0 },
   });
   recall = new SemanticRecall({
-    store: vectors, archive: options.archive, embed: texts => host.embed(texts), active: () => host.ready, busy: options.userBusy,
+    store: vectors, archive: options.archive, embed: texts => host.embed(texts), active: () => host.ready, busy: options.userBusy, herNames: options.herNames,
     current: () => { const scope = options.currentScope(); return scope ? { characterId: scope.characterId, scope: options.archive.noteScope(scope) } : null; },
     changed: () => host.refreshView(),
   });

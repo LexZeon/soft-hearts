@@ -196,3 +196,48 @@ test('a newcomer comes out clear of everyone already standing (never inside some
   assert.ok(Math.hypot(her.xM - at.xM, her.depthM - at.depthM) >= 0.5 + 0.15 - 1e-9, `she comes out beside the first one (${JSON.stringify(her)} vs ${JSON.stringify(at)})`);
   w.host.exit(); w.host.quit();
 });
+
+test('a switch thrown while three are out reaches every one of them, not only the first', async () => {
+  const w = stageWorld();
+  let on = false;
+  const { ports } = w.host as unknown as { ports: { source(): object } }, source = ports.source;
+  ports.source = () => ({ ...source(), ...(on ? { groundShadow: true } : {}) });
+  const main = await w.enter(), a = await w.bringOut('vrm-a'), b = await w.bringOut('pmx-b');
+  const each = async () => (await Promise.all([main, a, b].map(win => scene(w, win)))).map(s => s.groundShadow === true);
+  assert.deepEqual(await each(), [false, false, false]);
+  const heard = () => [main, a, b].map(win => (win.of(UNBOUND_EVENTS.scene) as UnboundScene[]).at(-1)?.groundShadow === true);
+  for (const want of [true, false]) {
+    on = want;
+    w.host.refresh(); await flush();
+    assert.deepEqual(heard(), [want, want, want], 'each page is told, at once');
+  }
+  w.host.exit(); w.host.quit();
+});
+
+test('the help card is up: everybody on stage hears where it is, on her own screen, also the one who comes out later (review of 2026-12-27, 2)', async () => {
+  const cards = (win: StageWindow) => (win.of(UNBOUND_EVENTS.typing) as { type: string; rect: unknown }[]).filter(item => item.type === 'card').map(item => item.rect);
+  const w = stageWorld(), main = await w.enter(), a = await w.bringOut('vrm-a');
+  const card = { x: 1140, y: 24, width: 372, height: 420 };
+  w.stage.helpCard(card);
+  assert.deepEqual(cards(main), [card]); assert.deepEqual(cards(a), [card], 'the second one\'s bubble has to keep off it too');
+  const b = await w.bringOut('pmx-b');
+  assert.deepEqual(cards(b), [card], 'she came out while it was up');
+  w.stage.helpCard(null);
+  for (const win of [main, a, b]) assert.equal(cards(win).at(-1), null);
+  w.host.exit(); w.host.quit();
+});
+
+test('the help card is on her screen; the one on the other screen has nothing to keep off (review of 2026-12-27, 2)', async () => {
+  const at = (id: number, x: number) => ({ id, bounds: { x, y: 0, width: 1536, height: 960 }, workArea: { x, y: 0, width: 1536, height: 912 }, scaleFactor: 1, internal: id === 1 });
+  let cursor = 1;
+  const w = stageWorld({ displays: [at(1, 0), at(2, 1536)], cursor: () => cursor });
+  const main = await w.enter(); cursor = 2;
+  const a = await w.bringOut('vrm-a');
+  const last = (win: StageWindow) => (win.of(UNBOUND_EVENTS.typing) as { type: string; rect: unknown }[]).filter(item => item.type === 'card').at(-1)?.rect;
+  assert.equal(w.stage.displayOf('vrm-a'), 2);
+  w.stage.helpCard({ x: 1140, y: 24, width: 372, height: 420 });
+  assert.deepEqual(last(main), { x: 1140, y: 24, width: 372, height: 420 }); assert.equal(last(a), null);
+  w.stage.helpCard({ x: 1560, y: 24, width: 372, height: 420 });
+  assert.deepEqual(last(a), { x: 24, y: 24, width: 372, height: 420 }); assert.equal(last(main), null);
+  w.host.exit(); w.host.quit();
+});

@@ -27,7 +27,7 @@ test('previews overlap, do not restart while showing, end by themselves and drop
   assert.equal(previews.start('closeEyes', 0.7, owner), false, 'already showing: it keeps going');
   const mid = previews.frame(0.8, owner);
   assert.equal(mid.closure, 1); assert.ok(mid.blush > 0.7);
-  assert.ok(previews.frame(1.6, owner).closure === 0 && !previews.showing('closeEyes'), 'over at 1.5 s');
+  assert.ok(previews.frame(1.6, owner).closure === 0 && !previews.showing('closeEyes', owner), 'over at 1.5 s');
   assert.equal(previews.frame(2.3, owner).blush, 0);
   assert.equal(previews.active, false);
   previews.start('sleepPose', 3, owner);

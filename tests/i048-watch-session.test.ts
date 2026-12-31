@@ -17,6 +17,7 @@ import { ScreenshotCache, SCREENSHOT_FOLDER } from '../electron/senses/watch-not
 import { KeywordIndexStore, KEYWORD_FOLDER } from '../electron/memory/memory-keywords/store';
 import { WatchTogether } from '../electron/senses/watch-notes/wiring';
 import { WATCH_TIMELINE_KNOBS, type WatchTimelineKnobs } from '../shared/behaviors/watch-timeline/knobs';
+import { until as waitUntil } from './helpers/until';
 
 const SEC = 1_000, MIN = 60_000, T0 = 2_000_000_000_000;
 const FRAME_JSON = (description: string, keywords: unknown[] = []) => JSON.stringify({ description, keywords });
@@ -24,7 +25,7 @@ const SUMMARY_JSON = (summary: string, keywords: unknown[] = []) => JSON.stringi
 const KEYWORD = (term: string, extra: Record<string, unknown> = {}) => ({ term, kind: 'person', weight: 0.8, aliases: [], ...extra });
 function deferred<T>() { let resolve!: (value: T) => void, reject!: (error: unknown) => void; const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; }); return { promise, resolve, reject }; }
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
-async function until(check: () => Promise<boolean>): Promise<void> { for (let i = 0; i < 100; i++) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 10)); } }
+const until = (check: () => Promise<boolean>): Promise<void> => waitUntil(check);
 
 function knobs(patch: Partial<WatchTimelineKnobs['haiku']> = {}, session: Partial<WatchTimelineKnobs['session']> = {}): WatchTimelineKnobs {
   return { ...WATCH_TIMELINE_KNOBS, haiku: { ...WATCH_TIMELINE_KNOBS.haiku, ...patch }, session: { ...WATCH_TIMELINE_KNOBS.session, ...session } };
@@ -38,6 +39,8 @@ async function withRig(run: (rig: ReturnType<typeof makeRig>, directory: string)
 function makeRig(directory: string, k: WatchTimelineKnobs) {
   let clock = T0, frame = 0;
   const state = { conditions: { watch: true, screen: true } as WatchConditions, character: 'gene' as string | null };
+  const heardAll: { at: number; text: string }[] = []; // what the listen core keeps of the heard words
+
   const counts = { captures: 0, describes: 0, summaries: 0 };
   const calls: { signal: AbortSignal; picture: string; done: ReturnType<typeof deferred<string>> }[] = [];
   const summaryCalls: { signal: AbortSignal; prompt: string; done: ReturnType<typeof deferred<string>> }[] = [];
@@ -50,13 +53,13 @@ function makeRig(directory: string, k: WatchTimelineKnobs) {
     prepare: url => ({ thumb: new Uint8Array(576).fill((Number(/FRAME(\d+)/u.exec(url)![1]) * 60) % 256), picture: url }),
     describe: (picture, _prompt, _system, signal) => { counts.describes++; const done = deferred<string>(); calls.push({ signal, picture, done }); return done.promise; },
     summarize: (prompt, _system, signal) => { counts.summaries++; const done = deferred<string>(); summaryCalls.push({ signal, prompt, done }); return done.promise; },
-    notes, screenshots, knobs: k, createId: (() => { let n = 0; return () => `f${++n}`; })(),
+    notes, screenshots, knobs: k, keptWords: () => heardAll, createId: (() => { let n = 0; return () => `f${++n}`; })(),
   });
   const advance = (ms: number) => { clock += ms; };
   /** One sampling round: ten seconds pass, the session looks, takes a picture, compares. */
   const round = async () => { advance(10 * SEC); await session.tick(); await flush(); };
   const files = async (...parts: string[]) => readdir(path.join(directory, ...parts)).catch(() => [] as string[]);
-  return { session, state, counts, calls, summaryCalls, advance, round, now: () => clock, notes, screenshots, keywordStore, files, directory,
+  return { session, state, counts, calls, summaryCalls, heardAll, advance, round, now: () => clock, notes, screenshots, keywordStore, files, directory,
     set clock(v: number) { clock = v; } };
 }
 
@@ -111,13 +114,10 @@ test('the reply path never waits for the model: render is a local read while the
   await withRig(async rig => {
     await rig.round();
     assert.equal(rig.calls.length, 1);
-    // The call is synchronous: it hands back the rendered timeline, never a promise, while the model's description is still out. (A wall-clock
-    // bound of 500 ms for 2000 calls failed under the full suite's load; the generous bound below only catches a real wait.)
+    // The call is synchronous: it hands back the rendered timeline, never a promise, while the model's description is still out.
     const first = rig.session.render('gene');
     assert.ok(first !== null && typeof (first as { then?: unknown }).then !== 'function' && typeof first.text === 'string', 'render answers at once with the timeline, not a promise');
-    const started = performance.now();
     for (let i = 0; i < 2_000; i++) rig.session.render('gene');
-    assert.ok(performance.now() - started < 5_000, 'render does not wait');
     assert.ok(rig.session.render('gene'), 'it still answers with the placeholder');
   });
 });
@@ -220,7 +220,7 @@ test('the heard words enter the timeline only while watching together; the summa
     await rig.session.settled();
     // Seven heard lines long ago, then time passes: the compaction asks for a summary.
     const base = rig.now();
-    for (let i = 0; i < 7; i++) rig.session.heard(`第 ${i} 句台词说到了钟表匠`, base + i * SEC);
+    for (let i = 0; i < 7; i++) { const piece = { text: `第 ${i} 句台词说到了钟表匠`, at: base + i * SEC }; rig.heardAll.push(piece); rig.session.heard(piece.text, piece.at); }
     assert.equal(rig.session.timelineSize, 8, 'seven heard lines and the frame');
     rig.advance(5 * MIN);
     await rig.session.tick();
@@ -237,6 +237,25 @@ test('the heard words enter the timeline only while watching together; the summa
     const saved = await rig.notes.list('gene');
     assert.deepEqual(saved.map(note => note.kind).sort(), ['frame', 'frame', 'summary']);
     assert.deepEqual(saved.find(note => note.kind === 'summary')!.keywords.map(keyword => keyword.term), ['钟表匠']);
+  });
+});
+
+test('heard words that stop being kept while the model writes: what it says of them is not saved', async () => {
+  await withRig(async rig => {
+    await rig.session.tick();
+    rig.calls[0].done.resolve(FRAME_JSON('一个画面是一家钟表店的橱窗'));
+    await rig.session.settled();
+    const base = rig.now();
+    for (let i = 0; i < 7; i++) { const piece = { text: `第 ${i} 句是会议上说的`, at: base + i * SEC }; rig.heardAll.push(piece); rig.session.heard(piece.text, piece.at); }
+    rig.advance(5 * MIN);
+    await rig.session.tick(); await flush();
+    assert.equal(rig.counts.summaries, 1);
+    rig.heardAll.length = 0; // taken back
+    rig.summaryCalls[0].done.resolve(SUMMARY_JSON('会议上说了很多话', []));
+    await until(async () => { for (const call of rig.calls.slice(1)) call.done.resolve(FRAME_JSON('一个画面是同一家店')); return rig.session.planning.running === 0 && rig.session.planning.queued === 0; });
+    await rig.session.settled();
+    assert.deepEqual((await rig.notes.list('gene')).filter(note => note.kind === 'summary'), []);
+    assert.equal(rig.session.stats.droppedLate, 1);
   });
 });
 
@@ -283,16 +302,17 @@ test('WatchTogether: forgetting a character removes her watch notes, keywords an
     assert.equal((await together.view()).cache.files, 2);
     await together.forgetCharacter('gene');
     assert.deepEqual(await together.notes.list('gene'), []);
-    assert.equal(await together.screenshots.get('gene', 's-gene'), null);
+    assert.equal((await together.screenshots.stats()).files, 1);
     assert.equal((await together.keywordStore.load('gene')).size, 0);
     assert.equal((await together.notes.list('other')).length, 1, 'another character is untouched');
-    assert.ok(await together.screenshots.get('other', 's-other'));
+    const remaining = await readdir(path.join(directory, SCREENSHOT_FOLDER), { recursive: true });
+    assert.deepEqual(remaining.filter(f => f.endsWith('.frame')).map(f => path.basename(f)), [`${T0}_s-other.frame`]);
     assert.equal((await together.keywordStore.load('other')).size, 1);
     // forgetWatch (the recycle-bin forget of chat memory): watch notes and their keywords go too.
     await together.forgetWatch('other');
     assert.deepEqual(await together.notes.list('other'), []);
     assert.equal((await together.keywordStore.load('other')).size, 0);
-    assert.equal(await together.screenshots.get('other', 's-other'), null);
+    assert.equal((await together.screenshots.stats()).files, 0);
     assert.deepEqual(await readdir(path.join(directory, KEYWORD_FOLDER)).then(names => names.filter(name => name.endsWith('.json')).length > 0), true);
     await together.dispose();
   } finally { await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
@@ -313,4 +333,78 @@ test('expired screenshots are swept at startup and now and then; the journal tal
     assert.equal(tally, null, 'a quiet minute writes nothing');
     await together.dispose();
   } finally { await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+});
+
+test('the clock set back while watching: she looks again after the usual seconds, not after the jump', async () => {
+  await withRig(async rig => {
+    await rig.round();
+    rig.calls[0].done.resolve(FRAME_JSON('一张桌子'));
+    await rig.session.settled();
+    rig.advance(-60 * MIN);
+    await rig.round();
+    assert.equal(rig.counts.captures, 2);
+  });
+});
+
+test('the clock set back while watching: the new picture is described too, not only captured', async () => {
+  await withRig(async rig => {
+    await rig.round();
+    rig.calls[0].done.resolve(FRAME_JSON('一张桌子'));
+    await rig.session.settled();
+    rig.advance(-60 * MIN);
+    await rig.round();
+    assert.equal(rig.counts.describes, 2);
+  });
+});
+
+/** Ten-second rounds with every picture answered at once (a summary being written holds the pictures back: one call at a time). */
+const written = new WeakSet<object>();
+const idle = (rig: ReturnType<typeof makeRig>, text: (n: number) => string) => until(async () => { rig.calls.forEach((call, i) => call.done.resolve(FRAME_JSON(text(i)))); await flush(); return rig.session.planning.running === 0 || rig.summaryCalls.some(call => !written.has(call)); });
+const watchOn = async (rig: ReturnType<typeof makeRig>, rounds: number, text: (n: number) => string) => {
+  for (let n = 0; n < rounds; n++) { await rig.round(); await idle(rig, text); }
+};
+const write = async (rig: ReturnType<typeof makeRig>, n: number, answer: string) => { const call = rig.summaryCalls[n]!; written.add(call); call.done.resolve(answer); await flush(); await idle(rig, n => `街上的第 ${n} 家店门口有人`); };
+const EAGER = (check: number) => knobs({ framesPerHour: 3_600, summaryGapMinutes: 0 }, { compactCheckSeconds: check });
+
+test('a second summary is being written from the first when a line in the first turns out to be a meeting: it is not kept either', async () => {
+  for (const taken of [true, false]) await withRig(async rig => {
+    const street = (n: number) => `街上的第 ${n} 家店门口有人`;
+    await watchOn(rig, 1, street);
+    const lines = Array.from({ length: 7 }, (_, i) => ({ text: `第 ${i} 句是会议上说的`, at: rig.now() + i * SEC }));
+    for (const line of lines) { rig.heardAll.push(line); rig.session.heard(line.text, line.at); }
+    for (let i = 0; i < 60 && !rig.summaryCalls.length; i++) await watchOn(rig, 1, street);
+    await write(rig, 0, SUMMARY_JSON('会上说第三季度要砍预算', [KEYWORD('预算')]));
+    for (let i = 0; i < 60 && rig.summaryCalls.length < 2; i++) await watchOn(rig, 1, street);
+    assert.ok((await rig.notes.list('gene')).some(note => note.text.includes('预算')), 'fixture: the first is kept');
+    assert.match(rig.summaryCalls[1]!.prompt, /砍预算/u, 'fixture: the first summary is in the second request');
+    assert.doesNotMatch(rig.summaryCalls[1]!.prompt, /会议上说的/u, 'and no line of the meeting itself');
+    rig.heardAll.length = 0;
+    if (taken) assert.equal(rig.session.takeHeard('gene', [lines[2]!.at]).length, 1);
+    await write(rig, 1, SUMMARY_JSON('街上有几家店，之前会上说要砍预算', [KEYWORD('预算')]));
+    if (!taken) { // known only after it was written: both go
+      assert.equal((await rig.notes.list('gene')).filter(note => note.text.includes('预算')).length, 2, 'fixture');
+      assert.equal(rig.session.takeHeard('gene', [lines[2]!.at]).length, 2);
+    }
+    rig.state.conditions = { watch: true, screen: false }; await rig.session.tick(); await rig.session.settled();
+    assert.equal(JSON.stringify(await rig.notes.list('gene')).includes('预算'), false);
+    assert.equal(JSON.stringify((await rig.keywordStore.load('gene')).records()).includes('预算'), false);
+    assert.ok((await rig.notes.list('gene')).some(note => note.text.includes('家店门口有人')), 'what was seen stays');
+  }, { knobs: EAGER(20) });
+});
+
+test('the older lines did not fit into the request: a summary of pictures alone is not stopped by 「清空原文」, nor thrown away', async () => {
+  for (const pictures of [16, 7]) await withRig(async rig => {
+    await watchOn(rig, 1, () => '开头的画面');
+    const line = { text: '很早的一句台词', at: rig.now() }; rig.heardAll.push(line); rig.session.heard(line.text, line.at);
+    await watchOn(rig, pictures, n => `第 ${n} 幅`.padEnd(195, '街上的人来来往往'));
+    rig.advance(4 * MIN); rig.clock = rig.now(); await rig.session.tick(); await flush();
+    for (let i = 0; i < 60 && !rig.summaryCalls.length; i++) await watchOn(rig, 1, () => '');
+    const call = rig.summaryCalls[0]!, inIt = call.prompt.includes(line.text);
+    assert.equal(inIt, pictures === 7, 'fixture');
+    rig.heardAll.length = 0; rig.session.clearHeard();
+    assert.equal(call.signal.aborted, inIt);
+    await write(rig, 0, SUMMARY_JSON('街上人来人往'));
+    assert.equal((await rig.notes.list('gene')).some(note => note.kind === 'summary'), !inIt);
+    rig.session.dispose(); for (const one of rig.calls) one.done.resolve(''); await rig.session.settled();
+  }, { knobs: EAGER(380) });
 });

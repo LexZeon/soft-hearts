@@ -30,7 +30,7 @@ const a = (content: string): ChatMessage => ({ role: 'assistant', content });
 const pad = (index: number) => `第${index}句，` + '今天过得怎么样'.repeat(12);
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 // Real child processes: 20 s like the other process tests (tests/start-warm-paid.test.ts once ran past 8 s on a loaded machine, 2026-11-29).
-async function until(check: () => Promise<boolean> | boolean, ms = 20_000): Promise<void> {
+async function until(check: () => Promise<boolean> | boolean, ms = 60_000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await check())) { if (Date.now() > end) throw new Error('timed out waiting'); await wait(20); }
 }
@@ -56,7 +56,7 @@ function harness(script: string, knobs: Partial<LongChatKnobs> = {}, extra: Part
   /** How many times the wait before preparing was set: a reply that arms it is one the test has to "read" (advance past). */
   let armed = 0;
   const timers = { set: (callback: () => void, ms: number) => { if (ms === PREWARM_DELAY_MS) armed++; return clock.timers.set(callback, ms); }, clear: clock.timers.clear };
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {}, now: clock.now, timers,
     longChat: { ...LONG_CHAT_KNOBS, enabled: true, sessionMaxChars: 4_000, restartPrepareAt: 0.5, ...knobs },
     openingWindow: () => [...archive], restartLog: entry => restarts.push(entry),
@@ -276,6 +276,36 @@ test('during a call nothing is prepared or switched; the end of the call lets a 
   } finally { h.chat.holdWarm(false); h.chat.dispose(); await f.cleanup(); }
 });
 
+// 2026-12-24 (docs/claude/2026-12-24-audit-c637-638-consent.md): the store holding nothing now (「允许记录」 off, the user deleted it) used to
+// fall back to what the last turn had, so the replacement still opened with it.
+test('a prepared replacement opens with what moved her as it is now: none now, none in its opening', async () => {
+  for (const now of [null, { date: '2026-11-04', text: '换过的那一句' }]) {
+    const held = { date: '2026-11-03', text: '以前的那一句' };
+    const f = await fake();
+    const archive: ChatMessage[] = [];
+    let armed = 0;
+    const clock = manualClock();
+    const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [f.script], provider: () => ({ kind: 'claude', model: 'haiku' }), chattedBefore: () => true,
+      interruptGraceMs: 300, log: () => {}, now: clock.now, timers: { set: (callback, ms) => { if (ms === PREWARM_DELAY_MS) armed++; return clock.timers.set(callback, ms); }, clear: clock.timers.clear },
+      longChat: { ...LONG_CHAT_KNOBS, enabled: true, sessionMaxChars: 4_000, restartPrepareAt: 0.5 }, openingWindow: () => [...archive], openingMemory: () => now });
+    try {
+      for (let index = 1; armed === 0; index++) {
+        if (index > 30) throw new Error('never prepared');
+        archive.push(u(pad(index)));
+        const made = task([...archive]);
+        let reply = '';
+        await chat.stream({ ...made, session: { ...made.session!, relaxed: { name: '小桃' } as never, openingMemory: held } }, new AbortController().signal, (type, value) => { if (type === 'delta') reply += value; });
+        archive.push(a(reply));
+      }
+      for (let round = 0; round < 5; round++) { const seen = armed; clock.advance(PREWARM_DELAY_MS); if (armed === seen) break; }
+      await until(async () => (await roles(f)).warm.length === 1);
+      const opening = (await roles(f)).warm[0]!.blocks[0]!;
+      assert.doesNotMatch(opening, /以前的那一句/u);
+      assert.equal(/换过的那一句/u.test(opening), now !== null);
+    } finally { chat.dispose(); await f.cleanup(); }
+  }
+});
+
 test('off: new chat off, or restartPrepareAt 0, or no archive window: no hidden request and exactly the old inputs', async () => {
   const runs: string[][][] = [];
   for (const variant of ['plain', 'knob-zero', 'long-off'] as const) {
@@ -294,7 +324,7 @@ test('off: new chat off, or restartPrepareAt 0, or no archive window: no hidden 
       else {
         // The retired process is replaced asynchronously; under a loaded machine 200 ms was not always enough (2026-11-15), so wait up to 5 s.
         let spawned = (await f.spawns()).length;
-        for (const until = Date.now() + 5000; spawned < 2 && Date.now() < until; spawned = (await f.spawns()).length) await wait(100);
+        for (const until = Date.now() + 60_000; spawned < 2 && Date.now() < until; spawned = (await f.spawns()).length) await wait(100);
         assert.equal(spawned >= 2, true, 'old 12-turn / 60 000 rules still apply');
       }
     } finally { h.chat.dispose(); await f.cleanup(); }

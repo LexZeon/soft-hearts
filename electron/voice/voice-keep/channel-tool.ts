@@ -7,6 +7,7 @@ import type { AgentToolDescriptor } from '../../../shared/safety';
 import { AgentToolError, argsObject, type AgentToolDefinition } from '../../safety';
 import type { VoiceKeepView } from '../../../shared/voice/voice-keep';
 import type { VoiceKeepHost } from './host';
+import { uiCopy as say } from '../../../shared/foundation/ui-language';
 import { ASSISTANT_NAME } from '../../../shared/foundation/assistant-name';
 
 export const VOICE_KEEP_TOOL = 'voice_keep';
@@ -42,13 +43,14 @@ export function voiceKeepChannelTool(host: () => VoiceKeepHost | null): { tool: 
     // Opening it is privacy: words, and the dialog as well even with 三方互通 on. Closing and reading stay direct.
     tierFor: prepared => prepared.on === true ? 'confirm' : 'reversible',
     alwaysConfirmFor: prepared => prepared.on === true,
-    confirmation: () => ({ title: `${ASSISTANT_NAME} 请求保存她念出来的声音`,
-      detail: '打开后，她念出来的每一句话的声音都会存在这台电脑上（只有云端语音：百炼、Drama 3），用来和别的声音比对。\n不会发给任何地方，也不会交给任何模型；不录麦克风，不录你的声音。\n默认留 7 天，过期自动删；你可以随时在控制窗口的开发区关掉、清空或改天数。' }),
+    confirmation: () => ({ title: say('{0} 请求保存她念出来的声音', ASSISTANT_NAME),
+      detail: '打开后，她念出来的每一句话的声音都会存在这台电脑上（只有云端语音：百炼、Drama 3），用来和别的声音比对。\n不会发给任何地方，也不会交给任何模型；不录麦克风，不录你的声音。\n默认留 7 天，过期自动删；你可以随时在控制窗口的开发区关掉、清空或改天数。'.split('\n').map(line => say(line)).join('\n') }),
     noticeDetail: prepared => prepared.on === true ? '开始保存她念出来的声音' : prepared.on === false ? '停止保存她念出来的声音' : '查看保存状态',
     wordsItem: prepared => ({ item: VOICE_KEEP_TOOL, value: prepared.on }),
-    run: async prepared => {
+    run: async (prepared, context) => {
       const current = host();
       if (!current?.available) throw new AgentToolError('unavailable', '这个版本没有这个功能。');
+      if (prepared.on === null || prepared.on === current.view().on) context.unchanged();
       return plain(prepared.on === null ? current.view() : await current.setOn(prepared.on));
     },
   };

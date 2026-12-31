@@ -48,9 +48,7 @@ function realHost(options: { pose?: 'local' | 'blocked' } = {}) {
     face: () => READY_FACE,
     set: async (item, on) => { calls.push(`${item}:${on ? 'on' : 'off'}`); const { kind, purposes } = bundleSwitch(item, on); await switches.set(kind, on, purposes, () => {}); },
     save: async session => { saved.push(session ? structuredClone(session) : null); },
-    replyRunning: () => false,
     every: (_ms, run) => { ticker = run; return () => { ticker = null; }; },
-    wait: async () => {},
   };
   return { runtime, switches, ports, calls, saved, tick: () => ticker?.(), get watching() { return !!ticker; } };
 }
@@ -162,8 +160,8 @@ class FakeSwitches {
     return {
       read: () => ({ ...this.facts }), face: () => READY_FACE,
       set: async (item, on) => { this.calls.push(`${item}:${on ? 'on' : 'off'}`); await tick(); if (!(on && this.refuse.has(item))) this.facts[item] = on; },
-      save: async () => {}, replyRunning: () => false,
-      every: (_ms, run) => { this.ticker = run; return () => { this.ticker = null; }; }, wait: async () => {},
+      save: async () => {},
+      every: (_ms, run) => { this.ticker = run; return () => { this.ticker = null; }; },
     };
   }
 }

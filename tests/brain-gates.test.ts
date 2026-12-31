@@ -35,6 +35,15 @@ test('a typed message goes to her chat process as a chat task without tools; the
   assert.deepEqual((w.voiceHost.history as { scope: string }).scope, 'scope-1');
 });
 
+test('what does not look like her reply is asked once more in the same turn: typed, on her process, as a chat task without tools; one reply, finished once', async () => {
+  const w = chatWorld({ again: true, passThrough: true, stream: ['分 2026-12-23。'], continuation: ['<sh-open>', '你来啦。'] });
+  w.send('r1');
+  await settle(() => w.settled('r1'), 'the reply settles');
+  assert.deepEqual([w.tasks.length, w.tasks[1]?.kind, w.tasks[1]?.writable, w.tasks[1]?.replyId], [2, 'chat', false, 'r1']);
+  assert.equal(w.shown.join(''), '<sh-open>你来啦。', 'nothing of the first went on');
+  assert.deepEqual(w.finishes, ['complete']);
+});
+
 test('one chat at a time; an id already in flight (also another kind) is refused', async () => {
   const w = chatWorld({ hold: true });
   w.send('r1');
@@ -64,6 +73,44 @@ test('a reply stopped while it streams finishes stopped, never complete; nothing
   const error = w.events.find(event => event.id === 'r1' && event.type === 'error');
   assert.ok(error && error.text === '已停止。' && !('outage' in error), 'a stop is not shown as an outage');
   assert.equal(w.pending.size, 0);
+});
+
+test('I-298: a reply a character switch already stopped is not the user\'s stop: the window clearing its chat does not close the call\'s microphone', async () => {
+  const w = chatWorld({ hold: true });
+  Object.assign(w.voiceHost, { capture: {} });
+  w.send('r1');
+  await settle(() => w.tasks.length === 1, 'streaming');
+  w.revoked.length = 0;
+  w.pending.get('r1')!.controller.abort(); w.cancel(1, 'r1');
+  assert.deepEqual(w.revoked, []);
+  w.release(); await settle(() => w.settled('r1'), 'settles');
+  const again = chatWorld({ hold: true });
+  Object.assign(again.voiceHost, { capture: {} });
+  again.send('r2'); await settle(() => again.tasks.length === 1, 'streaming');
+  again.revoked.length = 0; again.cancel(1, 'r2');
+  assert.deepEqual(again.revoked, [['typed', 'stopped']], 'the user\'s own stop is told (tests/typing-keeps-voice-input.test.ts: in a call it ends it)');
+  again.release(); await settle(() => again.settled('r2'), 'settles');
+});
+
+test('the reply is begun with its own stop: its ending asks it when the closing line is written (T-691)', async () => {
+  const w = chatWorld({ hold: true });
+  w.send('r1');
+  await settle(() => w.tasks.length === 1, 'streaming');
+  const { signal } = w.env.turnOptions as { signal?: AbortSignal };
+  assert.equal(signal, w.pending.get('r1')?.controller.signal);
+  w.cancel(1, 'r1');
+  assert.equal(signal?.aborted, true);
+  w.release();
+  await settle(() => w.settled('r1'), 'settles');
+});
+
+test('a stop during archiving: what waits for her reply to be done hears only that it ended', async () => {
+  const w = chatWorld(), heard: string[] = [];
+  (w.env.rps as { host: { chatDone: (id: string, done: boolean) => void } }).host.chatDone = (_id, done) => { heard.push(`rps ${done}`); };
+  w.env.onFinish = async (status: string) => { if (status === 'complete') w.cancel(1, 'r1'); };
+  w.send('r1');
+  await settle(() => w.settled('r1'), 'settles');
+  assert.deepEqual(heard, ['rps false'], 'a stopped reply starts no match');
 });
 
 test('a stop during archiving: no offers, R20, voice history, voice or emoji after it', async () => {
@@ -135,20 +182,20 @@ test('the provider changed while she replied with a picture: the picture support
 });
 
 test('a companion command whose task was replaced is no longer current', async () => {
-  const w = chatWorld({ command: true });
-  let open: () => void = () => {};
-  w.env.commandGate = new Promise<void>(resolve => { open = resolve; });
-  w.send('r1', '把置顶关掉');
-  await settle(() => typeof w.env.commandCurrent === 'function', 'the command dialogue ran');
-  // its own task still in flight: current; the same id taken by another task: not current
-  const own = w.pending.get('r1');
-  assert.ok(own);
-  assert.equal((w.env.commandCurrent as () => boolean)(), true);
-  w.pending.set('r1', { controller: new AbortController(), owner: 1, kind: 'chat' });
-  assert.equal((w.env.commandCurrent as () => boolean)(), false);
-  w.pending.set('r1', own!);
-  open();
-  await settle(() => w.settled('r1'), 'settles');
+  for (const replaced of [false, true]) {
+    const w = chatWorld({ command: true });
+    let open: () => void = () => {};
+    w.env.commandGate = new Promise<void>(resolve => { open = resolve; });
+    w.send('a', '隐藏桌宠');
+    await settle(() => w.env.commandRun === true, 'the command is being carried out');
+    // its own task still in flight: current; the same id taken by another task: not current
+    if (replaced) w.pending.set('a', { controller: new AbortController(), owner: 1, kind: 'chat' });
+    open();
+    await settle(() => w.finishes.length === 1, 'the turn ends');
+    assert.deepEqual(w.finishes, [replaced ? 'stopped' : 'complete']);
+    assert.equal(w.log.some(line => line.startsWith('push delta')), !replaced, 'a receipt is said only by the task that asked');
+    assert.equal(w.tasks.length, 0, 'no model is asked');
+  }
 });
 
 test('the profile context\'s abort stops only its own reply', async () => {
@@ -261,12 +308,18 @@ test('the speak-only judge\'s haiku call ends with its reply (the reply\'s signa
   const judge = callArguments('companion.setSpeakOnly')[0];
   let oneShot: ((prompt: string, system: string, signal: AbortSignal) => Promise<string>) | null = null;
   const signals: unknown[] = [];
-  expression(judge, { SPEAK_ONLY_ON: true, emojiForJudge: {}, speakOnlyAppJudge: (_on: boolean, ask: typeof oneShot) => { oneShot = ask; return null; },
+  // I-287 step 1g: her day's optional field rides the same judge (electron/wiring/her-day-handle-wiring.ts herDayJudgePort)
+  const herDayJudgePort = { field: () => null, said: () => {} };
+  const waitNotePort = { field: () => null, said: () => {} }; // I-304: her wait's field, the same way
+  let herDay: unknown, wait: unknown;
+  expression(judge, { SPEAK_ONLY_ON: true, emojiForJudge: {}, herDayJudgePort, waitNotePort,
+    speakOnlyAppJudge: (_on: boolean, ask: typeof oneShot, _warm: unknown, _emoji: unknown, port: unknown, waits: unknown) => { oneShot = ask; herDay = port; wait = waits; return null; },
     quickLineWithClaude: async (_prompt: string, _system: string, signal?: AbortSignal) => { signals.push(signal); return { text: 'ok' }; },
     reactions: { speakOnlyWarm: () => null } });
   const controller = new AbortController();
   assert.equal(await oneShot!('p', 's', controller.signal), 'ok');
   assert.deepEqual(signals, [controller.signal]);
+  assert.equal(herDay, herDayJudgePort, 'her day\'s port reaches the judge'); assert.equal(wait, waitNotePort, 'and her wait\'s');
 });
 
 // ---------------------------------------------------------------- switches off stay off

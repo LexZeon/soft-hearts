@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { atomicWriteFile, createAtomicFileWriter, fileFlush, flushFile } from '../electron/foundation/atomic-file';
-import { writeBinaryAtomic } from '../electron/cards/character-avatars';
+import { CharacterAvatarStore } from '../electron/cards/character-avatars';
 import { writeBytesAtomic } from '../electron/memory/recycle/ports';
 import { ModelProfileStore } from '../electron/stage/model-profile-store';
 import { BlushCalibrationStore } from '../electron/mood/blush-calibration';
@@ -23,6 +23,7 @@ import { DEFAULT_BLUSH_CALIBRATION } from '../shared/mood/blush';
 import { ourThing } from '../shared/initiative/our-things';
 import { profileInput, toyModel } from './helpers/model-fixtures';
 import { roundTrip, withDirectory as withI144Directory } from './helpers/i144-world';
+import { encodePng } from './helpers/soft-render';
 
 async function withDirectory<T>(run: (directory: string) => Promise<T>): Promise<T> {
   const directory = await mkdtemp(path.join(tmpdir(), 'soft-l02-flush-'));
@@ -91,10 +92,9 @@ test('L-02 · the real shared writer flushes through fileFlush; a flush that can
 }));
 
 test('L-02 · card pictures and files the recycle bin puts back are flushed before their rename', () => withDirectory(async directory => {
-  const picture = path.join(directory, 'character-avatars', 'card.png');
-  await mkdir(path.dirname(picture), { recursive: true });
-  const avatar = await flushesDuring(() => writeBinaryAtomic(picture, Uint8Array.from([0x89, 0x50, 0x4e, 0x47])));
-  assert.equal(avatar.length, 1); assert.ok(avatar[0].startsWith('card.png.'));
+  const card = '11111111-1111-4111-8111-111111111111';
+  const avatar = await flushesDuring(() => new CharacterAvatarStore(directory).save(card, new Uint8Array(encodePng({ width: 2, height: 2, rgba: new Uint8Array(16) }))));
+  assert.equal(avatar.length, 1); assert.ok(avatar[0].startsWith(`${card}.png.`));
   const back = path.join(directory, 'restored', 'memories.jsonl');
   const restored = await flushesDuring(() => writeBytesAtomic(back, Buffer.from('{"type":"header"}\n')));
   assert.equal(restored.length, 1); assert.ok(restored[0].startsWith('memories.jsonl.'));
@@ -152,7 +152,7 @@ test('L-02 · a deletion into the recycle bin flushes each entry file before its
   const flushed = await flushesDuring(async () => { result = await roundTrip(directory); });
   try {
     assert.deepEqual(result!.failed, []);
-    const entry = /^[0-9a-f-]{36}\.json\.\d+\.[0-9a-f]{8}\.tmp$/, data = /^[0-9a-f-]{36}\.data\.json\.\d+\.[0-9a-f]{8}\.tmp$/;
+    const entry = /^[0-9a-f-]{36}\.json\.[0-9a-f-]{36}\.tmp$/, data = /^[0-9a-f-]{36}\.data\.json\.[0-9a-f-]{36}\.tmp$/;
     assert.ok(flushed.some(name => entry.test(name)) && flushed.some(name => data.test(name)), 'the bin entry and its data are flushed');
   } finally { await result?.world.dispose(); }
 }));

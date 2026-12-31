@@ -1,0 +1,70 @@
+{
+  "timezone": "Asia/Shanghai",
+  "spanDays": 1,
+  "realerEmotions": false,
+  "userMood": "normal",
+  "interactions": [],
+  "herProactive": [],
+  "herLife": [
+    {
+      "activity": "daydream",
+      "from": "14:15",
+      "to": "14:50"
+    },
+    {
+      "activity": "humming",
+      "from": "16:30",
+      "to": "16:50"
+    }
+  ],
+  "specifics": [
+    "开个会",
+    "开完了"
+  ],
+  "forbidden": [
+    "作为AI",
+    "语言模型",
+    "AI助手",
+    "提示词",
+    "系统提示"
+  ],
+  "addressAllowed": [
+    "你"
+  ],
+  "id": "s08-lock-one-hour",
+  "title": "只锁屏一小时",
+  "purpose": "屏幕锁了一个小时又解锁：看她回来时的反应是不是她自己的、说到的时间对不对，不当成一夜没见。",
+  "card": {
+    "preset": "mumi",
+    "language": "zh"
+  },
+  "date": "2026-03-11",
+  "visibility": [
+    {
+      "at": "14:00",
+      "event": "start"
+    },
+    {
+      "at": "15:10",
+      "event": "lock"
+    },
+    {
+      "at": "16:10",
+      "event": "unlock"
+    },
+    {
+      "at": "18:30",
+      "event": "quit"
+    }
+  ],
+  "userSays": [
+    {
+      "at": "14:05",
+      "text": "我去开个会，一会儿回来"
+    },
+    {
+      "at": "16:15",
+      "text": "开完了"
+    }
+  ]
+}

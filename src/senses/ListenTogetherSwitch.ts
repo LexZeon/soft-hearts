@@ -17,7 +17,7 @@ export interface ListenSwitchFacts {
 
 /** The status line under the switch (fixed shapes, Chinese source keys). */
 export function listenSwitchStatus(facts: ListenSwitchFacts): string {
-  if (!listenMusicSwitchOn(facts.view, facts.systemDance)) return '关着'; // I-187: 一起看's dialogue is not this switch
+  if (!listenMusicSwitchOn(facts.view, facts.systemDance)) return facts.view?.sources['system-audio'].movie?.intent === true ? '关着。在听台词的是「和她一起看」，要停就点眼睛按钮' : '关着'; // I-187: 一起看's dialogue is not this switch
   // Words off: no local component yet, or 识别方式 is the compatible address (Codex T-207); her notice says which and what to do.
   if (!listenWordsOn(facts.view)) return '只听得到节奏：本机识别能用时，才听得懂歌词和对白';
   const capture = facts.view!.sources['system-audio'].capture;
@@ -27,10 +27,10 @@ export function listenSwitchStatus(facts: ListenSwitchFacts): string {
   return '在听：节奏、歌词和对白都在这台电脑上分析';
 }
 
-export const LISTEN_SWITCH_NOTE = '听的是电脑里放的声音，不是麦克风。声音和转写只在这台电脑上；只有整理笔记、你问到、她想开口时，才把需要的文字交给你的 Claude。通话、开会这类只是说话的声音不记。';
+export const LISTEN_SWITCH_NOTE = '听的是电脑里放的声音，不是麦克风。声音只在这台电脑上转成文字。需要的文字会交给你的 Claude：整理笔记、你问到、聊到正在放的东西、她想开口时；和她一起看时（屏幕共享也开着），你发的话一般都会带上刚听到的几句，开会、通话的声音也算。通话、开会这类只是说话的声音不记。';
 
 /** I-089 item 4: opening the switch also lets her read what Windows says is playing; said here, next to the switch, where it is turned on. */
-export const LISTEN_PLAYING_NOTE = '打开后，她也会读到 Windows 报告的"正在播放"：歌名、歌手、哪个播放器，浏览器里视频的标题也算。只在这台电脑的内存里，不存下来；你问到、她想开口时才会用到。关掉开关就不再读。';
+export const LISTEN_PLAYING_NOTE = '打开后，她也会读到 Windows 报告的"正在播放"：歌名、歌手、哪个播放器，浏览器里视频的标题也算。这台电脑上只放在内存里，不存下来；你问到、聊到正在放的东西、她想开口时会交给你的 Claude，和她一起看时你发的话一般都会带上它。「和她一起听」（听得到歌词和对白时）和「和她一起看」有一个开着就会读；只听得到节奏时不读，两个都关掉就不再读。';
 
 export class ListenTogetherSwitch {
   readonly element: HTMLElement;

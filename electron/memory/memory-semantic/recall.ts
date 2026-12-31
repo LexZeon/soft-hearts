@@ -8,6 +8,8 @@
 // candidate signal, never a fact: below the floor nothing comes back, and the score stays under a literal match (knobs.match.maxScore).
 // Nothing here logs a memory or a line.
 
+import { onlyCalling } from '../../../shared/memory/fond-names';
+import type { ForgetAround } from '../../foundation/keyed-part';
 import type { NoteSegmentInfo, NoteSegmentText } from '../../../shared/memory/memory-notes/interface';
 import { MEMORY_SEMANTIC_KNOBS, type MemorySemanticKnobs } from '../../../shared/memory/memory-semantic/knobs';
 import { dot, memoryEmbedText, queryEmbedText, semanticScore } from '../../../shared/memory/memory-semantic/score';
@@ -25,6 +27,8 @@ export interface SemanticRecallDeps {
   embed(texts: string[]): Promise<Float32Array[]>;
   /** The switch is on AND the model is installed and not being changed. Off: nothing is computed and nothing is found. */
   active(): boolean;
+  /** What the current character is called (the names the user gave her): a line that only calls her is not looked up by meaning. */
+  herNames?(): readonly string[];
   /** The current character and connection (MemoryStore.noteScope of the current scope), or null while switching. */
   current(): { characterId: string; scope: string } | null;
   /** The user is with her now: the backfill waits. */
@@ -106,7 +110,7 @@ export class SemanticRecall {
    * when done or when there is nothing to do (switch off, model not ready, a failure): the caller races it with a short timeout.
    */
   prefetch(text: string): Promise<void> {
-    if (!this.active() || typeof text !== 'string' || !text.trim()) return Promise.resolve();
+    if (!this.active() || typeof text !== 'string' || !text.trim() || this.onlyCalls(text)) return Promise.resolve();
     const cur = this.current();
     if (cur) void this.vectorsOf(cur.characterId);
     if (this.queries.has(text)) return Promise.resolve();
@@ -129,7 +133,8 @@ export class SemanticRecall {
    */
   scores(text: string): Map<string, SemanticHit> {
     const found = new Map<string, SemanticHit>();
-    if (!this.active() || typeof text !== 'string' || !text.trim()) return found;
+    // Asked here too, not only before the vector is made: one kept from before her name was known (renamed, switched) must not answer.
+    if (!this.active() || typeof text !== 'string' || !text.trim() || this.onlyCalls(text)) return found;
     const cur = this.current();
     if (!cur) return found;
     const vectors = this.loaded.get(cur.characterId);
@@ -148,6 +153,9 @@ export class SemanticRecall {
     if (found.size) this.stats.hits++;
     return found;
   }
+
+  /** I-111 撒娇称呼: "宝贝～" lies close in meaning to every old line of the same kind; it asks for none of them. */
+  private onlyCalls(text: string): boolean { return onlyCalling(text, this.safe(() => this.deps.herNames?.() ?? [], [])); }
 
   // ---- computing (the user's old memories) ----
 
@@ -234,9 +242,11 @@ export class SemanticRecall {
     await this.deps.store.removeFromAll(ids).catch(() => 0);
   }
 
-  async forgetCharacter(characterId: string): Promise<void> {
-    this.loaded.delete(characterId); this.loading.delete(characterId);
-    await this.deps.store.forgetCharacter(characterId).catch(() => undefined);
+  async forgetCharacter(characterId: string, around?: ForgetAround): Promise<void> {
+    const drop = () => { this.loaded.delete(characterId); this.loading.delete(characterId); };
+    drop();
+    await this.deps.store.forgetCharacter(characterId, around).catch(error => { if (around) throw error; });
+    drop();
   }
 
   /** The model was deleted: its vectors are of no use and are memory-derived, so they go too. */

@@ -83,11 +83,13 @@ export class TurnOwners {
 
   /**
    * The desktop companion becomes `characterId`: if she had a seat, it is handed over (her conversation and opening carry on, her
-   * generation does not move, so a turn of hers in flight stays current). Null when she was not on stage.
+   * generation does not move, so a turn of hers in flight stays current). Null when she was not on stage, or was under another connection
+   * (c616: its conversation is not this one's): that seat is left for the present() that follows, which ends it like everyone else's.
    */
-  take(characterId: string): OwnerSeat | null {
-    const seat = this.seatMap.get(characterId) ?? null;
-    if (seat) this.seatMap.delete(characterId);
+  take(characterId: string, providerScope: string): OwnerSeat | null {
+    const seat = this.seatMap.get(characterId);
+    if (seat?.providerScope !== providerScope) return null;
+    this.seatMap.delete(characterId);
     return seat;
   }
 }

@@ -10,10 +10,11 @@ import type { JournalSink } from './sources';
 
 export const MOOD_SNAPSHOT_EVERY_MS = 5 * 60_000;
 
-/** Her whole mood in a published view (the values she shows, B and M, and A / F / the phase when the sleepiness model reports). */
+/** Her whole mood in a published view (the values she shows, B and M, H and its kind while the hurt shows (I-263, never the cause), and A / F / the phase when the sleepiness model reports). */
 export function moodNowFromView(view: Pick<MoodView, 'snapshot' | 'fatigue'>): MoodNow {
   const { snapshot, fatigue } = view;
   return { values: { ...snapshot.values }, label: snapshot.primary, B: snapshot.boredom, M: snapshot.longing,
+    ...(snapshot.hurt ? { H: snapshot.hurt.depth, hurt: snapshot.hurt.kind } : {}),
     ...(fatigue ? { A: fatigue.A, F: fatigue.F, phase: fatigue.phase } : {}) };
 }
 

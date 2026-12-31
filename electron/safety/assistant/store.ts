@@ -1,9 +1,15 @@
 // I-071 v2 第二步 Claude 助手: its own two small files in the profile, nothing anywhere else.
 //   <profile>/assistant/prefs.json    model and thinking effort (only the assistant's; her chat model is untouched)
 //   <profile>/assistant/history.json  the last messages of this conversation, for after a restart; 「清空」 deletes it
-import { mkdir, readFile, rm } from 'node:fs/promises';
+// One that is there and cannot be used (damaged, or a newer version's) is copied aside before the first save over it
+// (electron/foundation/unreadable-sidecar.ts; review c641); 「清空」 deletes those copies of the conversation too.
+import { makeFolder, removeWhole } from '../../foundation/at-once';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile } from '../../foundation/atomic-file';
+import { KeptFields, splitUnknownFields } from '../../foundation/unknown-fields';
+import { UnreadableSidecar, losesFields } from '../../foundation/unreadable-sidecar';
+import { ofVersion, readKept, removeUnreadable } from '../../foundation/unreadable-file';
 import { ASSISTANT_NOTICE_LIMIT, readAssistantPrefs, type AssistantAction, type AssistantMessage, type AssistantPart, type AssistantPrefs } from '../../../shared/safety/assistant';
 import { CONVERSION_LEFT_OUT_KINDS, CONVERSION_LEFT_OUT_REASONS, CONVERSION_STEPS, MAX_LEFT_OUT_LISTED, type ConversionJobView } from '../../../shared/cards';
 
@@ -77,22 +83,72 @@ export function cleanHistory(value: unknown): AssistantMessage[] {
 
 export class AssistantStore {
   readonly directory: string;
-  constructor(profileDirectory: string) { this.directory = path.join(profileDirectory, 'assistant'); }
+  private readonly prefsAside: UnreadableSidecar;
+  private readonly historyAside: UnreadableSidecar;
+  private prefsKept = KeptFields.none;
+  /** The saved conversation could not be opened: this run's (which does not hold it) is never written over it, and 「清空」 refuses. */
+  private historyLocked = false;
+  /** A save and 「清空」 take turns: a conversation being saved never lands after it was cleared. */
+  private historyQueue: Promise<unknown> = Promise.resolve();
+  private inTurn(change: () => Promise<void>): Promise<void> {
+    const result = this.historyQueue.then(change, change);
+    this.historyQueue = result.catch(() => undefined);
+    return result;
+  }
+  constructor(profileDirectory: string) {
+    this.directory = path.join(profileDirectory, 'assistant');
+    this.prefsAside = new UnreadableSidecar(this.file('prefs.json')); this.historyAside = new UnreadableSidecar(this.file('history.json'));
+  }
   private file(name: string) { return path.join(this.directory, name); }
 
+  /** The parsed file; null: none there, or not JSON (then the next save copies it aside first). */
+  private async read(name: string, aside: UnreadableSidecar): Promise<unknown> {
+    aside.clear();
+    try { return JSON.parse(await readFile(this.file(name), 'utf8')) as unknown; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') aside.owe(); return null; }
+  }
+
   async loadPrefs(): Promise<AssistantPrefs> {
-    try { return readAssistantPrefs(JSON.parse(await readFile(this.file('prefs.json'), 'utf8'))); } catch { return readAssistantPrefs(null); }
+    const raw = await this.read('prefs.json', this.prefsAside);
+    this.prefsKept = KeptFields.none;
+    if (raw === null) return readAssistantPrefs(null);
+    if (typeof raw !== 'object' || Array.isArray(raw) || Object.hasOwn(raw, 'version')) { // this file never had a version: one that states one is another format
+      this.prefsAside.owe(); return readAssistantPrefs(null); }
+    // A field a newer version added is written back and does not cost the two choices beside it.
+    const { known, kept } = splitUnknownFields(raw as Record<string, unknown>, { model: true, effort: true }, { label: 'assistant/prefs.json' });
+    const prefs = readAssistantPrefs(known);
+    this.prefsKept = kept;
+    if ((known.model ?? prefs.model) !== prefs.model || (known.effort ?? prefs.effort) !== prefs.effort) this.prefsAside.owe(); // a choice this version does not have
+    return prefs;
   }
   async savePrefs(prefs: AssistantPrefs): Promise<void> {
-    await mkdir(this.directory, { recursive: true });
-    await atomicWriteFile(this.file('prefs.json'), JSON.stringify(prefs, null, 2));
+    await makeFolder(this.directory);
+    await this.prefsAside.keep();
+    await atomicWriteFile(this.file('prefs.json'), JSON.stringify(this.prefsKept.writeInto(prefs), null, 2));
   }
   async loadHistory(): Promise<AssistantMessage[]> {
-    try { return cleanHistory(JSON.parse(await readFile(this.file('history.json'), 'utf8'))); } catch { return []; }
+    this.historyAside.clear();
+    const read = await readKept(this.file('history.json'), value => { const saved = ofVersion(value, 'version'); return Array.isArray(saved?.messages) ? saved : null; });
+    this.historyLocked = read.held;
+    const messages = cleanHistory(read.value);
+    // What this version writes comes back whole; anything it has to leave out (a newer version's kind of line) is copied aside before the first save.
+    if (read.value && losesFields(read.value, { version: 1, messages })) this.historyAside.owe();
+    return messages;
   }
-  async saveHistory(messages: readonly AssistantMessage[]): Promise<void> {
-    await mkdir(this.directory, { recursive: true });
-    await atomicWriteFile(this.file('history.json'), JSON.stringify({ version: 1, messages: cleanHistory([...messages]) }));
+  saveHistory(messages: readonly AssistantMessage[]): Promise<void> {
+    return this.inTurn(async () => {
+      if (this.historyLocked) throw new Error('之前的对话记录现在打不开，原文件没有动。');
+      await makeFolder(this.directory);
+      await this.historyAside.keep();
+      await atomicWriteFile(this.file('history.json'), JSON.stringify({ version: 1, messages: cleanHistory([...messages]) }));
+    });
   }
-  async clearHistory(): Promise<void> { await rm(this.file('history.json'), { force: true }); }
+  clearHistory(): Promise<void> {
+    return this.inTurn(async () => {
+      if (this.historyLocked) throw new Error('之前的对话记录现在打不开，原文件没有动。');
+      await removeWhole(this.file('history.json'));
+      await removeUnreadable(this.file('history.json'));
+      this.historyAside.clear();
+    });
+  }
 }

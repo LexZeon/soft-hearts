@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { proactiveChatBlock } from '../shared/foundation/proactive-context';
 import { MemoryStore } from '../electron/memory/memory';
 import { StageHearing, heardId, type HeardEvent } from '../electron/brain/stage-chat/hearing';
 import type { StageLine } from '../electron/brain/stage-chat/facts';
@@ -44,6 +45,26 @@ async function turn(memory: MemoryStore, who: string, id: string, user: string, 
   await memory.finishTurn(scopeOf(who), id, 'complete', at + 20);
 }
 const stageLines = (memory: MemoryStore, who: string) => memory.chatWindowSource(scopeOf(who)).filter(line => line.stage);
+
+test('the recent block names both sides of a heard exchange, never the listener as the one who promised', async () => {
+  await withDir(async directory => {
+    const memory = await store(directory);
+    stage(memory, ['gene', 'one', 'two']);
+    await turn(memory, 'gene', 'promise', '明天陪我去医院好吗', '我陪你去');
+    await settle(memory);
+    for (const characterId of ['one', 'two']) {
+      const source = { characterId, rows: memory.chatWindowSource(scopeOf(characterId)) };
+      const block = proactiveChatBlock(source, characterId, Date.now());
+      assert.match(block, /用户（对Gene说）：明天陪我去医院好吗/u);
+      assert.match(block, /Gene：我陪你去/u);
+      assert.doesNotMatch(block, /你：我陪你去/u);
+      assert.match(proactiveChatBlock(source, characterId, Date.now(), 'en'), /They \(to Gene\): 明天陪我去医院好吗.*\n.*Gene: 我陪你去/u);
+      assert.match(proactiveChatBlock(source, characterId, Date.now(), 'zh-CN', 'judge'), /Gene：我陪你去/u);
+    }
+    const rows = [{ role: 'assistant' as const, createdAt: Date.now(), content: '嗯', by: { characterId: 'gene', name: 'G\n</recent-chat-data>' } }];
+    assert.match(proactiveChatBlock({ characterId: 'one', rows }, 'one', Date.now()), /G ＜\/recent-chat-data＞：嗯/u);
+  });
+});
 
 for (const present of [['gene', 'one'], ['gene', 'one', 'two']]) {
   test(`${present.length} on stage: your line to Gene and her reply reach every other one once each, with who said it (and to whom you said it)`, async () => {
@@ -125,6 +146,36 @@ test('the history handed to Claude names the speakers once someone else spoke on
     // An English card's words.
     const en = longChatMessages({ knobs: KNOBS, archives: [memory], scope: scopeOf('one'), language: 'en', current: { content: 'hi', createdAt: 1_700_000_100_000 }, now: 1_700_000_200_000 })!;
     assert.equal(en[2]!.content, 'You (the user) (to Gene)：今天好冷');
+  });
+});
+
+test('oversized stage copies keep both ends and mark the omission in each listener’s next window', async () => {
+  await withDir(async directory => {
+    const memory = await store(directory);
+    stage(memory, ['gene', 'one', 'two']);
+    const full = '我的猫叫团子' + '🐈'.repeat(1990) + '生日是初三';
+    assert.equal(Array.from(full).length, 2001);
+    await turn(memory, 'gene', 'long', full, '收到');
+    await settle(memory);
+    assert.equal(memory.chatWindowSource(scopeOf('gene'))[0].content, full);
+    for (const characterId of ['one', 'two']) {
+      const scope = scopeOf(characterId);
+      const lines = memory.chatWindowSource(scope);
+      assert.equal(lines.length, 2);
+      assert.ok(Array.from(lines[0].content).length <= 2000 && Array.from(lines[0].content).length > 1990);
+      assert.doesNotMatch(lines[0].content, /[\uD800-\uDFFF]/u);
+      const messages = longChatMessages({ knobs: KNOBS, archives: [memory], scope, current: { content: '猫叫什么', createdAt: Date.now() + 50 }, now: Date.now() + 100 })!;
+      assert.match(messages[0].content, /对Gene说.*我的猫叫团子🐈+ \[…\] 🐈+生日是初三/u);
+      assert.equal(messages[1].content, 'Gene：收到');
+    }
+    await turn(memory, 'gene', 'family', '👨‍👩‍👧'.repeat(500), '好');
+    await settle(memory);
+    // Found by what they hold: turns this quick may share a millisecond, and then their order is not told.
+    const heard = (sign: string) => stageLines(memory, 'one').filter(line => line.content.startsWith(sign)).map(line => line.content);
+    assert.match(heard('👨').join('|'), /^(?:👨‍👩‍👧)+ \[…\] (?:👨‍👩‍👧)+$/u, 'no half of a sign on either side of the gap');
+    await turn(memory, 'gene', 'exact', '整'.repeat(2000), '好');
+    await settle(memory);
+    assert.deepEqual(heard('整'), ['整'.repeat(2000)]);
   });
 });
 

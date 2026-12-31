@@ -14,6 +14,7 @@
  * sentence, prefix mode through electron/voice/completed-prefix-proof.ts, cancel on mismatch, late results never revive) run
  * unchanged on it.
  */
+import type { ReplySurfaceObserver } from '../brain';
 import { CompletedPrefixProof, type CompletedPrefixBody } from '../voice';
 import { parseUnboundShown, SHOWN_TEXT_MAX } from '../../shared/unbound/shown';
 
@@ -29,6 +30,10 @@ export interface ReplyProofSurface {
   isPresentationCurrent(expectedText: string): boolean;
   /** I-165: what the bubble holds now for the reply being read ('' = "……"), painted or not; null when it cannot be seen. */
   followingText?(): string | null;
+  /** Her page died under this reply: no bubble of it is coming. */
+  bubbleLost?(): boolean;
+  /** The first-character timing (electron/brain/reply-latency.ts) of the bubble that shows the reply; replaces any previous observer. */
+  setObserver(observer: ReplySurfaceObserver | null): void;
 }
 
 export interface BubbleProofOptions {
@@ -59,6 +64,7 @@ export class UnboundBubbleProof implements ReplyProofSurface {
   private generation = 0;
   private drops = 0;
   private readonly waiters = new Set<() => void>();
+  private observer: ReplySurfaceObserver | null = null;
   private readonly prefix: CompletedPrefixProof;
 
   constructor(private readonly options: BubbleProofOptions) {
@@ -98,6 +104,7 @@ export class UnboundBubbleProof implements ReplyProofSurface {
     bubble.revs.push({ rev, length: bubble.text.length });
     if (bubble.revs.length > MAX_REVISIONS) bubble.revs.shift();
     this.changed(); // what was proven stays proven: the bubble only appends
+    if (this.canShow()) this.observe('rendered', bubble.text);
     return rev;
   }
 
@@ -136,7 +143,14 @@ export class UnboundBubbleProof implements ReplyProofSurface {
     this.shown = { rev: report.rev, text: report.text };
     this.generation++;
     this.changed();
+    this.observe('painted', report.text);
     return true;
+  }
+
+  /** Until 2026-12-22 only the small window's bubble told the timing, so no reply out here had a time at which it showed. */
+  setObserver(observer: ReplySurfaceObserver | null): void { this.observer = observer; }
+  private observe(kind: keyof ReplySurfaceObserver, text: string): void {
+    if (text.trim()) try { this.observer?.[kind](text); } catch { /* timing never disturbs a reply */ }
   }
 
   // ---- the proof ----------------------------------------------------------------------------------------------------------------

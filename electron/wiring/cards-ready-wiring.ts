@@ -10,15 +10,18 @@ import type { AppSettings } from '../../shared/contracts';
 import type { MediaOwner } from '../../shared/foundation/runtime-state';
 import { compileCharacterPersona } from '../../shared/cards';
 import { followedVoice, voicesToSettle } from '../../shared/voice';
+import { followCardPorts, followPresetInstruments, instrumentMigrationLine, migrateToInstrumentVoice } from '../voice';
 import { broadcast } from './shell-wiring';
 import { activeCardModel, CharacterAvatarStore, CharacterCardStore, CharacterResponseService, CharacterResponseStore, CharacterStickerHost, CharacterStickerStore, createConversionQuitGate, PersonalizeAuthoring, PersonalizeLanguageStore,
-  type CardModelPorts, type inspectGeneProfile } from '../cards';
+  installedPresetKeys, presetInstruments, type CardModelPorts, type inspectGeneProfile } from '../cards';
 import { smallCall } from '../brain';
-import { restoreModelAfterUnreadable, type SettingsStore } from '../settings';
+import { restoreModelAfterUnreadable, startVoiceStore, type SettingsStore } from '../settings';
+import { followSavedVoice as followVoiceOnCard, payOwedAtStart } from './card-voice-owed-wiring';
 import type { CardsNeeds } from './cards-wiring';
 import { uiLanguage } from './settings-wiring';
 import { blushCalibrations } from './mood-wiring';
 import { startUnit, startUnitSync } from './parts-wiring';
+import { recycleSingle, stickerKeeper } from './memory-wiring';
 import { singleEmojiContext, singleEmojiCues } from './stage-wiring';
 import { reserveCompanionAuthoring } from './brain-wiring';
 import { ASSISTANT_NAME } from '../../shared/foundation/assistant-name';
@@ -50,12 +53,15 @@ export async function startCardStore(store: SettingsStore, geneProfile: Awaited<
   characterAvatars = new CharacterAvatarStore(store.directory);
   await characterCards.load({ preinstalledGene: true, freshProfile: !hasSavedSettings && geneProfile.fresh, uiLanguage: uiLanguage.current.language }); // I-071 v2: an English interface starts with English Gene
   await restoreModelAfterUnreadable(store, () => activeCardModel(characterCards, cardModelPorts()), line => console.warn(line)); // L-02 follow-up: an unreadable settings.json left no model; her card's comes back
+  await payOwedAtStart(store, characterCards); // c605, T-1773/T-1775: a voice choice a card still owes (settings.json) is written before anything else gives her a voice
   await settleCharacterVoices(store); // I-162: each card keeps the voice she has now; the global setting becomes the default for new characters
+  await moveToInstrumentVoice(store, hasSavedSettings); // I-288 batch 2: the system voice becomes her own instrument voice, once (换回 keeps a record)
+  await followPresetInstrument(store, hasSavedSettings); // I-296: an installed One whose instrument was never changed follows her preset to the cello, once
 }
 /** Ready-chain step (角色卡): the card stickers, after the single emoji's settings they show through. */
 export async function startCardStickers(store: SettingsStore): Promise<void> {
   await startUnit('cards', 'stickers', async () => { // overhaul step 7: this unit's start, through the part runner
-  const stickerStore=new CharacterStickerStore(store.directory);await stickerStore.load().catch(()=>console.warn('角色贴图库暂不可读；原文件保留。'));
+  const stickerStore=new CharacterStickerStore(store.directory, stickerKeeper((take, remove) => recycleSingle(take, remove)));await stickerStore.load().catch(()=>console.warn('角色贴图库暂不可读；原文件保留。'));
   characterStickerHost=new CharacterStickerHost({
     context:singleEmojiContext,store:stickerStore,
     identity:async()=>{const model=store.current.model,context=singleEmojiContext();if(!model||store.current.provider.kind!=='claude')return null;const modelKey=await blushCalibrations.keyForModel(model.path);if(context!==singleEmojiContext()||model.url!==store.current.model?.url)return null;return{context,modelUrl:model.url,binding:{characterId:characterCards.getActive().id,modelKey}};},
@@ -99,25 +105,34 @@ export function startLanguageAuthoring(store: SettingsStore): void {
 /** Save step (角色卡): the persona is compiled from the current card (wireSaveSettings in electron/main.ts gives the order). */
 export function saveCardPersona(next: AppSettings, _baseline?: unknown, store?: SettingsStore): void {
   next.persona = compileCharacterPersona(characterCards.getActive());
-  if (store) followSavedVoice(next, store); // I-162: a voice choice saved for her now moves her card's voice along
+  if (store) followVoiceOnCard(next, store, characterCards); // I-162: a voice choice saved for her now moves her card's voice along; the save waits for that write (card-voice-owed-wiring.ts)
 }
-/**
- * I-162: the voice panel, the system voice list and the agent channel's voice tools still save settings (step 2 brings the card's own voice
- * editor). When such a save changes the active character's choice, her card's voice follows (shared/voice/character-voice-settle.ts); the
- * other characters keep theirs. The card write runs on the card store's own queue; the windows get the new cards when it is written.
- */
-function followSavedVoice(next: AppSettings, store: SettingsStore): void {
-  const card = characterCards.getActive(), voice = followedVoice(store.current, next, card);
-  if (!voice) return;
-  void characterCards.setVoices(new Map([[card.id, voice]])).then(state => broadcast('desk:characters', state),
-    error => console.warn('I-162 角色声音：没有写进角色卡。', error instanceof Error ? error.message : error));
-}
+/** DeepSeek c609 3.2: the card store as every start step after the payment writes through it (a card that still owes a settings choice is never moved). */
+const startCards = (store: SettingsStore) => startVoiceStore(() => store.current, characterCards);
 /** I-162 (part of the card store's ready step): every card without a voice of her own gets the one she speaks with now (the migration). */
 async function settleCharacterVoices(store: SettingsStore): Promise<void> {
   const state = characterCards.publicState(), links = new Map(characterCards.rosterCards().map(card => [card.id, card.modelPath]));
   const voices = voicesToSettle(store.current, state.cards.map(card => ({ id: card.id, voice: card.voice, modelPath: links.get(card.id) })),
     { id: state.activeId, modelPath: store.current.model?.path ?? '' });
-  if (voices.size) await characterCards.setVoices(voices).catch(error => console.warn('I-162 角色声音：启动时没有写进角色卡。', error instanceof Error ? error.message : error));
+  const fill = voices; // c608 1.2, c609 3.2: startCards skips a card that still owes a settings choice
+  if (fill.size) await startCards(store).setVoices(fill).catch(error => console.warn('I-162 角色声音：启动时没有写进角色卡。', error instanceof Error ? error.message : error));
+}
+/** I-288 batch 2 (part of the card store's ready step): the one move from the system voice to her own instrument voice (electron/voice/instrument-migration-step.ts). */
+async function moveToInstrumentVoice(store: SettingsStore, hasSavedSettings: boolean): Promise<void> {
+  const unreadable = store.unreadable?.kind ?? null;
+  const outcome = await migrateToInstrumentVoice({ settings: () => store.current, savedSettings: hasSavedSettings, unreadable,
+    update: (change, options) => store.update(change, options), hold: change => store.hold(change),
+    cards: () => characterCards.publicState().cards.map(card => ({ id: card.id, voice: card.voice })),
+    presetInstruments: () => presetInstruments(store.directory), setVoices: voices => startCards(store).setVoicesCounted(voices).then(result => result.applied),
+    now: () => new Date(), log: line => console.warn(line) });
+  if (outcome.kind === 'moved' || outcome.kind === 'finished') console.info(instrumentMigrationLine(outcome));
+}
+/** I-296 (part of the card store's ready step): electron/voice/preset-instrument-follow-step.ts. */
+async function followPresetInstrument(store: SettingsStore, hasSavedSettings: boolean): Promise<void> {
+  const written = await followPresetInstruments({ settings: () => store.current, savedSettings: hasSavedSettings, unreadable: store.unreadable?.kind ?? null,
+    update: (change, options) => store.update(change, options), hold: change => store.hold(change),
+    ...followCardPorts(startCards(store)), presetKeys: () => installedPresetKeys(store.directory), log: line => console.warn(line) });
+  if (written) console.info(`I-296 预装角色乐器：${written} 个预装角色跟着换成了大提琴。`);
 }
 /** Window step (角色卡, step 5b; electron/main.ts's wireWindowEvents gives the order): the closed window's language research ends. */
 export function closeLanguageAuthoring(win: BrowserWindow, owner: MediaOwner, windowId: number): void {

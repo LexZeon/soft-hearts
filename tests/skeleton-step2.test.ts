@@ -71,12 +71,12 @@ test('haiku is not asked about 嘟嘴 (the user has not agreed to that quota): t
 });
 
 test('profile version 6: 嘟嘴 moved to the slots, mouth corners joined the named shapes; a version 5 profile is computed again', () => {
-  assert.equal(MODEL_PROFILE_VERSION, 6);
+  assert.equal(MODEL_PROFILE_VERSION, 12, 'C-480 (7): custom-expression binds and negative-weight slots; c599 #1 (8): helper words; finger ownership (9): wrists by the arm chain; (10): an unclear wrist is listed as duplicate; (11): a finger bone off its chain on the wrist is left out; (12): a cached wrist must be the fresh pick, none included');
   const data = readGene(), profile = buildModelProfile(profileInput(data));
   assert.deepEqual(Object.keys(profile.faceShapes).sort(), [...skeleton.NAMED_FACE_SHAPE_IDS].sort());
   assert.ok(!('mouthPucker' in profile.faceShapes));
   assert.equal(data.morphs[profile.faceShapes.mouthCornersDown!.index].name, '∧', 'Gene\'s corners-down shape by its MMD name');
-  const identity = { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: data.morphs.map(morph => morph.name) };
+  const identity = { vertices: data.positions.length / 3, bones: data.bones.map(bone => bone.name), morphs: data.morphs.map(morph => morph.name), parents: data.bones.map(bone => bone.parent) };
   const plain = JSON.parse(JSON.stringify(profile));
   assert.ok(acceptCachedProfile(plain, identity));
   assert.equal(acceptCachedProfile({ ...plain, version: 5 }, identity), null);

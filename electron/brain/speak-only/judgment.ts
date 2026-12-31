@@ -29,7 +29,7 @@ export interface SpeakOnlyJudgmentPorts {
 }
 
 export async function speakOnlyJudgment(ports: SpeakOnlyJudgmentPorts, judge: SpeakOnlyJudge, turn: { id: string; characterId: string; conversationId: string; userText: string; reply: string;
-  persona: string; actions: readonly ChatActionWord[]; expressionToken: string; current: () => boolean }): Promise<SpeakOnlyOutcome> {
+  persona: string; actions: readonly ChatActionWord[]; expressionToken: string; /** I-135: said by someone else: her mood as usual, nothing of it is read as the user's (reply-counted.ts). */ visitor: boolean; current: () => boolean }): Promise<SpeakOnlyOutcome> {
   const { id, characterId } = turn, { mood, chatActions } = ports;
   let outcome: SpeakOnlyOutcome;
   try { outcome = await judge.judge(id, { userText: turn.userText, reply: turn.reply, moodNow: ports.moodNow(), persona: turn.persona, characterId, ...(getPromptSwitches().situation ? { fullPersonality: true } : {}), actions: turn.actions }); }
@@ -38,7 +38,7 @@ export async function speakOnlyJudgment(ports: SpeakOnlyJudgmentPorts, judge: Sp
   const book = (used: SpeakOnlyOutcome) => { try { ports.note(judgeBookInput(characterId, used, id)); } catch { /* the journal never changes her mood */ } };
   try {
     const live = turn.current() && ports.judgeNow() === judge;
-    if (!live || !judge.isLatest(id) || outcome.kind === 'superseded') {
+    if (!live || !judge.isLatest(characterId, id) || outcome.kind === 'superseded') {
       book({ kind: 'superseded' });
       mood.cancelChatGesture(id);
       // Replaced by a newer message in the same conversation: the reply still counts as a message without a usable tail.
@@ -56,12 +56,16 @@ export async function speakOnlyJudgment(ports: SpeakOnlyJudgmentPorts, judge: Sp
     mood.requestChatGesture(id, appraisal, turn.expressionToken);
     const view = mood.get();
     if (chatAction && view.token === turn.expressionToken && chatActionAllowed(chatAction, { expressions: view.expressions, snapshot: view.snapshot }))
-      try { chatActions?.request(chatAction); } catch { /* the stage simply does not get it */ }
+      try { chatActions?.request(chatAction, true, id); } catch { /* the stage simply does not get it */ } // the reply's id: one owner per wrist within it (Codex T-1738)
     else if (chatAction) { try { chatActions?.noted?.(chatAction, 'held'); } catch { /* journal only */ } }
     else { try { chatActions?.noted?.(null, null); } catch { /* journal only */ } }
     if (judge.emojiOffered().length) judge.emojiLine(id, characterId); // I-266
     if (emoji && view.token === turn.expressionToken) try { judge.sendEmoji(id, emoji); } catch { /* cosmetic only */ } // I-265
     else if (emoji) judge.dropEmoji?.(emoji);
+    // I-287 step 1g: her own words about her day, from a judged answer of this current, newest turn only (the branches above returned otherwise).
+    if (outcome.judgment.herDay !== undefined) judge.herDaySaid({ characterId, userText: turn.userText, reply: turn.reply }, outcome.judgment.herDay);
+    if (turn.visitor) return outcome;
+    judge.waitSaid({ id, characterId, userText: turn.userText }, outcome.judgment.wait); // I-304: only for the user's own words
     ports.userState.note(characterId, userState);
     ports.dayRead.noteSaid(userState?.state);
     if ((userState && userState.state !== 'calm' && userState.state !== 'unknown') || appraisal.context === 'concern' || appraisal.context === 'support')

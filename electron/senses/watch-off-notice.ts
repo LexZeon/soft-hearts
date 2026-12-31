@@ -58,19 +58,6 @@ export function noteWatchOffCause(why: WatchOffWhy, now: number = Date.now()): v
   noted = { why, at: now };
 }
 
-const changeListeners = new Set<(change: { kind: 'began' } | { kind: 'ended'; why: WatchOffWhy }) => void>();
-/**
- * 2026-11-24 (Unbound, 一起看 kept after full screen): whoever must tell the user's hand from its own steps hears every on-to-off change with
- * its cause ('user' only for the user's hand) and every off-to-on change, from the detector's tick. Returns the way to stop listening.
- */
-export function onWatchChange(listener: (change: { kind: 'began' } | { kind: 'ended'; why: WatchOffWhy }) => void): () => void {
-  changeListeners.add(listener);
-  return () => { changeListeners.delete(listener); };
-}
-function tell(change: { kind: 'began' } | { kind: 'ended'; why: WatchOffWhy }): void {
-  for (const listener of [...changeListeners]) { try { listener(change); } catch { /* a listener never changes what she does */ } }
-}
-
 /** Forgets the notes (tests). */
 export function clearWatchOffCause(): void { noted = null; }
 
@@ -98,8 +85,8 @@ export class WatchOffDetector {
   tick(): void {
     const now = this.ports.now?.() ?? Date.now();
     const on = this.ports.on();
-    if (this.was && !on) { const why = takeCause(now); try { this.ports.ended(why, Math.max(0, now - this.since)); } catch { /* the journal never changes what she does */ } tell({ kind: 'ended', why }); }
-    if (!this.was && on) { this.since = now; try { this.ports.began?.(); } catch { /* the same */ } tell({ kind: 'began' }); }
+    if (this.was && !on) { const why = takeCause(now); try { this.ports.ended(why, Math.max(0, now - this.since)); } catch { /* the journal never changes what she does */ } }
+    if (!this.was && on) { this.since = now; try { this.ports.began?.(); } catch { /* the same */ } }
     this.was = on;
   }
 }

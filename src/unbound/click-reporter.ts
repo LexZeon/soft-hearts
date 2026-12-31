@@ -6,6 +6,7 @@
  * A press counts when it lands on her silhouette (the nearest capsule, within a few pixels); the part comes from the name of that
  * capsule's bone and its ancestors (shared/mood/touch-part.ts). Ports keep it free of three.js so tests drive it.
  */
+import { eventTime } from '../../shared/foundation/event-time';
 import { ClickClassifier } from '../../shared/unbound/click';
 import { touchOfBoneChain } from '../../shared/mood';
 import type { HeadSpot, UnboundTouchReport } from '../../shared/unbound/typing';
@@ -30,21 +31,23 @@ export class ClickReporter {
   private hit: { bone: number | undefined } | null = null;
   constructor(private readonly ports: ClickReporterPorts) {}
 
-  down(x: number, y: number): void {
+  /** `event`: the mouse event itself: it says when the button moved (a busy page sees it later). */
+  down(x: number, y: number, event: { timeStamp?: number } = {}): void {
     const near = this.ports.eligible() ? this.ports.nearest(x, y) : null;
     const onHer = !!near && near.distance <= CLICK_MARGIN_PX;
     this.hit = onHer ? { bone: near!.bone } : null;
-    this.classifier.down(x, y, this.ports.clock(), onHer);
+    this.classifier.down(x, y, eventTime(event, this.ports.clock()), onHer);
   }
 
-  /** The release. True when it was a click and was reported (once). */
-  up(x: number, y: number): boolean {
+  /** The release. True when it was a click and was reported (once); the second click of a double click goes out as `again`, for the host to judge. */
+  up(x: number, y: number, event: { timeStamp?: number } = {}): boolean {
     const hit = this.hit;
     this.hit = null;
-    if (!this.classifier.up(x, y, this.ports.clock()) || !hit || !this.ports.eligible()) return false;
+    const click = this.classifier.read(x, y, eventTime(event, this.ports.clock()));
+    if (!click || !hit || !this.ports.eligible()) return false;
     const { part, side } = hit.bone === undefined ? { part: 'other' as const, side: null } : touchOfBoneChain(this.ports.names(hit.bone));
-    this.ports.send({ part, side, head: this.ports.head() });
-    return true;
+    this.ports.send({ part, side, head: this.ports.head(), ...(click === 'again' ? { again: true as const } : {}) });
+    return click === 'click';
   }
 
   /** I-190: a right press on her opens the input box with the senses panel (reported once; not a touch). True when reported. */

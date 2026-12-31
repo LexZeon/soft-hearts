@@ -1,5 +1,6 @@
 // I-059 wiring: turns what electron/main.ts can read into the SpecialDayHost's options, so main.ts only passes lazy readers.
 import path from 'node:path';
+import { calendarTexts, type CalendarEntry } from '../../../shared/memory';
 import { MOOD_LABELS } from '../../../shared/mood';
 import type { HerFolderHost } from '../../initiative';
 import { SpecialDayHost } from './host';
@@ -12,7 +13,7 @@ export interface SpecialDayWiring {
   directory(): string | null;
   characterId(): string | null;
   /** The current scope's profile (UserProfileManagement.get()): null when 「允许记录」 is off or no scope. */
-  profile(): { enabled: boolean; entries: readonly { kind: string; text: string }[] } | null;
+  profile(): { enabled: boolean; entries: readonly CalendarEntry[] } | null;
   persona(): string;
   /** I-178: the last few turns of her current conversation as a data block (electron/brain/proactive-chat.ts), '' when none. Absent: none. */
   recentChat?(): string;
@@ -36,7 +37,7 @@ export function createSpecialDay(wiring: SpecialDayWiring): SpecialDayHost {
     // The same source as I-050: a guess about the user ("pending_inference") is never a date she knows.
     recordingTexts: () => {
       const profile = wiring.profile();
-      return profile && profile.enabled ? profile.entries.filter(entry => entry.kind !== 'pending_inference').map(entry => entry.text) : null;
+      return profile?.enabled ? calendarTexts(profile.entries) : null;
     },
     // 心情第二批: "said" (she spoke of the day, in a reply or her own line) is the moment; the journal line stays as it was.
     journal: input => {

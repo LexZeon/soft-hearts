@@ -41,7 +41,7 @@ const capture = (dance: { system?: boolean; mic?: boolean }) => ({ revision: 3, 
 
 // ---- the shared rules ----------------------------------------------------------------------------------------------------------------
 test('rules: her fact kinds are closed; while she is out the companion window\'s facts of these kinds are not taken; dance sources from the capture state', () => {
-  assert.deepEqual([...HER_FACT_KINDS], ['gaze', 'music-reaction', 'music-verdict', 'music-tier', 'stage-state']);
+  assert.deepEqual([...HER_FACT_KINDS], ['gaze', 'music-reaction', 'music-verdict', 'music-tier', 'stage-state', 'arm-reach', 'real-looking']); // arm-reach: 2026-12-15 (shared/unbound/arm-ability.ts)
   assert.equal(isHerFactKind('launch'), false); assert.equal(isHerFactKind('gaze'), true);
   for (const kind of HER_FACT_KINDS) { assert.equal(companionFactAllowed(kind, true), false, `${kind} out`); assert.equal(companionFactAllowed(kind, false), true, `${kind} home`); }
   assert.equal(companionFactAllowed('blush-stage', true), true, 'other facts still come from the companion window');

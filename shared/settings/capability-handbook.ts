@@ -3,9 +3,10 @@
 // tool returns it: without a category the index and the rules, with one the items of that category with their current values.
 import { AGENT_NEVER_EXPOSED } from '../safety';
 import {
-  CAPABILITIES, CAPABILITY_CATEGORIES, CAPABILITY_LEVEL_LABELS, capabilityAlwaysDialog, capabilityChannel, capabilityChat, capabilityGap, capabilityHow, capabilityValues,
+  CAPABILITIES, CAPABILITY_CATEGORIES, CAPABILITY_LEVEL_LABELS, capabilityAlwaysDialog, capabilityChannel, capabilityChat, capabilityGap, capabilityHow,
   type CapabilityCategory, type CapabilityEntry, type CapabilityLevel,
 } from './capabilities';
+import { capabilityValues } from './capability-values';
 import { ASSISTANT_NAME } from '../foundation/assistant-name';
 
 export const HANDBOOK_TITLE = `soft hearts 手册（给 ${ASSISTANT_NAME} 看，从功能清单自动生成）`;
@@ -20,8 +21,8 @@ export interface HandbookItem {
   values: string;
   read: string;
   write: string;
+  /** What it means is said once per answer (`levels`), not again in every item: the longest class is close to one result's limit. */
   level: CapabilityLevel;
-  levelText: string;
   /** Through the channel with 三方互通 on, the call must carry the user's own words (userWords). */
   needsUserWords: boolean;
   /**
@@ -45,7 +46,7 @@ export interface HandbookIndex {
   title: string; interconnect: boolean; rules: string[]; levels: Readonly<Record<CapabilityLevel, string>>;
   categories: HandbookCategorySummary[]; neverExposed: readonly string[];
 }
-export interface HandbookCategory { title: string; category: CapabilityCategory; categoryTitle: string; interconnect: boolean; items: HandbookItem[] }
+export interface HandbookCategory { title: string; category: CapabilityCategory; categoryTitle: string; interconnect: boolean; levels: Partial<Record<CapabilityLevel, string>>; items: HandbookItem[] }
 
 /** Context from the host: 三方互通 and the current value of an entry (undefined: not readable here). */
 export interface HandbookContext {
@@ -75,7 +76,7 @@ function item(entry: CapabilityEntry, context: HandbookContext): HandbookItem {
   return {
     id: entry.id, label: entry.label, description: entry.description,
     now: now === undefined ? null : now, ...(now === undefined ? { nowNote: entry.level === 'never' ? '不开放' : '通道读不到，请看设置界面' } : {}),
-    values: capabilityValues(entry), read: how.read, write: !channel && goTo ? `${how.write}；可以用 ${goTo.how} 带用户过去自己点` : how.write, level: entry.level, levelText: CAPABILITY_LEVEL_LABELS[entry.level],
+    values: capabilityValues(entry), read: how.read, write: !channel && goTo ? `${how.write}；可以用 ${goTo.how} 带用户过去自己点` : how.write, level: entry.level,
     needsUserWords: entry.level === 'user-words' && channel && context.interconnect,
     dialog: entry.level === 'user-words' && channel && (!context.interconnect || capabilityAlwaysDialog(entry)), chat: capabilityChat(entry), channel,
     ...(goTo ? { goTo } : {}), ...(note ? { note } : {}),
@@ -96,8 +97,9 @@ export function handbookIndex(context: Pick<HandbookContext, 'interconnect'>, en
 }
 
 export function handbookCategory(category: CapabilityCategory, context: HandbookContext, entries: readonly CapabilityEntry[] = CAPABILITIES): HandbookCategory {
-  return { title: HANDBOOK_TITLE, category, categoryTitle: CAPABILITY_CATEGORIES[category], interconnect: context.interconnect,
-    items: functions(entries).filter(entry => entry.category === category).map(entry => item(entry, context)) };
+  const items = functions(entries).filter(entry => entry.category === category).map(entry => item(entry, context));
+  const levels = Object.fromEntries([...new Set(items.map(one => one.level))].map(level => [level, CAPABILITY_LEVEL_LABELS[level]]));
+  return { title: HANDBOOK_TITLE, category, categoryTitle: CAPABILITY_CATEGORIES[category], interconnect: context.interconnect, levels, items };
 }
 
 export const isCapabilityCategory = (value: unknown): value is CapabilityCategory =>

@@ -176,3 +176,21 @@ test('malformed, oversized, wrong-source and failed captures yield no cache and 
     assert.equal(h.timers.size, 1); h.snapshots.dispose();
   }
 });
+
+test('at the freshness crossover, expiration discards the cached sample even if the clock steps back', async () => {
+  for (const [intervalSeconds, lifetime] of [[29, 58_000], [30, 60_000], [31, 60_000]] as const) {
+    const h = harness();
+    try {
+      h.snapshots.configure(shared);
+      h.snapshots.setOptions({ enabled: true, intervalSeconds });
+      await h.advance(0);
+      h.setNow(1000 + lifetime - 1);
+      assert.ok(h.snapshots.currentAttachment(), 'last valid millisecond at interval ' + intervalSeconds);
+      h.setNow(1000 + lifetime);
+      assert.equal(h.snapshots.currentAttachment(), null);
+      h.setNow(1000 + lifetime - 1);
+      assert.equal(h.snapshots.currentAttachment(), null);
+      assert.equal(h.snapshots.state.capturedAt, null);
+    } finally { h.snapshots.dispose(); }
+  }
+});

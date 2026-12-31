@@ -1,0 +1,48 @@
+{
+  "shared/stage/deform-tuning.ts": [
+    { "subO": [["'press', 'eyes']", "'press', 'eyes', 'sway']"]] },
+    { "dropLastBothO": "export interface DeformKnobs { enabled: boolean; grab: GrabKnobs; puff: PuffKnobs; spot: SpotKnobs; box: BoxKnobs; press: PressKnobs; eyes: EyesKnobs; sway: SwayKnobs }" },
+    "O+T",
+    "O+T",
+    { "chainO": " };", "then": ["    sway: { amountScale: 1, driftScale: 1, follow: same() } };"] },
+    { "chainO": " };" },
+    { "chainO": " };" },
+    { "chainO": " };" }
+  ],
+  "shared/stage/deform-settings.ts": [
+    { "subO": [["SPOT_CLOTH, defaultDeformTuning", "SPOT_CLOTH, SWAY_AMOUNT, SWAY_DRIFT, SWAY_FOLLOW, defaultDeformTuning"]] },
+    { "betweenO": ["}"] },
+    { "subO": [
+      ["press: PressSettings; eyes: EyesSettings }", "press: PressSettings; eyes: EyesSettings; sway: SwaySettings }"],
+      ["'no-eyes'] as const; // the puff needs the same parts as the grab; the eyes need two eye bones and highlights", "'no-eyes', 'no-loose-hair'] as const; // the puff needs the same parts as the grab; the eyes need two eye bones and highlights; 'no-loose-hair': every hair point is carried by physics (or no hair was found)"]
+    ] },
+    { "subO": [["eyes: { enabled: false, amount: EYES_AMOUNT } } };", "eyes: { enabled: false, amount: EYES_AMOUNT }, sway: { enabled: false, amount: SWAY_AMOUNT, rebound: 0.5 } } };"]] },
+    { "chainOAt": [1, " } };"] },
+    { "subO": [["box, press, eyes }", "box, press, eyes, sway }"]] },
+    { "chainO": " });" }
+  ],
+  "shared/stage/deform-tool-copy.ts": [{ "betweenO": ["  },"] }],
+  "shared/stage/deform-page.ts": ["O+T", "O+T"],
+  "src/settings/soft-layer-page.ts": ["O+T"],
+  "src/stage/deform/soft-layer.ts": [
+    "O+T",
+    { "subO": [["PRESS_KIND, EYES_KIND]", "PRESS_KIND, EYES_KIND, SWAY_KIND]"]] }
+  ],
+  "src/stage/physics-lab/soft-lab.ts": [
+    { "subO": [
+      ["box, press, eyes }", "box, press, eyes, sway }"],
+      ["eyes: { ...eyes, enabled: this.measured === 'eyes' } } }", "eyes: { ...eyes, enabled: this.measured === 'eyes' }, sway: { ...sway, enabled: this.measured === 'sway' } } }"]
+    ] },
+    { "subO": [["reason === 'no-eyes' ? uiText('没认出眼睛') :", "reason === 'no-eyes' ? uiText('没认出眼睛') : reason === 'no-loose-hair' ? uiText('头发都由物理带着') :"]] }
+  ],
+  "tests/deform-box.test.ts": ["O"],
+  "tests/deform-page.test.ts": [{ "subO": [["false, 5, false, 50]);", "false, 5, false, 50, false, 60, 50]);"]] }],
+  "electron/safety/agent-channel/tools/setting-values.ts": [{ "subO": [["case 'soft_eyes_amount': return", "case 'soft_eyes_amount': case 'soft_sway': case 'soft_sway_amount': case 'soft_sway_rebound': return"]] }],
+  "electron/safety/agent-channel/tools/settings.ts": [{ "subO": [["case 'soft_eyes_amount': {", "case 'soft_eyes_amount': case 'soft_sway': case 'soft_sway_amount': case 'soft_sway_rebound': {"]] }],
+  "shared/initiative/take-me-there-coverage.ts": [{ "subO": [["'soft_eyes_amount', 'soft_layer_try'", "'soft_eyes_amount', 'soft_sway', 'soft_sway_amount', 'soft_sway_rebound', 'soft_layer_try'"]] }],
+  "shared/safety/agent-channel.ts": [{ "subO": [["| 'soft_eyes' | 'soft_eyes_amount'", "| 'soft_eyes' | 'soft_eyes_amount' | 'soft_sway' | 'soft_sway_amount' | 'soft_sway_rebound'"]] }],
+  "shared/settings/capabilities-soft.ts": [
+    { "dropLastBothO": "  ui('soft_layer_try', '软软的：试一下', 'appearance', ['#soft-layer-try', '#soft-tool-grab-try', '#soft-tool-puff-try', '#soft-tool-spot-try', '#soft-tool-box-try', '#soft-tool-press-try', '#soft-tool-eyes-try', '#soft-tool-sway-try'], '只是请她自己演一遍给你看，不改任何设置，没有奖励，也不记进体验记录。')," }
+  ],
+  "scripts/dev/mutations/stage.json": [{ "betweenO": ["  ]", " },", " {"] }]
+}

@@ -1,4 +1,4 @@
-import { parseGlanceAnswer, programActivity, programKey, type ScreenActivity } from '../../shared/senses/screen-activity';
+import { isCallProgram, parseGlanceAnswer, programActivity, programKey, type ScreenActivity } from '../../shared/senses/screen-activity';
 import type { ForegroundProbe, ForegroundReading } from './foreground-app';
 import { BrowserVideoGate } from '../../shared/behaviors/watch-along/gate';
 import { WATCH_ALONG_KNOBS } from '../../shared/behaviors/watch-along/knobs';
@@ -41,6 +41,8 @@ export const LAST_SEEN_MS = 5 * 60_000;
 export const GLANCE_RECENT_MS = 60_000;
 /** The helper is started again at most this many times in one opening of sharing when it ends by itself. */
 export const PROBE_RESTARTS = 3;
+/** A helper that read for this long is a good one: its end counts as the first (the screen may be shared for days). */
+export const PROBE_GOOD_MS = 10 * 60_000;
 /** Programs whose look is remembered, at most (names in memory only). */
 const LOOKS_KEPT = 32;
 
@@ -76,6 +78,7 @@ export class ScreenGlance {
   private looking: { controller: AbortController; opening: number } | null = null;
   private lastLookAt = -Infinity;
   private restarts = 0;
+  private startedAt = 0;
   private restartTimer: unknown = null;
   private lookCount = 0;
   private answerCount = 0;
@@ -103,6 +106,17 @@ export class ScreenGlance {
     else this.ports.probe?.stop();
   }
 
+  /**
+   * The shared screen is read from another window or screen now (I-221, electron/senses/screen-from.ts): what a picture of the old one said
+   * goes, and a look on its way too. The program in front stays: it is read from the system, never from a picture.
+   */
+  forgetPictures(): void {
+    this.looks.clear();
+    this.looking?.controller.abort();
+    this.looking = null;
+    this.streak = null;
+  }
+
   /** The rough activity for this turn, from memory only; null: "不知道". */
   rough(): ScreenActivity | null {
     const last = this.last;
@@ -112,6 +126,12 @@ export class ScreenGlance {
     if (last.activity !== 'look') return last.activity;
     const seen = this.looks.get(last.key);
     return seen && now >= seen.at && now - seen.at <= GLANCE_CACHE_MS ? seen.activity : null;
+  }
+
+  /** A call or meeting program was in front at the last reading (her own window does not count for PROBE_STALE_MS). Yes or no, never which. */
+  callInFront(): boolean {
+    const last = this.last, now = this.clock();
+    return this.on && !!last && last.key !== null && isCallProgram(last.key) && now >= last.at && now - this.heartbeat <= PROBE_STALE_MS && now - last.at <= PROBE_STALE_MS;
   }
 
   /**
@@ -191,6 +211,7 @@ export class ScreenGlance {
   private startProbe(): void {
     const probe = this.ports.probe, opening = this.opening;
     if (!probe) return;
+    this.startedAt = this.clock();
     try { probe.start(value => this.read(opening, value), () => this.ended(opening)); }
     catch { this.ended(opening); }
   }
@@ -206,6 +227,7 @@ export class ScreenGlance {
 
   private ended(opening: number): void {
     if (opening !== this.opening || !this.on || this.disposed) return;
+    if (this.heartbeat - this.startedAt >= PROBE_GOOD_MS) this.restarts = 0;
     this.heartbeat = -Infinity;
     if (this.restarts >= PROBE_RESTARTS || this.restartTimer !== null) return;
     this.restarts++;

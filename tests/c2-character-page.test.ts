@@ -9,15 +9,17 @@ import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { CharacterAvatarStore, avatarBytesFromDataUrl, findModelPreview, validateAvatarPng } from '../electron/cards/character-avatars';
 import { CharacterCardStore } from '../electron/cards/character-cards';
-import { forgetCharacterMemories, forgettableProviderScopes } from '../electron/cards/character-forget';
-import { characterForgetRegistry } from '../electron/memory/privacy-wiring';
+import { forgettableProviderScopes } from '../electron/cards/character-forget';
+import { deleteHer } from './helpers/delete-her';
 import { buildCharacterRoster, type RosterCard } from '../electron/cards/character-roster';
 import { CharacterSwitchGate } from '../electron/cards/character-switch';
+import { MutationQueue } from '../electron/foundation/mutation-queue';
 import { CompanionService, memoryProviderScope } from '../electron/brain/companion';
 import { RpsStore } from '../electron/initiative/rps/store';
+import { HerNoteStore } from '../electron/memory/her-note/store';
 import { UserProfileStore } from '../electron/memory/user-profile';
 import { localDateKey } from '../electron/memory/diary/diary-dates';
-import { BUNDLED_CHARACTER_MODEL, defaultCharacterMoodTemplate, type CharacterCardState } from '../shared/cards/character-cards';
+import { BUNDLED_CHARACTER_MODEL, defaultCharacterMoodTemplate, validateCharacterDraft, type CharacterCardState } from '../shared/cards/character-cards';
 import { characterTagline, type CharacterRosterEntry, type CharacterRosterView } from '../shared/cards/character-roster';
 import { uniqueCharacterName } from '../shared/cards/character-model';
 import { registerUiMessages, setUiLanguage } from '../shared/foundation/ui-language';
@@ -117,7 +119,7 @@ test('the wall shows each card\'s model (preinstalled, there, gone, none), pictu
 test('"换成她" waits while she is talking, then switches; the latest choice wins; it never waits forever', async () => {
   let busy = true, clock = 0;
   const activated: string[] = [], waiting: (string | null)[] = [];
-  const gate = new CharacterSwitchGate<string>({ busy: () => busy, activate: async id => { activated.push(id); return id; },
+  const gate = new CharacterSwitchGate<string>({ busy: () => busy, queue: change => change(), activate: async id => { activated.push(id); return id; },
     waiting: id => waiting.push(id), now: () => clock, wait: async ms => { clock += ms; await new Promise(resolve => setImmediate(resolve)); }, maxWaitMs: 10_000, pollMs: 100 });
   const first = gate.request('alice');
   await new Promise(resolve => setImmediate(resolve));
@@ -137,6 +139,41 @@ test('"换成她" waits while she is talking, then switches; the latest choice w
   busy = true; clock = 0;
   assert.equal(await gate.request('dana'), 'dana');
   assert.ok(clock >= 10_000);
+});
+
+test('"换成她" asks again when its turn in the change queue comes: overtaken, cancelled, or she began another line', async () => {
+  const queue = new MutationQueue();
+  const hold = () => { let release!: () => void; void queue.run(() => new Promise<void>(resolve => { release = resolve; })); return () => release(); };
+  const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
+  let busy = false;
+  const activated: string[] = [];
+  const gate = new CharacterSwitchGate<string>({ busy: () => busy, queue: change => queue.run(change),
+    activate: async id => { activated.push(id); if (id === 'broken') throw new Error('她没换过来'); return id; },
+    wait: () => new Promise(resolve => setImmediate(resolve)) });
+  let release = hold(); await settle();
+  const older = gate.request('older'), newer = gate.request('newer');
+  release();
+  assert.equal(await older, null, 'both were queued: only the latest choice moves her');
+  assert.equal(await newer, 'newer');
+  assert.deepEqual(activated.splice(0), ['newer']);
+
+  release = hold(); await settle();
+  const closed = gate.request('closed');
+  gate.cancel(); release();
+  assert.equal(await closed, null, 'the window closed while it was queued');
+  assert.deepEqual(activated, []);
+
+  release = hold(); await settle();
+  const later = gate.request('later');
+  busy = true; release(); await settle(); // she starts a line while the switch is queued
+  assert.deepEqual(activated, [], 'her line is not cut off');
+  assert.equal(gate.pending, 'later');
+  await queue.run(async () => {}); // and the switch does not hold up other changes meanwhile
+  busy = false;
+  assert.equal(await later, 'later');
+  await assert.rejects(gate.request('broken'), /她没换过来/);
+  assert.equal(gate.pending, null);
+  assert.equal(await gate.request('after'), 'after', 'a failed switch leaves nothing stuck');
 });
 
 // ---- host: deleting keeps her memories unless ticked ----
@@ -162,16 +199,13 @@ test('deleting a card keeps her memories by default; "同时删除她的记忆" 
     const scope = (characterId: string) => ({ characterId, providerScope });
     // Default delete: only the card goes (CharacterCardStore.remove); nothing of hers is touched.
     assert.equal(service.memory.list(scope('card-doomed')).records.length, 1);
-    const notesCleared: string[] = [];
-    const forgotten = await forgetCharacterMemories('card-doomed', { providerScopes: () => forgettableProviderScopes(provider, memoryProviderScope),
-      providerScopesOf: id => service.memory.providerScopesOf(id),
-      clears: characterForgetRegistry({ memory: service.memory, profiles, relationship: service.relationship, rps, feeding: { forget: () => false },
-        herNote: { clear: async scope => { notesCleared.push(scope.characterId + '|' + scope.providerScope); } }, movingMemory: null, songMemory: null, semantic: null,
-        listenTogether: null, watchTogether: null, upcoming: null, hands: null }) });
+    const herNote = new HerNoteStore(path.join(directory, 'user-profiles'));
+    for (const id of ['card-doomed', 'card-kept']) assert.equal(await herNote.add({ characterId: id, providerScope }, { text: `${id} 的笔记`, writtenAt: 1, cutoffAt: 1 }), true);
+    const forgotten = await deleteHer('card-doomed', directory, provider, { memory: service.memory, profiles, relationship: service.relationship, rps,
+      herNote });
     assert.deepEqual(forgotten.failed, []);
-    assert.ok(notesCleared.length >= 1 && notesCleared.every(key => key.startsWith('card-doomed|')), 'her note and bookmark go with her memory, only hers');
-    assert.equal(forgotten.records, 1);
-    assert.equal(forgotten.profiles, 1);
+    assert.equal(herNote.current({ characterId: 'card-doomed', providerScope }), null, 'her note goes with her memory');
+    assert.ok(herNote.current({ characterId: 'card-kept', providerScope }), 'another character keeps hers');
     assert.equal(service.memory.list(scope('card-doomed')).records.length, 0);
     assert.equal(service.memory.list(scope('card-kept')).records.length, 1, 'another character keeps hers');
     assert.deepEqual(rps.games('card-doomed'), []);
@@ -231,7 +265,7 @@ function pageFixture(overrides: Partial<CharacterPageApi> = {}) {
     deleteCharacter: async (id, options) => { calls.push(['delete', id, options]); return state(); },
     importCharacterCard: async () => { calls.push(['import']); return state(); },
     exportCharacterCard: async id => { calls.push(['export', id]); return true; },
-    selectAsset: async kind => { calls.push(['select', kind]); return null; },
+    modelLoadOutcome: async () => ({ state: 'shown', name: 'x.pmx' }), selectAsset: async kind => { calls.push(['select', kind]); return null; },
     saveCharacterCard: async draft => { calls.push(['save', draft.name]); return state(); },
     copyCharacterResponse: async () => { throw Error('unused'); },
     getCharacterCards: async () => state(),
@@ -407,4 +441,28 @@ test('I-071 v2 第三步: each card offers 「转成英文版 / 中文版」 by 
   await g.page.init();
   assert.equal(g.action('gene', 'convert'), undefined);
   g.page.dispose();
+}));
+
+// An English card's first clause ends in a semicolon; the card wall showed "Extremely optimistic;" (docs/claude/2026-12-24-english-first-launch.md).
+test('the line on a character tile does not end in a dangling semicolon', () => {
+  assert.equal(characterTagline({ personality: 'Extremely optimistic; she glows.' }), 'Extremely optimistic');
+  assert.equal(characterTagline({ personality: '很乐观；话很多。' }), '很乐观');
+  assert.equal(characterTagline({ personality: '温和、自然。后面还有。' }), '温和、自然。');
+});
+
+test('复制: a card with her voice counted and "更真实的情绪" on its timer copies (the host refuses what is only this computer\'s), and the copy keeps every field of hers', async () => withDom(async () => {
+  const alice = { id: 'alice', name: 'Alice', description: 'd', personality: '', scenario: '', greeting: '', examples: '', systemPrompt: '', mood: defaultCharacterMoodTemplate(), modelName: 'alice.pmx',
+    language: 'en' as const, voice: { provider: 'system' as const, voiceId: 'Made-up Voice' }, understandingNotes: '- n', voiceRev: 3, voiceSettled: 2, realerEmotions: true as const, realerEmotionsUntil: 1_900_000_000_000 };
+  const saved: unknown[] = [];
+  const f = pageFixture({
+    getCharacterCards: async () => ({ activeId: 'gene', revision: 1, cards: [alice] }),
+    saveCharacterCard: async draft => { saved.push(validateCharacterDraft(draft)); return { activeId: 'gene', revision: 2, cards: [alice, { ...alice, id: 'copy', name: draft.name }] }; },
+    copyCharacterResponse: async () => ({}) as never,
+  });
+  await f.page.init();
+  f.action('alice', 'duplicate').click(); await flush();
+  assert.deepEqual(f.calls.filter(call => call[0] === 'error'), []);
+  const { id: _id, modelName: _model, voiceRev: _rev, voiceSettled: _settled, realerEmotionsUntil: _until, ...hers } = alice;
+  assert.deepEqual(saved, [{ ...hers, name: 'Alice 副本' }]);
+  f.page.dispose();
 }));

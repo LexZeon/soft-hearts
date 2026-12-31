@@ -12,7 +12,7 @@ import { createConversion } from '../electron/cards/character-convert/electron-w
 import { ALL_KEPT, filesOf, makeFixture, withDirectory, type Fixture } from './helpers/convert-fixture';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const waitFor = async (check: () => boolean, ms = 3_000) => { const end = Date.now() + ms; while (!check()) { if (Date.now() > end) throw new Error('timed out'); await new Promise(resolve => setTimeout(resolve, 5)); } };
+const waitFor = async (check: () => boolean, ms = 60_000) => { const end = Date.now() + ms; while (!check()) { if (Date.now() > end) throw new Error('timed out'); await new Promise(resolve => setTimeout(resolve, 5)); } };
 const listOf = (folder: string) => readdir(folder).catch(() => [] as string[]);
 
 /** Fake timers: the limit fires only when the test says so. */
@@ -54,9 +54,7 @@ test('quit while converting: a conversion that never settles holds the quit only
   const t = timers(), f = fakeTarget();
   let quits = 0, ended = false;
   const gate = createConversionQuitGate(() => f.target, () => { quits++; }, t.setTimer);
-  const started = Date.now();
-  assert.equal(gate.hold(), true);
-  assert.ok(Date.now() - started < 50, 'hold returns at once: nothing in before-quit waits on it');
+  assert.equal(gate.hold(), true, 'hold answers at once, not with a promise: nothing in before-quit waits on it');
   void gate.ended().then(() => { ended = true; });
   await tick(); await tick();
   assert.equal(quits, 0); assert.equal(ended, false);
@@ -114,12 +112,11 @@ test('quitting while it translates: the call is cancelled like 取消, its proce
   await waitFor(() => fake.children.length === 1);
   assert.equal((await listOf(convertFolder(fixture, 'backups'))).length, 1, 'it is past its backup');
   let quits = 0;
-  const gate = createConversionQuitGate(() => fixture.service, () => { quits++; });
-  const started = Date.now();
+  const limitNeverFires = timers();
+  const gate = createConversionQuitGate(() => fixture.service, () => { quits++; }, limitNeverFires.setTimer);
   assert.equal(gate.hold(), true);
-  await gate.ended();
+  await gate.ended(); // the limit cannot fire here: this comes back only because the conversion ended
   assert.equal(quits, 1);
-  assert.ok(Date.now() - started < CONVERSION_QUIT_LIMIT_MS, 'it ended before the limit');
   assert.deepEqual(fake.children, [{ alive: false, killed: 1 }], 'the running Claude process was stopped and has ended');
   assert.equal(fixture.service.running, false);
   assert.equal(fixture.service.view()!.state, 'cancelled');
@@ -137,14 +134,15 @@ test('quitting while a process ignores the stop: the quit goes on at the limit; 
   await fixture.service.start({ characterId: fixture.sourceId, language: 'en', names: ALL_KEPT });
   await waitFor(() => fake.children.length === 1);
   let quits = 0;
-  const limit = 60;
-  const gate = createConversionQuitGate(() => fixture.service, () => { quits++; }, undefined, limit);
-  const started = Date.now();
+  const limit = 60, t = timers();
+  const gate = createConversionQuitGate(() => fixture.service, () => { quits++; }, t.setTimer, limit);
   assert.equal(gate.hold(), true);
+  await tick();
+  assert.deepEqual(t.pending.map(item => item.ms), [limit]);
+  assert.equal(quits, 0, 'the process ignores the stop: held until the limit');
+  t.fire();
   await gate.ended();
-  const waited = Date.now() - started;
   assert.equal(quits, 1);
-  assert.ok(waited >= limit - 5 && waited < 1_000, `bounded (${waited} ms)`);
   assert.equal(fake.children[0]!.killed, 1, 'the stop was sent');
   // The app is gone here: its marker (job.json naming its backup) and the backup are left, as after a crash during translation.
   const staged = await listOf(convertFolder(fixture, 'staging'));

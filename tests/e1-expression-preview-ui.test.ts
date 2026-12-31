@@ -109,3 +109,33 @@ test('D2: "测试：害羞" / "测试：惊喜" (and the old 试作 words) reach
   assert.deepEqual(calls, ['expression.play:shy']);
   built.dispose();
 });
+
+test('closing one expression preview leaves its sibling ticking and a reopened preview works', t => {
+  const timers = new Map<number, () => void>();
+  let nextHandle = 0;
+  t.mock.method(globalThis, 'setInterval', (tick: () => void) => {
+    const handle = nextHandle++;
+    timers.set(handle, tick);
+    return handle;
+  });
+  t.mock.method(globalThis, 'clearInterval', (handle: number) => { timers.delete(handle); });
+  const reads = [0, 0, 0];
+  const open = (index: number) => new ExpressionPreviewButtons({
+    support: () => { reads[index]++; return null; },
+    play: async () => ({ sent: true, petVisible: true }), // no-pet-ok: petVisible is the desktop API's own field name
+  });
+  const tickAll = () => { for (const tick of timers.values()) tick(); };
+  const first = open(0);
+  const sibling = open(1);
+  assert.equal(timers.size, 2);
+  first.dispose();
+  first.dispose();
+  tickAll();
+  assert.deepEqual(reads, [2, 4, 0]);
+  const reopened = open(2);
+  sibling.dispose();
+  tickAll();
+  assert.deepEqual(reads, [2, 4, 4]);
+  reopened.dispose();
+  assert.equal(timers.size, 0);
+});

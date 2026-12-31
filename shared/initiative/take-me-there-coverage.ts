@@ -18,7 +18,7 @@ export const NOT_NAVIGABLE_LEAVES: Readonly<Record<string, string>> = Object.fre
   'chat-new': '聊天页里的按钮', 'chat-input': '聊天页里的输入框', 'chat-screen': '聊天页里的按钮', 'chat-camera': '聊天页里的按钮',
   'motion-local': '和「动作库」同一页（motion）', 'physics-chest': '和「头发和胸部物理」同一段（physics）', 'physics-quality': '和「头发和胸部物理」同一段（physics）',
   'camera-edit': '和「镜头」同一段（stage-camera）', 'camera-framing': '和「镜头」同一段（stage-camera）',
-  'natural-breath': '和「自然表现」同一段（natural-motion）', 'natural-fps': '和「自然表现」同一段（natural-motion）',
+  'natural-breath': '和「自然表现」同一段（natural-motion）', 'natural-fps': '和「自然表现」同一段（natural-motion）', 'natural-smile-eyes': '和「自然表现」同一段（natural-motion）', 'natural-easy-stand': '和「自然表现」同一段（natural-motion）', 'natural-ground-shadow': '和「自然表现」同一段（natural-motion）',
   'memory-detail': '和「查找记忆」同一页（memory-search）', 'memory-config': '和「查找记忆」同一页（memory-search）',
   'agent-list': '和「Claude 任务」同一页（claude-tasks）', 'agent-prompt': '和「Claude 任务」同一页（claude-tasks）',
   'agent-transcript': '和「Claude 任务」同一页（claude-tasks）', 'agent-approvals': '和「Claude 任务」同一页（claude-tasks）',
@@ -39,7 +39,7 @@ export const CAPABILITY_PLACES: Readonly<Record<string, PlaceCover>> = table(
   no('出问题时自己出现的提示条', 'chat_retry'),
   to('chat-page', 'network_settings'), // I-173: the notice with its button shows on the chat page
   to('chat-page', 'chat_itself', 'voice_call', 'her_small_actions'), // I-173: the chat page itself (before: "聊天本身，她就在那里", not navigable)
-  to('trial-features', 'channel_gates'),
+  to('trial-features', 'channel_gates', 'early_feature'),
   to('delete-character', 'character_delete'), // I-173: the tile's 「更多」 menu (open_control_page with a character opens it)
   to('characters-page', 'active_character', 'character_export', 'character_recycle_open', 'character_model', 'character_unbind_model', 'character_avatar',
     'model_capability_switch', 'model_capability_try'),
@@ -48,7 +48,7 @@ export const CAPABILITY_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('character-persona', 'character_persona', 'slow_warm_up', 'music_taste', 'card_slips', 'realer_emotions', 'character_mood_template', 'character_blush', 'character_understanding',
     'character_editor_open', 'character_archive', 'personalize_language', 'personalize_visual', 'personalize_body'),
   to('character-response', 'character_response'),
-  to('character-voice', 'character_voice'), // I-162 step 2
+  to('character-voice', 'character_voice', 'character_voice_rate', 'voice_instrument_style'), // I-162 step 2; 「怎么演」 2026-12-30
   to('blush-calibration', 'blush_calibration'),
   to('reaction-dispositions', 'reaction_dispositions'),
   to('import-model', 'model'),
@@ -56,11 +56,12 @@ export const CAPABILITY_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('motion', 'vmd_motion', 'motion_library', 'motion_tag_weights', 'motion_library_browse'),
   to('physics', 'physics_hair', 'physics_chest', 'physics_quality', 'physics_strength'),
   to('head-rhythm', 'head_rhythm'), // I-269
-  to('soft-layer', 'soft_layer', 'soft_feel', 'soft_grab', 'soft_grab_amount', 'soft_grab_rebound', 'soft_puff', 'soft_puff_amount', 'soft_spot', 'soft_spot_amount', 'soft_spot_rebound', 'soft_box', 'soft_box_amount', 'soft_box_breath', 'soft_layer_try', 'soft_layer_reset'), //
+  to('soft-layer', 'soft_layer', 'soft_feel', 'soft_grab', 'soft_grab_amount', 'soft_grab_rebound', 'soft_puff', 'soft_puff_amount', 'soft_spot', 'soft_spot_amount', 'soft_spot_rebound', 'soft_box', 'soft_box_amount', 'soft_box_breath', 'soft_press', 'soft_press_amount', 'soft_eyes', 'soft_eyes_amount', 'soft_sway', 'soft_sway_amount', 'soft_sway_rebound', 'soft_layer_try', 'soft_layer_reset'), //
   to('single-emoji', 'single_emoji', 'character_stickers'),
-  to('natural-motion', 'follow_mouse', 'breath', 'music_strength', 'music_always_dance', 'fps'),
+  to('natural-motion', 'follow_mouse', 'smile_eyes_on_return', 'easy_stand', 'ground_shadow', 'breath', 'music_strength', 'music_always_dance', 'fps'),
   to('memory-search', 'memory_browse', 'memory_edit', 'memory_parameters', 'listen_delete', 'ambient_delete', 'clear_song_memory'),
   to('delete-memory', 'memory_delete_one', 'delete_memories'),
+  to('her-day', 'her_day', 'her_day_page'), // I-287 她的一天
   to('her-folder', 'her_folder', 'her_folder_open', 'her_own_folder', 'her_own_time_page', 'her_own_time_quota'), // I-247 step 2: 她自己的时间 sits right under her folder on the same page (no place of its own yet)
   to('moving-memory', 'moving_memory'),
   to('chat-model', 'chat_model'),
@@ -72,8 +73,8 @@ export const CAPABILITY_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('claude-tasks', 'claude_tasks'),
   to('claude-assistant', 'claude_assistant'),
   to('developer-mode', 'developer_mode'),
-  to('mic', 'voice_input'),
-  to('screen', 'screen_sharing', 'proactive_vision', 'self_look'),
+  to('mic', 'voice_input', 'voice_call_hang_up', 'call_early_think'), // I-298: its choice sits right under the 语音输入 switch
+  to('screen', 'screen_sharing', 'proactive_vision', 'self_look', 'delete_shots_on_share_off'),
   to('camera', 'camera_sharing', 'camera_images', 'camera_pose'),
   to('face-check', 'face_check', 'face_check_data'),
   to('listen', 'system_audio'),
@@ -86,10 +87,11 @@ export const CAPABILITY_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('reactions', 'new_reactions'),
   to('proactive-talk', 'proactive_talk'),
   to('user-activity', 'user_activity'),
+  to('window-places', 'window_places'), // 2026-12-24
   to('journal', 'experience_journal', 'journal_filter'),
   to('crisis-region', 'crisis_region'),
   to('theme', 'appearance'), // I-264 外观
-  to('user-profile', 'profile_recording', 'profile_edit', 'profile_reload'),
+  to('user-profile', 'wait_for_answer', 'profile_recording', 'profile_erase_recorded', 'profile_edit', 'profile_reload'),
 );
 
 /**
@@ -107,10 +109,12 @@ export const PANEL_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('reactions', 'ReactionsPanel'),
   to('reaction-dispositions', 'ReactionDispositionsPanel'),
   to('user-activity', 'UserActivityPanel'),
+  to('window-places', 'WindowPlacesPanel'),
   to('journal', 'JournalPanel'),
   to('her-folder', 'HerFolderPanel'),
   to('her-folder', 'OwnTimePanel'), // I-247 step 2
   to('our-things', 'OurThingsPanel'),
+  to('her-day', 'HerDayPanel'), // I-287 她的一天
   to('moving-memory', 'MovingMemoryPanel'),
   to('people-things', 'PeopleThingsPanel'),
   to('agent-channel', 'AgentChannelPanel'),
@@ -120,14 +124,14 @@ export const PANEL_PLACES: Readonly<Record<string, PlaceCover>> = table(
   to('voiceprint', 'VoiceprintPanel'),
   to('pose-sensing', 'PoseSensingPanel'),
   to('face-check', 'FaceCheckPanel'),
-  no('出问题时自己出现的提示条，不是一页', 'ChatAvailabilityNotice', 'PartHealthNotice'),
+  no('出问题时自己出现的提示条，不是一页', 'ChatAvailabilityNotice', 'PartHealthNotice', 'ChannelLinkNotice'),
   to('bailian-key', 'EmotionalVoiceControls'),
   to('claude-tasks', 'CodexTasks'),
   to('motion', 'MotionLibraryControls'),
   to('character-persona', 'CharacterCards'),
   to('characters-page', 'CharacterPage', 'ModelCapabilityPanel'),
   to('blush-calibration', 'BlushCalibrationControls'),
-  to('user-profile', 'UserProfilePanel', 'TextMemorialPanel'),
+  to('user-profile', 'UserProfilePanel', 'TextMemorialPanel', 'WaitForAnswerSection'),
   to('memory-search', 'MemoryPanel', 'SemanticRecallPanel', 'ListenTogetherPanel', 'AmbientTranscriptHistory'),
   to('screen', 'ScreenSharingOptions'),
   no('聊天框里的「给她看看」按钮，不是一页', 'LookButton'),
@@ -141,7 +145,7 @@ export const PANEL_PLACES: Readonly<Record<string, PlaceCover>> = table(
 
 /** Destinations that open a page where a privacy, paid or permission switch lives: the page opens, the switch stays the user's. */
 export const CONSENT_PLACES: readonly TakeMeThereId[] = Object.freeze(['screen', 'camera', 'mic', 'listen', 'face-check', 'pose-sensing', 'voiceprint', 'bailian-key', 'fish-key',
-  'claude-tasks', 'task-folder', 'mood-judge', 'reactions', 'feed-recognition', 'user-activity', 'unbound-entry', 'touch-soft', 'trial-features', 'agent-channel', 'delete-data', 'delete-memory',
+  'claude-tasks', 'task-folder', 'mood-judge', 'reactions', 'feed-recognition', 'user-activity', 'window-places', 'unbound-entry', 'touch-soft', 'trial-features', 'agent-channel', 'delete-data', 'delete-memory',
   'journal', 'proactive-talk', 'her-folder', 'developer-mode', 'physics-lab', 'unbound-lab', 'companion-window', 'user-profile', 'voice-input'] as TakeMeThereId[]);
 
 export interface CoverageInput {

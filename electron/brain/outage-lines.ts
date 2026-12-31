@@ -1,8 +1,12 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { makeFolder } from '../foundation/at-once';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteFile, type AtomicFileWriter } from '../foundation/atomic-file';
 import { OUTAGE_LINE_KINDS, type OutageLineKind } from '../../shared/brain/chat-availability';
+import { OUTAGE_LINES_VERSION, outageCardKey } from '../foundation/card-cache-keys';
+import type { HeldFile } from '../foundation/held-file';
+import { spokenLineMax } from '../../shared/foundation/spoken-line';
+export { OUTAGE_LINES_VERSION, outageCardKey };
 
 /**
  * Her own words for the days chat does not work, prepared in advance for the active character card.
@@ -15,14 +19,8 @@ import { OUTAGE_LINE_KINDS, type OutageLineKind } from '../../shared/brain/chat-
  */
 export type OutageLines = Record<OutageLineKind, string[]>;
 
-/** Bump when the prompt or the checks change: every cached set is then written again, once. */
-export const OUTAGE_LINES_VERSION = 1;
 const LINES_PER_KIND = 3;
 const MAX_LINE_CHARS = 60;
-
-export function outageCardKey(persona: string): string {
-  return createHash('sha256').update(`soft-hearts-outage-lines/v${OUTAGE_LINES_VERSION}\n${persona}`).digest('hex').slice(0, 32);
-}
 
 export function outageLinesPrompt(persona: string): string {
   return `你就是下面这位角色本人，正在和用户一起待在桌面上。应用偶尔会暂时联系不上你的"大脑"，那时你没法像平时那样回答用户。请提前想好这些时候你会怎么对用户说，用你自己的口吻。
@@ -32,21 +30,22 @@ ${persona}
 </character-card>
 
 按下面 ${OUTAGE_LINE_KINDS.length} 种情形，各写 ${LINES_PER_KIND} 句不同的短话。每句不超过 40 个字，是你直接对用户说的话，像平时聊天那样：
-- "login-expired"：你好像"认不出自己了"，请用户去设置里帮你看一眼。
+- "login-expired"：你好像"认不出自己了"，请用户到「控制窗口」的「需要处理」帮你看一眼。
 - "quota"：你今天说了很多话，像是累了，要先歇一会儿再陪用户。
 - "network"：好像连不上网，等网络好了再陪用户说话。
-- "certificate"：网络好像被什么拦住了、连不上安全的连接，请用户去设置里看看说明。
-- "not-found"：你一时找不到自己"思考的地方"，请用户去设置里看看。
+- "certificate"：网络好像被什么拦住了、连不上安全的连接，请用户到「控制窗口」的「需要处理」看说明。
+- "not-found"：你一时找不到自己"思考的地方"，请用户到「控制窗口」的「需要处理」看看。
 - "rate-limited"：一下子有点转不过来，请用户稍等一小会儿。
 - "other"：刚才好像出了点小问题，没能回答，请用户再试一次。
 - "recovered"：恢复了，你回来了。
 
 规则：
-1. 完全用角色的口吻和性格来说（傲娇、害羞、温柔……由角色决定），三句之间不要套同一个模板。
-2. 不要出现任何技术词：Claude、API、服务器、网络协议、错误码、token、终端、命令行、报错。
-3. 不要写具体的时间、数字或网址。
-4. 不要替用户说话，不要编造用户没说过的事。
-5. 用角色卡里使用的语言来写。
+1. 上面几种里点到的地方（「控制窗口」「需要处理」，不是中文时叫 the control window、Needs attention）照这个名字说，不要换别的叫法。
+2. 完全用角色的口吻和性格来说（傲娇、害羞、温柔……由角色决定），三句之间不要套同一个模板。
+3. 不要出现任何技术词：Claude、API、服务器、网络协议、错误码、token、终端、命令行、报错。
+4. 不要写具体的时间、数字或网址。
+5. 不要替用户说话，不要编造用户没说过的事。
+6. 用角色卡里使用的语言来写。
 只输出一个 JSON 对象，不要代码块，不要解释，格式严格如下，每个数组恰好 ${LINES_PER_KIND} 个字符串：
 {${OUTAGE_LINE_KINDS.map(kind => `"${kind}":["","",""]`).join(',')}}`;
 }
@@ -57,10 +56,12 @@ const FORBIDDEN_CHARACTERS = /[\u0000-\u001f\u007f<>`{}\[\]\\]|\d/u;
 function validLine(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const text = value.trim();
-  return [...text].length >= 2 && [...text].length <= MAX_LINE_CHARS && !FORBIDDEN_CHARACTERS.test(text) && !TECHNICAL.test(text);
+  return [...text].length >= 2 && !FORBIDDEN_CHARACTERS.test(text) && !TECHNICAL.test(text);
 }
+/** MAX_LINE_CHARS is for Chinese; an English line gets its room (spoken-line.ts). A line over it is left out alone. */
+const fits = (line: string): boolean => [...line.trim()].length <= spokenLineMax(line, MAX_LINE_CHARS);
 
-/** Strict: exactly the known kinds (OUTAGE_LINE_KINDS), each with 2–4 usable different lines (the first three are kept). Throws otherwise. */
+/** Strict: exactly the known kinds (OUTAGE_LINE_KINDS), each with 2–4 lines, at least 2 different ones short enough (the first three are kept). Throws otherwise. */
 export function validateOutageLines(data: unknown): OutageLines {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('台词格式不正确。');
   const input = data as Record<string, unknown>;
@@ -71,7 +72,7 @@ export function validateOutageLines(data: unknown): OutageLines {
   for (const kind of OUTAGE_LINE_KINDS) {
     const list = input[kind];
     if (!Array.isArray(list) || list.length < 2 || list.length > 4 || !list.every(validLine)) throw new Error(`“${kind}”的台词不合格。`);
-    const unique = [...new Set(list.map(line => line.trim()))];
+    const unique = [...new Set(list.filter(fits).map(line => line.trim()))];
     if (unique.length < 2) throw new Error(`“${kind}”的台词重复。`);
     result[kind] = unique.slice(0, LINES_PER_KIND);
   }
@@ -113,7 +114,9 @@ export interface OutageLineBankOptions {
   limits?: Partial<OutageLineLimits>;
 }
 
-export class OutageLineBank {
+export class OutageLineBank implements HeldFile {
+  /** The card being written for right now, and whether its character was deleted meanwhile. */
+  private writing: { key: string; dropped: boolean } | null = null;
   private cards = new Map<string, { at: number; lines: OutageLines }>();
   private attempts: Stored['attempts'] = [];
   private inflight: Promise<EnsureOutcome> | null = null;
@@ -130,10 +133,14 @@ export class OutageLineBank {
 
   private file(): string { return typeof this.options.file === 'function' ? this.options.file() : this.options.file; }
 
+  /** There, and not opened: what it has is not known, so nothing is written over it and no new lines are asked for; opened again at the next chance. */
+  private shut = false;
   /** A missing or damaged file is simply "nothing cached yet". Every stored set is checked again. */
   async load(): Promise<void> {
-    let raw: unknown;
-    try { raw = JSON.parse(await readFile(this.file(), 'utf8')); } catch { return; }
+    let raw: unknown, text: string;
+    try { text = await readFile(this.file(), 'utf8'); } catch (error) { this.shut = (error as NodeJS.ErrnoException)?.code !== 'ENOENT'; return; }
+    this.shut = false;
+    try { raw = JSON.parse(text); } catch { return; }
     if (!raw || typeof raw !== 'object' || (raw as Stored).version !== 1) return;
     const stored = raw as Partial<Stored>;
     for (const [key, entry] of Object.entries(stored.cards ?? {})) {
@@ -164,24 +171,33 @@ export class OutageLineBank {
     if (this.cards.has(key)) return Promise.resolve('cached');
     if (this.inflight) return Promise.resolve('busy');
     const at = this.now();
-    const recent = this.attempts.filter(a => at - a.at < 24 * 3_600_000);
-    if (recent.length >= this.limits.maxPerDay
-      || recent.some(a => at - a.at < this.limits.minGapMs)
-      || recent.some(a => a.key === key && !a.ok && at - a.at < this.limits.retryCardMs)) return Promise.resolve('limited');
+    if (this.limited(key, at)) return Promise.resolve('limited');
     const run = this.generateOnce(persona, key, at).finally(() => { this.inflight = null; });
     this.inflight = run;
     return run;
   }
 
+  /** Held back by the limits (OutageLineLimits), going by the attempts known here. */
+  private limited(key: string, at: number): boolean {
+    const recent = this.attempts.filter(a => at - a.at < 24 * 3_600_000);
+    return recent.length >= this.limits.maxPerDay
+      || recent.some(a => at - a.at < this.limits.minGapMs)
+      || recent.some(a => a.key === key && !a.ok && at - a.at < this.limits.retryCardMs);
+  }
+
   private async generateOnce(persona: string, key: string, at: number): Promise<EnsureOutcome> {
+    if (this.shut) { await this.load(); if (this.shut) return 'failed'; if (this.cards.has(key)) return 'cached'; }
+    if (this.limited(key, at)) return 'limited'; // again: a file just opened has attempts of its own
     // The attempt is recorded before the call, so a crash in the middle cannot be retried in a tight loop.
     this.attempts = [...this.attempts.filter(a => at - a.at < 24 * 3_600_000), { at, key, ok: false }];
+    const writing = this.writing = { key, dropped: false }; // before the first wait: deleted from here on, the lines are dropped
     await this.save();
     let raw: string;
     try { raw = await this.options.generate(outageLinesPrompt(persona), AbortSignal.timeout(this.limits.timeoutMs)); }
     catch { return 'failed'; }
     let lines: OutageLines;
     try { lines = parseOutageLines(raw); } catch { return 'invalid'; }
+    if (writing.dropped) return 'invalid';
     this.cards.set(key, { at: this.now(), lines });
     this.attempts[this.attempts.length - 1].ok = true;
     while (this.cards.size > this.limits.maxCards) {
@@ -192,13 +208,27 @@ export class OutageLineBank {
     return 'generated';
   }
 
+  /** Deleting a character (foundation/held-file.ts): her card's lines leave the file and come back with her. */
+  hold<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.saving.then(run);
+    this.saving = result.then(() => undefined, () => undefined);
+    return result;
+  }
+  held(key: string, value: unknown): void {
+    const entry = value as { at?: unknown; lines?: unknown } | undefined;
+    if (!entry) { this.cards.delete(key); return; }
+    try { if (typeof entry.at === 'number') this.cards.set(key, { at: entry.at, lines: validateOutageLines(entry.lines) }); } catch { /* Dropped, as load() does. */ }
+  }
+  leaving(key: string): void { if (this.writing?.key === key) this.writing.dropped = true; }
+
   /** Test seam and shutdown: waits for the cache file write in flight. */
   flush(): Promise<void> { return this.saving; }
 
   private save(): Promise<void> {
-    const data: Stored = { version: 1, cards: Object.fromEntries(this.cards), attempts: this.attempts.slice(-64) };
     const next = this.saving.then(async () => {
-      await mkdir(path.dirname(this.file()), { recursive: true });
+      // Made at its turn in the queue: a card taken out meanwhile (the recycle bin) is not written back.
+      const data: Stored = { version: 1, cards: Object.fromEntries(this.cards), attempts: this.attempts.slice(-64) };
+      await makeFolder(path.dirname(this.file()));
       await this.write(this.file(), JSON.stringify(data));
     }).catch(() => { /* A cache that cannot be written is only a cache. */ });
     this.saving = next;

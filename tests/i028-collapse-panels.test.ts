@@ -120,6 +120,7 @@ async function petWindow(t: TestContext) {
     onMusicEnabled() {}, onError: message => { throw Error(message); },
     onDanceStatus: (active, status) => ui.setAudioDanceState(active, status),
     onExpanded: expanded => ui.setSystemAudioExpanded(expanded),
+    onFacts: () => ui.setListenState(ambientAudioController!.listenLook),
   });
   const listening = createAudioReadingView('listen-1'); listening.sources['system-audio'].music.intent = true;
   audioListeners.view!(listening);
@@ -211,7 +212,6 @@ test('with all six up at once, folding closes all six', async t => {
 test('folding closes the interface only: sharing, listening, developer mode, the reply and its reader stay as they were', async t => {
   const pet = await petWindow(t); await pet.prepare();
   await pet.openers['screen-sharing-options'](); await pet.openers['mood-companion'](); await pet.openers['system-audio']();
-  pet.ui.setSystemAudioState({ active: true });
   const pressed = () => ['pet-voice-input', 'pet-screen-sharing', 'pet-camera-sharing', 'pet-system-audio-sharing', 'pet-developer-mode', 'pet-camera-edit']
     .map(id => pet.byId(id).attributes.get('aria-pressed'));
   const before = pressed(), calls = pet.hostCalls.length;

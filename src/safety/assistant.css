@@ -39,7 +39,7 @@
 .assistant-confirm-card strong { font-size: 13px; color: var(--sh-text); font-weight: 600; }
 .assistant-confirm-detail { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; color: var(--sh-text); max-height: 40vh; overflow: auto; }
 .assistant-confirm-time { font-size: 10px; color: var(--muted); }
-.assistant-confirm-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.assistant-confirm-buttons { flex-wrap: wrap; display: flex; justify-content: flex-end; gap: 8px; }
 /* I-071 v2 第三步: a conversion's progress line (steps, then the result or 取消转换). */
 .assistant-conversion { margin: 8px 0; padding: 8px 11px; font-size: 11px; color: var(--sh-text); background: var(--sh-tint); border: 1px solid var(--sh-line); border-radius: var(--sh-radius-s); }
 .assistant-conversion strong { display: block; margin-bottom: 4px; font-weight: 600; overflow-wrap: anywhere; }

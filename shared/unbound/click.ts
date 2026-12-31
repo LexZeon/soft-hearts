@@ -28,15 +28,18 @@ export class ClickClassifier {
   }
 
   /** The release: true exactly once for a click that should be reported. */
-  up(x: number, y: number, at: number): boolean {
+  up(x: number, y: number, at: number): boolean { return this.read(x, y, at) === 'click'; }
+
+  /** The same, and `again` for the second click of a double click as far as this page can tell (it does not see clicks on somebody else). */
+  read(x: number, y: number, at: number): 'click' | 'again' | null {
     const press = this.press;
     this.press = null;
-    if (!press || !finite(x, y, at)) return false;
-    if (Math.hypot(x - press.x, y - press.y) > CLICK_RULES.maxMovePx || at - press.at > CLICK_RULES.maxHoldMs || at < press.at) return false;
+    if (!press || !finite(x, y, at)) return null;
+    if (Math.hypot(x - press.x, y - press.y) > CLICK_RULES.maxMovePx || at - press.at > CLICK_RULES.maxHoldMs || at < press.at) return null;
     const last = this.last;
-    if (last && at - last.at <= CLICK_RULES.doubleMs && Math.hypot(x - last.x, y - last.y) <= CLICK_RULES.doublePx) { this.last = { x, y, at: -Infinity }; return false; }
+    if (last && at - last.at <= CLICK_RULES.doubleMs && Math.hypot(x - last.x, y - last.y) <= CLICK_RULES.doublePx) { this.last = { x, y, at: -Infinity }; return 'again'; }
     this.last = { x, y, at };
-    return true;
+    return 'click';
   }
 
   /** The press was lost (the window hid, the pointer left): nothing pending. */

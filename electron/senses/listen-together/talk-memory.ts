@@ -1,7 +1,8 @@
 // 2026-11-07 (docs/claude/2026-11-07-listen-talk-memory.md): the words of "just talk" (narration, a call, a class: shared/senses/listen-kind.ts
 // 'talk') live here and only here: in memory, the latest LISTEN_LIMITS.talkMemoryMs, per character, never written to disk, never noted,
-// never part of a segment or her long-term memory. They go to a chat turn only when the user asks about what is playing now
-// (shared/senses/listen-ask.ts `speech`). Cleared when 一起听 goes off, the character changes, the user clears the listening data, and by quit
+// never part of a segment or her long-term memory. They go to a chat turn when the user asks about what is playing now
+// (shared/senses/listen-ask.ts `speech`), and, among the latest heard words (heard-words.ts), with every turn of the watching window:
+// while watching together that is nearly every message (core.ts watchTurn). Cleared when 一起听 goes off, the character changes, the user clears the listening data, and by quit
 // (the process ends; the host's dispose clears it too). `epoch` moves on every clear so a turn composed earlier can tell its text went.
 
 import { LISTEN_LIMITS } from '../../../shared/senses/listen-together';

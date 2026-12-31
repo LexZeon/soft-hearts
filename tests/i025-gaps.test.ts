@@ -38,7 +38,6 @@ function host(options: { posePhase?: string } = {}) {
     setMoodDeveloperMode: value => { calls.push(['setMoodDeveloperMode', value]); developer = value; },
     getMusicSettings: () => ({ ...music }),
     setMusicSettings: patch => { calls.push(['setMusicSettings', patch]); music = { ...music, ...patch }; return music; },
-    getModelPhysicsSettings: () => structuredClone(physics),
     // The real host stores the soft layer's part in its own file, merged into what was there (electron/wiring/physics-lab-wiring.ts acceptDeformSettings).
     setModelPhysicsSettings: next => { calls.push(['setModelPhysicsSettings', next]); physics = structuredClone({ ...next, deform: normalizeDeformSettings((next as { deform?: unknown }).deform, (physics as { deform?: DeformSettings }).deform) }); return physics; },
     getVisionRuntime: () => ({ proactiveVision: proactive }),
@@ -59,8 +58,9 @@ function host(options: { posePhase?: string } = {}) {
     webContents: { id, isDestroyed: () => false, send() {} } });
   const loads: string[] = [];
   const bridge = createHostBridge({ version: () => '0', controls: () => window(11), pet: () => window(12), operations,
+    physicsNow: () => physics as never, // as the safety wiring gives it: the windows' own read answers later (tests/channel-reads.test.ts)
     admit: (guard, run) => { guard(); return run(); }, importCharacterCard: async () => { throw new Error('x'); },
-    loadModel: async file => { loads.push(file); settings = { ...settings, model: { path: file, url: 'local://x', name: 'aoi.pmx' } as any }; return settings.model!; },
+    loadModel: async file => { loads.push(file); settings = { ...settings, model: { path: file, url: 'local://x', name: 'aoi.pmx' } as any }; return { ...settings.model!, outcome: { state: 'shown', name: 'aoi.pmx' } }; },
     commitPetBoolean: async () => { throw new Error('x'); }, commitReadoutVolume: async () => { throw new Error('x'); }, commitBreath: async () => { throw new Error('x'); },
     replyLatency: () => [], broadcast: () => {}, interconnected: () => true });
   const asked: AgentConfirmRequest[] = [], notices: string[] = [];
@@ -88,6 +88,9 @@ test('direct settings change at once through their own control\'s operation, as 
   await set('voice_rate', 130); assert.equal(h.settings().voice.rate, 1.3);
   await set('voice_mood_influence', 20); assert.equal(h.settings().voice.moodInfluence, 20);
   await set('voice_first_chunk', 'comma'); assert.equal(h.settings().voice.firstChunk, 'comma'); // I-029
+  await set('voice_instrument_style', 'harmony'); assert.equal(h.settings().voice.instrumentStyle, 'harmony'); // I-299
+  await set('voice_instrument_style', 'letters'); assert.equal(h.settings().voice.instrumentStyle, 'letters'); // the host's own validation leaves the default out of the file (tests/i299-default-style.test.ts)
+  await set('voice_instrument_style', 'legacy'); assert.equal(h.settings().voice.instrumentStyle, 'legacy');
   await set('ui_language', 'en'); assert.equal(h.state().language, 'en');
   await set('developer_mode', true); assert.equal(h.state().developer, true);
   await set('music_strength', 30); assert.equal(h.state().music.strength, 0.3);
@@ -104,7 +107,7 @@ test('direct settings change at once through their own control\'s operation, as 
   const listed = (await h.call('list_settings', {})).result.settings as Array<{ id: string; value: unknown }>;
   const value = (id: string) => listed.find(item => item.id === id)?.value;
   assert.deepEqual([value('click_through'), value('voice_rate'), value('ui_language'), value('developer_mode'), value('music_strength'), value('physics_hair'), value('physics_quality'),
-    value('voice_first_chunk')], [true, 130, 'en', true, 30, true, 'standard', 'comma']);
+    value('voice_first_chunk'), value('voice_instrument_style')], [true, 130, 'en', true, 30, true, 'standard', 'comma', 'legacy']);
 });
 
 test('「软软的」 (2026-12-01): the master switch, the feel, each tool\'s switch, amount and spring-back change what the page changes, one at a time, with no dialog; a value it does not take changes nothing', async () => {
@@ -160,11 +163,10 @@ test('what needs consent (a bigger model, sharing the screen with Claude, sendin
   // Closing them never needs words; 撤回 never re-opens them.
   assert.ok((await h.call('set_setting', { id: 'proactive_vision', value: false })).ok);
   assert.equal(h.undo(), undefined);
-  const started = Date.now();
+  // The download never finishes here: a call that waited for it would never come back.
   const download = await h.call('set_setting', { id: 'pose_sensing', value: 'installed', userWords: '把姿态感知组件下了吧' });
   assert.ok((await h.call('set_setting', { id: 'pose_sensing', value: 'installed', userWords: '下吧' })).ok, 'asked again while it downloads');
-  assert.ok(download.ok && download.result.value === 'downloading' && /隐私与设置/u.test(download.result.note));
-  assert.ok(Date.now() - started < 2000, 'returns once the download started');
+  assert.ok(download.ok && download.result.value === 'downloading' && /声音与感知/u.test(download.result.note));
   assert.match(h.notices.at(-1)!, /开始下载本机姿态感知组件（约 120 MB）/u);
   assert.ok((await h.call('set_setting', { id: 'pose_sensing', value: 'not-installed', userWords: '算了别下了' })).ok);
   assert.deepEqual(h.calls.filter(call => /Pose/u.test(call[0])).map(call => call[0]), ['downloadPoseComponents', 'cancelPoseDownload']);
@@ -221,12 +223,19 @@ test('her chat: each per-turn setting comes into a turn only when the message na
   assert.match(current, /voice_rate=100（系统声音语速/u);
   assert.ok(!current.includes('local_asr') && !current.includes('click_through'), 'only what this message is about');
   // Through the real turn: a message about the speaking rate brings only that, not the microphone or the download.
-  const proposals = new ChatSettingProposals({ settings: () => structuredClone(DEFAULT_SETTINGS), send: () => {} });
+  const proposals = new ChatSettingProposals({ settings: () => ({ ...structuredClone(DEFAULT_SETTINGS), tts: { provider: 'system' } as never }), send: () => {} });
   const turn = proposals.beginTurn('朗读的语速慢一点')!.instruction!('<s>', '</s>');
   assert.match(turn, /voice_rate=/u);
   assert.ok(!turn.includes('local_asr') && !turn.includes('voice_input') && !turn.includes('click_through'), turn.slice(0, 400));
   for (const id of ['developer_mode', 'physics_chest', 'physics_quality', 'voice_provider', 'recycle_bin_days', 'experience_journal'])
     assert.equal(AGENT_SETTINGS.find(spec => spec.id === id)!.chat, false, `${id} stays out of her chat`);
+});
+
+test('a call is asked for in many ways, and each brings the call into this turn; other talk with the same words does not', () => {
+  const call = (text: string) => turnSettingsMentioned(text).some(spec => spec.id === 'voice_call');
+  for (const text of ['打电话吧', '打个电话吧', '给我打个电话', '我们打会儿电话', '来通电话', '打一通电话', '打个语音', '开语音', '连个麦', '我想跟你语音', '电话聊吧', '把电话挂了', '挂掉吧', '打给我', '打個電話',
+    "Let's have a phone call", "Let's start a voice call", 'can we talk on the phone', 'give me a call', 'call me', 'ring me', "let's hop on a call", 'can we call', 'end the call', 'hang up', '電話しよう']) assert.ok(call(text), text);
+  for (const text of ['公司电话真多', '电话费又涨了', '他语音好好听', 'call it a day', "let's call it a day", 'my phone is dead', 'what do you call this']) assert.equal(call(text), false, text);
 });
 
 test('the list after part 3: what moved, and every remaining gap says why', () => {

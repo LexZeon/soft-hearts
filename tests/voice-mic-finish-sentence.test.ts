@@ -142,7 +142,8 @@ test('system voice playback: queued sentences are not launched after finishCurre
   const spoken: string[] = [];
   let end: () => void = () => {};
   const output = new VoiceOutput({
-    getTtsConfig: () => DEFAULT_TTS_CONFIG, getVoiceConfig: () => voice,
+    // I-288 batch 2: the default is her instrument voice now; this is about the system voice, so it is named.
+    getTtsConfig: () => ({ ...DEFAULT_TTS_CONFIG, provider: 'system' as const }), getVoiceConfig: () => voice,
     api: { async synthesizeSpeech() {}, async cancelSpeech() {}, onSpeechEvent: () => () => {} },
     onSpeaking: () => {}, onError: message => assert.fail(message), now: w.now,
     createSystem: callback => ({ voices: () => [], stop() {},

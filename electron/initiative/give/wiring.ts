@@ -7,6 +7,7 @@
  * never sends a path; the bytes written are the stored picture's own.
  */
 import { nativeImage } from 'electron';
+import { uiCopy } from '../../../shared/foundation/ui-language';
 import { OUR_THING_THUMB_EDGE, OUR_THING_THUMB_MAX_BYTES, isOurThingId, ourThingsText, type OurThing, type OurThingsView } from '../../../shared/initiative/our-things';
 import type { GiveEvent } from '../../../shared/behaviors/give/interface';
 import { GiveHost, type GiveHostOptions, type GiveJournalInput } from './host';
@@ -112,7 +113,7 @@ export function createGive(wiring: GiveWiring) {
   const save = async (id: string): Promise<boolean> => {
     const characterId = wiring.characterId(), picture = await host.pictureData(characterId, id);
     if (!picture) return false;
-    const target = await wiring.saveDialog(picture.type === 'image/png' ? '她给你的图.png' : '点心.jpg');
+    const target = await wiring.saveDialog(uiCopy(picture.type === 'image/png' ? '她给你的图.png' : '点心.jpg'));
     if (!target) return false;
     return savePictureCopy(target, picture.bytes); // 2026-11-26 sweep: beside it first, then renamed (a full disk no longer cuts the chosen file short)
   };

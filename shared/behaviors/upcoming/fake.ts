@@ -43,12 +43,12 @@ export class FakeUpcomingBook implements UpcomingBook {
     const result = makeUpcomingDue(this.state, this.now(), this.knobs); this.change(result.state); return result.changed;
   }
   due(): readonly UpcomingShown[] {
-    return this.recording ? dueUpcoming(this.state, this.now()).map(({ id, what, said, dueAt, state }) => ({ id, what, said, dueAt, state })) : [];
+    return this.recording ? dueUpcoming(this.state, this.now()).map(({ id, what, said, dueAt, createdAt, state }) => ({ id, what, said, dueAt, createdAt, state })) : [];
   }
   async mark(ids: readonly string[], to: 'asked' | 'user-said'): Promise<number> {
     if (!this.recording) return 0;
     const result = markUpcomingMany(this.state, ids, to, this.now()); this.change(result.state); return result.changed;
   }
-  /** Turning the switch off by hand: everything goes at once. */
-  switchOff(): void { this.recording = false; this.state = emptyUpcoming(); }
+  /** Turning the switch off by hand: everything stays, and nothing of it is read. */
+  switchOff(): void { this.recording = false; }
 }

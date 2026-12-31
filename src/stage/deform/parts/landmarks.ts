@@ -102,8 +102,16 @@ export function measureLandmarks(prep: Prep): LandmarkResult {
   const skinBones = prep.subtree(head, physicsOrEye);
 
   // Eyes: the lids first (the blink shapes move exactly the lids), the eye bones for the eyeball.
-  const lids = movedPoints(prep, SLOT_FAMILIES.lids);
   const boneL = source.bone('eyeLeft'), boneR = source.bone('eyeRight');
+  // T-712: the lids split at their own mean only make two eyes when both really moved. With two distinct eye bones, lids that all lie on one
+  // side of the bones' midline are one eye's (a wink shape, one lid past the threshold): not a pair, so the eye bones measure the eyes.
+  let lids = movedPoints(prep, SLOT_FAMILIES.lids);
+  if (boneL >= 0 && boneR >= 0 && lids.length >= 6 * 3) {
+    const a = source.bones[boneL].rest[0], b = source.bones[boneR].rest[0], mid = (a + b) / 2;
+    let left = 0, right = 0;
+    for (let i = 0; i < lids.length; i += 3) { if (lids[i] > mid) left++; else if (lids[i] < mid) right++; }
+    if (Math.abs(a - b) > prep.height * 1e-3 && (left === 0 || right === 0)) lids = new Float32Array(0);
+  }
   let eyeLeft: Xyz | null = null, eyeRight: Xyz | null = null, eyeFrom: Landmarks['eyeFrom'] = 'lids';
   if (lids.length >= 6 * 3) {
     const centre = centroid(lids)!;

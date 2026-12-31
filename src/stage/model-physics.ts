@@ -2,10 +2,7 @@ import { Quaternion, Vector3, type Bone, type Camera, type SkinnedMesh } from "t
 import { MMDPhysics } from "three/examples/jsm/animation/MMDPhysics.js";
 import {
   normalizeModelPhysicsSettings,
-  type ModelPhysicsPart,
-  type ModelPhysicsQuality,
-  type ModelPhysicsSettings,
-  type ModelPhysicsState,
+  type ModelPhysicsPart, type ModelPhysicsQuality, type ModelPhysicsSettings, type ModelPhysicsState,
 } from "../../shared/stage/model-physics";
 import { tuningSignature } from "../../shared/stage/physics-tuning";
 import type { AmmoModule } from "./ammo-runtime";
@@ -15,18 +12,20 @@ import { tunePart, type TunedPart } from "./physics-tuning-apply";
 import { SpringBoneChain } from "./spring-bone";
 import { partDiagnostics, type PartDiagnostics } from "./physics-diagnostics";
 import { boundAroundRest, capAngle } from "./physics-rest-split";
+import { setHairSwung } from "./vrm-spring/hair-rest";
 
 export { buildPhysicsRigPlan, probeModelPhysicsSupport } from "./physics-rig";
 export { OwnedAmmoScope } from "./ammo-scope";
 // I-147 全身果冻: the jelly layers ride on this module for the Unbound window, which already imports it (no new edge into the stage).
 export { StageJelly } from "./jelly/stage-jelly";
+export { drawnApart } from "./jelly/soft-body";
 // Unbound step 6 (src/unbound/jelly-warm.ts): the same patch, to compile the jelly's programs ahead of the first touch.
-export { JellyMaterialPatch, createJellyUniforms } from "./jelly/soft-shader";
-// I-136 step 5 拉她: Unbound's figure takes the pull from here too (one door into the stage for what rides on her body after the pose).
-export { StagePull } from "./pull/stage-pull";
-export type { StagePullHit, StageView } from "./pull/stage-pull";
+export { jellyCopies } from "./jelly/soft-jelly";
+// I-136 step 5 拉她: the pull, by the same door.
+export { StagePull, type StagePullHit, type StageView } from "./pull/stage-pull";
 // I-238 + I-256 软层: the same door for the soft layer (src/stage/deform/).
 export * from "./deform";
+export * from "./mmd-spring";
 
 /** Trial budgets: scheduling and Bullet work differ; output strength does not. */
 export const MODEL_PHYSICS_BUDGETS = Object.freeze({
@@ -44,6 +43,8 @@ const LONG_FRAME_DT = 0.15;
 const HAIR_FILTER_SECONDS = 0.12;
 /** R01: the chest's slowly tracked rest offset (its authored preload) is bounded apart from the motion around it. */
 const CHEST_REST_SECONDS = 1.0;
+/** How much of a push on her reaches her chest (her hair takes all of it). */
+const CHEST_PUSH = 0.35;
 /** A group that starts (or restarts) on the spring solver blends in over this long, from what is shown. */
 const SPRING_BLEND_SECONDS = 0.25;
 const IDENTITY = new Quaternion();
@@ -120,6 +121,9 @@ interface PartRuntime {
   anchorPositions: Vector3[];
   anchorRotations: Quaternion[];
   zeroVelocity?: object;
+  gravityVector?: NativeObject;
+  /** Its bodies hold a gravity with a push in it. */
+  pushed?: boolean;
   maxFrameAngle: number;
   maxFrameDisplacement: number;
   maxWorldFrameDisplacement: number;
@@ -157,6 +161,9 @@ export class LocalModelPhysics {
   private measuredMs = 0;
   private measurements = 0;
   private frameSerial = 0;
+  /** A push on all she carries, in gravities on world axes (her small window dragged: shared/behaviors/window-inertia/); zero: the solver's inputs are as before. */
+  private readonly push = new Vector3();
+  setPush(x: number, y: number, z: number): void { if ([x, y, z].every(Number.isFinite)) this.push.set(x, y, z).clampLength(0, 2); }
 
   constructor(
     private readonly mesh: SkinnedMesh,
@@ -221,14 +228,11 @@ export class LocalModelPhysics {
       const runtime = this.parts[part];
       if (this.settings[part].enabled && !previous[part].enabled) runtime.failed = false;
       if (previous.quality !== this.settings.quality) {
-        runtime.elapsed = 0;
-        runtime.scheduled = 0;
+        runtime.elapsed = runtime.scheduled = 0;
         if (runtime.backend) {
-          const budget = this.budget(runtime);
-          runtime.backend.unitStep = budget.unitStep;
-          runtime.backend.maxStepNum = budget.maxSteps;
-          runtime.targetSolverIterations = budget.solverIterations;
-          runtime.qualityJustChanged = true;
+          const { unitStep, maxSteps, solverIterations } = this.budget(runtime);
+          runtime.backend.unitStep = unitStep; runtime.backend.maxStepNum = maxSteps;
+          runtime.targetSolverIterations = solverIterations; runtime.qualityJustChanged = true;
         }
       }
     }
@@ -305,9 +309,9 @@ export class LocalModelPhysics {
     this.mesh.updateMatrixWorld(true);
     for (const part of PARTS) {
       const runtime = this.parts[part];
-      runtime.maxFrameAngle = 0;
-      runtime.maxFrameDisplacement = 0;
+      runtime.maxFrameAngle = runtime.maxFrameDisplacement = 0;
       const requested = this.settings[part].enabled && this.settings[part].strength > 0 && runtime.rig.support.supported && !runtime.failed;
+      if (part === "hair") setHairSwung(this.mesh, requested);
       if (!requested && !runtime.live) continue;
       if (requested && !runtime.live && !this.createRuntime(runtime)) continue;
       const step = dt / FADE_SECONDS;
@@ -408,6 +412,7 @@ export class LocalModelPhysics {
         const current = runtime.scope!.solverIterations, target = runtime.targetSolverIterations;
         if (current !== target) runtime.scope!.setSolverIterations(current + Math.sign(target - current) * Math.min(2, Math.abs(target - current)));
       }
+      if (runtime.pushed || this.push.lengthSq() > 0) this.applyGravity(runtime);
       const started = performance.now();
       this.inPhysicsSpace(() => runtime.scope!.run(() => runtime.backend!.update(quantum)));
       runtime.stepMs = Math.max(0, performance.now() - started);
@@ -424,7 +429,7 @@ export class LocalModelPhysics {
     const started = performance.now();
     for (const spring of runtime.springs) {
       const settings = runtime.tuned.groups.get(spring.id)!.springBone;
-      spring.chain.step(dt, settings);
+      spring.chain.step(dt, settings, this.push);
       spring.blend = Math.min(1, spring.blend + dt / SPRING_BLEND_SECONDS);
     }
     runtime.springMs = performance.now() - started;
@@ -454,7 +459,7 @@ export class LocalModelPhysics {
 
   dispose(): void {
     if (this.disposed) return;
-    this.restore();
+    this.restore(); setHairSwung(this.mesh, false);
     for (const part of PARTS) this.releaseRuntime(this.parts[part]);
     this.disposed = true;
     this.solved = false;
@@ -548,8 +553,9 @@ export class LocalModelPhysics {
 
   /** The lab's per-group gravity (Bullet sets a body's gravity when it is added; this overrides it after). */
   private applyGravity(runtime: PartRuntime): void {
-    const factors = runtime.tuned.gravity;
-    if (factors.every(factor => factor === 1)) return;
+    const factors = runtime.tuned.gravity, push = this.push, was = runtime.pushed, share = runtime.part === "chest" ? CHEST_PUSH : 1;
+    runtime.pushed = push.lengthSq() > 0;
+    if (!was && !runtime.pushed && factors.every(factor => factor === 1)) return;
     const backend = runtime.backend as LocalPhysicsBackend & { bodies?: { body: NativeObject }[]; gravity?: Vector3 };
     const gravity = backend.gravity ?? new Vector3(0, -98, 0);
     runtime.scope!.run(() => {
@@ -557,8 +563,10 @@ export class LocalModelPhysics {
       if (typeof Vector !== "function" || !backend.bodies) return;
       backend.bodies.forEach(({ body }, index) => {
         const factor = factors[index] ?? 1;
-        if (factor === 1 || typeof body.setGravity !== "function") return;
-        const vector = Reflect.construct(Vector, [gravity.x * factor, gravity.y * factor, gravity.z * factor]);
+        if ((factor === 1 && !was && !runtime.pushed) || typeof body.setGravity !== "function") return;
+        const g = gravity.length() * share, value = [gravity.x * factor + push.x * g, gravity.y * factor + push.y * g, gravity.z * factor + push.z * g];
+        const vector = runtime.gravityVector ??= Reflect.construct(Vector, [0, 0, 0]) as NativeObject; // one for the world's life (its scope frees it)
+        Reflect.apply(vector.setValue as NativeMethod, vector, value);
         Reflect.apply(body.setGravity as NativeMethod, body, [vector]);
       });
     });
@@ -753,7 +761,7 @@ export class LocalModelPhysics {
     runtime.backend = undefined;
     runtime.springs = [];
     runtime.live = false;
-    runtime.zeroVelocity = undefined;
+    runtime.zeroVelocity = runtime.gravityVector = undefined; runtime.pushed = false;
     runtime.elapsed = 0;
     runtime.scheduled = 0;
     runtime.stepMs = 0;

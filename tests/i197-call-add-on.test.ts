@@ -320,3 +320,21 @@ test('the call host passes the verified speech start to the add-on window (Voice
     assert.equal(host.addOn.open('r2'), false, 'speech that began after her voice: no');
   } finally { host.dispose(); }
 });
+
+test('quit: a sealed telephone sentence waiting behind the previous answer is filed once', CALL_TEST, async () => {
+  for (const closedFirst of [false, true]) await callWorld(async w => {
+    await w.say('#hold:g 第一句');
+    await until(() => w.starts().length === 1 && w.text(w.starts()[0]).length > 0, 'first text');
+    w.voiced(w.starts()[0]);
+    const second = '我想说一个完整的句子';
+    await w.say(second, { seconds: 1.2 });
+    assert.equal(w.starts().length, 1);
+    if (closedFirst) {
+      w.host.ports.quitting = () => true;
+      w.host.revoke('voice-off');
+    }
+    w.host.dispose(); await w.claude.release('g'); await w.host.drain(); await w.service.flush();
+    const users = w.records().flatMap(r => r.messages).filter((m: any) => m.role === 'user').map((m: any) => m.content);
+    assert.deepEqual(users, ['#hold:g 第一句', second]);
+  });
+});

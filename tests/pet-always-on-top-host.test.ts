@@ -33,19 +33,20 @@ function fixture(){
   let live=[controls,pet],gate:Promise<void>|null=null,fail=false;
   const handlers=new Map<string,(...args:any[])=>unknown>(),commits:boolean[]=[],synced:number[]=[];
   const current=structuredClone(DEFAULT_SETTINGS);current.voiceInput!.apiKey='synthetic-host-only';
-  const store={current,async persist(next:typeof current){
+  const store={current,async settled(){},async persist(next:typeof current){
     if(gate){const waiting=gate;gate=null;await waiting;}
     if(fail){fail=false;throw Error('synthetic persistence failure');}
     store.current=next;commits.push(next.pet.alwaysOnTop);return publicSettings(next);
-  }};
+  },update:async(change:(value:typeof current)=>typeof current)=>store.persist(change(store.current))};
   const sandbox={MutationQueue,controls,pet,store,publicSettings,windows:()=>live,
     ipcMain:{handle:(name:string,callback:(...args:any[])=>unknown)=>handlers.set(name,callback)},
     sync:(sender:number)=>synced.push(sender),validateSettingsSave:(v:typeof current)=>structuredClone(v),
-    characterCards:{getActive:()=>({id:'fixture'})},compileCharacterPersona:()=>current.persona,followSavedVoice:()=>{},
+    characterCards:{getActive:()=>({id:'fixture'})},compileCharacterPersona:()=>current.persona,followSavedVoice:()=>{},followVoiceOnCard:()=>{},
     noteClickThrough:()=>{},appJournal:{setting(){}},journalCharacterId:()=>null,
     motionAssetBaseline:()=>null,resolveVoiceInputKey:(v:unknown)=>v,
     memoryProviderScope:()=> 'fixture',fitSettingsScale:(v:unknown)=>v,
     companion:{context:async()=>{},contextChange:()=>'same'},publishVisionState:()=>{},activateUserProfile:async()=>{},
+    saveWrites:{begin(){},add(){},settle:async()=>{}}, // electron/settings/save-steps.ts: no card write in this fixture
   };
   runInNewContext(code,sandbox);
   const invoke=(method:string,id:number,value:unknown,main=true)=>{

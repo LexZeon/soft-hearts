@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acceptStageFrame, FrameHeartbeat, frameRate, MAX_ANIMATION_DELTA, type FrameSurface } from '../src/stage/frame-clock';
+import { acceptStageFrame, FrameHeartbeat, frameRate, type FrameSurface } from '../src/stage/frame-clock';
 import { SpeakingSources } from '../src/voice/speaking-sources';
 
 const VISIBLE: FrameSurface = { hostVisible: true, documentHidden: false, width: 400, height: 560 };
@@ -64,7 +64,9 @@ test('a real visible stall keeps physics honest while animation stays bounded', 
   const stalled = h.step(1600);
   assert.ok(stalled.render);
   assert.ok(stalled.render && Math.abs(stalled.physicsDelta - 0.6) < 1e-9);
-  assert.ok(stalled.render && stalled.delta === MAX_ANIMATION_DELTA);
+  assert.equal(stalled.delta, 0.1, 'one rendered frame advances animation by at most 100 ms');
+  const next = h.step(1600 + 1000 / 30);
+  assert.ok(next.render && Math.abs(next.delta - 1 / 30) < 1e-9, 'the remaining stall time is never replayed');
 });
 
 test('the FPS setting is clamped and a missing or invalid value uses 60 (R29f; was 30)', () => {

@@ -8,7 +8,9 @@
  * reads the same as at rest.
  */
 import { Matrix4, Vector3, type Bone, type Object3D, type SkinnedMesh } from 'three';
-import { normalizeProfileName, standardBoneOfName, type StandardBone } from '../../../../shared/foundation/universal-skeleton';
+import { normalizeProfileName, type StandardBone } from '../../../../shared/foundation/universal-skeleton';
+import { guessedBones } from '../../mmd-spring/guessed';
+import { readBoneName, slotBones } from '../../part-picks';
 import type { LoadedModel } from '../../model-adapter/types';
 import type { PartBone, PartMesh, PartSource, Xyz } from './types';
 
@@ -67,7 +69,7 @@ export function buildPartSource(input: SourceInput): PartSource {
   }
   const physics = input.physics ?? new Set<Bone>();
   const bones: PartBone[] = boneObjects.map((bone, index) => ({
-    name: bone.name, parent: parentOf(bone), rest: [rest[index].x, rest[index].y, rest[index].z] as Xyz,
+    name: readBoneName(bone), parent: parentOf(bone), rest: [rest[index].x, rest[index].y, rest[index].z] as Xyz,
     standard: slotOf.get(index) ?? null, physics: physics.has(bone),
   }));
   const partMeshes = perMesh.map(({ mesh, toRoot, map }) => partMesh(mesh, toRoot, map));
@@ -136,12 +138,12 @@ function morphOffsets(mesh: SkinnedMesh, toRoot: Matrix4, count: number, name: s
 
 /** An MMD mesh: the mesh is its own root; dynamic rigid bodies (type 1, 2) mark the physics bones; standard bones by name. */
 export function partSourceFromMmd(mesh: SkinnedMesh): PartSource {
-  const bones = mesh.skeleton?.bones ?? [], found = new Map<StandardBone, Bone>();
-  for (const bone of bones) { const slot = standardBoneOfName(bone.name); if (slot && !found.has(slot)) found.set(slot, bone); }
+  const bones = mesh.skeleton?.bones ?? [], found = slotBones(bones); // I-268: with what the user pointed at
   const mmd = (mesh.geometry?.userData as { MMD?: { rigidBodies?: { boneIndex?: number; type?: number }[] } } | undefined)?.MMD;
   const physics = new Set<Bone>();
   for (const body of Array.isArray(mmd?.rigidBodies) ? mmd.rigidBodies : [])
     if ((body?.type === 1 || body?.type === 2) && Number.isInteger(body.boneIndex) && bones[body.boneIndex!]) physics.add(bones[body.boneIndex!]);
+  for (const bone of guessedBones(mesh)) physics.add(bone); // I-318: a lock the guessed springs swing is not swung again
   return buildPartSource({ format: 'mmd', root: mesh, meshes: [mesh], slot: slot => found.get(slot), physics });
 }
 

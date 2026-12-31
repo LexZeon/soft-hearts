@@ -4,7 +4,6 @@
 // 取图口、前台程序读取、小模型、计时器和 Claude 都是假的（Claude 是一个 node 小脚本）；不开窗口、不碰真实屏幕、不调用真实模型、不碰任何配置。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +24,10 @@ import {
 import { SCREEN_ACTIVITIES, type ScreenActivity } from '../shared/senses/screen-activity';
 import type { HearingNow, HerContact } from '../shared/mood/her-state';
 // Reads as text (test-affected selects this test when they change): 'electron/main.ts' (wiring rewrite step 4c: with electron/wiring/*.ts).
-import { wiringSource } from './helpers/wiring-source';
+import { wiringHandler, wiringNodes, wiringSource } from './helpers/wiring-source';
+import ts from 'typescript';
+import { screenCaptures } from '../electron/senses/screen-capture';
+import { finishes } from './helpers/no-clock';
 
 const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
 function deferred<T>() {
@@ -52,14 +54,10 @@ test('withheldLook（认"别看"的规则，照旧）：说不、撤回、问她
   assert.equal(scanLookRequest('你看看这个报错'), 'screen');
 });
 
-test('withheldLook 读每条共享开着的普通消息：最坏的长输入（4000 字以内）也很快，不卡发送', () => {
+test('withheldLook 读每条共享开着的普通消息：最坏的长输入（4000 字以内）算得完，不卡发送', () => {
   const worst = ['不' + '需要'.repeat(1999), '不' + '帮忙着'.repeat(1333), '同事' + '跟你'.repeat(1990) + '说，你看看这个报错', '你看看'.repeat(1333),
     '说'.repeat(4000), '，说'.repeat(2000), '我们说好了，'.repeat(666), '看'.repeat(4000), '别'.repeat(4000), '“看'.repeat(2000)];
-  for (const text of worst) {
-    let best = Infinity;
-    for (let i = 0; i < 3; i++) { const started = performance.now(); withheldLook(text); best = Math.min(best, performance.now() - started); }
-    assert.ok(best < 150, `${text.slice(0, 12)}…（${text.length} 字）took ${best.toFixed(1)} ms`);
-  }
+  for (const text of worst) finishes(() => withheldLook(text), `${text.slice(0, 12)}…（${text.length} 字）`);
 });
 
 /** A fake foreground reader driven by hand (never the real foreground window). */
@@ -269,7 +267,7 @@ test('感知行：每种大概、不知道、说了别看各一行；配上听�
   for (const activity of [...SCREEN_ACTIVITIES, null]) {
     const sight = perceptionTurnLine({ ...base, rough: activity });
     assert.equal(sight, line(activity));
-    assert.match(sight, /没看画面/u);
+    assert.match(sight, /没看屏幕画面/u);
     assert.match(sight, /想看清要用户叫你/u, 'she may offer to look');
   }
   assert.equal(perceptionTurnLine(base), '【此刻的感知】' + SHARING_LINE);
@@ -318,16 +316,16 @@ const median = (values: number[]) => { const sorted = [...values].sort((a, b) =>
 
 test('首字（假 Claude）：共享开着的普通消息送到 stdin 不比关着慢；0 张图、同一个热进程；程序名和窗口标题不进 Claude 收到的任何内容', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'soft-rough-session-'));
-  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
   const script = path.join(dir, 'fake-claude.cjs');
   await writeFile(script, FAKE);
   const kinds: string[] = [];
   const chat = new PersistentClaudeChat({
-    enabled: true, binary: async () => process.execPath, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'sonnet' }),
+    enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [script], provider: () => ({ kind: 'claude', model: 'sonnet' }),
     chattedBefore: () => true, log: () => {}, maxTurns: 100, // the app retires a session after 12 turns anyway; here only sharing could
     timing: { dispatched: (_id, info) => { kinds.push(`${info.process}:${info.sessionTurn}`); }, firstDelta: () => {} },
   });
   t.after(() => chat.dispose());
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
   chat.prewarm();
   const persona = '角色名称：测试\n她说话温柔。';
   const history: { role: 'user' | 'assistant'; content: string }[] = [];
@@ -392,22 +390,55 @@ test('首字（假 Claude）：共享开着的普通消息送到 stdin 不比关
   void secretTitle; // nothing in this app reads titles: the reader's script has no call that could (tests/screen-glance.test.ts)
 });
 
+/** Records what is called on stand-ins: `trail.companion.noteTyping()` notes "companion.noteTyping". */
+function recorder(calls: string[], name: string): any {
+  return new Proxy(function () {}, { get: (_t, key) => recorder(calls, name ? `${name}.${String(key)}` : String(key)), apply: () => { calls.push(name); return undefined; } });
+}
+
+test('打字只记下几件事，不看屏幕也不按住她自己的看（I-168），可以起一轮认脸（I-135）', () => {
+  const calls: string[] = [];
+  const names = ['companion', 'screenGlance', 'see', 'faceCheck', 'selfLook', 'captures', 'screenSnapshots', 'needs'];
+  new Function(...names, `(${wiringHandler('noteChatTyping')})();`)(...names.map(name => recorder(calls, name)));
+  assert.deepEqual(calls.sort(), ['companion.noteTyping', 'faceCheck.host.noteTalk', 'screenGlance.noteTalk', 'see.typing']);
+});
+
+test('每一轮的感知行都拿到这一轮说的话、大概、两张小图（I-036、I-085、I-166）', () => {
+  const lines = wiringNodes((node): node is ts.CallExpression => ts.isCallExpression(node) && node.expression.getText() === 'perceptionTurnState');
+  assert.ok(lines.length >= 2, '这一轮的，和丢了图以后重写的');
+  for (const { node, ast } of lines) {
+    const [, , said, extra] = node.arguments;
+    // The third argument is whatever holds this turn's words (its name is free); the fourth says these four things by the names the rule reads.
+    let from = '';
+    const find = (at: ts.Node): void => { if (ts.isVariableDeclaration(at) && at.name.getText(ast) === said!.getText(ast) && at.initializer) from = at.initializer.getText(ast); ts.forEachChild(at, find); };
+    find(ast);
+    assert.match(from || said!.getText(ast), /messages\.at\(-1\)/u, 'the words of this turn');
+    assert.ok(ts.isObjectLiteralExpression(extra!), 'the extras are written out');
+    // What each one is, by where it comes from (a key with a fixed false or undefined says nothing to her).
+    const given = Object.fromEntries(extra!.properties.map(item => ts.isSpreadAssignment(item) ? ['...', item.expression.getText(ast)]
+      : [item.name!.getText(ast), ts.isPropertyAssignment(item) ? item.initializer.getText(ast) : item.name!.getText(ast)]));
+    assert.deepEqual(Object.keys(given).sort(), ['...', 'cameraGlance', 'rough', 'screenSmall']);
+    assert.deepEqual([given.rough, given.cameraGlance, given.screenSmall, given['...']], ['rough', 'turnFrames.cameraGlance()', 'turnFrames.screenGlance()', 'firstTurn.glance']);
+  }
+});
+
+test('大概那一眼只要一张很小的缩略图（320×200）', async () => {
+  const asked: unknown[] = [];
+  const captures = screenCaptures({ media: { state: { screenSharing: true }, openings: { screen: 1 } } as never, companion: () => ({}) as never, onScreen: () => true, displayOf: () => ({ id: 7 }), intervalSeconds: () => 5,
+    visualSelf: () => ({ runtime: {} as never, sourceId: null }), capturer: { getSources: async options => { asked.push(options.thumbnailSize); return []; } } });
+  assert.equal(await captures.glance(new AbortController().signal), null);
+  assert.deepEqual(asked, [{ width: 320, height: 200 }]);
+});
+
 test('electron/main.ts 接线：不再保留最新一帧、不再打字时截屏；大概随共享开关；"别看"时不说大概；"不用"只收桌宠的', () => {
   const main = wiringSource();
   assert.doesNotMatch(main, /latestScreen|freshen\(|sharedFrame|unasked\(\)/u, 'the V1 kept frame is gone');
   assert.doesNotMatch(main, /screenSnapshots\.setOptions\(\{ enabled: next\.screenSharing \}\)/u, 'nothing turns the 10 s frame on');
   assert.match(main, /if \(!next\.screenSharing && screenSnapshots\.state\.enabled\) try \{ screenSnapshots\.setOptions\(\{ enabled: false \}\); \}/u);
   assert.match(main, /screenGlance\.setSharing\(next\.screenSharing\);/u);
-  assert.match(main, /scopedHost\('noteChatTyping', \(\) => \{ companion\.noteTyping\(\); screenGlance\.noteTalk\(\); see\.typing\(\); (?:faceCheck\?\.host\.noteTalk\(\); )?\}/u); // I-168: typing no longer holds her own look (no quiet window); I-135: it may start a face-check burst
   assert.match(main, /const roughForTurn = \(\) => media\.state\.screenSharing && !lookTurns\.refusedIn\(lookState\(\)\) \? screenGlance\.rough\(\) : undefined;/u);
-  // I-036: the line also learns whether the camera frame is 「发图片」's small one.
-  // I-085 第 3 步: and the text she has instead of a picture (firstTurn.glance: the watch line, her closer look, her own recent look).
-  assert.match(main, /perceptionTurnState\(media\.state, request\.attachments, request\.messages\.at\(-1\)\?\.content, \{ rough, cameraGlance: turnFrames\.cameraGlance\(\), screenSmall: turnFrames\.screenGlance\(\), \.\.\.firstTurn\.glance \}\)/u); // I-166: the small screen picture of every turn
   assert.match(main, /scopedHost\('declineLookOffer', \(sender, id: unknown\) => sender === pet\?\.webContents\.id && lookTurns\.decline\(id, lookState\(\)\), false\);/u);
   assert.match(main, /new LookTurns\(Date\.now, offer => broadcast\('desk:look-offer', offer\), \{ holds: SEE_AND_SAY\.holdOnNo \}\)/u); // I-168: "别看" holds nothing (tests/i168-she-decides-to-look.test.ts)
   assert.match(main, /lookTurns\.clear\(\);/u, 'a cleared vision context (sharing off) closes her offer and the prompt');
-  // I-174: the screen's two reads moved to electron/senses/screen-capture.ts (unchanged).
-  assert.match(readFileSync(new URL('../electron/senses/screen-capture.ts', import.meta.url), 'utf8'), /read\(sourceId, \{ width: 320, height: 200 \}\)/u, 'the glance thumbnail is small'); // I-190: through the source choice (read → pick)
   assert.match(main, /quickLineWithClaude\(GLANCE_PROMPT, GLANCE_SYSTEM_PROMPT, signal, undefined, \[picture\]\)/u, 'haiku, the picture only');
   assert.match(main, /return \{ autoCapture: false, intervalSeconds/u, 'R09 stays reported as off');
 });

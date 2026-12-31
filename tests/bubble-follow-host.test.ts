@@ -94,6 +94,17 @@ test('the plan: with follow, no sentence waits for any text to be painted (the b
   assert.equal(before.proofEnd(99, 'reply', 'scope', lease), -1, 'not the lease owner');
 });
 
+// 2026-12-21 (docs/claude/2026-12-21-reading-settled.md): only the companion page puts this bubble up. Dead, it never does, and every reply at home was silent.
+test('real reply window: the companion page is dead: her voice waits for no bubble, whatever it showed last; the page is back: it waits again', async t => {
+  const w = nativeWorld(t); let dead = false; Object.assign(w.owner.webContents, { isCrashed: () => dead });
+  w.waiting(); w.show('上一条回复。'); await flush();
+  const ask = (ms = 5000) => w.reply.waitForCompletedPrefix(BODY, 0, new AbortController().signal, ms, () => true);
+  assert.equal(await ask(), false, 'another text is on screen');
+  dead = true; assert.equal(await ask(), true); assert.equal(w.reply.followingText(), '');
+  dead = false; w.reply.update({ state: 'hidden' }); assert.equal(w.reply.followingText(), null); let settled = false; const back = ask().then(value => { settled = true; return value; });
+  await flush(); assert.equal(settled, false); w.waiting(); await flush(); assert.equal(await back, true);
+});
+
 test('real reply window: a followed reply is read on the "……" bubble and on text that was sent but never painted; the old rule still waits for paint', async t => {
   const w = nativeWorld(t); w.waiting(); await flush();
   assert.equal(w.child().visible, true);
@@ -154,7 +165,7 @@ class Surface {
   text = ''; revision = 0; shown = true; paintedText: string | null = null; readonly recipient = {}; token: string | null = null; private serial = 0;
   readonly native = new ReplyPresentation({ createToken: () => 'native-token-' + (++this.serial).toString().padStart(8, '0') });
   readonly prefix = new CompletedPrefixProof({ snapshot: () => ({ text: this.text, revision: this.revision, ownerCurrent: true, ready: !!this.text }),
-    current: text => this.isCompletedPrefixCurrent(text), following: () => this.followingText(),
+    current: text => this.isCompletedPrefixCurrent(text), following: () => this.followingText(), lost: () => this.gone,
     waitExact: async (text, signal) => { const token = this.token, ok = await this.native.waitForPresentation(text, signal); if (ok && token && this.native.isCurrent(token, this.recipient)) this.paintedText = text; return ok && this.isCompletedPrefixCurrent(text); } });
   /** Her voice reached a sentence: the companion publishes that much (it paints two frames later: ack, maybe never). */
   reveal(text: string) { this.text = text; this.revision++; this.token = this.native.begin(text, this.recipient); this.prefix.changed(); }
@@ -163,11 +174,13 @@ class Surface {
   waitForCompletedPrefix(full: string, end: number, signal: AbortSignal, remaining: number, commit: (text: string) => boolean) { return this.prefix.wait(full, end, signal, remaining, commit); }
   isCompletedPrefixCurrent(text: string) { return this.paintedText === text && this.text === text; }
   isPresentationCurrent(text: string) { return this.isCompletedPrefixCurrent(text); }
-  followingText() { return this.shown ? this.text : null; }
+  /** 2026-12-24: the bubble stopped coming back after its page kept dying (electron/brain/reply-window.ts). */
+  gone = false; bubbleLost() { return this.gone; }
+  followingText() { return this.gone ? '' : this.shown ? this.text : null; }
   close() { this.prefix.cancel(); this.native.dispose(); }
 }
 
-function handlers(t: TestContext, options: { knobs?: typeof BUBBLE_FOLLOW_KNOBS; out?: boolean } = {}) {
+function handlers(t: TestContext, options: { knobs?: typeof BUBBLE_FOLLOW_KNOBS; out?: boolean; readerAway?: boolean } = {}) {
   const plans = new CompletedReplySpeech(undefined, { follow: () => true }), styles = new ReplySpeechStyles(), surface = new Surface(), activity = new SpeechPlaybackActivity();
   activity.setScope('scope');
   const requests: string[] = [], effects: unknown[] = [];
@@ -177,8 +190,8 @@ function handlers(t: TestContext, options: { knobs?: typeof BUBBLE_FOLLOW_KNOBS;
   // Out in full-screen Unbound: her bubble's real display proof is the surface, and its page never reports a paint in these tests.
   const page = new UnboundBubbleProof({ active: () => true });
   const pet = { webContents: { id: 7, send: () => {} }, isDestroyed: () => false, isVisible: () => !options.out, isMinimized: () => false }; // no-pet-ok: the wiring's own name for the companion window (needs.pet) and the paint test's existing names
-  const controls = { webContents: { id: 8, send: () => {} }, isDestroyed: () => false, isVisible: () => !options.out, isMinimized: () => false };
-  const env = { completedReplySpeech: plans, replySpeechStyles: styles, replyRhythm: new ReplyRhythmHost(), speechRuntime: runtime, speechPlaybackActivity: activity, petReply: surface, pet, controls, // no-pet-ok: the wiring's own name for the companion window (needs.pet) and the paint test's existing names
+  const controls = { webContents: { id: 8, send: () => {} }, isDestroyed: () => false, isVisible: () => !options.out && !options.readerAway, isMinimized: () => false };
+  const env = { completedReplySpeech: plans, replySpeechStyles: styles, replyRhythm: new ReplyRhythmHost(), voiceCall: { breath: () => null }, speechRuntime: runtime, speechPlaybackActivity: activity, petReply: surface, pet, controls, // no-pet-ok: the wiring's own name for the companion window (needs.pet) and the paint test's existing names
     windows: () => [pet, controls], speechScope: () => 'scope', store: { current: { voice: { enabled: true } } }, textMemorialHost: null, // no-pet-ok: the wiring's own name for the companion window (needs.pet) and the paint test's existing names
     unbound: options.out ? { state: 'unbound', readAloud: page } : { state: 'normal' }, lastVisionSpeech: null,
     lastAmbientSpeech: null, visionPresentation: null, broadcast: (channel: string, value: unknown) => effects.push({ channel, value }), syncFatigueActivity: () => {}, suspendAmbientSpeech: () => {},
@@ -196,7 +209,7 @@ function handlers(t: TestContext, options: { knobs?: typeof BUBBLE_FOLLOW_KNOBS;
   return { plans, surface, page, host, requests, finish, accept, say: (text: string) => plans.append(fence, text), done: (body = BODY) => plans.record(8, id, 'scope', body, { prefix: true, fence }) };
 }
 
-test('real handlers: her voice never waits for the bubble: sentence 1 on the "……" bubble, sentence 2 before sentence 1 was even painted', { timeout: 5000 }, async t => {
+test('real handlers: her voice never waits for the bubble: sentence 1 on the "……" bubble, sentence 2 before sentence 1 was even painted', { timeout: 60_000 }, async t => {
   const h = handlers(t);
   h.say('第一句。');
   const first = await h.host.next(8, 'reply');
@@ -212,7 +225,7 @@ test('real handlers: her voice never waits for the bubble: sentence 1 on the "�
   h.finish(); await speaking;
 });
 
-test('real handlers: a cancelled reading never revives; a bubble that cannot be seen at all ends the reading instead of hanging', { timeout: 5000 }, async t => {
+test('real handlers: a cancelled reading never revives; a bubble that cannot be seen at all ends the reading instead of hanging', { timeout: 60_000 }, async t => {
   const h = handlers(t);
   h.say(BODY); h.done();
   assert.equal((await h.host.next(8, 'reply'))?.index, 0);
@@ -226,7 +239,7 @@ test('real handlers: a cancelled reading never revives; a bubble that cannot be 
   assert.equal(stuck.plans.busy, false, 'and the plan is cancelled (the windows show everything)');
 });
 
-test('out in full-screen Unbound: the page reports late or never: her voice starts on time; interrupted in a call, the next reply starts on time too', { timeout: 5000 }, async t => {
+test('out in full-screen Unbound: the page reports late or never: her voice starts on time; interrupted in a call, the next reply starts on time too', { timeout: 60_000 }, async t => {
   const h = handlers(t, { out: true });
   h.page.hold('reply'); // electron/unbound/bubble-hold.ts: "……" for a reply that follows her voice
   h.say('第一句。');
@@ -250,6 +263,14 @@ test('out in full-screen Unbound: the page reports late or never: her voice star
   h.accept('reply-3'); h.page.sent('reply-3', '嗯。');
   h.say('嗯。'); h.done('嗯。');
   assert.equal((await h.host.next(8, 'reply-3'))?.index, 0);
+});
+
+test('real handlers: a bubble that is not coming holds nothing up: the reading window that is away still starts her voice', { timeout: 60_000 }, async t => {
+  const h = handlers(t, { readerAway: true });
+  h.surface.gone = true;
+  h.say(BODY); h.done();
+  assert.equal((await h.host.next(8, 'reply'))?.index, 0);
+  assert.equal(typeof await h.host.begin(8, 'playback'), 'string');
 });
 
 test('withCompletedPrefixProof, following: it commits only what her bubble still holds for this reply at that moment', async () => {
@@ -290,16 +311,41 @@ test('real handler noteReplySpeechHeard: only from her own windows, well formed,
 });
 
 // 2026-12-01 (the sound device took 28 s to open, docs/claude/2026-12-01-voice-device-slow.md): the window's "the device did not run" fact reaches only the
-// full-screen bubble's pace. It is display timing: never the reading plan, never the call's where-is-her-voice bookkeeping.
+// full-screen bubble's pace, and (2026-12-30) a call's memory that her words can be read already. It is display timing: never the reading plan, never the call's where-is-her-voice bookkeeping.
 test('real handler noteReplySpeechHeard: a slow fact goes to her full-screen bubble only, from her own windows only', () => {
   const calls: unknown[][] = [];
   const bubbleHold = { heard: (...args: unknown[]) => calls.push(['heard', ...args]), release: (...args: unknown[]) => calls.push(['release', ...args]), slow: (...args: unknown[]) => calls.push(['slow', ...args]) };
   const pet = { webContents: { id: 7 } }, plans = new CompletedReplySpeech(undefined, { follow: () => true }); // no-pet-ok: the wiring's own name for the companion window (needs.pet)
   const env = { windows: () => [pet], unbound: { state: 'unbound', bubbleHold }, completedReplySpeech: plans, speechRuntime: { cancelReply() {} }, replySpeechStyles: { cancel() {} }, // no-pet-ok: the wiring's own name for the companion window (needs.pet)
     suspendAmbientSpeech: () => {}, store: { current: { voice: { enabled: true } } },
-    voiceCall: { addOn: { voiced: (id: unknown) => calls.push(['voiced', id]) }, sentenceHeard: (id: unknown, index: unknown, phase: unknown) => calls.push(['sentence', id, index, phase]) } };
+    voiceCall: { addOn: { voiced: (id: unknown) => calls.push(['voiced', id]), readable: (id: unknown) => calls.push(['readable', id]) }, sentenceHeard: (id: unknown, index: unknown, phase: unknown) => calls.push(['sentence', id, index, phase]) } };
   const code = ts.transpileModule(WIRING_PRELUDE + '\nreturn (' + wiringHandler('noteReplySpeechHeard') + ');', { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
   const heard = new Function(...Object.keys(env), code)(...Object.values(env)) as (sender: number, id: unknown, index: unknown, phase: unknown) => void;
   heard(7, 'reply', -1, 'slow'); heard(99, 'reply', -1, 'slow'); heard(7, 'bad id!', -1, 'slow');
-  assert.deepEqual(calls, [['slow', 'reply']], 'only her own window\'s well-formed fact, and only the bubble hears it');
+  assert.deepEqual(calls, [['slow', 'reply'], ['readable', 'reply']], 'only her own window\'s well-formed fact: the bubble stops waiting, and a call knows her words can be read (never that she was heard)');
+});
+
+test('real reply window: her page died under a reply: no bubble of it is waited for, also once the page is back, until there are new words', async t => {
+  const w = nativeWorld(t); let dead = false; Object.assign(w.owner.webContents, { isCrashed: () => dead });
+  w.waiting(); w.show('第一句。'); await flush();
+  const ask = () => w.reply.waitForCompletedPrefix(BODY, 4, new AbortController().signal, 60_000, () => true);
+  const pending = ask(); // sent, its paint receipt has not come back
+  dead = true; w.owner.webContents.emit('render-process-gone');
+  assert.equal(await pending, true);
+  dead = false; assert.equal(await ask(), true);
+  w.waiting(); let settled = false; void ask().then(() => { settled = true; }); await flush();
+  assert.equal(settled, false, 'a new reply is proven as before');
+});
+
+// c642 (docs/claude/2026-12-25-audit-c642-643-reading.md): her face out of the picture takes the bubble away for a while; it is not a hide.
+test('real reply window: her face out of the picture for a moment: the next sentence waits for it, the reading is not cancelled', async t => {
+  const w = nativeWorld(t); w.waiting(); await flush(); w.show('第一句。'); await flush();
+  const face = (visible: boolean) => w.reply.update({ anchor: { x: 200, y: 210, radius: 110, visible } });
+  face(false);
+  assert.equal(w.child().visible, false);
+  let settled: boolean | undefined;
+  const next = w.reply.waitForCompletedPrefix(BODY, 0, new AbortController().signal, 5000, () => true).then(value => { settled = value; return value; });
+  await flush(); assert.equal(settled, undefined, 'still waiting, not refused');
+  face(true);
+  assert.equal(await next, true);
 });

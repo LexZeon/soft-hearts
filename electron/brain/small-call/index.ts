@@ -57,6 +57,7 @@ export async function smallCall(task: SmallCallTask, signal: AbortSignal, emit: 
   try {
     const block = pluggedSmallCalls();
     if (block.run) {
+      refusePictures(block, task);
       const result = await block.run(task, signal, emit, binaryOverride, leadingArgs, limits);
       usage = chatUsageFromClaude(result);
       return result;
@@ -66,12 +67,17 @@ export async function smallCall(task: SmallCallTask, signal: AbortSignal, emit: 
   } finally { reportTurnUsage('small', usage); }
 }
 
+/** A block that cannot see gets no picture, whichever way it runs: refused before anything is sent (contract.ts SmallCallBlock.pictures). */
+function refusePictures(block: SmallCallBlock, task: SmallCallTask): void {
+  if ((task.imageDataUrls ?? []).length && !block.pictures) throw new ChatSlotFailureError({ kind: 'other', message: SMALL_CALL_NO_PICTURES, detail: '', unsafe: false });
+}
+
 /** A call on a conversation-shaped block: checked like streamClaude checks its task, then one turn with the board around it. */
 async function slotCall(block: SmallCallBlock, task: SmallCallTask, signal: AbortSignal, emit: Parameters<SmallCallRunner>[2],
   limits: SmallCallLimits): Promise<ChatUsage | null> {
   if (task.kind !== 'chat' || task.writable) throw new Error('小调用只支持无工具的普通调用。');
   signal.throwIfAborted();
-  if ((task.imageDataUrls ?? []).length && !block.pictures) throw new ChatSlotFailureError({ kind: 'other', message: SMALL_CALL_NO_PICTURES, detail: '', unsafe: false });
+  refusePictures(block, task);
   const called = noteClaudeCall(); // her background notes wait while any model call runs (claudeCallsInFlight)
   try {
     const result = await runOneTurn(block.slot!, { model: task.model, systemPrompt: task.systemPrompt ?? CLAUDE_SYSTEM_PROMPT, ...(task.effort ? { effort: task.effort } : {}) },

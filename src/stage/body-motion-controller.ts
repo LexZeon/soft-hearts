@@ -1,5 +1,6 @@
 import { AnimationClip, type SkinnedMesh } from 'three';
 import { BEHAVIOR_RECIPES } from '../../shared/actions';
+import { clockMark } from '../../shared/foundation/mood-clock';
 import { BODY_START_AGE_MS, BODY_MOTION_REASONS, BODY_IDLE_REPORT_INTERVAL_MS, bodyIdentity, isBodyMotionCue,
   type BodyStageObservation, type BodyMotionCue, type BodyMotionPlan, type BodyMotionResource } from '../../shared/actions';
 import type { BehaviorBodyPlay, BehaviorBodyState } from './behavior-body';
@@ -133,7 +134,7 @@ export class BodyMotionController {
     const now = this.time();
     if (now !== null) this.reportIdleGates(now);
     if (now === null || !this.baseAllowed()) {
-      this.consume(this.plan?.cue); this.cancel(); this.reason = this.dependencies.targetSupported ? 'blocked' : 'unsupported-target'; return;
+      this.consume(this.plan?.cue); this.cancel(gates.visible === false); this.reason = this.dependencies.targetSupported ? 'blocked' : 'unsupported-target'; return;
     }
     // A repeated read-only qa-ready push must not revoke its own in-flight
     // prepare. Direct/local input still invalidates that pending generation.
@@ -208,8 +209,10 @@ export class BodyMotionController {
 
   /**
    * Synchronous revoke: cancelled loads and consumed identities never resume.
-   * Ownership ends now either way; unless `immediate` (hide, scope or model
-   * change, dispose), the display is handed back through `release`.
+   * Ownership ends now either way; unless `immediate` (hidden, a model change,
+   * dispose: nothing on screen to jump), the display is handed back through
+   * `release`. A new scope token on a model still shown hands back too: a cut
+   * there would be a jump on screen.
    */
   cancel(immediate = false): void {
     const state = this.dependencies.player.getState(), hadBindings = state.active;
@@ -308,7 +311,12 @@ export class BodyMotionController {
     }).finally(() => { if (this.idleReportPending === revision) this.idleReportPending = 0; });
   }
   private time(value = (this.dependencies.now ?? Date.now)()): number | null {
-    if (!validTime(value) || this.lastNow !== null && value < this.lastNow) return null;
+    if (!validTime(value)) return null;
+    if (this.lastNow !== null && value < this.lastNow) {
+      // The computer's clock was put back: nothing runs on this reading (callers cancel), and the next one is read by the new clock.
+      if (clockMark(this.lastNow, value) === value) { this.lastNow = value; this.idleLastAt = -Infinity; }
+      return null;
+    }
     this.lastNow = value; return value;
   }
   private mutate<T>(callback: () => T): T { return this.dependencies.mutate ? this.dependencies.mutate(callback) : callback(); }

@@ -2,7 +2,10 @@
 // registration in the user's Claude Code is pointed at the running version. Order: the new launch under a spare name,
 // then the old entry goes, the new one under the real name, the spare goes; a write-ahead mark lets the next start finish
 // or tidy a cut-off re-point. Never leaves nothing registered; never changes an entry the app did not register or cannot
-// read. Only a fake `claude` that reads and writes a temporary file (tests/fixtures/fake-claude-mcp.mjs).
+// read. Only a fake `claude`: the same logic (tests/fixtures/fake-claude-core.mjs) runs in memory for the matrices and parser variety
+// (tests/helpers/fake-claude-inprocess.ts), and as a real process (tests/fixtures/fake-claude-mcp.mjs) for the one test about the real
+// spawn: pipes, multi-byte text, exit codes, a hang cut off by the clock, and that both give the same answers.
+// A process start can stall for seconds on a busy machine; this file used to start ~100 of them and hit its 220 s limit.
 // docs/claude/2026-11-03-three-way-interconnect.md, "升级后改指向这个版本".
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,12 +14,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  appLaunchLine, claudeCodeEntry, linkClaudeCode, sameLaunch, spawnClaudeRunner, spareName, type ClaudeCodeLinkOptions,
+  appLaunchLine, claudeCodeEntry, linkClaudeCode, sameLaunch, spawnClaudeRunner, spareName, type ClaudeCodeLinkOptions, type ClaudeRun,
 } from '../electron/safety/agent-channel/claude-code-link';
-import { registrationArguments, type ShimLaunch } from '../electron/safety/agent-channel/setup-text';
+import { ownRegistrationArguments, type ShimLaunch } from '../electron/safety/agent-channel/setup-text';
 import { INTERCONNECT_FILE, InterconnectStore } from '../electron/safety/agent-channel/interconnect';
 import { AgentChannelHost } from '../electron/safety/agent-channel/host';
 import { manualClock, type ManualClock } from './helpers/manual-clock';
+import { inProcessClaude } from './helpers/fake-claude-inprocess';
 
 import { EDITION } from '../shared/foundation/edition.mjs';
 /** I-246 step 4: the product's names come from the edition file (scripts/dev/edition-literals.mjs). */
@@ -36,6 +40,9 @@ interface FakeState {
   failList?: boolean; failGet?: boolean; getParts?: Record<string, [string, string]>; getScope?: string; failAdd?: boolean | string[]; failRemove?: string[]; hang?: string[]; collide?: Record<string, string>;
 }
 
+/** The in-memory fake (no process): same logic as the spawned one, see the head of this file. */
+const fake = async (_t: test.TestContext, state: Partial<FakeState>) => inProcessClaude(state);
+
 async function directory(t: test.TestContext, prefix = 'sh-repoint-'): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), prefix));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
@@ -43,11 +50,11 @@ async function directory(t: test.TestContext, prefix = 'sh-repoint-'): Promise<s
 }
 
 /**
- * With a clock, the runner's time limit is the test's to move: a command that the fake hangs on (it did its change, then never exits)
+ * The real process (tests/fixtures/fake-claude-mcp.mjs) through spawnClaudeRunner. With a clock, the runner's time limit is the test's to move: a command that the fake hangs on (it did its change, then never exits)
  * is cut off when the test advances the clock, and only once the fake has saved that change, so a slow start under load can neither
  * cut a command off before it did anything nor leave it hanging.
  */
-async function fake(t: test.TestContext, state: Partial<FakeState>, clock?: ManualClock) {
+async function spawnedFake(t: test.TestContext, state: Partial<FakeState>, clock?: ManualClock) {
   const file = path.join(await directory(t), 'state.json');
   await writeFile(file, JSON.stringify({ servers: [], commands: {}, ...state, calls: [] }));
   const real = spawnClaudeRunner(process.execPath, { ...process.env, FAKE_CLAUDE_STATE: file }, [fakeClaude], clock?.timers);
@@ -83,7 +90,7 @@ function memo(pending = false) {
 
 const link = (runner: ClaudeCodeLinkOptions['runner'], extra: Partial<ClaudeCodeLinkOptions> = {}) =>
   linkClaudeCode({ name: NAME, launch: NEW, runner, allowed: true, registeredBefore: true, timeoutMs: 20_000, ...extra });
-const add = (launch: ShimLaunch, name: string) => registrationArguments(launch, name);
+const add = (launch: ShimLaunch, name: string) => ownRegistrationArguments(launch, name);
 const remove = (name: string) => ['mcp', 'remove', name, '--scope', 'user'];
 
 // ---------------------------------------------------------------- reading the list
@@ -149,8 +156,8 @@ test('a same-named entry the app did not register is not changed; 「重新接�
   const claude = await fake(t, { servers: [NAME], commands: { [NAME]: line(OLD) } });
   const mark = memo();
   const left = await link(claude.runner, { registeredBefore: false, ...mark.options() });
-  assert.equal(left.state, 'stale'); assert.match(left.message, /不是自动登记的，所以没有改/); assert.match(left.message, /重新接上/);
-  assert.deepEqual((await claude.read()).calls, [['mcp', 'list']]);
+  assert.equal(left.state, 'stale'); assert.match(left.message, /没有它是自动登记的记录，所以没有改/); assert.match(left.message, /重新接上/);
+  assert.deepEqual((await claude.read()).calls, [['mcp', 'list'], ['mcp', 'get', NAME]], 'only looked: the list, then whether the entry carries the app\'s mark');
   const forced = await link(claude.runner, { registeredBefore: false, force: true, ...mark.options() });
   assert.equal(forced.state, 'updated');
   assert.equal((await claude.read()).commands[NAME], line(NEW));
@@ -210,8 +217,7 @@ const FAILURES: Array<{ name: string; state: Partial<FakeState>; message: RegExp
 
 test('a failure at any step leaves a working registration, says so, and the next start finishes or tidies it', async t => {
   for (const failure of FAILURES) {
-    const clock = manualClock();
-    const claude = await fake(t, { servers: [NAME], commands: { [NAME]: line(OLD) }, ...failure.state }, clock);
+    const claude = await fake(t, { servers: [NAME], commands: { [NAME]: line(OLD) }, ...failure.state });
     const mark = memo();
     const result = await link(claude.runner, { ...mark.options(), timeoutMs: 20_000 });
     assert.match(result.message, failure.message, failure.name);
@@ -292,6 +298,35 @@ test('Codex round 033: the only working spare is kept until the real name is thi
   assert.deepEqual(view(await b05.read()), { [NAME]: line(NEW), [SPARE]: MINE }); assert.equal(m05.state.pending, false);
 });
 
+// ---------------------------------------------------------------- the real spawn
+
+// The only test here that starts the fixture as a real process (8 starts): what the in-memory fake cannot show is spawnClaudeRunner
+// itself (arguments with spaces, " - " and Chinese reach the process as they are, output read from the pipes without cutting a
+// multi-byte character, the exit code, a hang cut off by the clock) and that the process and the in-memory fake answer alike
+// (they share fake-claude-core.mjs, so this guards the two entries, not the logic).
+test('through a real process: pipes, multi-byte text, exit codes and a cut-off hang come out exactly as the in-memory fake gives them', async t => {
+  const state: Partial<FakeState> = { servers: ['github', NAME], commands: { [NAME]: line(OLD) }, wrap: 70, failAdd: ['bad'], hang: [`add:${SPARE}`] };
+  const clock = manualClock();
+  const real = await spawnedFake(t, state, clock);
+  const memory = await fake(t, state);
+  const sequence: string[][] = [['mcp', 'list'], ['mcp', 'get', NAME], add(NEW, SPARE), add(NEW, NAME), remove(NAME), remove(NAME),
+    add(NEW, 'bad'), ['mcp', 'nonsense']];
+  const results: ClaudeRun[] = [];
+  for (const args of sequence) {
+    const spawned = await real.runner(args, 20_000), inMemory = await memory.runner(args, 20_000);
+    assert.deepEqual(spawned, inMemory, args.join(' '));
+    results.push(spawned);
+  }
+  assert.match(results[0].stdout, /✓ Connected/); assert.ok(results[0].stdout.includes('OneDrive - 公司'), 'Chinese and " - " read from the pipe whole');
+  assert.ok(results[0].stdout.split('\n').length > 4, 'wrapped rows');
+  assert.equal(results[2].error, '没有在时限内结束'); assert.equal(results[2].code, null); assert.match(results[2].stdout, /Added stdio MCP server/);
+  assert.equal(results[3].code, 1); assert.match(results[3].stderr, /already exists/);
+  assert.equal(results[7].code, 1);
+  const after = await real.read(), expected = await memory.read();
+  assert.deepEqual(after, expected, 'the state the process saved is the one the in-memory fake holds');
+  assert.deepEqual(after.servers, ['github', SPARE]);
+});
+
 // ---------------------------------------------------------------- the mark in the profile, and the host
 
 test('the store keeps the re-point mark across restarts and choices, and writes nothing over an unreadable file', async t => {
@@ -316,7 +351,7 @@ test('the store keeps the re-point mark across restarts and choices, and writes 
 // Waits until the host's Claude Code link has left 'checking' / 'idle'. The fake claude is a real child process: on a loaded machine one
 // check took 17 s (2026-11-29, a 4 s poll failed), so the ceiling is 30 s; it returns as soon as the state settles.
 async function settled(host: AgentChannelHost): Promise<void> {
-  const end = Date.now() + 30_000;
+  const end = Date.now() + 60_000;
   while (Date.now() < end && ['checking', 'idle'].includes(host.view().interconnect?.claudeCode.state ?? 'idle')) await new Promise(resolve => setTimeout(resolve, 10));
 }
 

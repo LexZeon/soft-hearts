@@ -8,7 +8,7 @@
 import { DEFAULT_SETTINGS } from '../../shared/foundation/defaults';
 import type { AppSettings } from '../../shared/foundation/settings';
 import type { CharacterCardState } from '../../shared/foundation/character-card';
-import { DEFAULT_TTS_CONFIG } from '../../shared/voice';
+import { DEFAULT_TTS_CONFIG, followedVoice } from '../../shared/voice';
 import { DEFAULT_MODEL_PHYSICS } from '../../shared/stage/model-physics';
 import { MODEL_CAPABILITY_IDS } from '../../shared/stage';
 import { buildModelProfile } from '../../shared/stage/model-profile';
@@ -175,14 +175,23 @@ export function makeWorld(tweak?: Tweak): World {
     settings: () => structuredClone(state.settings),
     characters: () => structuredClone(state.cards),
     windows: () => structuredClone(state.windows),
-    activateCharacter: async (id, guard) => { op(guard, 'activateCharacter', { id }); state.cards.activeId = id; return null; },
+    activateCharacter: async (id, guard) => { op(guard, 'activateCharacter', { id }); const here = state.cards.activeId === id; state.cards.activeId = id; return here ? { alreadyHere: true } : null; }, // the app answers that she was here already
     bindCurrentModel: async (id, guard) => { op(guard, 'bindCurrentModel', { id }); const card = state.cards.cards.find(item => item.id === id)!; card.modelName = state.settings.model?.name; return null; },
     setSlowWarmUp: async (value, guard, characterId) => { op(guard, 'setSlowWarmUp', { value, characterId }); (state.cards.cards.find(item => item.id === (characterId ?? state.cards.activeId)) as { slowWarmUp?: boolean }).slowWarmUp = value; return null; },
     setRealerEmotions: async (value, guard, characterId, duration) => { op(guard, 'setRealerEmotions', { value, characterId, duration: duration ?? '(none)' }); (state.cards.cards.find(item => item.id === (characterId ?? state.cards.activeId)) as { realerEmotions?: boolean }).realerEmotions = value; return null; },
     setExperienceJournal: async (value, guard) => { op(guard, 'setExperienceJournal', { value }); state.settings.experienceJournal = value; return null; },
     settingChanged: (id, previous, value, via) => { ops.push({ op: 'settingChanged', id, previous, value, via }); },
     setPetVisible: async (visible, guard) => { op(guard, 'setPetVisible', { visible }); state.settings.pet.visible = visible; return null; },
-    saveSettings: async (next, guard) => { op(guard, 'saveSettings', { changed: diff(state.settings, next) }); state.settings = structuredClone(next); return null; },
+    saveSettings: async (next, guard, _seen, cardStays) => {
+      op(guard, 'saveSettings', { changed: diff(state.settings, next) });
+      // Like the host, settle the active card before the settings save returns. The undo may opt out.
+      // Record the card write as before, inside this guarded turn rather than in a second tool call.
+      const card = state.cards.cards.find(item => item.id === state.cards.activeId);
+      const follow = card && !cardStays ? followedVoice(state.settings, next, card) : null;
+      state.settings = structuredClone(next);
+      if (card && follow) await full.saveCharacterVoice!(card.id, follow, () => {});
+      return null;
+    },
     commitPetBoolean: async (value, actionId, guard) => { op(guard, 'commitPetBoolean', { value, actionId });
       if (actionId === 'pet.set-always-on-top') state.settings.pet.alwaysOnTop = value; else state.settings.pet.followMouse = value; return { persistence: 'saved', presentation: 'applied' }; },
     commitReadoutVolume: async (percent, guard) => { op(guard, 'commitReadoutVolume', { percent }); state.settings.voice.volume = percent / 100; return { persistence: 'saved', presentation: 'applied' }; },
@@ -206,7 +215,7 @@ export function makeWorld(tweak?: Tweak): World {
       state.recycle.push({ id: DELETED_ENTRY, characterId: id, characterName: gone.name, part: 'character' as never, label: forgetMemories ? '角色和她的记忆' : '角色卡', deletedAt: NOW, expiresAt: NOW + state.recycleDays * 86_400_000 });
       return structuredClone(state.cards); },
     loadModel: async (file, guard) => { op(guard, 'loadModel', { file }); const name = file.split('\\').pop()!.replace(/\.pmx$/, '');
-      state.settings.model = { path: file, url: `local://${name}`, name }; return { name }; },
+      state.settings.model = { path: file, url: `local://${name}`, name }; return { name, outcome: { state: 'shown' as const, name } }; },
     rendererAction: action => { ops.push({ op: 'rendererAction', action }); return !!state.windows.controls; },
     diagnostics: () => ({ replyLatency: [
       { status: 'complete', firstContentMs: 900, firstVisibleMs: 1_000, firstSentenceVisibleMs: 1_400, streamEndMs: 3_000, allVisibleMs: 3_200, chars: 40, deltas: 12 },
@@ -255,7 +264,7 @@ export function makeWorld(tweak?: Tweak): World {
     downloadPose: async guard => { op(guard, 'downloadPose'); state.host.pose = { ...state.host.pose!, phase: 'downloading' as never }; },
     cancelPoseDownload: async guard => { op(guard, 'cancelPoseDownload'); state.host.pose = { ...state.host.pose!, phase: 'not-installed' as never }; },
     removePose: async guard => { op(guard, 'removePose'); state.host.pose = { ...state.host.pose!, phase: 'not-installed' as never }; },
-    recoverPet: async guard => { op(guard, 'recoverPet'); },
+    recoverPet: async guard => { op(guard, 'recoverPet'); return ['reopened', 'moved'] as const; },
     openControlPage: async (page, guard, focus) => { op(guard, 'openControlPage', { page, ...(focus ? { focus } : {}) }); },
     useBundledModel: async guard => { op(guard, 'useBundledModel'); state.settings.model = { path: 'C:\\app\\gene\\gene.pmx', url: 'local://bundled', name: 'Gene（预装）' }; },
     unbindCharacterModel: async (id, guard) => { op(guard, 'unbindCharacterModel', { id }); delete (state.cards.cards.find(item => item.id === id) as { modelName?: string }).modelName; },

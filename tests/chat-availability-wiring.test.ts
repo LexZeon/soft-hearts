@@ -1,3 +1,5 @@
+import * as preloadActivity from '../electron/safety/preload-activity';
+import * as preloadSubscribe from '../electron/safety/preload-subscribe';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -10,6 +12,8 @@ async function loadPreload() {
   const source = await readFile(new URL('../electron/safety/preload.ts', import.meta.url), 'utf8');
   let api: any; const invokes: unknown[][] = [], subscriptions: unknown[][] = [];
   const context = { process: { platform: 'win32' }, require: (name: string) => {
+    if (name === './preload-activity') return preloadActivity;
+    if (name === './preload-subscribe') return preloadSubscribe;
     assert.equal(name, 'electron');
     return { contextBridge: { exposeInMainWorld: (key: string, value: unknown) => { assert.equal(key, 'desktop'); api = value; } },
       ipcRenderer: { invoke: (...args: unknown[]) => { invokes.push(args); return Promise.resolve(); },

@@ -1,9 +1,11 @@
 import {
   Bone, Camera, Color, Group, Matrix3, Matrix4, ShaderMaterial, SkinnedMesh, Vector2, Vector3,
-  type Material,
+  type Material, type Object3D,
 } from 'three';
 import { eyeMaterialPriority } from './blush-eye-names';
+import { faceForward, faceFrame, orderEyes } from './face-frame';
 import { keepDrawPlace } from '../foundation/draw-order';
+import { takesPaint } from './blush-cover';
 import { DEFAULT_BLUSH_CALIBRATION, validateBlushCalibration, type BlushCalibration } from '../../shared/mood';
 
 export type BlushPoint = [number, number, number];
@@ -43,10 +45,7 @@ interface SurfaceSample { point: Vector3; normal: Vector3 | null; materialIndex:
 const faceName = (name: string) => /(?:顔|肌|face|skin|脸|膚)/i.test(name.normalize('NFKC'));
 const excludedName = (name: string) => /(?:髪|hair|eye|brow|lash|目|眉|睫|blush|cheek|頬|青ざめ|shadow|歯|teeth|舌|tongue|口|lip|mouth)/i.test(name.normalize('NFKC'));
 function supportedMaterial(material: Material | undefined): material is ShaderMaterial {
-  if (!(material instanceof ShaderMaterial) || excludedName(material.name)) return false;
-  return material.opacity > 0.2 && material.vertexShader.includes('#include <common>') && material.vertexShader.includes('#include <displacementmap_vertex>') &&
-    material.vertexShader.includes('#include <skinning_vertex>') && material.fragmentShader.includes('#include <common>') &&
-    material.fragmentShader.includes('#include <normal_fragment_maps>') && material.fragmentShader.includes('#include <map_fragment>') && material.fragmentShader.includes('vViewPosition');
+  return takesPaint(material) && !excludedName(material.name);
 }
 
 const quantile = (values: number[], fraction: number) => {
@@ -128,6 +127,8 @@ export function probeBlushAnchors(
   mouthBone?: Bone,
   adjustment: Partial<BlushCalibration> = {},
   profileMouth?: Vector3 | null,
+  /** Her root (or a mesh in its frame): the frame she faces +Z in. Default: the mesh itself (a VRM face probe passes the standard body). */
+  root?: Object3D,
 ): BlushAnchorProbe {
   let calibration: BlushCalibration;
   try { calibration = validateBlushCalibration({ ...DEFAULT_BLUSH_CALIBRATION, ...adjustment }); }
@@ -150,12 +151,14 @@ export function probeBlushAnchors(
       const next = eyePoints[a].distanceTo(eyePoints[b]); if (next > distance) { distance = next; pair = [eyePoints[a], eyePoints[b]]; }
     }
     if (!Number.isFinite(distance) || distance < 1e-5) return fail('左右眼距不足，无法确定面部尺度');
-    pair.sort((a, b) => a.x - b.x);
+    // Which way is forward and which side is left comes from her root's own frame, not from the head bone's axes (face-frame.ts).
+    const face = faceFrame(head, root ?? mesh);
+    pair = orderEyes(pair, face);
     const right = pair[1].clone().sub(pair[0]).normalize();
     if (Math.abs(right.y) > 0.55) return fail('眼位过于竖直，需要先校准头部参考');
     const initialUp = new Vector3(0, 1, 0).addScaledVector(right, -right.y).normalize();
     const boneMidpoint = pair[0].clone().add(pair[1]).multiplyScalar(0.5);
-    const initialForward = right.clone().cross(initialUp).normalize(); if (initialForward.dot(boneMidpoint) < 0) initialForward.negate();
+    const initialForward = faceForward(right, initialUp, face, boneMidpoint);
     // A larger eye reference must not silently switch an unknown face to a
     // nearby named body/skin layer. Establish ownership with the old bone E first.
     const boneReference = boneMidpoint.clone().addScaledVector(right, calibration.eyeOffsetX * distance).addScaledVector(initialUp, calibration.eyeOffsetY * distance);
@@ -194,8 +197,7 @@ export function probeBlushAnchors(
     const drop = up.length();
     if (drop < eyeDistance * 0.3 || drop > eyeDistance * 2 || up.dot(initialUp) < eyeDistance * 0.25) return fail('眼嘴距离不可靠，请校准眼睛或嘴部参考点');
     up.normalize();
-    const forward = right.clone().cross(up).normalize();
-    if (forward.dot(midpoint) < 0) forward.negate();
+    const forward = faceForward(right, up, face, midpoint);
     if (!finitePoint(forward) || forward.lengthSq() < 0.9) return fail('无法确定脸部朝向');
     const center = midpoint.clone().lerp(mouth, 0.56), lateral = visible ? 0.60 : 0.54;
     let source = collectFaceSamples(mesh, worldToHead, midpoint, right, up, forward, eyeDistance);
@@ -238,6 +240,7 @@ export function probeBlushAnchors(
       leftCheek: tuple(left.point), rightCheek: tuple(rightCheek.point), leftNormal: tuple(left.normal), rightNormal: tuple(rightCheek.normal),
       forward: tuple(forward), up: tuple(up), right: tuple(right), eyeDistance, boneEyeDistance: distance, eyeReference: visible ? 'main-eye-geometry' : 'eye-bones', mouthEstimated, surfaceSource: source.named ? 'named-face' : 'local-face', materialIndices,
     };
+    // ui-zh-ok: BlushCalibrationControls splits on it and translates each part
     const reason = [visible ? '主眼几何校准；偏移单位仍为原眼骨距' : '眼骨参考；未确认可信主眼几何，可手动校准', mouthEstimated ? lowerFaceEstimate ? '嘴点按下脸表面比例估算，可校准' : '嘴点按眼距估算，可校准' : mouthBone ? '已用嘴骨参考' : '嘴点取自模型档案（口型 morph 的实际位置）', source.named ? '已确认脸部材质，使用局部双颊贴色' : '按双颊附近顶点确认同一局部皮肤材质，使用保守贴色', '实际遮挡与大角度表现仍需模型实测'].join('；');
     return { supported: true, reason, anchors, calibration };
   } catch { return fail('模型表面或骨架暂不可安全采样，未放置程序红晕'); }
@@ -367,6 +370,8 @@ export interface ProceduralBlushState {
   materialIndices: number[];
   materialNames: string[];
   amount: number;
+  /** How much of it the patches over her cheeks show (0: none there, or not asked). */
+  overCovers: number;
   size: number;
   attached: boolean;
   compiled: number;
@@ -395,7 +400,11 @@ export class ProceduralBlush {
   private readonly previousRender: SkinnedMesh['onBeforeRender'];
   private readonly renderHook: SkinnedMesh['onBeforeRender'];
 
-  constructor(private readonly head: Bone, anchors: BlushAnchors, private readonly mesh: SkinnedMesh) {
+  /** The patches over her cheeks (blush-cover.ts): the same colour, on only while `overCovers` (an amount of their own). */
+  private readonly coverAmount = { value: 0 };
+  private overCovers = false;
+
+  constructor(private readonly head: Bone, anchors: BlushAnchors, private readonly mesh: SkinnedMesh, private readonly covers: readonly number[] = []) {
     this.anchors = structuredClone(anchors);
     this.originalMaterials = mesh.material; this.installedMaterials = mesh.material;
     this.group.name = 'soft-hearts-procedural-blush'; this.group.visible = false;
@@ -406,9 +415,9 @@ export class ProceduralBlush {
       if (owner.disposed) return;
       // Renderer has now updated the complete final pose, including mood/gaze/music.
       const determinant = owner.head.matrixWorld.determinant();
-      if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-12) { owner.uniforms.shBlushAmount.value = 0; return; }
+      if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-12) { owner.show(0); return; }
       owner.uniforms.shBlushMeshToHead.value.copy(owner.head.matrixWorld).invert().multiply(owner.mesh.matrixWorld);
-      owner.uniforms.shBlushAmount.value = owner.capability && owner.size > 0 ? owner.amount : 0;
+      owner.show(owner.capability && owner.size > 0 ? owner.amount : 0);
     };
     mesh.onBeforeRender = this.renderHook;
     this.configure(anchors);
@@ -417,16 +426,18 @@ export class ProceduralBlush {
   get supported(): boolean { return this.capability && !this.disposed; }
   get reason(): string { return this.explanation; }
 
+  private show(amount: number): void { this.uniforms.shBlushAmount.value = amount; this.coverAmount.value = this.overCovers ? amount : 0; }
+
   configure(anchors: BlushAnchors): void {
     if (this.disposed) return;
     this.anchors = structuredClone(anchors);
-    const indices = [...new Set(anchors.materialIndices)].sort((a, b) => a - b);
-    if (!indices.length) { this.capability = false; this.explanation = '没有可靠脸部材质归属，未启用程序红晕'; this.uniforms.shBlushAmount.value = 0; return; }
+    const own = [...new Set(anchors.materialIndices)].sort((a, b) => a - b), over = this.covers.filter(index => !own.includes(index)), indices = [...own, ...over];
+    if (!own.length) { this.capability = false; this.explanation = '没有可靠脸部材质归属，未启用程序红晕'; this.show(0); return; }
     if (indices.join(',') !== this.attachments.map(value => value.index).join(',')) {
       this.restoreMaterials(); this.originalMaterials = this.mesh.material;
       const source = Array.isArray(this.mesh.material) ? this.mesh.material : [this.mesh.material];
-      this.capability = indices.length > 0 && indices.every(index => Number.isInteger(index) && supportedMaterial(source[index]));
-      if (!this.capability) { this.explanation = '未确认可安全注入的脸部材质，未启用程序红晕'; this.uniforms.shBlushAmount.value = 0; return; }
+      this.capability = own.every(index => Number.isInteger(index) && supportedMaterial(source[index])) && over.every(index => takesPaint(source[index]));
+      if (!this.capability) { this.explanation = '未确认可安全注入的脸部材质，未启用程序红晕'; this.show(0); return; }
       const next = [...source];
       for (const index of indices) {
         const original = source[index] as ShaderMaterial, clone = original.clone();
@@ -442,9 +453,10 @@ export class ProceduralBlush {
           beforeCompile.call(clone, shader, renderer);
           if (!shader.vertexShader.includes('#include <displacementmap_vertex>') || !shader.vertexShader.includes('#include <common>') ||
             !shader.fragmentShader.includes('#include <normal_fragment_maps>') || !shader.fragmentShader.includes('#include <common>')) {
-            this.capability = false; this.explanation = '脸部原着色器缺少所需接点，已停用程序红晕'; this.uniforms.shBlushAmount.value = 0; return;
+            if (over.includes(index)) return; // only the patch cannot take it: it stays as the model has it, her blush goes on
+            this.capability = false; this.explanation = '脸部原着色器缺少所需接点，已停用程序红晕'; this.show(0); return;
           }
-          Object.assign(shader.uniforms, this.uniforms);
+          Object.assign(shader.uniforms, this.uniforms, over.includes(index) ? { shBlushAmount: this.coverAmount } : {});
           shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX_DECLARATIONS}`)
             .replace('#include <displacementmap_vertex>', '#include <displacementmap_vertex>\nvShBlushHead = (shBlushMeshToHead * vec4(transformed, 1.0)).xyz;');
           shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${FRAGMENT_DECLARATIONS}`)
@@ -465,17 +477,18 @@ export class ProceduralBlush {
     this.update(this.amount, this.size);
   }
 
-  update(amount: number, size: number, _camera?: Camera): void {
+  update(amount: number, size: number, _camera?: Camera, overCovers = false): void {
     if (this.disposed) return;
+    this.overCovers = overCovers;
     this.amount = Number.isFinite(amount) ? clamp(amount, 0, 1) : 0; this.size = Number.isFinite(size) ? clamp(size, 0, 100) : 0;
-    this.uniforms.shBlushAmount.value = this.capability && this.size > 0 ? this.amount : 0;
+    this.show(this.capability && this.size > 0 ? this.amount : 0);
     this.uniforms.shBlushRadius.value.set(this.anchors.eyeDistance * 0.3 * this.size / 50, this.anchors.eyeDistance * 0.17 * this.size / 50);
     this.group.visible = this.uniforms.shBlushAmount.value > 0;
   }
 
   getState(): ProceduralBlushState {
     return { supported: this.supported, reason: this.explanation, materialIndices: this.attachments.map(value => value.index), materialNames: this.attachments.map(value => value.source.name),
-      amount: this.uniforms.shBlushAmount.value, size: this.size, attached: this.mesh.onBeforeRender === this.renderHook && this.attachments.length > 0 && !this.disposed, compiled: this.compiled.size };
+      amount: this.uniforms.shBlushAmount.value, overCovers: this.coverAmount.value, size: this.size, attached: this.mesh.onBeforeRender === this.renderHook && this.attachments.length > 0 && !this.disposed, compiled: this.compiled.size };
   }
 
   private restoreMaterials(): void {
@@ -492,7 +505,7 @@ export class ProceduralBlush {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true; this.group.visible = false; this.group.removeFromParent();
-    this.uniforms.shBlushAmount.value = 0; this.restoreMaterials();
+    this.show(0); this.restoreMaterials();
     if (this.mesh.onBeforeRender === this.renderHook) this.mesh.onBeforeRender = this.previousRender;
   }
 }

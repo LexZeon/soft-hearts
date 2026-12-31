@@ -62,7 +62,7 @@ function host() {
     // no-pet-ok: the wiring's own name for her companion window (needs.pet)
     exiting: false, store: {}, pet: { getBounds: () => ({}) }, companion: { mood: { get: () => ({ token: 'mood-a' }) } },
     pending: new Map([['reply-1', { kind: 'chat', controller: chat }]]),
-    speechScope: () => 'conv-1', onScreen: () => true, screen: { getDisplayMatching: () => ({ id: 7 }) }, awayVision: createAwayVision(),
+    speechScope: () => 'conv-1', onScreen: () => true, screen: { getDisplayMatching: () => ({ id: 7 }) }, awayVision: createAwayVision(), screenFrom: (display: number | null) => display,
     media, visionContextKey, visionContextChange, cameraImagesRevoked, callGlancesRevoked,
     waitsForHer: (what: 'sight-off') => gate.waitsFor(what),
     proactiveSpeechGate: { setScope() {} }, refreshVisualSelfContext() {}, screenSnapshots: snapshots,
@@ -193,7 +193,7 @@ test('what still clears the page: another conversation or window (a switch of co
 
 test('the host session: 「发图片」 and 屏幕共享 going off in the middle of a turn neither end nor replace it; the next turn is told she cannot see', async t => {
   const claude = await fakeClaudeStream();
-  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
+  const chat = new PersistentClaudeChat({ enabled: true, binary: async () => process.execPath, firstResponseTimeoutMs: 180_000, binaryArgs: [claude.script], provider: () => ({ kind: 'claude', model: 'haiku' }),
     chattedBefore: () => true, interruptGraceMs: 300, log: () => {} });
   t.after(async () => { chat.dispose(); await claude.cleanup(); });
   const policy: CameraPolicy = { mode: () => 'share', blocked: () => 'needs-component' };

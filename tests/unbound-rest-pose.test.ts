@@ -22,6 +22,7 @@ import { StageMotionRetarget } from '../src/actions/motion-retarget';
 import { StageModelProfile } from '../src/stage/model-profile';
 import { STAND_VMD, TRACKED } from './helpers/unbound-gene';
 import { loadPublicGeneForTargets } from './public-gene-fixture';
+import { until } from './helpers/until';
 
 const REST = 'mmd-asset://bundled/stand.vmd';
 const DEG = 180 / Math.PI;
@@ -69,7 +70,7 @@ async function sceneFrom(settings: AppSettings, restPose?: () => Promise<string 
     restored: () => {}, publish: () => {}, readyTimeoutMs: 600_000,
   });
   host.apply({ active: true });
-  for (let i = 0; i < 20 && !windows.length; i++) await new Promise(resolve => setTimeout(resolve, 0));
+  await until(() => windows.length);
   const win = windows[0]!;
   const scene = await handlers.get(UNBOUND_REQUESTS.getScene)!(win.event()) as UnboundScene;
   host.quit();

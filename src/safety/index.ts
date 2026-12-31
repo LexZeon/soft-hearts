@@ -13,5 +13,7 @@ export { claudeTasksOffered, watchClaudeTasks } from './claude-task-gate';
 export { mountCrisisRegionSelect, SafetyCard } from './SafetyCard';
 // Developer test command notes.
 export { TestCommandNotes } from './TestCommandNotes';
+// The banner for a link to the user's own agent that needs the user (2026-12-21).
+export { ChannelLinkNotice } from './ChannelLinkNotice';
 // Overhaul step 7 一部分关了: the control window's banner and its greyed switches.
 export { PART_SWITCH_ELEMENTS, PartHealthNotice } from './PartHealthNotice';

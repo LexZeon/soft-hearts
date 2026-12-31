@@ -17,9 +17,11 @@
  *  - 2026-11-27 (docs/claude/2026-11-27-model-checkup-not-saved.md): the model check-up cache, the read and its one save (getModelProfile,
  *    saveModelProfile), which the old stage in this window made on every model load. The host keys both by the CURRENT model's content
  *    hash and refuses a save for any other key; the profile holds part names and measured numbers, never a path.
+ *  - 2026-12-06 (I-281 step 2): the current model's check-up record (getModelCapabilities), a read the wiring already makes in both
+ *    windows: its 闭眼修整 choice decides, while a model loads, whether a blink that sinks far past shut is redrawn.
  * Music (batch 6) needs nothing here: its samples come from the wiring, and only while the user's own 和她一起听 switch is on.
  */
-import type { HerLifeMotionResource, ModelProfileCacheView, SoftReport } from '../../../shared/stage';
+import type { HerLifeMotionResource, ModelCapabilityView, ModelProfileCacheView, SoftReport } from '../../../shared/stage';
 import type { AssetRef } from '../../../shared/foundation/settings';
 import type { BehaviorMotionResource, BodyMotionPlan, BodyMotionResource, BodyStageObservation, ChatGestureResource, HerActionOutcome,
   HerActionResource } from '../../../shared/actions';
@@ -47,6 +49,8 @@ export interface WindowStageHost {
   getModelProfile?(): Promise<ModelProfileCacheView>;
   /** 2026-11-27: hands the host the check-up built on load, once per model (src/stage/model-profile-save.ts); false: refused. */
   saveModelProfile?(modelKey: string, profile: unknown): Promise<boolean>;
+  /** I-281 step 2: the current model's check-up record (its 闭眼修整 choice is read while a model loads). Both window ports have it. */
+  getModelCapabilities?(): Promise<ModelCapabilityView>;
   /**
    * 2026-12-01 (docs/claude/2026-12-01-deform-page.md): what the soft layer can do on this model, for the 「软软的」 page (a closed report the host
    * checks whole: which tool can be used and why not, what a frame costs); the answer says whether a page asked lately. Only the companion window's
@@ -57,7 +61,7 @@ export interface WindowStageHost {
 /** Every method the engine may call, by name. */
 export const WINDOW_STAGE_HOST_METHODS: readonly (keyof WindowStageHost)[] = Object.freeze(['isBehaviorModelSupported', 'resolveChatGesture',
   'resolveHerAction', 'reportHerAction', 'getBehaviorBodyPlan', 'resolveBehaviorBody', 'resolveBehaviorMotion', 'resolveHerLifeMotion', 'getRestStand',
-  'getModelProfile', 'saveModelProfile', 'reportSoft']);
+  'getModelProfile', 'saveModelProfile', 'getModelCapabilities', 'reportSoft']);
 
 /** Picks the engine's port out of the companion window's preload: a new object with the allowed methods only, each bound. */
 export function windowStageHost(desktop: WindowStageHost): WindowStageHost {
@@ -73,6 +77,7 @@ export function windowStageHost(desktop: WindowStageHost): WindowStageHost {
     getRestStand: async () => (await desktop.getRestStand?.()) ?? null,
     getModelProfile: () => desktop.getModelProfile!(),
     saveModelProfile: (modelKey: string, profile: unknown) => desktop.saveModelProfile!(modelKey, profile),
+    getModelCapabilities: () => desktop.getModelCapabilities!(),
     reportSoft: (report: SoftReport) => desktop.reportSoft ? desktop.reportSoft(report) : Promise.resolve(false),
   });
 }

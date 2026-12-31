@@ -1,4 +1,12 @@
 /** Deterministic experimental Gene rules. All time inputs are Unix milliseconds. */
+import { hurtAfterEvent, hurtHeld, type HurtLedger, type HurtView } from './mood-hurt';
+import { moodLabelOf, MOOD_LABEL_THRESHOLDS } from './mood-label';
+import { moodLevel } from './mood-level';
+import { easeLonging, moveLonging } from './mood-longing';
+import { standingReason } from './mood-reason';
+import { MOOD_KEPT } from './mood-saved';
+import { WANTS_KINDS, wantsAfterEvent, wantsAfterHug, wantsView, type WantsKind, type WantsLedger, type WantsView } from './mood-wants';
+import { chargeTouchAnswer, recentTouchAnswers, refundTouchAnswer, touchAnswerFull, type TouchAnswerCap, type TouchAnswerLedger } from './mood-touch-answer';
 export const MOOD_CHANNELS = ["D", "O", "E", "N", "C"] as const;
 export type MoodChannel = (typeof MOOD_CHANNELS)[number];
 export type MoodValues = Record<MoodChannel, number>;
@@ -10,35 +18,7 @@ export type MoodTendency = "playful" | "close" | "comfortable" | "cautious";
 export type MoodLabel = "calm" | "close" | "content" | "happy" | "excited" | "concerned" | "disappointed" | "upset" | "longing" | "sad" | "relieved" | "tense-expectation" | "afraid";
 /** Every label, in order: the one list validation reads (I-076 added "afraid" 害怕). */
 export const MOOD_LABEL_IDS: readonly MoodLabel[] = Object.freeze(["calm", "close", "content", "happy", "excited", "concerned", "disappointed", "upset", "longing", "sad", "relieved", "tense-expectation", "afraid"]);
-/**
- * The label rules' thresholds, in "level" (moodLevel): 50 = exactly at the card's baseline, 60 = a fifth of the way from the baseline
- * up to 100, 40 = a fifth of the way down to 0. The single source: getMoodSnapshot reads them, and shared/foundation/mood-guide.ts writes the
- * models' explanation from them, so the two never drift. `min` is "at least", `max` "at most", `below` "less than".
- */
-export const MOOD_LABEL_THRESHOLDS = Object.freeze({
-  /** C and N both high: 担心 (and, with a cause, 不满 / 紧张期待). */
-  tension: Object.freeze({ min: Object.freeze({ C: 60, N: 60 }) }),
-  /** With tension in a positive moment: 紧张期待. */
-  tenseExpectation: Object.freeze({ min: Object.freeze({ D: 75 }) }),
-  /** I-076 害怕: only with a frightening cause (context "fright"); without one the same numbers read as they always did. */
-  afraid: Object.freeze({ min: Object.freeze({ N: 53, C: 53 }), max: Object.freeze({ E: 48 }) }),
-  /** With a let-down (context "disappointment"): 失落. */
-  disappointed: Object.freeze({ max: Object.freeze({ D: 40 }) }),
-  /** In a positive moment: 兴奋. */
-  excited: Object.freeze({ min: Object.freeze({ D: 75, N: 60 }) }),
-  /** In a positive moment: 愉快. */
-  happy: Object.freeze({ min: Object.freeze({ D: 60, E: 55 }) }),
-  /** 亲近 (C must stay below its number). */
-  close: Object.freeze({ min: Object.freeze({ O: 60, E: 50 }), below: Object.freeze({ C: 60 }) }),
-  /** 满足. */
-  content: Object.freeze({ min: Object.freeze({ E: 60 }), max: Object.freeze({ N: 55, C: 50 }) }),
-});
-/** One channel's level as the label rules read it (see MOOD_LABEL_THRESHOLDS); `evidence` is the card's evidence.level. */
-export function moodLevel(value: number, baseline: number, evidence = 1): number {
-  const difference = value - baseline;
-  const normalized = difference / (difference >= 0 ? 100 - baseline : baseline);
-  return 50 + 50 * normalized * evidence;
-}
+export { moodLevel, MOOD_LABEL_THRESHOLDS };
 export type MoodAttention = "look" | "motion" | "speech";
 /** Host-issued identity of an accepted final audio observation, never a renderer request. */
 export interface AmbientSpeechObservation { kind: 'ambient'; sessionId: string; observationId: string }
@@ -70,7 +50,9 @@ export type MoodEvent =
   | { type: "rua"; id: string; effectiveMs: number; reason?: string }
   | { type: "food"; id: string; reason?: string }
   | { type: "chat"; id: string; delta?: Partial<MoodValues>; context?: MoodContext; topic?: string; reason?: string }
-  | { type: "appraisal"; id: string; responseTo: string; delta: Partial<MoodValues>; context?: MoodContext; topic?: string; reason?: string }
+  | { type: "appraisal"; id: string; responseTo: string; delta: Partial<MoodValues>; context?: MoodContext; topic?: string; reason?: string;
+      /** I-312 (mood-wants.ts): the word she chose for herself, and whether 更真实的情绪 is on for her. */
+      wants?: WantsKind; wantsMore?: true }
   | { type: "phase"; id: string; phase: MoodPhase }
   | { type: "attention"; id: string; kind: MoodAttention; source?: AmbientSpeechObservation; claimed?: ClaimedAttention; force?: true;
       /**
@@ -83,8 +65,9 @@ export type MoodEvent =
        * 'capped' (the companion window): every interval and cap holds, like a welcome. 'free' (Unbound: "unbound默认不设claude请求上限"): only
        * the hard state holds (idle, no cue showing, no reunion); the interval and the hourly cap are not applied. Both are counted as
        * speech like any other (lastSpeechAt, speechTimes, unanswered).
+       * `answer` (2026-12-21): this is her answer to a touch: not counted as that, and capped by its own count (mood-touch-answer.ts).
        */
-      touch?: 'capped' | 'free' };
+      touch?: 'capped' | 'free'; answer?: TouchAnswerCap };
 /**
  * An attention opportunity the host already accepted (and charged) as cue `id`, then handed to the
  * inner loop. A look or small motion that realizes it skips the boredom threshold but still counts
@@ -96,8 +79,12 @@ export const CLAIMED_ATTENTION_MS = 120_000;
 
 interface FreshnessState { doses: number; lastEventAt: number; recoveredAt: number }
 interface TrendSample { at: number; delta: MoodValues; id: string; context: MoodContext }
-export interface MoodCue { id: string; kind: "satisfied" | "reunion" | "look" | "motion" | "speech"; at: number; until: number; source?: AmbientSpeechObservation }
-export interface MoodState {
+export interface MoodCue { id: string; kind: "satisfied" | "reunion" | "look" | "motion" | "speech"; at: number; until: number; source?: AmbientSpeechObservation;
+  /** An answer to a touch may start while she still shows what a touch just gave her ('satisfied'): that show goes on under this cue (shownMoodCue). */
+  under?: MoodCue }
+/** What of her cue is shown: the 'satisfied' look going on under a touch's speech cue, else the cue itself. */
+export const shownMoodCue = (cue: MoodCue | null): MoodCue | null => cue?.under ?? cue;
+export interface MoodState extends TouchAnswerLedger, HurtLedger, WantsLedger {
   version: 1;
   values: MoodValues;
   updatedAt: number;
@@ -106,9 +93,9 @@ export interface MoodState {
   boredom: number;
   longing: number;
   /**
-   * I-085: longing eased by seeing the user there (her own look through the camera), in M points. It is
-   * subtracted from the time-based longing and never makes it negative; a real interaction resets it with longing itself. Seeing is
-   * not an interaction: lastInteractionAt and boredom stay, so it does not stop her from speaking first. Absent: 0 (older states).
+   * I-085: longing eased by seeing the user there (her own look through the camera), in M points
+   * (mood-longing.ts); a real interaction resets it with longing itself. Seeing is not an interaction: lastInteractionAt and
+   * boredom stay, so it does not stop her from speaking first. Absent: 0 (older states).
    */
   longingEase?: number;
   freshness: Record<string, FreshnessState>;
@@ -118,7 +105,7 @@ export interface MoodState {
   appraisedChatIds: string[];
   phase: MoodPhase;
   lastRuaAt: number | null;
-  reason: { text: string; at: number; context: MoodContext; eventId: string } | null;
+  reason: { text: string; at: number; context: MoodContext; eventId: string; /** The text is not to be written, also when 「允许记录」 is on again (electron/mood/worry-kept.ts). Never in the file. */ textUnkept?: true } | null;
   reunion: { id: string; at: number; longing: number; crying: boolean } | null;
   cue: MoodCue | null;
   lastCryingAt: number | null;
@@ -139,9 +126,12 @@ export interface MoodSnapshot {
   boredom: number;
   longing: number;
   primary: MoodLabel;
+  /** Only while `primary` is longing or sad: the label her other numbers give (mood-label.ts). How close she comes and how much she looks at you read this one. */
+  under?: MoodLabel;
   companion: MoodTendency | "wistful" | null;
   tendencies: Record<MoodTendency, number>;
   phase: MoodPhase;
+  /** What her mood comes from now; '' when nothing (mood-reason.ts). */
   reason: string;
   lastInteractionAt: number | null;
   reunion: MoodState["reunion"];
@@ -152,15 +142,16 @@ export interface MoodSnapshot {
   context: MoodContext;
   event: MoodEventSnapshot | null;
   blush: MoodBlushSnapshot | null;
+  /** I-263: what she is still upset about (switch off by default: absent). */
+  hurt?: HurtView;
+  /** I-312: what she wants of you now, by her own word (mood-wants.ts). */
+  wants?: WantsView;
 }
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const MAX_IDS = 256;
 const MAX_TRENDS = 128;
-const MAX_SOURCES = 32;
-const MAX_DOSES = 64;
 const values = (n = 0): MoodValues => ({ D: n, O: n, E: n, N: n, C: n });
 const clamp = (n: number, low = 0, high = 100) => Math.min(high, Math.max(low, n));
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -289,7 +280,7 @@ function copy(state: MoodState): MoodState { return structuredClone(state); }
 function depthCap(p: MoodParameters) {
   if (p.freshness.retention === 1 || p.freshness.floor === 1) return 1;
   if (p.freshness.retention === 0) return 1;
-  return Math.min(MAX_DOSES, p.freshness.floor === 0 ? MAX_DOSES : Math.ceil(Math.log(p.freshness.floor) / Math.log(p.freshness.retention)));
+  return Math.min(MOOD_KEPT.doses, p.freshness.floor === 0 ? MOOD_KEPT.doses : Math.ceil(Math.log(p.freshness.floor) / Math.log(p.freshness.retention)));
 }
 
 /** Recovery, source freshness, B and M are independent of renderer frame rate. */
@@ -314,8 +305,7 @@ export function advanceMood(state: MoodState, now: number, options: { online: bo
     next.reunion = null;
     next.blushCue = null;
   }
-  next.longing = next.lastInteractionAt === null ? 0
-    : clamp(Math.max(0, now - next.lastInteractionAt - p.longing.graceMs) / HOUR * p.longing.perHour - (next.longingEase ?? 0));
+  moveLonging(next, state.updatedAt, now, p);
   for (const [source, freshness] of Object.entries(next.freshness)) {
     const recoveryMs = source === "rua" ? p.freshness.ruaMs : source === "food" ? p.freshness.foodMs : p.freshness.chatMs;
     const recovering = Math.max(0, now - Math.max(freshness.recoveredAt, freshness.lastEventAt + p.freshness.quietMs));
@@ -323,8 +313,10 @@ export function advanceMood(state: MoodState, now: number, options: { online: bo
     freshness.recoveredAt = now;
   }
   next.trend = next.trend.filter(sample => sample.at > now - p.fastWindowMs).slice(-MAX_TRENDS);
-  next.speechTimes = next.speechTimes.filter(at => at > now - HOUR && at <= now).slice(-30);
-  if (next.cue && next.cue.until <= now) next.cue = null;
+  next.speechTimes = next.speechTimes.filter(at => at > now - HOUR && at <= now).slice(-MOOD_KEPT.hour);
+  if (next.touchAnswers) next.touchAnswers = recentTouchAnswers(next.touchAnswers, now);
+  if (next.cue?.under && next.cue.under.until <= now) delete next.cue.under;
+  if (next.cue && next.cue.until <= now) next.cue = next.cue.under ?? null;
   if (next.reunion && next.reunion.at + p.interaction.reunionMs <= now) next.reunion = null;
   const blush = p.blush ?? DEFAULT_MOOD_PARAMETERS.blush;
   if (next.blushCue && (next.blushCue.until <= now || !blush.enabled || blush.intensity === 0)) next.blushCue = null;
@@ -364,6 +356,7 @@ function validEvent(event: MoodEvent) {
   } else if (event.type === "chat" || event.type === "appraisal") {
     if (event.type === "appraisal" && (typeof event.responseTo !== "string" || !event.responseTo || event.responseTo.length > 160)) throw new Error("Invalid appraisal source");
     if (event.context !== undefined && !MOOD_CONTEXTS.includes(event.context)) throw new Error("Invalid mood context");
+    if (event.type === "appraisal" && event.wants !== undefined && !WANTS_KINDS.includes(event.wants)) throw new Error("Invalid wants");
     if (event.topic !== undefined && (typeof event.topic !== "string" || event.topic.length > 80)) throw new Error("Invalid mood topic");
     if (event.delta !== undefined) {
       if (!event.delta || typeof event.delta !== "object" || Array.isArray(event.delta)) throw new Error("Invalid mood delta");
@@ -391,9 +384,9 @@ function doseGain(state: MoodState, source: string, amount: number, now: number,
   }
   state.freshness[source] = { doses: Math.min(depthCap(p), progress), lastEventAt: now, recoveredAt: now };
   const sources = Object.keys(state.freshness);
-  if (sources.length > MAX_SOURCES) {
+  if (sources.length > MOOD_KEPT.sources) {
     const evictable = sources.filter(key => key !== "rua" && key !== "food" && key !== source).sort((a, b) => state.freshness[a].lastEventAt - state.freshness[b].lastEventAt);
-    for (const key of evictable.slice(0, sources.length - MAX_SOURCES)) delete state.freshness[key];
+    for (const key of evictable.slice(0, sources.length - MOOD_KEPT.sources)) delete state.freshness[key];
   }
   return gain;
 }
@@ -474,10 +467,10 @@ export function applyMoodEvent(state: MoodState, event: MoodEvent, now: number, 
   if (next.recentEventIds.includes(event.id)) return next;
   // A readiness attempt that fails the existing limits has not consumed an event.
   if (event.type === 'attention' && event.source && !attentionAllowed(next, event.kind, now, p, true, stretch)) return next;
-  next.recentEventIds = [...next.recentEventIds, event.id].slice(-MAX_IDS);
+  next.recentEventIds = [...next.recentEventIds, event.id].slice(-MOOD_KEPT.ids);
   if (event.type === "appraisal") {
     if (next.recentChatIds.at(-1) !== event.responseTo || next.appraisedChatIds.includes(event.responseTo)) return next;
-    next.appraisedChatIds = [...next.appraisedChatIds, event.responseTo].slice(-64);
+    next.appraisedChatIds = [...next.appraisedChatIds, event.responseTo].slice(-MOOD_KEPT.chats);
   }
   if (event.type === "phase") {
     if (event.phase !== "rua" && event.phase !== "cheek") next.lastRuaAt = null;
@@ -487,15 +480,16 @@ export function applyMoodEvent(state: MoodState, event: MoodEvent, now: number, 
   if (event.type === "attention") {
     if (event.claimed ? !claimedAttentionAllowed(next, event.kind, event.claimed, now, p)
       : event.force ? !forcedAttentionAllowed(next, event.kind, p)
-        : event.touch === 'free' ? !touchAttentionAllowed(next)
-          : !attentionAllowed(next, event.kind, now, p, !!event.source || event.welcome === true || event.touch === 'capped', stretch)) return next;
-    next.cue = { id: event.id, kind: event.kind, at: now, until: now + p.interaction.attentionMs,
+        : event.touch ? touchAttentionBlock(next, event.touch, now, p, stretch, event.answer) !== null
+          : !attentionAllowed(next, event.kind, now, p, !!event.source || event.welcome === true, stretch)) return next;
+    next.cue = { id: event.id, kind: event.kind, at: now, until: now + p.interaction.attentionMs, ...(event.touch && next.cue ? { under: next.cue } : {}),
       ...(event.source ? { source: validateAmbientSpeechObservation(event.source) } : {}) };
     if (event.kind === "look") next.lastLookAt = now;
     if (event.kind === "motion") next.lastMotionAt = now;
-    if (event.kind === "speech") {
+    if (event.answer) chargeTouchAnswer(next, now, event.touch === 'capped'); // an answer to a touch: its own count only
+    else if (event.kind === "speech") {
       next.lastSpeechAt = now;
-      next.speechTimes.push(now);
+      next.speechTimes = [...next.speechTimes, now].slice(-MOOD_KEPT.hour);
       next.unansweredSpeech++;
     }
     return next;
@@ -533,8 +527,8 @@ export function applyMoodEvent(state: MoodState, event: MoodEvent, now: number, 
     for (const c of MOOD_CHANNELS) delta[c] = (event.delta?.[c] ?? 0) * gain;
     if (event.type === "chat") {
       next.boredom = clamp(next.boredom - p.interaction.chatBoredomRelief);
-      next.recentChatIds = [...next.recentChatIds, event.id].slice(-64);
-      if (event.delta !== undefined) next.appraisedChatIds = [...next.appraisedChatIds, event.id].slice(-64);
+      next.recentChatIds = [...next.recentChatIds, event.id].slice(-MOOD_KEPT.chats);
+      if (event.delta !== undefined) next.appraisedChatIds = [...next.appraisedChatIds, event.id].slice(-MOOD_KEPT.chats);
     }
     context = event.context ?? "neutral";
     reason = event.reason ?? "收到用户回应";
@@ -552,7 +546,7 @@ export function applyMoodEvent(state: MoodState, event: MoodEvent, now: number, 
   next.reason = { text: reason, at: now, context, eventId: event.id };
   if (event.type !== "appraisal") noteResponse(next, event.id, now, p, animate);
   maybeBlush(next, event, applied, previousO, now, p);
-  return next;
+  return wantsAfterEvent(hurtAfterEvent(next, event, applied, now, p), event, now, p);
 }
 
 /**
@@ -565,7 +559,7 @@ export function applyMoodEvent(state: MoodState, event: MoodEvent, now: number, 
  * `keepReason` (心情第二批, shared/foundation/mood-moments.ts): an after-effect of something that already set her reason (a blush after warm
  * words, a reply without a usable tail, a keepsake said out): the numbers and the trend move, the reason and its context stay.
  */
-export function applyMoodLift(state: MoodState, lift: { id: string; delta: Partial<MoodValues>; reason: string; relief?: number; context?: MoodContext; keepReason?: boolean; longingEase?: number }, now: number, p: MoodParameters = DEFAULT_MOOD_PARAMETERS): MoodState {
+export function applyMoodLift(state: MoodState, lift: { id: string; delta: Partial<MoodValues>; reason: string; relief?: number; context?: MoodContext; keepReason?: boolean; longingEase?: number; boredomEase?: number; hurt?: boolean; hug?: boolean }, now: number, p: MoodParameters = DEFAULT_MOOD_PARAMETERS): MoodState {
   if (!lift || typeof lift.id !== "string" || !lift.id.trim() || lift.id.length > 160) throw new Error("Invalid mood lift id");
   if (lift.context !== undefined && !MOOD_CONTEXTS.includes(lift.context)) throw new Error("Invalid mood lift context");
   if (typeof lift.reason !== "string" || lift.reason.length > 200) throw new Error("Invalid mood lift reason");
@@ -575,7 +569,7 @@ export function applyMoodLift(state: MoodState, lift: { id: string; delta: Parti
   const next = advanceMood(state, now, { online: true }, p);
   now = next.updatedAt;
   if (next.recentEventIds.includes(lift.id)) return next;
-  next.recentEventIds = [...next.recentEventIds, lift.id].slice(-MAX_IDS);
+  next.recentEventIds = [...next.recentEventIds, lift.id].slice(-MOOD_KEPT.ids);
   const applied = values();
   for (const c of MOOD_CHANNELS) {
     const updated = inject(next.values[c], (lift.delta[c] ?? 0) * p.sensitivity[c], p.baseline[c]);
@@ -588,17 +582,15 @@ export function applyMoodLift(state: MoodState, lift: { id: string; delta: Parti
   next.trend.push({ at: now, delta: applied, id: lift.id, context: lift.keepReason === true ? "neutral" : context });
   next.trend = next.trend.slice(-MAX_TRENDS);
   if (lift.keepReason !== true) next.reason = { text: lift.reason, at: now, context, eventId: lift.id };
-  // I-085: seeing the user there eases her longing a little (see MoodState.longingEase). Capped at the longing she has now, so it is
-  // never stored up against the future; only after a real interaction has ever happened (before it there is no longing to ease).
-  if (lift.longingEase !== undefined && finite(lift.longingEase) && lift.longingEase > 0 && next.lastInteractionAt !== null) {
-    const raw = next.longing + (next.longingEase ?? 0);
-    next.longingEase = Math.min(raw, (next.longingEase ?? 0) + lift.longingEase);
-    next.longing = clamp(Math.max(0, raw - next.longingEase));
-  }
+  if (finite(lift.boredomEase) && lift.boredomEase! > 0) next.boredom = clamp(next.boredom - lift.boredomEase!); // I-306: your click or pull
+  easeLonging(next, lift.longingEase); // I-085: seeing the user there eases her longing a little
   // 释然 after being left unanswered (L4): the label "relieved" for the reunion window, with no tears and no reply cue. Never over a
   // real reunion (a long absence: the real one is made by the reply itself) and never over an existing one.
   if (lift.relief !== undefined && !next.reunion && next.longing < p.longing.longingAt)
     next.reunion = { id: lift.id, at: now, longing: 20 + 30 * lift.relief, crying: false };
+  // The words of a message that hurt, read late (electron/brain/speak-only/second-read.ts): remembered like one her own note brought.
+  if (lift.hurt === true && lift.context) return hurtAfterEvent(next, { type: 'appraisal', id: lift.id, responseTo: lift.id, delta: lift.delta, context: lift.context, reason: lift.reason }, applied, now, p);
+  if (lift.hug === true) return wantsAfterHug(next, now, p); // I-312: held, she lets go of it
   return next;
 }
 
@@ -623,9 +615,21 @@ function attentionAllowed(state: MoodState, kind: MoodAttention, now: number, p:
     && (state.lastSpeechAt === null || now - state.lastSpeechAt >= stretch(p.frequency.speechIntervalMs, state.unansweredSpeech, p.frequency.speechWithoutReply));
 }
 
-/** I-136 in Unbound: she answers a touch with no request cap; only the hard state holds (idle, no cue showing, no reunion). */
-function touchAttentionAllowed(state: MoodState) {
-  return state.phase === "idle" && !state.cue && !state.reunion;
+/** Why a touch cannot be answered right now, in her mood's own words: the hand is still on her, her reunion, another cue, or her speech caps. */
+export type TouchAttentionBlock = 'contact' | 'reunion' | 'cue' | 'cap' | 'touch-cap';
+/**
+ * I-136: may she answer a touch now? The hard state always holds (idle, no reunion, no other cue showing); 'capped' (the companion window) adds the
+ * speech interval and the hourly cap, 'free' (Unbound) does not. The 'satisfied' look is no block: every pinch gives her that look for 4 s and
+ * she decides 1.2 s after it, so it refused every answer to a pinch (2026-12-21).
+ */
+export function touchAttentionBlock(state: MoodState, mode: 'capped' | 'free', now: number, p: MoodParameters = DEFAULT_MOOD_PARAMETERS, stretch: SpeechIntervalStretch = KEEP_SPEECH_INTERVAL, answer?: TouchAnswerCap): TouchAttentionBlock | null {
+  if (state.phase !== "idle") return 'contact';
+  if (state.reunion) return 'reunion';
+  if (state.cue && state.cue.kind !== 'satisfied') return 'cue';
+  if (mode !== 'capped') return null;
+  // An answer to a touch: the card may still switch her speech off; else only the answers' own count (mood-touch-answer.ts).
+  if (answer) return !(p.frequency.speechPerHour > 0 && p.frequency.speechWithoutReply > 0) ? 'cap' : touchAnswerFull(state, answer, now) ? 'touch-cap' : null;
+  return !attentionAllowed({ ...state, cue: null }, 'speech', now, p, true, stretch) ? 'cap' : null;
 }
 
 /**
@@ -649,7 +653,7 @@ function claimedAttentionAllowed(state: MoodState, kind: MoodAttention, claimed:
   if (kind === "speech" || state.phase !== "idle" || state.reunion) return false;
   if (state.cue && state.cue.id !== claimed.id) return false;
   if (claimed.at > now || now - claimed.at > CLAIMED_ATTENTION_MS) return false;
-  if ((claimed.kind === "motion" ? state.lastMotionAt : state.lastSpeechAt) !== claimed.at) return false;
+  if ((claimed.kind === "motion" ? state.lastMotionAt : state.lastSpeechAt) !== claimed.at && !(claimed.kind === 'speech' && state.touchCueAt === claimed.at)) return false;
   if (kind === claimed.kind) return true;
   const last = kind === "look" ? state.lastLookAt : state.lastMotionAt;
   return last === null || now - last >= p.frequency.motionIntervalMs;
@@ -662,10 +666,11 @@ function claimedAttentionAllowed(state: MoodState, kind: MoodAttention, claimed:
  */
 export function releaseUnspokenSpeech(state: MoodState, claimed: Pick<ClaimedAttention, "id" | "at">): MoodState {
   const next = copy(state);
-  if (!claimed || !finite(claimed.at) || next.lastSpeechAt !== claimed.at) return next;
+  if (!claimed || !finite(claimed.at) || refundTouchAnswer(next, claimed.at)) return next;
   const index = next.speechTimes.lastIndexOf(claimed.at);
-  if (index < 0) return next;
-  next.speechTimes.splice(index, 1);
+  // Not in the hour's list: given back already, or (held over an hour, and it was never the latest one) dropped from it while still counted unanswered.
+  if (index < 0 && !(next.updatedAt - claimed.at >= HOUR && next.lastSpeechAt !== claimed.at)) return next;
+  if (index >= 0) next.speechTimes.splice(index, 1);
   if (next.unansweredSpeech > 0 && (next.lastInteractionAt === null || next.lastInteractionAt < claimed.at)) next.unansweredSpeech--;
   return next;
 }
@@ -688,6 +693,8 @@ export function getMoodAttentionCandidate(state: MoodState, now = state.updatedA
 export function getMoodSnapshot(state: MoodState, now = state.updatedAt, p: MoodParameters = DEFAULT_MOOD_PARAMETERS, stretch: SpeechIntervalStretch = KEEP_SPEECH_INTERVAL): MoodSnapshot {
   requireTime(now);
   now = Math.max(now, state.updatedAt);
+  const upsetting = hurtHeld(state, now, p), wants = wantsView(state, now);
+  state = upsetting.state;
   const trend = values();
   for (const sample of state.trend) if (sample.at > now - p.fastWindowMs && sample.at <= now) for (const c of MOOD_CHANNELS) trend[c] += sample.delta[c];
   const fast = {} as MoodSnapshot["fast"];
@@ -699,7 +706,7 @@ export function getMoodSnapshot(state: MoodState, now = state.updatedAt, p: Mood
     level[c] = moodLevel(state.values[c], p.baseline[c], p.evidence.level);
     rising[c] = Math.max(0, trend[c] / p.fastThreshold) * p.evidence.trend;
   }
-  const cue = state.cue && state.cue.until > now ? { ...state.cue, ...(state.cue.source ? { source: { ...state.cue.source } } : {}) } : null;
+  const cue = state.cue && state.cue.until > now ? structuredClone(state.cue) : null;
   const reunion = state.reunion && state.reunion.at + p.interaction.reunionMs > now ? { ...state.reunion } : null;
   const context = state.reason && now - state.reason.at <= Math.max(30_000, p.interaction.afterglowMs) ? state.reason.context : "neutral";
   const supportive = context === "positive" || context === "support" || (context === "neutral" && cue?.kind === "satisfied");
@@ -710,21 +717,7 @@ export function getMoodSnapshot(state: MoodState, now = state.updatedAt, p: Mood
     comfortable: (positive("E") + 0.25 * rising.E) * p.weights.comfortable,
     cautious: Math.min(positive("C"), positive("N")) * p.weights.cautious,
   };
-  const T = MOOD_LABEL_THRESHOLDS, tense = level.C >= T.tension.min.C && level.N >= T.tension.min.N;
-  let primary: MoodLabel = "calm";
-  if (context === "concern") primary = "concerned";
-  else if (context === "offense" && tense) primary = "upset";
-  // I-076 (user chose A): 害怕 needs a frightening cause; N and C up, E down. Comfort (E up, C down) or a new moment ends it.
-  else if (context === "fright" && level.N >= T.afraid.min.N && level.C >= T.afraid.min.C && level.E <= T.afraid.max.E) primary = "afraid";
-  else if (context === "disappointment" && level.D <= T.disappointed.max.D) primary = "disappointed";
-  else if (tense) primary = supportive && level.D >= T.tenseExpectation.min.D ? "tense-expectation" : "concerned";
-  else if (reunion) primary = "relieved";
-  else if (state.longing >= p.longing.sadAt && state.longing > 0) primary = "sad";
-  else if (state.longing >= p.longing.longingAt && state.longing > 0) primary = "longing";
-  else if (supportive && level.D >= T.excited.min.D && level.N >= T.excited.min.N) primary = "excited";
-  else if (supportive && level.D >= T.happy.min.D && level.E >= T.happy.min.E) primary = "happy";
-  else if (level.O >= T.close.min.O && level.E >= T.close.min.E && level.C < T.close.below.C) primary = "close";
-  else if (level.E >= T.content.min.E && level.N <= T.content.max.N && level.C <= T.content.max.C) primary = "content";
+  const { primary, under } = moodLabelOf({ level, context, supportive, reunion: !!reunion, longing: state.longing, longingAt: p.longing.longingAt, sadAt: p.longing.sadAt });
   // A meaningful event still gets a small confirmation even near saturation/zero style weights.
   const sorted = (Object.entries(tendencies) as [MoodTendency, number][]).sort((a, b) => b[1] - a[1]);
   const companion: MoodSnapshot["companion"] = reunion && reunion.longing >= p.longing.sadAt
@@ -736,10 +729,10 @@ export function getMoodSnapshot(state: MoodState, now = state.updatedAt, p: Mood
   const blush = state.blushCue && state.blushCue.until > now && profile.enabled && profile.intensity > 0
     ? { ...state.blushCue, ageMs: now - state.blushCue.at, amount: getBlushAmount(now - state.blushCue.at, state.blushCue.strength, profile, state.blushCue.floor), profile: { ...profile } } : null;
   return { values: { ...state.values }, trend, fast, boredom: state.boredom, longing: state.longing,
-    primary, companion, tendencies, phase: state.phase, reason: state.reason?.text ?? "安静陪伴",
+    primary, ...(under ? { under } : {}), companion, tendencies, phase: state.phase, reason: standingReason(state.reason, now, p),
     lastInteractionAt: state.lastInteractionAt, reunion,
     cryingCandidate: !!reunion?.crying && now - reunion.at < p.longing.cryDurationMs,
-    cue, attentionCandidate, intensity: { ...p.intensity }, context, event, blush };
+    cue, attentionCandidate, intensity: { ...p.intensity }, context, event, blush, ...(upsetting.view ? { hurt: upsetting.view } : {}), ...(wants ? { wants } : {}) };
 }
 
 /** Stop optional expression playback without changing values, clocks, history or cooldowns. */
@@ -750,70 +743,5 @@ export function cancelMoodExpressions(state: MoodState): MoodState {
   return next;
 }
 
-/** JSON-safe private state. Live gestures and already emitted cues do not resume after launch. */
-export function serializeMoodState(state: MoodState): MoodState {
-  const saved = copy(state);
-  saved.phase = "idle";
-  saved.lastRuaAt = null;
-  saved.trend = [];
-  saved.cue = null;
-  saved.reunion = null;
-  saved.blushCue = null;
-  return saved;
-}
-
-/** Validate every persisted field used by arithmetic; callers preserve malformed files for recovery. */
-export function restoreMoodState(input: unknown, now: number, p: MoodParameters = DEFAULT_MOOD_PARAMETERS): MoodState {
-  requireTime(now);
-  p = validateMoodParameters(p);
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid mood state");
-  const data = input as MoodState;
-  if (data.version !== 1) throw new Error("Unsupported mood state version");
-  const bounded = (n: unknown, min: number, max: number) => finite(n) && n >= min && n <= max;
-  const time = (n: unknown) => bounded(n, 0, Number.MAX_SAFE_INTEGER);
-  const optionalTime = (n: unknown) => n === null || time(n);
-  if (!time(data.updatedAt) || !data.values || !MOOD_CHANNELS.every(c => bounded(data.values[c], 0, 100))
-    || !optionalTime(data.lastInteractionAt) || !bounded(data.onlineIdleMs, 0, Number.MAX_SAFE_INTEGER)
-    || !bounded(data.boredom, 0, 100) || !bounded(data.longing, 0, 100)
-    || (data.longingEase !== undefined && !bounded(data.longingEase, 0, 100))
-    || ![data.lastCryingAt, data.lastLookAt, data.lastMotionAt, data.lastSpeechAt].every(optionalTime)
-    || (data.lastBlushAt !== undefined && !optionalTime(data.lastBlushAt))
-    || !Number.isInteger(data.unansweredSpeech) || !bounded(data.unansweredSpeech, 0, 30)
-    || !Array.isArray(data.speechTimes) || data.speechTimes.length > 30 || !data.speechTimes.every(time)
-    || !Array.isArray(data.recentEventIds) || data.recentEventIds.length > MAX_IDS
-    || !data.recentEventIds.every(id => typeof id === "string" && id.length > 0 && id.length <= 160)
-    || !Array.isArray(data.recentChatIds) || data.recentChatIds.length > 64
-    || !data.recentChatIds.every(id => typeof id === "string" && id.length > 0 && id.length <= 160)
-    || !Array.isArray(data.appraisedChatIds) || data.appraisedChatIds.length > 64
-    || !data.appraisedChatIds.every(id => typeof id === "string" && id.length > 0 && id.length <= 160)
-    || !data.freshness || typeof data.freshness !== "object" || Array.isArray(data.freshness)
-    || Object.keys(data.freshness).length > MAX_SOURCES) throw new Error("Invalid persisted mood state");
-  for (const [source, freshness] of Object.entries(data.freshness)) {
-    if (!(source === "rua" || source === "food" || (source.startsWith("chat:") && source.length <= 85))
-      || !freshness || !bounded(freshness.doses, 0, MAX_DOSES) || !time(freshness.lastEventAt) || !time(freshness.recoveredAt)) throw new Error("Invalid persisted mood freshness");
-  }
-  if (data.reason !== null && (!data.reason || typeof data.reason.text !== "string" || data.reason.text.length > 200
-    || !time(data.reason.at) || typeof data.reason.eventId !== "string" || data.reason.eventId.length > 160
-    || !MOOD_CONTEXTS.includes(data.reason.context))) throw new Error("Invalid persisted mood reason");
-  const state = createMoodState(data.updatedAt, p);
-  state.values = { ...data.values };
-  state.lastInteractionAt = data.lastInteractionAt;
-  state.onlineIdleMs = data.onlineIdleMs;
-  state.boredom = data.boredom;
-  state.longing = data.longing;
-  if (data.longingEase !== undefined) state.longingEase = data.longingEase;
-  state.freshness = structuredClone(data.freshness);
-  state.recentEventIds = [...data.recentEventIds];
-  state.recentChatIds = [...data.recentChatIds];
-  state.appraisedChatIds = [...data.appraisedChatIds];
-  state.reason = data.reason ? { ...data.reason } : null;
-  state.lastCryingAt = data.lastCryingAt;
-  state.lastLookAt = data.lastLookAt;
-  state.lastMotionAt = data.lastMotionAt;
-  state.lastSpeechAt = data.lastSpeechAt;
-  state.lastBlushAt = data.lastBlushAt ?? null;
-  state.speechTimes = [...data.speechTimes];
-  state.unansweredSpeech = data.unansweredSpeech;
-  return advanceMood(state, now, { online: false }, p);
-}
-
+/** What the file holds of her mood, and how it is read back: mood-saved.ts. */
+export { restoreMoodState, serializeMoodState } from './mood-saved';

@@ -7,6 +7,12 @@
 // Re-pinned on 2026-11-22 (I-178, user "按这个改"): inner-loop:speech, inner-loop:rest-reminder and ambient-comment now carry the chat's "only what
 // you say out loud" sentence and, when there is chat, the recent-chat block (docs/claude/2026-11-22-i178-proactive-context.md). Nothing else moved.
 //
+// Re-pinned on 2026-12-25 (I-309, the owner's "facts, not rules" of 2026-12-24, row B6): perception-line:sharing-plain says that the screen can be seen when the
+// user asks, instead of telling her not to say that she cannot (docs/claude/2026-12-24-own-words-sentences.md). Nothing else moved.
+//
+// Re-pinned on 2026-12-25 on purpose, a truth fix (docs/claude/2026-12-25-night-prompt.md): the five texts that carry recalled conversations (compose:*, per-message:fallback) date
+// them by this computer's clock instead of UTC. Nothing else moved.
+//
 // To see the actual values after an intended change: SOFT_HEARTS_PRINT_GOLDEN=1 node node_modules/tsx/dist/cli.mjs --test tests/i139-switch-off-golden.test.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,7 +50,7 @@ const PERSONA = '角色名称：小测\n性格：安静，爱逗人，嘴硬心�
 const RELATIONSHIP = '你们认识第 3 天了。';
 const STATE = '当前角色内在状态（应用提供的模拟状态）：主感受平静。';
 const PROTOCOL = '【测试尾注】回复正文结束后附加一次测试标记。';
-const MEMORIES = [{ title: '下雨天', createdAt: Date.UTC(2026, 10, 1, 12), excerpt: '用户：我喜欢下雨天' }];
+const MEMORIES = [{ title: '下雨天', createdAt: new Date(2026, 10, 1, 12).getTime(), excerpt: '用户：我喜欢下雨天' }];
 const HISTORY = [u('你好'), a('你好呀。')];
 const NOTE = '喜欢下雨天，累了会说"有点困"。';
 const PROFILE = '喜欢猫。';
@@ -169,21 +175,29 @@ function texts(): Record<string, string> {
 }
 
 /** sha256 of each text at b63aa359 (switch off, stable switch defaults). session-system:default, session-system:speak-only, chat-system:fallback and the inner-loop texts (six) re-pinned 2026-11-24 on purpose for I-206 (guilt / leaving wording removed; session was 20f1c369…33c5). session-system:default was re-pinned on 2026-11-19 for the slow_warm_up rename; it was c3e76d5f…db78. */
+// I-300 (2026-12-15) re-pinned on purpose: compose:opening, compose:opening-speak-only, compose:follow-up, compose:follow-up-speak-only, per-message:fallback and
+// speak-only-reply-instruction (the reply-pace sentences no longer carry a length rule; the length is hers, see handbook/ideas.md I-300).
+// 2026-12-20 I-303 (docs/claude/2026-12-20-i303-venting-side.md): the companion rules gained four sentences; session-system:default (was 97b11592…7904), session-system:speak-only (was e064d0a3…71c8) and chat-system:fallback (was e06d0fb0…4d38) re-pinned on purpose.
+// 2026-12-20 I-303 wording round 2 (same record, "措辞第二轮"): the four sentences rewritten; session-system:default (was 9ea72110…5180), session-system:speak-only (was 204be255…2e08) and chat-system:fallback (was 421a6455…f18f) re-pinned on purpose.
+// 2026-12-25 (docs/claude/2026-12-25-small-leftovers-words.md) re-pinned on purpose, a truth fix: perception-line:sharing-rough-unknown, sharing-plain, look-screen and
+// asked-screen-off no longer claim "the user told you to look" or an unnamed "no picture".
+// 2026-12-26 (docs/claude/2026-12-26-help-card-once.md): rule 3 says help mentioned once is not mentioned again; session-system:default (was 3b433827…3a83),
+// chat-system:fallback (was 861c87a4…dad9) and session-system:speak-only 1875516a…2f73, inner-loop:motion e72ca44f…ad6a, inner-loop:speech ac8e84e0…0898, inner-loop:rest-reminder 3b6866a4…013f (the hash before) re-pinned on purpose.
 const GOLDEN: Record<string, string> = {
-  'session-system:default': '97b11592f678fbee94afb5a6a56337d26d0569b46cd9e054c17160193b1d7904',
-  'session-system:speak-only': 'e064d0a3a8173a230d85a364d8197ad44360618ba44d6cb7f38be9faaa1671c8',
-  'chat-system:fallback': 'e06d0fb01ad512488038d9fa3d130ac81755f0eb9d5c2c3a0a4307733da44d38',
+  'session-system:default': 'b6f4aaa9a592c7c141e7ab7a529c27c32fe827646d76cef6e59d2833db8f8e4c',
+  'session-system:speak-only': 'e3f7229848d52066d7128a19752bcd619052e74e88fc6b3e0a82153f779279ae',
+  'chat-system:fallback': 'c40f00c3dcc937d509800bee35eded78f8d0dd777afe78aa82323815035fa862',
   'claude-system:one-off': 'c5a657a67b849c235054b8cacb1b89b409e4b58a26ae71af3897a6b5e4133e9b',
   'follow-up-header': '754f7f01dde5296e7898b83fa02785d5826333a9202eb84ed0477e46a940d4ee',
-  'compose:opening': 'fa7f4ff590066d55e9bdb4160ef69a6f9010285e465dab3329f6b64b0c82b9f6',
-  'compose:opening-speak-only': '8facf327ae4d645020ba218a65f845abd76146e6e0f44b5cca56fa092f1f2e27',
-  'compose:follow-up': '5734b2a9b5dac54e642a383b0b85cbc00ce8b9ada94d4b0db28d4e12b24d8efc',
-  'compose:follow-up-speak-only': '0712db62ed5980b04dcac634ee436cdcbeb048541dac9ced4917a96bb9093462',
+  'compose:opening': 'eecc23aba69606d1b0629a8853709aa1453eb5ed6fbfaa38e875b9c232671238',
+  'compose:opening-speak-only': '8aafe16b893f789cbd92bea092b64e253611edf4f3dbcb6c74b787366e31e52c',
+  'compose:follow-up': 'ccbcd93dc5eaec3a3d99c735219145771063740ee549d3d77b61fbf80211cd5a',
+  'compose:follow-up-speak-only': '857ae46ad62ca364d0ff4acb6829b4700e092367e60d11e435518ce893e9ac58',
   'compose:prepared-opening': '6b09b6db2119e42baf8776102520b3e26dae8a5617b5f0f1e4487d65429d4694',
-  'per-message:fallback': 'dfd727582917a2e37e04822d1554ad7d7f29620ccf4a3a532feec95a37b0927f',
-  'inner-loop:motion': 'e72ca44f8b3a17c74d91ee34d50b05fbfc048d2f68f99a940ea2f31b1f49ad6a',
-  'inner-loop:speech': 'ac8e84e0335dba56c180f22afaf3e000802f298d2bed8d07a577a5951d0b0898',
-  'inner-loop:rest-reminder': '3b6866a4966611beb4d50d73146b6b6b3b558e302331ba3b20515947f871013f',
+  'per-message:fallback': 'be2ecddd4927715ac4e9cff6003d263c27a8492a99d621ef58bfd9c1e7780c8e',
+  'inner-loop:motion': '7fec2be3d82031c2b279fd866b1bbafe90a3b0201cc239d120beef67d7c14fa6',
+  'inner-loop:speech': '7025d9d0f973f1b920ef034fe3f0616484c09c207b9203b03422104b5c0f0eed',
+  'inner-loop:rest-reminder': '44b528194b83cd3768c37c9b3a339c0ce3b159cb3b07efec61516279ea960e50',
   'diary': '2fd1a5e143f1f7cfbb9e6ffca73a4fb4b265d8406dbb5b3d562feffd25d035e8',
   'review:week': '3ed0efeb96319cca4a9bb96ee63dff51da0d0de31e6447fb90757f5f69a22f97',
   'review:month-en': '9a21a7d2bc0765b11aace76bc0b3f324a547231cd998443f4aff0d93a388c486',
@@ -192,17 +206,17 @@ const GOLDEN: Record<string, string> = {
   'her-note:first': '4589da7c2b902a985036fef52e53a4e17af12e7e35acde6365943b59773798ac',
   'her-note:rewrite': '9b2c2b73ffb27de3e5fe64581889ff8e6756af35ce053762ae1c510628fd3fa1',
   'ambient-comment': '618dfbb432b072d2a6ddd5e45170107bb8441be00686b15ec782730a66061611',
-  'speak-only-reply-instruction': '01c51c2e45f29e8d081752214e62b739efdb0a5b7b0dc3ce469eee36e259b117',
+  'speak-only-reply-instruction': '92ee3d8b43c2da6e78fa0db17bf2634ec54155fadab55e56b6791f99cb8a23fa',
   'perception-rule': '1865551c362f842d3e515cb28bc691de0f18fcf17a4d5514e0d5098919089303',
   'perception-inner-loop-rule': 'fba3b01065a206f5f4183693aada8bd8266f64cd4600d5b747058d691c4b35e5',
   'perception-line:off': 'd57e3c2061b67510a88cc019aad5b87c2a320028919b6d7ffba1b03e18b961aa',
   'perception-line:off+hearing-off': '2a6cc6d87d0c1a0077fc4ce5e99f3616294ae3f22736d0fe083ac7e6e8c7b083',
   'perception-line:off+say-none': 'd57e3c2061b67510a88cc019aad5b87c2a320028919b6d7ffba1b03e18b961aa',
-  'perception-line:sharing-rough-unknown': '20bc760d3be6c0b72b28b0eea40625dbddc3268a96962fef71d2fd7d6f7a05a2',
-  'perception-line:sharing-plain': 'f4815b9f5ea43340bd2c8c302a5043c19be1f627a3814737306724822b454b95',
-  'perception-line:look-screen': '4e79864362a42e5ed0b7db49d7717fc11afc55d057eea9e77787ed7e0c19e92f',
+  'perception-line:sharing-rough-unknown': 'ba8b312c22233de40755dfa44969828cb626d650912337f3cbb91765c4dd98a1',
+  'perception-line:sharing-plain': 'c43cd8b119076071eb292489c43497f58d07e5a4de80334a00f76114e1b42bbe',
+  'perception-line:look-screen': '55a8fafd8174f070169d4a4656b0523812209cc6fd47da9d0d077244bf623885',
   'perception-line:camera-glance': '0954c0868a283508eb9fd7ff3f61f7e46cbf3cd6d03d2725def34c98bb09615a',
-  'perception-line:asked-screen-off': '8770971b148f7ae4c2df287faa1472f5f750e8ca35e01966dbfbb73110af4fcc',
+  'perception-line:asked-screen-off': '29ef7ee72353947bf7b731ef7836668b100070f990dc80b365e6fec47d24158d',
   'interconnect:on': '2a26659efce7f8477d201aeb9b45eb29481da11ac7e6364b254d2b38f33be24c',
   'interconnect:off': '4f4e851a048a5668fc9df4c08d5140260d45d17955cc332135d8f817819b181e',
   'face-stranger-line': 'a48e9d285bfd92eb2294e5d18fac2408a5313a320c2706fde5dc8908c66a3fcd',

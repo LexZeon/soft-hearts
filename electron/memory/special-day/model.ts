@@ -13,10 +13,10 @@ import { herVoiceRelaxed, herVoiceSystem } from '../../../shared/voice';
 export type SpecialLineStream = (task: ClaudeTask, signal: AbortSignal, emit: (type: string, text: string) => void) => Promise<ClaudeUsage | null>;
 const MAX_TEXT = 2_000;
 
-export const SPECIAL_DAY_SYSTEM_PROMPT = '你在扮演下面这个角色，现在要主动对用户说一句话。只输出这一句话本身：一行，不加引号、标签、说明或表情代码，30个字以内。用角色自己的口气，不要套话，不要说“记录”“提醒”“系统”。';
+export const SPECIAL_DAY_SYSTEM_PROMPT = '你在扮演下面这个角色，现在要主动对用户说一句话。只输出这一句话本身：一行，不加引号、标签、说明或表情代码，30个字以内。这句话会直接出现在用户看得到的气泡里。';
 
 /** I-071: the same instruction for a character who speaks English (the line she writes is then English). */
-export const SPECIAL_DAY_SYSTEM_PROMPT_EN = 'You are playing the character below, and you are about to say one thing to the user on your own. Output only that one line: a single line, no quotation marks, labels, explanations or emoji codes, at most 15 words. Speak in the character\'s own voice, no stock phrases, and do not say "record", "reminder" or "system".';
+export const SPECIAL_DAY_SYSTEM_PROMPT_EN = 'You are playing the character below, and you are about to say one thing to the user on your own. Output only that one line: a single line, no quotation marks, labels, explanations or emoji codes, at most 15 words. The line appears as it is in a bubble the user sees.';
 
 /** I-178: `chat` is the recent-chat block (shared/foundation/proactive-context.ts, '' when none); the spoken-words-only sentence is always added. */
 export function specialLinePrompt(input: { persona: string; moodWords: string; kind: SpecialKind; language?: CardLanguage; relaxed?: boolean; chat?: string }): string {
@@ -30,10 +30,10 @@ function specialLineBody(input: { persona: string; moodWords: string; kind: Spec
   }
   if (input.language === 'en') {
     const dayEn = input.kind === 'birthday' ? "Today is the user's birthday (they told you themselves)" : 'Today is your anniversary (the user told you about it)';
-    return `[Character]\n${input.persona}\n\n[Mood right now] ${input.moodWords}\n\n[Situation] ${dayEn}. The user has not come to talk to you yet, and you feel like speaking first. It can be a wish, a small kind word, or just a light mention; you decide by your own personality.`;
+    return `[Character]\n${input.persona}\n\n[Mood right now] ${input.moodWords}\n\n[Situation] ${dayEn}. You feel like speaking first.`;
   }
   const day = input.kind === 'birthday' ? '今天是用户的生日（用户自己告诉过你）' : '今天是你们的纪念日（用户告诉过你）';
-  return `【角色】\n${input.persona}\n\n【此刻的心情】${input.moodWords}\n\n【情况】${day}。用户还没来找你说过话，你想先开口说一句。可以是祝福、一句小小的心意，也可以只是轻轻提一下，由你按自己的性格定。`;
+  return `【角色】\n${input.persona}\n\n【此刻的心情】${input.moodWords}\n\n【情况】${day}。你想先开口说一句。`;
 }
 
 export async function specialLineWithClaude(prompt: string, model: string, signal: AbortSignal, stream: SpecialLineStream = smallCall, language: CardLanguage = 'zh-CN'): Promise<string> {

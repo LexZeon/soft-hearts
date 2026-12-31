@@ -1,0 +1,22 @@
+{
+  "home": { "name": "Desk corner", "note": "Where she settled after she fell in" },
+  "places": [
+    { "name": "Download bar", "note": "She says it is tomorrow's progress" },
+    { "name": "Air vent", "note": "She thinks pigeons pass notes here" },
+    { "name": "Recycle bin", "note": "She treats it as lost and found" },
+    { "name": "Courier hub", "note": "Where she interned, far across space" }
+  ],
+  "beings": [
+    { "name": "Pigeons", "note": "She is sure they carry messages" },
+    { "name": "Vacuum bot", "note": "She says it is drawing a map" },
+    { "name": "Boss Rho", "note": "Hub supervisor, only on the radio" }
+  ],
+  "habits": [
+    { "name": "Earth Manual", "note": "Writes down each new discovery" },
+    { "name": "Setting traps", "note": "For the sock-smuggling washer" }
+  ],
+  "likes": [
+    { "name": "Coffee dust", "note": "She thinks each speck is a robot" },
+    { "name": "Unsigned parcels", "note": "" }
+  ]
+}

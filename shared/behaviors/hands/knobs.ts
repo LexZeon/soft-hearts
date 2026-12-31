@@ -4,7 +4,7 @@
  * 一套动作三种用法：她的手伸向你的鼠标（src/initiative/hand-reach.ts），手的样子按用途换——
  *  - hold 牵手：张开的手；点一下她的手就牵上，牵着时她的手跟着鼠标走，偶尔轻轻回握一下；
  *  - pinky 拉钩：伸出小指；点一下就算约好了（P-001 刚记下的那件事）；
- *  - high-five 击掌：抬起手心；点一下就击掌（猜拳分出胜负、你说做完了一件事）。
+ *  - high-five 击掌：抬起手心；点一下就击掌（猜拳分出胜负、她在回复里自己写了，high-five.ts）。
  * 没点也没关系：过一会儿她自己把手收回去，不说你。
  */
 
@@ -14,9 +14,10 @@ export type HandUse = (typeof HAND_USES)[number];
 /**
  * 她为什么伸手（只有封闭的词，进体验记录）：
  *  rest 你的鼠标停在她身边；close 她这会儿很想亲近你（O 高）；scared 她有点怕、紧张（N、C 高）；herself 她自己想（没有特别的理由）；
- *  shy 关系刚开始，她有点害羞（伸手前会犹豫）；plan 你刚说了一件要做的事；game 猜拳分出了胜负；finished 你说做完了一件事。
+ *  shy 关系刚开始，她有点害羞（伸手前会犹豫）；plan 你刚说了一件要做的事；game 猜拳分出了胜负；reply 她在回复里自己写的；finished 你说做完了一件事（2026-12-25 前的旧记录）；
+ *  parting 你们分开时她伸出一半；return 你回来了，她先把同一只手举起来（半个暗号，half.ts）。
  */
-export const HAND_WHYS = ['rest', 'close', 'scared', 'herself', 'shy', 'plan', 'game', 'finished'] as const;
+export const HAND_WHYS = ['rest', 'close', 'scared', 'herself', 'shy', 'plan', 'game', 'finished', 'parting', 'return', 'reply'] as const;
 export type HandWhy = (typeof HAND_WHYS)[number];
 
 /** 一次伸手怎么结束的：taken 点上了（牵上、拉上钩、击上掌）；not-taken 没点，她自己收回；let-go 牵着时松开了；interrupted 被别的事打断。 */
@@ -29,6 +30,8 @@ export type HandEmoji = '🫱' | '🤝' | '🤙' | '🤞' | '✋' | '🙌';
 export const HAND_EMOJI: Readonly<Record<HandUse, HandEmoji>> = Object.freeze({ hold: '🫱', pinky: '🤙', 'high-five': '✋' });
 /** 碰上之后的提示：牵着时一直是 🤝，直到放手；拉钩 🤞、击掌 🙌 只亮一小会儿，然后回到平常的指针。 */
 export const HAND_DONE_EMOJI: Readonly<Record<HandUse, HandEmoji>> = Object.freeze({ hold: '🤝', pinky: '🤞', 'high-five': '🙌' });
+/** 半个暗号合上的那一下：碰手心是 🙌（不是牵着的 🤝）。 */
+export const HALF_DONE_EMOJI: Readonly<Record<HandUse, HandEmoji>> = Object.freeze({ ...HAND_DONE_EMOJI, hold: '🙌' });
 
 /** 一次伸手的样子（主机按心情算，舞台照着做）。都是 0..1 或开关，没有任何对话内容。 */
 export interface HandStyle {

@@ -1,11 +1,13 @@
 import { conversationData } from '../../brain';
-import { DIARY_LIMITS, diaryText } from './diary-data';
+import { DIARY_LIMITS, diaryCaps, diaryText } from './diary-data';
 import { DIARY_DATA_RELAXED, DIARY_FRAME_RELAXED, DIARY_RULES_RELAXED, PRINCIPLE_SIX_RELAXED, i139Text } from '../../../shared/brain';
 
 /** One archived chat original of the day (ordinary conversation only; observations never reach here). */
-export interface DiaryChatLine { role: 'user' | 'assistant'; content: string; createdAt: number }
+export interface DiaryChatLine { role: 'user' | 'assistant'; content: string; createdAt: number; /** Heard on stage: to whom the user said it / whose reply it was (../conversation-lines.ts). */ to?: string; by?: string }
 
-export const DIARY_OMITTED = '……（这天后面还有聊天，篇幅所限已省略）';
+export const DIARY_OMITTED = '……（这中间还有聊天，篇幅所限已省略）';
+/** Of a day with more than fits, how much is kept from its beginning; the rest is its end (the evening is part of the day she writes about). */
+const DAY_START_SHARE = 1 / 3;
 
 function clock(ms: number): string {
   const at = new Date(ms);
@@ -14,18 +16,19 @@ function clock(ms: number): string {
 
 /**
  * The day's chat as plain lines ("HH:MM 用户：…" / "HH:MM 你：…"), oldest first,
- * at most `maxChars` code points. Empty when there was no chat that day; the
- * writer then makes no model call at all.
+ * at most `maxChars` code points: of a longer day its beginning and its end,
+ * with a line that says something is left out between them. Empty when there
+ * was no chat that day; the writer then makes no model call at all.
  */
 export function diaryMaterial(lines: readonly DiaryChatLine[], maxChars: number = DIARY_LIMITS.materialChars): string {
   const rows = lines.filter(line => (line.role === 'user' || line.role === 'assistant') && typeof line.content === 'string' && line.content.trim())
     .sort((a, b) => a.createdAt - b.createdAt)
-    .map(line => `${clock(line.createdAt)} ${line.role === 'user' ? '用户' : '你'}：${line.content.trim()}`);
+    .map(line => `${clock(line.createdAt)} ${line.role === 'user' ? line.to ? `用户（对${line.to}说）` : '用户' : line.by ?? '你'}：${line.content.trim()}`);
   if (!rows.length) return '';
   const text = Array.from(rows.join('\n'));
   if (text.length <= maxChars) return text.join('');
-  const marker = Array.from('\n' + DIARY_OMITTED);
-  return text.slice(0, Math.max(0, maxChars - marker.length)).join('') + marker.join('');
+  const marker = `\n${DIARY_OMITTED}\n`, room = Math.max(0, maxChars - Array.from(marker).length), start = Math.floor(room * DAY_START_SHARE);
+  return text.slice(0, start).join('') + marker + text.slice(text.length - (room - start)).join('');
 }
 
 export interface DiaryPromptInput {
@@ -70,13 +73,16 @@ export const DIARY_WRITING_RULES = [
   '不写密钥、密码、文件路径和网址，不写标签、标题或格式说明。',
 ] as const;
 
+/** An English entry is counted in words, few enough to fit what an entry may hold (diaryCaps). */
+const forLanguage = (rule: string, english: boolean | undefined): string => english ? rule.replace('最多150字', '最多80个英文单词').replace(`不超过${DIARY_LIMITS.memeChars}个字`, '不超过15个英文单词') : rule;
+
 export function buildDiaryPrompt(input: DiaryPromptInput): string {
   if (input.relaxed === true) {
     const lang = input.english ? 'en' : null, rules = [...DIARY_RULES_RELAXED[lang === 'en' ? 'en' : 'zh']];
     rules.splice(2, 0, i139Text(PRINCIPLE_SIX_RELAXED, lang));
     return `${input.persona}${input.language}\n\n${DIARY_FRAME_RELAXED[lang === 'en' ? 'en' : 'zh'](input.date, input.relative)}\n`
       + rules.map(rule => `- ${rule}`).join('\n')
-      + `\n\n${DIARY_MEME_RULE}`
+      + `\n\n${forLanguage(DIARY_MEME_RULE, input.english)}`
       + (input.herLife?.trim() ? `\n\n${input.herLife.trim().replace(/[<>]/gu, '')}` : '')
       + (input.games?.trim() ? `\n\n${input.games.trim().replace(/[<>]/gu, '')}` : '')
       + (input.feeds?.trim() ? `\n\n${input.feeds.trim().replace(/[<>]/gu, '')}` : '')
@@ -85,8 +91,8 @@ export function buildDiaryPrompt(input: DiaryPromptInput): string {
       + '\n</diary-chat-data>\n\n只输出一个JSON对象，格式严格为 {"entry":"日记正文"}；如果有只属于你们的小事，则为 {"entry":"日记正文","meme":"那件小事"}。前后不要任何其他文字，也不要代码块。';
   }
   return `${input.persona}${input.language}\n\n【写日记】现在不是聊天。请以上面这个角色本人的身份，用第一人称给自己写一篇${input.date}（${input.relative}）的日记。\n`
-    + DIARY_WRITING_RULES.map(rule => `- ${rule}`).join('\n')
-    + `\n\n${DIARY_MEME_RULE}`
+    + DIARY_WRITING_RULES.map(rule => `- ${forLanguage(rule, input.english)}`).join('\n')
+    + `\n\n${forLanguage(DIARY_MEME_RULE, input.english)}`
     + (input.herLife?.trim() ? `\n\n${input.herLife.trim().replace(/[<>]/gu, '')}` : '')
     + (input.games?.trim() ? `\n\n${input.games.trim().replace(/[<>]/gu, '')}` : '')
     + (input.feeds?.trim() ? `\n\n${input.feeds.trim().replace(/[<>]/gu, '')}` : '')
@@ -107,7 +113,7 @@ const MARKUP = /<\/?sh-|<\/?diary-chat-data>|<\/?private-/iu;
  * Strict: `{"entry":"…"}` with at most one more key, `meme`. A usable entry or null (then nothing is written).
  * A bad `meme` only loses the meme, never the entry.
  */
-export function parseDiaryResult(output: unknown): { entry: string; meme: string | null } | null {
+export function parseDiaryResult(output: unknown, english = false): { entry: string; meme: string | null } | null {
   if (typeof output !== 'string' || output.length > 8000) return null;
   const trimmed = output.trim();
   if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
@@ -117,9 +123,9 @@ export function parseDiaryResult(output: unknown): { entry: string; meme: string
   const keys = Object.keys(value);
   if (!keys.includes('entry') || keys.some(key => key !== 'entry' && key !== 'meme')) return null;
   const record = value as { entry: unknown; meme?: unknown };
-  const entry = diaryText(record.entry, DIARY_LIMITS.writtenChars);
+  const entry = diaryText(record.entry, diaryCaps(english).entry);
   if (!entry || MARKUP.test(entry)) return null;
-  const meme = record.meme === undefined ? null : diaryText(record.meme, DIARY_LIMITS.memeChars);
+  const meme = record.meme === undefined ? null : diaryText(record.meme, diaryCaps(english).meme);
   return { entry, meme: meme && !MARKUP.test(meme) && !/[<>]/u.test(meme) ? meme : null };
 }
 

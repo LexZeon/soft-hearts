@@ -5,37 +5,9 @@ import type { MoodTendency } from '../foundation/mood';
 import { KEEPSAKE_KNOBS } from "../initiative";
 export { KEEPSAKE_KNOBS };
 
-
-export type SpecialKind = 'birthday' | 'anniversary';
-export interface SpecialDate { kind: SpecialKind; month: number; day: number; label: string }
-
-const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const validDay = (month: number, day: number) => Number.isInteger(month) && Number.isInteger(day) && month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN_MONTH[month - 1];
-
-// Only what the user told her (a profile entry: their own words, or typed by them in the profile). Someone else's birthday is not theirs.
-const OTHERS = /朋友|同事|同学|妈|爸|家人|孩子|女儿|儿子|老婆|老公|对象|别人|他|她们|他们|friend|mom|dad/iu;
-const MD = '(0?[1-9]|1[0-2])月(0?[1-9]|[12]\\d|3[01])[日号]';
-const BIRTHDAY = [new RegExp(`生日[^0-9\\n]{0,6}${MD}`, 'u'), new RegExp(`${MD}[^，。；;\\n]{0,4}生日`, 'u')];
-const ANNIVERSARY = [new RegExp(`(?:纪念日|周年)[^0-9\\n]{0,8}${MD}`, 'u'), new RegExp(`${MD}[^，。；;\\n]{0,6}(?:纪念日|周年)`, 'u')];
-
-/** Dates the user told her, from the profile's entry texts. Never a guess: a text without a clear month-and-day yields nothing. */
-export function parseSpecialDates(texts: readonly string[] | null | undefined): SpecialDate[] {
-  const found = new Map<string, SpecialDate>();
-  for (const raw of (texts ?? []).slice(0, 400)) {
-    if (typeof raw !== 'string' || raw.length > 400 || OTHERS.test(raw)) continue;
-    for (const [kind, patterns, label] of [['birthday', BIRTHDAY, '生日'], ['anniversary', ANNIVERSARY, '纪念日']] as const) {
-      for (const pattern of patterns) {
-        const match = pattern.exec(raw);
-        if (!match) continue;
-        const month = Number(match[1]), day = Number(match[2]);
-        if (!validDay(month, day)) continue;
-        found.set(`${kind}-${month}-${day}`, { kind, month, day, label });
-        break;
-      }
-    }
-  }
-  return [...found.values()];
-}
+import { parseSpecialDates, type SpecialDate, type SpecialKind } from './special-dates';
+export { parseSpecialDates };
+export type { SpecialDate, SpecialKind };
 
 export const specialKey = (date: Pick<SpecialDate, 'kind' | 'month' | 'day'>): string =>
   `${date.kind}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
@@ -100,7 +72,7 @@ export function readLedger(raw: unknown, now: number): KeepsakeLedger {
   const data = raw as Record<string, unknown>;
   const year = new Date(now).getFullYear();
   if (data.specials && typeof data.specials === 'object') {
-    for (const [key, value] of Object.entries(data.specials as Record<string, unknown>).slice(0, 200)) {
+    for (const [key, value] of Object.entries(data.specials as Record<string, unknown>)) {
       const v = value as Partial<SpecialRecord> | null;
       const keyYear = Number(key.split('|').at(-1));
       if (!v || typeof v !== 'object' || !Number.isInteger(keyYear) || keyYear < year - 2 || keyYear > year + 1) continue;
@@ -109,7 +81,7 @@ export function readLedger(raw: unknown, now: number): KeepsakeLedger {
     }
   }
   if (data.characters && typeof data.characters === 'object') {
-    for (const [id, value] of Object.entries(data.characters as Record<string, unknown>).slice(0, 64)) {
+    for (const [id, value] of Object.entries(data.characters as Record<string, unknown>)) {
       const v = value as Partial<CharacterKeepsakes> | null;
       if (!v || typeof v !== 'object') continue;
       const tell = v.tell as Partial<PendingTell> | null | undefined;

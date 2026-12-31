@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hostThemeCss, windowBackground } from '../../shared/foundation/theme-tokens';
 import { currentUiLanguage } from '../../shared/foundation/ui-language';
+import { quietBrokenPipes } from '../foundation/quiet-pipes';
 import { QUIT_WAIT, QUIT_WAIT_COPY } from '../foundation/quit-wait/knobs';
 import { clearQuitMarker, quitMarkerToWrite, readQuitMarker, runStartupLock, tasklistImage, waitForOldExit, windowsProcessPresent, writeQuitMarker,
   type QuitMarker } from '../foundation/quit-wait/plan';
@@ -51,6 +52,7 @@ function aliveAs(pid: number, image: string): boolean {
 
 /** electron/main.ts: `const hasLock = takeStartupLock(() => app.requestSingleInstanceLock());`, right after the profile is set. */
 export function takeStartupLock(requestLock: () => boolean): boolean {
+  quietBrokenPipes(); // the trunk's first wiring call: from here on a console line nobody reads cannot take the app down
   const profile = app.getPath('userData');
   holdsProfileLock = runStartupLock({ requestLock, releaseLock: () => app.releaseSingleInstanceLock(), readMarker: () => readQuitMarker(markerFiles, profile),
     isAlive: aliveAs, now: Date.now, sleepSync, selfPid: process.pid }, {

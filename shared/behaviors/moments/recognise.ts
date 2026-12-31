@@ -2,7 +2,7 @@
 // out of a full-screen program (#18), the first meeting of the day (#2) and back at the seat (#3). Each answers "is this a moment now"
 // from readings the app already has; none calls a model. Pure (FullscreenTracker keeps two numbers between calls).
 
-import { eveningMinute, fromEvening, type BedNights } from './bedtime';
+import { eveningMinute, sleptLate, type BedNights } from './bedtime';
 import type { ScreenEvent, ScreenMomentEvent } from './interface';
 import { MOMENT_KNOBS, type MomentKnobs } from './knobs';
 
@@ -26,15 +26,24 @@ export function screenMoment(read: { event: ScreenEvent; at: number; describedAt
 export class FullscreenTracker {
   private since: number | null = null;
   constructor(private readonly knobs: MomentKnobs = MOMENT_KNOBS) {}
-  update(reading: { unbound: boolean; fullscreen: boolean } | null, now: number): number | null {
+  update(reading: { unbound: boolean; fullscreen: boolean; unsure?: boolean } | null, now: number): number | null {
     if (!reading || !reading.unbound || !Number.isFinite(now)) { this.since = null; return null; }
     if (reading.fullscreen) { this.since ??= now; return null; }
+    // Not in front here, but the program did not end (she went to another display, or the watch lost it): nothing "came out", so forget it.
+    if (reading.unsure) { this.since = null; return null; }
     if (this.since === null) return null;
     const minutes = (now - this.since) / 60_000;
     this.since = null;
     return minutes >= this.knobs.fullscreen.minMinutes ? minutes : null;
   }
   get inFront(): boolean { return this.since !== null; }
+  /** The computer's clock was moved: as many minutes in front as before. */
+  clockMoved(by: number): void { if (this.since !== null) this.since += by; }
+}
+
+/** What the tracker reads from Unbound's view (electron/wiring/initiative-moments-wiring.ts). */
+export function fullscreenMomentReading(view: { state: string; fullscreen?: boolean; fullscreenUnsure?: boolean } | null | undefined): { unbound: boolean; fullscreen: boolean; unsure: boolean } | null {
+  return view ? { unbound: view.state === 'unbound', fullscreen: view.fullscreen === true, unsure: view.fullscreenUnsure === true } : null;
 }
 
 /** The local day for "today's first meeting": a day starts at `dayStartMinute` (05:00), named by its date. */
@@ -46,17 +55,17 @@ export function momentDayKey(wallMs: number, localMinute: number, knobs: MomentK
 
 /**
  * #2: the first time she sees the user today: back after at least `awayHours` (the presence judgment's 'back'), or active now with no
- * interaction for that long (the app was just started). Facts: minutes away, a weekend, and whether last night ran past the usual bedtime.
+ * interaction for that long (the app was just started). Facts: minutes away, a weekend, and whether last night ran past the usual bedtime (`evening`: sleptLate).
  */
 export function firstToday(input: { back: number | null; active: boolean; lastInteractionAt: number | null; now: number; weekday: number;
-  lastNight: string; nights: BedNights; bedMinute: number }, knobs: MomentKnobs = MOMENT_KNOBS): { awayMinutes: number; weekend: boolean; lateLastNight: boolean } | null {
+  lastNight: string; nights: BedNights; bedMinute: number; evening?: number }, knobs: MomentKnobs = MOMENT_KNOBS): { awayMinutes?: number; weekend: boolean; lateLastNight: boolean } | null {
   const need = knobs.firstToday.awayHours * 60;
   const sinceTalk = input.lastInteractionAt === null || !Number.isFinite(input.lastInteractionAt) ? Infinity : (input.now - input.lastInteractionAt) / 60_000;
   const away = input.back !== null && input.back >= need ? input.back : input.active && sinceTalk >= need ? sinceTalk : null;
   if (away === null) return null;
-  const last = input.nights[input.lastNight];
-  const lateLastNight = typeof last === 'number' && fromEvening(last) >= input.bedMinute + 60;
-  return { awayMinutes: Number.isFinite(away) ? Math.round(away) : need, weekend: input.weekday === 0 || input.weekday === 6, lateLastNight };
+  const lateLastNight = sleptLate(input.nights[input.lastNight], input.bedMinute, input.evening);
+  // How long since the last talk is not how long since she last saw the user (and there may have been none): only a known absence is told.
+  return { ...(away === input.back ? { awayMinutes: Math.round(away) } : {}), weekend: input.weekday === 0 || input.weekday === 6, lateLastNight };
 }
 
 /** #3: back at the seat after a short absence (between fromMinutes and toMinutes; longer ones are the old "你回来了" greeting's). */

@@ -12,10 +12,11 @@
  * Never a jump: the switch fades over FADE_SECONDS; a hard cut (the guard's reset, a too fast step, a pause) clears to zero and gives no
  * impulse. Read only: no bone, no morph weight, no event, no file.
  */
-import { BufferAttribute, Vector3, type BufferGeometry, type Material, type SkinnedMesh } from 'three';
+import { BufferAttribute, Vector3, type Material, type SkinnedMesh } from 'three';
 import type { DeformReason, DeformToolStatus } from '../../../shared/stage/deform-settings';
 import { ACTED_LIMIT, ALWAYS_LIMIT, DEFORM_CAP, defaultDeformKnobs, knobsOff, normalizeDeformKnobs, type DeformKnobs, type DeformToolName } from '../../../shared/stage/deform-tuning';
 import { ACTED_UNIFORM, CAP_UNIFORM, DeformMaterialPatch, deformKey, type DeformUniforms } from './deform-shader';
+import { materialsOf } from './drawn';
 import { CarriedPart } from './space';
 import { PINCH_KIND } from './grab/pinch-tool';
 import { PUFF_KIND } from './puff/puff-tool';
@@ -23,7 +24,10 @@ import type { PuffInput } from './puff/puff-drive';
 import { physicsOwned } from './owned';
 import { SPOT_KIND } from './spot/spot-tool';
 import { BOX_KIND } from './box/box-tool';
+import { EYES_KIND } from './eyes/eyes-tool';
 import type { BoxInput } from './box/box-drive';
+import { PRESS_KIND, type PressNow } from './press/press-tool';
+import { SWAY_KIND } from './sway/sway-tool';
 import type { DeformContext, DeformFrame, DeformTool, DeformToolKind, DeformView, PinchNow, SoftPress } from './tool';
 
 export const FADE_SECONDS = 0.3;
@@ -31,7 +35,7 @@ export const FADE_SECONDS = 0.3;
 const MAX_STEP_SECONDS = 0.25, MAX_HEAD_WIDTHS_PER_SECOND = 40;
 
 /** The tools, in the order their moves are added. A new tool: one folder, one line here (README.md). */
-export const TOOLS: readonly DeformToolKind[] = [PINCH_KIND, PUFF_KIND, SPOT_KIND, BOX_KIND];
+export const TOOLS: readonly DeformToolKind[] = [PINCH_KIND, PUFF_KIND, SPOT_KIND, BOX_KIND, PRESS_KIND, EYES_KIND, SWAY_KIND];
 
 export interface SoftLayerFrame {
   dt: number;
@@ -45,6 +49,8 @@ export interface SoftLayerFrame {
   puff?: PuffInput | null;
   /** What gives the boxes a shape (box/box-drive.ts); absent: nothing. */
   box?: BoxInput | null;
+  /** How much closer a kiss or a hug brought her face now (press/press-tool.ts); absent: none. */
+  press?: PressNow | null;
 }
 export interface SoftLayerState {
   supported: boolean;
@@ -73,6 +79,8 @@ export class SoftLayer {
   private showing = false;
   private readonly shown = new Set<DeformTool>();
   private resets: number | null = null;
+  /** Her head's joint at rest, in the model's space: where the layer looks for a teleport. */
+  private readonly joint = new Vector3();
   private readonly point = new Vector3();
   private readonly last = new Vector3();
   private hasLast = false;
@@ -80,6 +88,7 @@ export class SoftLayer {
   constructor(context: DeformContext, kinds: readonly DeformToolKind[] = TOOLS) {
     const { source, parts } = context, head = parts.head.part;
     this.head = head ? CarriedPart.of(source, head.frame.bone, head.frame.size) : null;
+    if (head) this.joint.fromArray(head.frame.origin);
     const owned = context.owned ?? physicsOwned(source);
     const made = kinds.map(kind => {
       const missing = kind.missing(context) ?? (this.head ? null : 'no-head'), tool = missing ? null : kind.make({ ...context, owned });
@@ -131,8 +140,33 @@ export class SoftLayer {
     return !knobsOff(this.knobs) && (this.tools.find(tool => tool.name === name)?.tryOut(side, keep) ?? false);
   }
 
+  /** A tap on that cheek: it gives a little. Only while the layer is on and drawn; false: nothing moved. */
+  poke(side: 1 | -1): boolean { return !knobsOff(this.knobs) && this.gain > 0 && this.tools.some(tool => tool.poke?.(side) === true); }
+
   /** The head turn a tool asks for in its 「试一下」 (rad); 0: none. */
   get trialTurn(): number { return this.tools.reduce((sum, tool) => sum + (tool.trialTurn?.() ?? 0), 0); }
+  /** The lean toward the screen a tool asks for in its 「试一下」 (rad); 0: none. */
+  get trialLean(): number { return this.tools.reduce((sum, tool) => sum + (tool.trialLean?.() ?? 0), 0); }
+
+  /**
+   * The press (press/press-tool.ts): the most her face may come closer than usual for a kiss or a hug now, in world units, with the flat part
+   * exactly as deep (the setting, less where a part of her face that is not pressed would come nearer). 0 unless the layer and the press are on
+   * and this model has a face for it: the director then stops where it always did.
+   */
+  pressReach(): number {
+    if (!this.supported || !this.usable('press')) return 0;
+    const reach = this.tools.find(tool => tool.name === 'press')?.closer?.() ?? 0;
+    return Number.isFinite(reach) && reach > 0 ? reach : 0;
+  }
+
+  /**
+   * The press's glass fog (press/press-fog.ts), for the window that draws it: null when the layer or the press is off here (the fog is then wiped),
+   * else where it forms now (spot null: she is not pressed) and the hard-cut count.
+   */
+  pressFog(): { epoch: number; spot: { at: readonly number[]; width: number; share: number } | null } | null {
+    if (!this.supported || !this.usable('press')) return null;
+    return this.tools.find(tool => tool.name === 'press')?.fog?.() ?? null;
+  }
 
   /** After the final pose (a VRM's: after it was put onto the model's own bones), before render. */
   update(frame: SoftLayerFrame): void {
@@ -140,11 +174,16 @@ export class SoftLayer {
     if (!on && this.gain <= 0) { this.resets = frame.resetSerial ?? 0; this.hasLast = false; return; }
     if (!Number.isFinite(dt) || dt < 0) return;
     const head = this.head?.now() ?? null;
-    if (!head) { this.cut(true); return; }
+    // Her head cannot be read (a matrix that is not finite, or flat): nothing of the layer is drawn until it can be. Cutting the tools alone
+    // left the last swing and the box's vectors in the shader, on a patch that stayed, for as long as it lasted (12-04, Codex C-458).
+    if (!head) { this.hide(); return; }
     const serial = frame.resetSerial ?? 0;
     if (this.resets !== null && serial !== this.resets) this.cut(true);
     this.resets = serial;
-    this.point.setFromMatrixPosition(head.toWorld);
+    // Read at her head's joint. The matrix's own place is the model's origin as her head carries it, some eight head widths below a head
+    // that only turns: a quick nod (5 rad/s) then read as a teleport and dropped the swing it had just made (12-04, Codex C-459). A turn
+    // faster than any motion is each tool's own to refuse (MAX_TURN_RATE in the sway and the box).
+    this.point.copy(this.joint).applyMatrix4(head.toWorld);
     if (dt > MAX_STEP_SECONDS) this.cut(false);
     else if (dt > 0 && this.hasLast && this.point.distanceTo(this.last) > MAX_HEAD_WIDTHS_PER_SECOND * head.worldWidth * dt) this.cut(true);
     if (dt > 0 || !this.hasLast) { this.last.copy(this.point); this.hasLast = true; }
@@ -152,7 +191,7 @@ export class SoftLayer {
     (this.uniforms[CAP_UNIFORM].value as Vector3).set(DEFORM_CAP.knee, DEFORM_CAP.limit, ALWAYS_LIMIT).multiplyScalar(head.worldWidth);
     this.uniforms[ACTED_UNIFORM].value = ACTED_LIMIT * head.worldWidth;
     let showing = false;
-    const toolFrame: DeformFrame = { dt, gain: this.gain, head, view: frame.view, pinch: frame.pinch, breath: frame.breath ?? null, headSpin: frame.headSpin ?? null, pull: frame.pull ?? null, puff: frame.puff ?? null, box: frame.box ?? null };
+    const toolFrame: DeformFrame = { dt, gain: this.gain, head, view: frame.view, pinch: frame.pinch, breath: frame.breath ?? null, headSpin: frame.headSpin ?? null, pull: frame.pull ?? null, puff: frame.puff ?? null, box: frame.box ?? null, press: frame.press ?? null };
     for (const tool of this.tools) {
       const started = performance.now();
       const shows = tool.update(toolFrame);
@@ -209,20 +248,4 @@ export class SoftLayer {
     this.patch?.unpatch(); this.patch = null;
     for (const entry of this.drawn) for (const tool of this.tools) if (entry.mesh.geometry.getAttribute(tool.attribute.name)) entry.mesh.geometry.deleteAttribute(tool.attribute.name);
   }
-}
-
-/** Per material index of a mesh: does it draw any vertex with a value (`size` numbers each) above 0? */
-function materialsOf(mesh: SkinnedMesh, values: Float32Array | null | undefined, size: number): boolean[] {
-  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material], geometry = mesh.geometry as BufferGeometry;
-  if (!values) return materials.map(() => false);
-  const index = geometry.index, count = index ? index.count : geometry.getAttribute('position').count;
-  const touched = (start: number, length: number) => {
-    const end = Math.min(count, start + length);
-    for (let i = Math.max(0, start); i < end; i++) { const v = (index ? index.getX(i) : i) * size; for (let k = 0; k < size; k++) if (values[v + k] > 0) return true; }
-    return false;
-  };
-  if (!Array.isArray(mesh.material)) return [touched(0, count)];
-  const out = materials.map(() => false);
-  for (const group of geometry.groups) if (group.materialIndex !== undefined && group.materialIndex < out.length) out[group.materialIndex] ||= touched(group.start, group.count);
-  return out;
 }
