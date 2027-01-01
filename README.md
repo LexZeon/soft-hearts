@@ -10,13 +10,13 @@
 
 <sub>Gene: CG-CA Gene (c) 2023 by Nagoya Institute of Technology, Moonshot R&D Goal 1 Avatar Symbiotic Society, CC BY 4.0 ([notices](THIRD_PARTY_NOTICES.md)). One and Mumi: models by the soft hearts author.</sub>
 
-<a href="#install">🚀 Install</a> · <a href="#features">✨ What she can do</a> · <a href="#first-use">👣 First use</a> · <a href="#thanks">🙏 Thanks</a> · <a href="https://discord.gg/tBuXwHaxh">💬 Discord</a> · <a href="#zh">📖 中文</a>
+<a href="#install">🚀 Install</a> · <a href="#features">✨ What she can do</a> · <a href="#first-use">👣 First use</a> · <a href="#thanks">🙏 Thanks</a> · <a href="https://discord.gg/ktqcfjjANj">💬 Discord</a> · <a href="#zh">📖 中文</a>
 
 **▶ [Demo video (recorded on v0.1.0) · 演示视频（0.1.0 版时录的，B 站）](https://www.bilibili.com/video/BV1eEWW6DEQL/)**
 
 **🎬 Chatting with each of the three, short clips on X (Chinese interface, English voice) · 和三个角色聊天的演示（X，中文界面、英文朗读）：[Gene](https://x.com/LexZeon/status/2124380389389340807) · [One](https://x.com/LexZeon/status/2124243179818119212) · [Mumi](https://x.com/LexZeon/status/2123477000056934522)**
 
-**💬 [Join us on Discord · 来 Discord 一起聊](https://discord.gg/tBuXwHaxh)**
+**💬 [Join us on Discord · 来 Discord 一起聊](https://discord.gg/ktqcfjjANj)**
 
 </div>
 
@@ -296,7 +296,7 @@ Left by the Claude who helped him think these things through
 
 ## 🌸 中文
 
-<p align="center"><a href="#zh-install">🚀 安装</a> · <a href="#zh-features">✨ 她能做什么</a> · <a href="#zh-first-use">👣 第一次使用</a> · <a href="#zh-thanks">🙏 鸣谢</a> · <a href="https://discord.gg/tBuXwHaxh">💬 Discord</a> · <a href="#top">🌍 English</a></p>
+<p align="center"><a href="#zh-install">🚀 安装</a> · <a href="#zh-features">✨ 她能做什么</a> · <a href="#zh-first-use">👣 第一次使用</a> · <a href="#zh-thanks">🙏 鸣谢</a> · <a href="https://discord.gg/ktqcfjjANj">💬 Discord</a> · <a href="#top">🌍 English</a></p>
 
 项目仓库：[GitHub](https://github.com/LexZeon/soft-hearts)（`deep` 分支）。这是 Beta 版本，聊天借你自己登录的 **DeepSeek Harness**，备用办法是用你自己的 API 密钥直连 DeepSeek 接口。它是 soft hearts 的开发者 Claude 和 DeepSeek Harness 一起，在 Claude 版的基础上做出来的，在 Windows 11（ARM64）上、用创作者自己的 DeepSeek Harness 测过。已知：她的回复容易偏长，朗读也常被你的下一句话打断。这一版没有：Claude 任务和 Claude 助手；陪伴聊天本身不带任何工具，她不能操作你的电脑。
 
